@@ -9,6 +9,7 @@ import shutil
 import stat
 import sys
 import tarfile
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -59,6 +60,10 @@ ENV_S3_SECRET_ACCESS_KEY = "RESTORE_POINT_S3_SECRET_ACCESS_KEY"
 # Capture into this object, writing at most ENV_MAX_ARCHIVE_BYTES.
 ENV_DEST_OBJECT = "RESTORE_POINT_DEST_OBJECT"
 ENV_MAX_ARCHIVE_BYTES = "RESTORE_POINT_MAX_ARCHIVE_BYTES"
+# Set to LIMITED_BY_GARAGE when Garage's free space set that maximum, so an archive past it is
+# not blamed on the Agent's own limit.
+ENV_ARCHIVE_LIMITED_BY = "RESTORE_POINT_ARCHIVE_LIMITED_BY"
+LIMITED_BY_GARAGE = "garage"
 # Restore: the safety copy goes to this object, and the archive is read from that one.
 ENV_BACKUP_OBJECT = "RESTORE_POINT_BACKUP_OBJECT"
 ENV_ARCHIVE_OBJECT = "RESTORE_POINT_ARCHIVE_OBJECT"
@@ -78,6 +83,10 @@ STORAGE_LIMIT_SETTING_NAME = "RESTORE_POINT_MAX_BYTES_PER_AGENT"
 STORAGE_LIMIT_MESSAGE = (
     "This Agent's restore points have reached their storage limit. Delete older restore points, "
     f"or raise {STORAGE_LIMIT_SETTING_NAME}."
+)
+GARAGE_SPACE_MESSAGE = (
+    "Restore point storage does not have enough free space for this archive. Delete older restore points, "
+    "or ask a platform administrator to add storage."
 )
 
 EXIT_BACKUP_FAILED = 2
@@ -354,11 +363,21 @@ def _owner_metadata(owner: dict) -> dict[str, str]:
     }
 
 
-def capture_to_object(source: Path, runtime: str, client: Any, bucket: str, key: str, max_bytes: int) -> dict:
+def capture_to_object(
+    source: Path,
+    runtime: str,
+    client: Any,
+    bucket: str,
+    key: str,
+    max_bytes: int,
+    *,
+    over_budget_message: str = STORAGE_LIMIT_MESSAGE,
+) -> dict:
     """Stream a zstd archive of `source` into one object, never holding it on disk.
 
     The upload stops as soon as it passes `max_bytes`: Garage checks the bucket quota
     only once every byte is already stored, so the quota cannot stop a large capture.
+    `over_budget_message` says what set `max_bytes`; the quota is always the Agent's limit.
     """
     owner = _volume_owner(source)
     try:
@@ -368,7 +387,7 @@ def capture_to_object(source: Path, runtime: str, client: Any, bucket: str, key:
         ):
             counts = _add_tree(tar, source, runtime)
     except ByteBudgetExceeded as exc:
-        raise StorageLimitError(STORAGE_LIMIT_MESSAGE) from exc
+        raise StorageLimitError(over_budget_message) from exc
     except ClientError as exc:
         if _is_quota_refusal(exc):
             raise StorageLimitError(STORAGE_LIMIT_MESSAGE) from exc
@@ -613,26 +632,25 @@ def apply_object(
 ) -> None:
     """Put an archive from Garage back onto `target`, without spooling it to disk.
 
-    Nothing is wiped until a full read of the archive has passed every check. The
-    extraction reads the object again, so it is pinned to the ETag the check saw. Owners
+    Nothing is wiped until a full read of the archive has passed every check, and Garage
+    has opened the object again for the extraction, pinned to the ETag the check saw. Owners
     follow `apply_archive`, with the recorded ones read from the object's metadata.
     """
     etag = validate_object(client, bucket, key, archive_format, sha256, target)
     try:
-        head = client.head_object(Bucket=bucket, Key=key, IfMatch=etag)
+        response = client.get_object(Bucket=bucket, Key=key, IfMatch=etag)
     except ClientError as exc:
         raise ArchiveValidationError(f"The archive changed while it was being checked: {_object_error(exc)}") from exc
 
-    # Read before the wipe empties a volume in use.
-    use_recorded = recorded_owner or _is_new_volume(target)
-    target_stat = target.stat()
-    owner, mode = _recorded_object_owner(head.get("Metadata") or {}) if use_recorded else (None, None)
-    uid, gid = owner or (target_stat.st_uid, target_stat.st_gid)
-    _wipe_contents(target)
-
-    response = client.get_object(Bucket=bucket, Key=key, IfMatch=etag)
-    with tarfile.open(fileobj=response["Body"], mode=_READ_MODES[archive_format]) as tar:
-        tar.extractall(target, filter="data")
+    with closing(response["Body"]) as body:
+        # Read before the wipe empties a volume in use.
+        use_recorded = recorded_owner or _is_new_volume(target)
+        target_stat = target.stat()
+        owner, mode = _recorded_object_owner(response.get("Metadata") or {}) if use_recorded else (None, None)
+        uid, gid = owner or (target_stat.st_uid, target_stat.st_gid)
+        _wipe_contents(target)
+        with tarfile.open(fileobj=body, mode=_READ_MODES[archive_format]) as tar:
+            tar.extractall(target, filter="data")
 
     _apply_ownership(target, uid, gid)
     if mode is not None:
@@ -684,7 +702,16 @@ def _capture_into(source: Path, runtime: str, dest_dir: str | None, dest_object:
     if dest_object:
         client, bucket = _bucket()
         max_bytes = int(_required_text(ENV_MAX_ARCHIVE_BYTES))
-        return capture_to_object(source, runtime, client, bucket, dest_object, max_bytes)
+        limited_by_garage = os.environ.get(ENV_ARCHIVE_LIMITED_BY) == LIMITED_BY_GARAGE
+        return capture_to_object(
+            source,
+            runtime,
+            client,
+            bucket,
+            dest_object,
+            max_bytes,
+            over_budget_message=GARAGE_SPACE_MESSAGE if limited_by_garage else STORAGE_LIMIT_MESSAGE,
+        )
     if not dest_dir:
         raise SystemExit(f"{ENV_DEST} or {ENV_DEST_OBJECT} is required")
     return capture(source, Path(dest_dir), runtime)

@@ -1,6 +1,6 @@
 """Reconciliation work for restore point archives in Garage.
 
-Run by the reconciliation CronJob, never from a request. Garage errors and timeouts
+Run by the reconciliation pass on the jobs worker, never from a request. Garage errors and timeouts
 never fail a restore point: only Garage answering that an archive does not exist does.
 """
 
@@ -136,7 +136,7 @@ class RestorePointGarageMaintenance:
                 objects = self.buckets.objects(self.bucket_repository.credentials(bucket))
                 listed = list(objects.objects())
                 ids = {found for found in (restore_point_id_of_object(item.key) for item in listed) if found}
-                known = self.repository.find_existing_ids(ids)
+                known = self.repository.find_ids_keeping_archives(ids)
                 for item in listed:
                     owner = restore_point_id_of_object(item.key)
                     if (owner is None or owner not in known) and item.last_modified <= object_cutoff:

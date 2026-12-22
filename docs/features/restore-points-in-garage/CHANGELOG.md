@@ -27,13 +27,13 @@ Related context: [`../../adr/2026-12-02-restore-points-stored-in-garage.md`](../
   SHA-256 before wiping, then extracts the same object version.
 - Delivered: capture, restore and scheduled snapshots are refused before any Job starts when
   Garage is not configured, the Agent is at its limit, or Garage would drop below its minimum free
-  space.
+  space. A failed restore target counts towards the limit, since it keeps its archive.
 - Delivered: storage moves (AF-500) capture into and restore from Garage too. A restore from
   Garage judges whether the files fit before any safety copy, from the `content_bytes` the
   capture recorded (measuring the object only when there is none), and gives a new volume the
   captured owner and permissions, which travel in the object's metadata.
 - Changed: reconciliation verifies stored archives, sweeps orphan objects and unfinished uploads,
-  and revokes stale Job keys. The jobs worker, which runs the restore point passes, already loads
+  including what a failed capture left behind, and revokes stale Job keys. The jobs worker, which runs the restore point passes, already loads
   the Garage Secrets, in the cluster and in the local Compose stack. Docs: operations, runtime
   and deployment, Agents, Garage.
 - Follow-up: AF-520, Garage on environment health.

@@ -601,12 +601,16 @@ failed.
 
 With `RESTORE_POINT_STORAGE=garage` no restore point volume is made. Capture streams a
 zstd tar of the Agent volume as a multipart upload to `<restore-point-id>/archive.tar.zst`
-in the Agent's restore-point bucket, stopping at `RESTORE_POINT_MAX_BYTES_PER_AGENT`;
-Garage's bucket quota refuses the upload as a second bound. The manifest in the Job's log
+in the Agent's restore-point bucket, stopping at what it was granted: the rest of the Agent's
+`RESTORE_POINT_MAX_BYTES_PER_AGENT`, or at most half of Garage's spare space unless the Agent's
+last archive or its volume's size asks for more. The grant is recorded
+(`archive_reserved_bytes`) and set aside from the free space while the capture runs, so captures
+running together can't fill Garage. Garage's bucket quota refuses the upload as a second bound. The manifest in the Job's log
 adds the object key and the archive's SHA-256. Restore reads the archive twice: a
 validation pass that applies the same member checks and compares the checksum, then,
-after the wipe, an extraction pass that asks for the same object version (`If-Match`), so
-an archive replaced in between is refused rather than half applied. Before either pass,
+after the wipe, an extraction pass over the same object version (`If-Match`). That second read
+is opened before the wipe, so an archive replaced in between, or a Garage that stopped
+answering, is refused with the volume untouched. Before either pass,
 and before any safety copy, the restore judges whether the files fit the volume from the
 `content_bytes` the capture recorded; only an archive without it, such as one copied over
 from a volume, is read once more to measure them. The owner and permissions of the

@@ -9,6 +9,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from fastapi import status
 from injector import inject, singleton
 
 from api.core.config import Config
@@ -59,6 +60,11 @@ class ScheduledSnapshotRunner:
                 except RestorePointStorageRefused as refused:
                     result.skipped_storage += 1
                     logger.warning("Skipped the scheduled snapshot of agent %s: %s", agent_id, refused.detail)
+                    # Each Agent would wait out Garage's timeout, past this job's time limit. One
+                    # Agent's own broken bucket is refused the same way, and must not stop the rest.
+                    if refused.status_code == status.HTTP_503_SERVICE_UNAVAILABLE and not self.service.garage_answers():
+                        logger.warning("Left the other scheduled snapshots for the next run: Garage does not answer.")
+                        break
                 except Exception:
                     result.failed += 1
                     logger.warning("Could not start a scheduled snapshot of agent %s", agent_id, exc_info=True)

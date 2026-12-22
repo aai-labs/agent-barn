@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException, status
 from injector import inject, singleton
 from kubernetes.client import V1Job
@@ -183,6 +184,7 @@ class _GarageCapture:
 
     bucket: RestorePointBucket
     max_archive_bytes: int
+    limited_by_agent: bool
 
 
 def _display(context: CurrentUserContext) -> str:
@@ -467,10 +469,11 @@ class RestorePointService:
 
         job = self.k8s.get_job(row.job_name, namespace)
         if job is None:
-            self._resolve_untracked(
+            # Within the grace the Job may be about to be created, with the key it was issued.
+            if self._resolve_untracked(
                 row, "The job that was running this operation is no longer available.", respect_grace
-            )
-            self._revoke_job_key(row, row.job_name)
+            ):
+                self._revoke_job_key(row, row.job_name)
             return
 
         status_block = job.status
@@ -497,8 +500,9 @@ class RestorePointService:
                 row.id, RestorePointStatus.CAPTURING, from_statuses=(RestorePointStatus.PENDING,)
             )
 
-    def _resolve_untracked(self, row: AgentRestorePoint, reason: str, respect_grace: bool = True) -> None:
+    def _resolve_untracked(self, row: AgentRestorePoint, reason: str, respect_grace: bool = True) -> bool:
         """Resolve a row with no Job to read — but only once it has had time to get one.
+        False while it still has time.
 
         A row is committed before its Job is created, so a read landing in that
         window would otherwise fail a healthy operation. Past the grace window a
@@ -508,7 +512,7 @@ class RestorePointService:
         """
         grace = timedelta(seconds=RESTORE_POINT_RECONCILIATION_PENDING_GRACE_SECONDS)
         if respect_grace and row.updated_at > datetime.now(UTC) - grace:
-            return
+            return False
         if row.status == RestorePointStatus.RESTORING and row.backup_skipped_by_user:
             if row.reapply_configuration:
                 self.repository.mark_configuration_failed(
@@ -519,6 +523,7 @@ class RestorePointService:
             self._fail(row, reason)
         else:
             self._fail_capture(row, reason)
+        return True
 
     def _resolve_failure(self, row: AgentRestorePoint, job: V1Job, namespace: str) -> None:
         """Split a failed Job across the rows it serves, destroying nothing on doubt.
@@ -1037,7 +1042,7 @@ class RestorePointService:
     def trim_over_retention(self) -> int:
         """Apply retention to every Agent past a limit, and say how many lost a restore point.
 
-        Runs from the reconciliation CronJob, which is on whether or not scheduled snapshots
+        Runs from the reconciliation job, which is on whether or not scheduled snapshots
         are, and never from a request: removing restore points deletes Jobs and volumes.
         """
         agent_ids = self.repository.find_agent_ids_over_retention(
@@ -1466,6 +1471,7 @@ class RestorePointService:
                 garage=self._garage_access(bucket, job_name) if bucket is not None else None,
                 backup_object=backup.object_key if backup is not None and backup_in_garage else None,
                 max_archive_bytes=backup_garage.max_archive_bytes if backup_garage is not None else 0,
+                limited_by_agent=backup_garage is None or backup_garage.limited_by_agent,
                 archive_object=target.object_key if target_in_garage else None,
                 archive_format=target.archive_format.value if target_in_garage and target.archive_format else None,
                 archive_sha256=target.archive_sha256 if target_in_garage else None,
@@ -1514,7 +1520,13 @@ class RestorePointService:
         self._refuse_during_managed_update(agent)
         refuse_during_storage_move(agent)
 
-        self._release(restore_point)
+        try:
+            self._release(restore_point)
+        except (BotoCoreError, ClientError) as exc:
+            logger.warning("Could not delete the archive of restore point %s", restore_point.id, exc_info=True)
+            raise RestorePointStorageRefused(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=STORAGE_UNAVAILABLE_DETAIL
+            ) from exc
 
         delivery_ids = self.repository.delete_with_event(
             restore_point,
@@ -1633,31 +1645,39 @@ class RestorePointService:
         """Where a new archive of this Agent goes in Garage, after checking there is room.
 
         None while new archives still go to volumes. Captures already running are not
-        on disk yet, so Garage's free space can't show them; their estimates are
-        subtracted here instead.
+        on disk yet, so Garage's free space can't show them; what each was allowed to
+        write is subtracted here instead.
         """
         if self.config.restore_point_storage != "garage":
             return None
         bucket = self._ready_bucket(agent)
         stored = self.repository.garage_stored_bytes(agent.id)
         estimate = estimate_archive_bytes(self.repository.last_ready_archive_bytes(agent.id))
-        in_flight = sum(
-            estimate_archive_bytes(self.repository.last_ready_archive_bytes(other))
-            for other in self.repository.find_agent_ids_capturing_into_garage()
-            if other != agent.id
-        )
         try:
-            allowance = self.capacity.allowance(estimate=estimate, in_flight=in_flight, agent_stored_bytes=stored)
+            allowance = self.capacity.allowance(
+                estimate=estimate,
+                in_flight=self.repository.garage_reserved_bytes(except_agent_id=agent.id),
+                agent_stored_bytes=stored,
+                storage_bytes=archive_volume_bytes(self._agent_storage_bytes(agent)),
+            )
         except Exception as exc:
             logger.warning("Could not read Garage's free space", exc_info=True)
             raise RestorePointStorageRefused(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=STORAGE_UNAVAILABLE_DETAIL
             ) from exc
         if not allowance.allowed:
-            agent_left = self.config.restore_point_max_bytes_per_agent - stored
-            detail = AGENT_STORAGE_FULL_DETAIL if agent_left <= 0 or estimate > agent_left else GARAGE_FULL_DETAIL
+            detail = AGENT_STORAGE_FULL_DETAIL if allowance.limited_by_agent else GARAGE_FULL_DETAIL
             raise RestorePointStorageRefused(status_code=status.HTTP_409_CONFLICT, detail=detail)
-        return _GarageCapture(bucket, allowance.max_archive_bytes)
+        return _GarageCapture(bucket, allowance.max_archive_bytes, allowance.limited_by_agent)
+
+    def garage_answers(self) -> bool:
+        """Whether Garage itself can be reached, as far as a reading under a minute old says."""
+        try:
+            self.capacity.disk_space()
+        except Exception:
+            logger.warning("Garage does not answer", exc_info=True)
+            return False
+        return True
 
     def _storage_fields(self, restore_point_id: UUID, garage: _GarageCapture | None) -> dict:
         if garage is None:
@@ -1670,6 +1690,7 @@ class RestorePointService:
             "storage_backend": RestorePointStorage.GARAGE,
             "pvc_name": None,
             "object_key": archive_object_key(restore_point_id),
+            "archive_reserved_bytes": garage.max_archive_bytes,
             "archive_format": RestorePointArchiveFormat.TAR_ZST,
         }
 
@@ -1733,21 +1754,25 @@ class RestorePointService:
             garage=self._garage_access(garage.bucket, job_name) if garage is not None else None,
             dest_object=restore_point.object_key if garage is not None else None,
             max_archive_bytes=garage.max_archive_bytes if garage is not None else 0,
+            limited_by_agent=garage is None or garage.limited_by_agent,
             image_pull_secret=self.config.agent_image_pull_secret or None,
             beside_running_agent=beside_running_agent,
         )
 
+    def _agent_storage_bytes(self, agent: Agent) -> int:
+        """What the Agent can store: the larger of its storage size and what its volume asks for,
+        since a volume never shrinks."""
+        size = self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
+        return max(size.storage_bytes, agent.provisioned_storage_bytes or 0)
+
     def _backup_volume_size(self, agent: Agent) -> str:
         """How much a backup of this Agent's volume asks for: all the Agent can store and a margin.
 
-        What it can store is the larger of its storage size and what its volume asks for (an
-        Agent can have more than its size, since a volume never shrinks). The margin lets an
-        archive of a full volume of incompressible data fit; it is never less than
-        `restore_point_size`. On storage that does not enforce sizes (local-path) the request
-        is not enforced either.
+        The margin lets an archive of a full volume of incompressible data fit; it is never less
+        than `restore_point_size`. On storage that does not enforce sizes (local-path) the
+        request is not enforced either.
         """
-        size = self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
-        archive = archive_volume_bytes(max(size.storage_bytes, agent.provisioned_storage_bytes or 0))
+        archive = archive_volume_bytes(self._agent_storage_bytes(agent))
         if int(parse_quantity(self.config.restore_point_size)) >= archive:
             return self.config.restore_point_size
         return f"{archive // MIB}Mi"

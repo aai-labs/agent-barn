@@ -1168,8 +1168,9 @@ That editorial process does not change tag, image, or deployment rules.
   stored stay readable and restorable after a switch either way. With `garage`, a capture,
   restore or scheduled snapshot is refused (`409`) when Garage is not configured, when the
   Agent's bucket would pass its quota, or when Garage would keep less free space than
-  `RESTORE_POINT_GARAGE_MIN_FREE_BYTES`, and answered `503` when Garage can't be reached; a
-  scheduled run counts all of these as `skipped_storage`.
+  `RESTORE_POINT_GARAGE_MIN_FREE_BYTES`, and answered `503` when Garage can't be reached, as
+  is deleting a restore point stored there; a scheduled run counts all of these as
+  `skipped_storage`, and ends early when Garage does not answer.
   Each Job gets its own Garage key in a Secret the Job owns, so the API's kubeconfig needs
   `secrets` `create`, as it already has for Agent Secrets; Kubernetes removes the Secret with
   its Job. The jobs worker, which runs the restore point passes, loads

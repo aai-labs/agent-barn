@@ -27,6 +27,7 @@ from api.domains.agents.restore_point_job import (
     ENV_ARCHIVE,
     ENV_ARCHIVE_CONTENT_BYTES,
     ENV_ARCHIVE_FORMAT,
+    ENV_ARCHIVE_LIMITED_BY,
     ENV_ARCHIVE_OBJECT,
     ENV_ARCHIVE_SHA256,
     ENV_BACKUP_OBJECT,
@@ -37,6 +38,7 @@ from api.domains.agents.restore_point_job import (
     ENV_S3_BUCKET,
     ENV_S3_ENDPOINT,
     ENV_S3_SECRET_ACCESS_KEY,
+    LIMITED_BY_GARAGE,
     capture,
     main,
 )
@@ -367,8 +369,17 @@ def test_a_capture_into_garage_mounts_only_the_agent_volume_and_reads_its_key_fr
         ),
     )
     assert_that(_env(job), is_not(has_key(ENV_DEST)))
+    assert_that(_env(job), is_not(has_key(ENV_ARCHIVE_LIMITED_BY)))
     assert_that([source.secret_ref.name for source in container.env_from], equal_to([_JOB]))
     assert_that(container.resources.limits, equal_to({"memory": "768Mi", "cpu": "2"}))
+
+
+def test_a_capture_held_back_by_garages_free_space_is_told_so():
+    job = _capture_job(
+        dest_pvc=None, garage=_GARAGE, dest_object="x/archive", max_archive_bytes=5000, limited_by_agent=False
+    )
+
+    assert_that(_env(job), has_entries({ENV_ARCHIVE_LIMITED_BY: LIMITED_BY_GARAGE}))
 
 
 def test_a_capture_into_garage_without_a_byte_budget_is_refused():

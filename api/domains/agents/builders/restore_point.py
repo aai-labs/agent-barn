@@ -8,6 +8,7 @@ from api.domains.agents.restore_point_job import (
     ENV_ARCHIVE,
     ENV_ARCHIVE_CONTENT_BYTES,
     ENV_ARCHIVE_FORMAT,
+    ENV_ARCHIVE_LIMITED_BY,
     ENV_ARCHIVE_OBJECT,
     ENV_ARCHIVE_SHA256,
     ENV_BACKUP,
@@ -26,6 +27,7 @@ from api.domains.agents.restore_point_job import (
     ENV_SOURCE,
     ENV_TARGET,
     FIT_CHECK_SKIPPED,
+    LIMITED_BY_GARAGE,
     MODE_CAPTURE,
     MODE_RESTORE,
     OWNER_RECORDED,
@@ -210,6 +212,14 @@ def _build_job(
     )
 
 
+def _byte_budget(max_archive_bytes: int, limited_by_agent: bool) -> dict[str, str]:
+    """The most a Job may upload, and whether the Agent's limit or Garage's free space set it."""
+    budget = {ENV_MAX_ARCHIVE_BYTES: str(max_archive_bytes)}
+    if not limited_by_agent:
+        budget[ENV_ARCHIVE_LIMITED_BY] = LIMITED_BY_GARAGE
+    return budget
+
+
 def build_capture_job(
     *,
     job_name: str,
@@ -225,6 +235,7 @@ def build_capture_job(
     garage: GarageAccess | None = None,
     dest_object: str | None = None,
     max_archive_bytes: int = 0,
+    limited_by_agent: bool = True,
     image_pull_secret: str | None = None,
     beside_running_agent: bool = False,
 ) -> client.V1Job:
@@ -237,7 +248,7 @@ def build_capture_job(
     if dest_object is not None:
         if garage is None or max_archive_bytes <= 0:
             raise ValueError("A capture into Garage needs its bucket access and a byte budget")
-        env |= {ENV_DEST_OBJECT: dest_object, ENV_MAX_ARCHIVE_BYTES: str(max_archive_bytes)}
+        env |= {ENV_DEST_OBJECT: dest_object, **_byte_budget(max_archive_bytes, limited_by_agent)}
     elif dest_pvc is not None:
         env[ENV_DEST] = DEST_MOUNT_PATH
         volumes.append(("dest", dest_pvc, DEST_MOUNT_PATH, False))
@@ -289,6 +300,7 @@ def build_restore_job(
     garage: GarageAccess | None = None,
     backup_object: str | None = None,
     max_archive_bytes: int = 0,
+    limited_by_agent: bool = True,
     archive_object: str | None = None,
     archive_format: str | None = None,
     archive_sha256: str | None = None,
@@ -313,7 +325,7 @@ def build_restore_job(
     if backup_object is not None:
         if max_archive_bytes <= 0:
             raise ValueError("A safety copy into Garage needs a byte budget")
-        env |= {ENV_BACKUP_OBJECT: backup_object, ENV_MAX_ARCHIVE_BYTES: str(max_archive_bytes)}
+        env |= {ENV_BACKUP_OBJECT: backup_object, **_byte_budget(max_archive_bytes, limited_by_agent)}
     elif backup_pvc is not None:
         env[ENV_BACKUP] = BACKUP_MOUNT_PATH
         volumes.append(("backup", backup_pvc, BACKUP_MOUNT_PATH, False))

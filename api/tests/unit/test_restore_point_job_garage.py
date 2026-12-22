@@ -14,9 +14,11 @@ from api.domains.agents import restore_point_job
 from api.domains.agents.restore_point_job import (
     ENV_ARCHIVE_CONTENT_BYTES,
     ENV_ARCHIVE_FORMAT,
+    ENV_ARCHIVE_LIMITED_BY,
     ENV_ARCHIVE_OBJECT,
     ENV_ARCHIVE_SHA256,
     ENV_BACKUP_OBJECT,
+    ENV_DEST_OBJECT,
     ENV_FIT_CHECK,
     ENV_MAX_ARCHIVE_BYTES,
     ENV_MODE,
@@ -25,6 +27,7 @@ from api.domains.agents.restore_point_job import (
     ENV_S3_BUCKET,
     ENV_S3_ENDPOINT,
     ENV_S3_SECRET_ACCESS_KEY,
+    ENV_SOURCE,
     ENV_TARGET,
     EXIT_BACKUP_FAILED,
     EXIT_RESTORE_FAILED,
@@ -32,6 +35,8 @@ from api.domains.agents.restore_point_job import (
     FIT_CHECK_SKIPPED,
     FORMAT_TAR_GZ,
     FORMAT_TAR_ZST,
+    LIMITED_BY_GARAGE,
+    MODE_CAPTURE,
     MODE_RESTORE,
     STORAGE_LIMIT_MESSAGE,
     ArchiveValidationError,
@@ -106,7 +111,7 @@ class FakeS3:
     def get_object(self, *, Bucket, Key, IfMatch=None):
         self._check(Key, IfMatch)
         self.reads += 1
-        return {"Body": io.BytesIO(self.objects[Key]), "ETag": self.etags[Key]}
+        return {"Body": io.BytesIO(self.objects[Key]), "ETag": self.etags[Key], "Metadata": self.metadata[Key]}
 
 
 def _write(root: Path, rel: str, content: str) -> None:
@@ -168,6 +173,52 @@ def test_a_capture_past_its_byte_budget_stops_and_keeps_nothing(tmp_path):
 
     assert_that(s3.objects, equal_to({}))
     assert_that(s3.aborted, equal_to(["rp/archive.tar.zst"]))
+
+
+@pytest.mark.parametrize(
+    ("limited_by", "reason"), [("", "raise RESTORE_POINT_MAX_BYTES_PER_AGENT"), (LIMITED_BY_GARAGE, "free space")]
+)
+def test_a_capture_stopped_by_its_budget_says_whose_limit_it_was(tmp_path, monkeypatch, capsys, limited_by, reason):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "big.bin").write_bytes(os.urandom(64 * 1024))
+    _job_env(
+        monkeypatch,
+        FakeS3(),
+        {
+            ENV_MODE: MODE_CAPTURE,
+            ENV_SOURCE: str(source),
+            ENV_DEST_OBJECT: "rp/archive",
+            ENV_MAX_ARCHIVE_BYTES: "1024",
+            ENV_ARCHIVE_LIMITED_BY: limited_by,
+        },
+    )
+
+    with pytest.raises(SystemExit):
+        main()
+
+    assert_that(capsys.readouterr().err, contains_string(reason))
+
+
+def test_a_volume_is_not_wiped_when_garage_drops_out_after_the_check(tmp_path, monkeypatch):
+    s3 = FakeS3()
+    capture_to_object(_volume(tmp_path / "source"), "hermes", s3, BUCKET, "rp/archive", max_bytes=10**9)
+    target = tmp_path / "target"
+    target.mkdir()
+    _write(target, "workspace/notes.md", "current")
+    read = s3.get_object
+
+    def only_the_check(**kwargs):
+        if s3.reads:
+            raise _client_error("ServiceUnavailable", 503)
+        return read(**kwargs)
+
+    monkeypatch.setattr(s3, "get_object", only_the_check)
+
+    with pytest.raises(ArchiveValidationError):
+        apply_object(s3, BUCKET, "rp/archive", FORMAT_TAR_ZST, "", target)
+
+    assert_that(_tree(target), equal_to({"workspace/notes.md": "current"}))
 
 
 def test_a_capture_garage_refuses_over_quota_reports_the_storage_limit(tmp_path):

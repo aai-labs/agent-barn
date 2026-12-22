@@ -453,30 +453,58 @@ class RestorePointRepository:
             ).first()
 
     def garage_stored_bytes(self, agent_id: UUID) -> int:
-        """What the Agent's archives in Garage hold, as far as the rows know."""
+        """What the Agent's archives in Garage hold, as far as the rows know.
+
+        A failed restore target counts while its archive is there: it keeps it for a retry.
+        """
         with Session(self.delegate.engine) as session:
             total = session.scalar(
                 select(func.coalesce(func.sum(AgentRestorePoint.archive_bytes), 0)).where(
                     col(AgentRestorePoint.agent_id) == agent_id,
                     col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
-                    col(AgentRestorePoint.status).in_(
-                        (RestorePointStatus.READY, RestorePointStatus.RESTORING, RestorePointStatus.DELETING)
+                    or_(
+                        col(AgentRestorePoint.status).in_(
+                            (RestorePointStatus.READY, RestorePointStatus.RESTORING, RestorePointStatus.DELETING)
+                        ),
+                        and_(
+                            col(AgentRestorePoint.status) == RestorePointStatus.FAILED,
+                            col(AgentRestorePoint.verified_at).is_not(None),
+                        ),
                     ),
                 )
             )
             return int(total or 0)
 
-    def find_agent_ids_capturing_into_garage(self) -> list[UUID]:
-        """One entry per capture into Garage still running, across every Agent."""
+    def garage_reserved_bytes(self, *, except_agent_id: UUID) -> int:
+        """The most the captures into Garage running for other Agents may still write."""
         with Session(self.delegate.engine) as session:
-            return list(
-                session.exec(
-                    select(AgentRestorePoint.agent_id).where(
-                        col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
-                        col(AgentRestorePoint.status).in_(ACTIVE_CAPTURE_STATUSES),
-                    )
-                ).all()
+            total = session.scalar(
+                select(func.coalesce(func.sum(AgentRestorePoint.archive_reserved_bytes), 0)).where(
+                    col(AgentRestorePoint.agent_id) != except_agent_id,
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                    col(AgentRestorePoint.status).in_(ACTIVE_CAPTURE_STATUSES),
+                )
             )
+            return int(total or 0)
+
+    def find_ids_keeping_archives(self, restore_point_ids: set[UUID]) -> set[UUID]:
+        """Which of these restore points an archive in Garage may still belong to.
+
+        A capture that failed without storing one keeps nothing, so what its Job left behind
+        can go. A failed safety copy is kept: its restore may have emptied the volume.
+        """
+        if not restore_point_ids:
+            return set()
+        with Session(self.delegate.engine) as session:
+            query = select(col(AgentRestorePoint.id)).where(
+                col(AgentRestorePoint.id).in_(restore_point_ids),
+                or_(
+                    col(AgentRestorePoint.status) != RestorePointStatus.FAILED,
+                    col(AgentRestorePoint.archive_bytes).is_not(None),
+                    col(AgentRestorePoint.origin) == RestorePointOrigin.PRE_RESTORE,
+                ),
+            )
+            return set(session.exec(query).all())
 
     def find_existing_ids(self, restore_point_ids: set[UUID]) -> set[UUID]:
         if not restore_point_ids:
@@ -494,6 +522,7 @@ class RestorePointRepository:
                 "failure_reason": reason,
                 "job_name": None,
                 "reapply_configuration": False,
+                "verified_at": None,
             },
         )
 
