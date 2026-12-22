@@ -25,6 +25,9 @@ def main() -> None:
     parser.add_argument("--namespace", required=True)
     parser.add_argument("--kubeconfig", required=True, type=Path)
     parser.add_argument("--storage-class", default="")
+    # Must match the Helmfile's GARAGE_DATA_SIZE: the size is part of the StatefulSet's
+    # volume template, which Kubernetes refuses to change in place.
+    parser.add_argument("--data-size", default="")
     args = parser.parse_args()
     rpc = os.environ.get("GARAGE_RPC_SECRET_INPUT", "")
     admin = os.environ.get("GARAGE_ADMIN_TOKEN_INPUT", "")
@@ -68,6 +71,8 @@ def main() -> None:
     ]
     if args.storage_class:
         helm.extend(["--set-string", "storageClass=" + args.storage_class])
+    if args.data_size:
+        helm.extend(["--set-string", "dataSize=" + args.data_size])
     command(helm)
     with tempfile.TemporaryDirectory(prefix="garage-ci-") as temp:
         directory = Path(temp)

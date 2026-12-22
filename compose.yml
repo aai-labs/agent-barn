@@ -26,6 +26,8 @@ x-api-env: &api-env
   # Agent pods in k3d report workflow step outcomes to the API through the host.
   ARTIFACT_RUNTIME_BASE_URL: ${ARTIFACT_RUNTIME_BASE_URL:-http://host.docker.internal:${API_PORT:?API_PORT is required}/api/v1/agent-artifacts/runtime}
   WORKFLOW_RUNTIME_BASE_URL: ${WORKFLOW_RUNTIME_BASE_URL:-http://host.docker.internal:${API_PORT:?API_PORT is required}/workflow-runtime/v1}
+  # Restore point Jobs in k3d reach Garage's S3 port through the forwarder k3d-up.sh starts.
+  RESTORE_POINT_S3_JOB_ENDPOINT_URL: ${RESTORE_POINT_S3_JOB_ENDPOINT_URL:-http://garage-s3.k3d.internal:3900}
   # Unprivileged processes override these; API/cleanup load the private management file.
   ARTIFACT_S3_ACCESS_KEY: ""
   ARTIFACT_S3_SECRET_KEY: ""

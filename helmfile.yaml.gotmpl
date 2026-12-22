@@ -27,6 +27,9 @@ releases:
         replicas: {{ env "GARAGE_REPLICAS" | default "1" }}
         replicationFactor: {{ env "GARAGE_REPLICATION_FACTOR" | default "1" }}
         requireDistinctNodes: {{ env "GARAGE_REQUIRE_DISTINCT_NODES" | default "false" }}
+        # Restore point archives share this volume with artifacts. Changing it on an
+        # installed Garage needs the resize procedure in docs/guidelines/garage.md.
+        dataSize: {{ env "GARAGE_DATA_SIZE" | default "10Gi" | quote }}
         ingress:
           enabled: false
   - name: postgres-hindsight
@@ -410,6 +413,14 @@ releases:
         value: {{ env "RESTORE_POINT_SCHEDULED_MAX_PER_AGENT" | default "4" | quote }}
       - name: restorePoints.schedule.maxConcurrent
         value: {{ env "RESTORE_POINT_SCHEDULE_MAX_CONCURRENT" | default "2" | quote }}
+      - name: restorePoints.storage
+        value: {{ env "RESTORE_POINT_STORAGE" | default "pvc" | quote }}
+      - name: restorePoints.maxBytesPerAgent
+        value: {{ env "RESTORE_POINT_MAX_BYTES_PER_AGENT" | default "214748364800" | quote }}
+      - name: restorePoints.garageMinFreeBytes
+        value: {{ env "RESTORE_POINT_GARAGE_MIN_FREE_BYTES" | default "21474836480" | quote }}
+      - name: restorePoints.s3JobEndpointUrl
+        value: {{ env "RESTORE_POINT_S3_JOB_ENDPOINT_URL" | default "" | quote }}
       - name: workflows.runtimeBaseUrl
         value: {{ env "WORKFLOW_RUNTIME_BASE_URL" | default "" | quote }}
       - name: agentDefaultModel

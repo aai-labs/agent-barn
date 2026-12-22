@@ -545,6 +545,14 @@ docker engine, `k3d-up.sh` adds a CoreDNS entry (via the `coredns-custom` config
 map) mapping it to the cluster network gateway. No manual setup on either
 platform.
 
+Restore-point Jobs reach Garage's S3 port, not through the host, but through a
+small forwarder container (`k3d-<cluster>-garage-s3`) that `k3d-up.sh` attaches
+to both the k3d and Compose networks. CoreDNS resolves
+`garage-s3.k3d.internal` to it, which is the default
+`RESTORE_POINT_S3_JOB_ENDPOINT_URL`. Only port 3900 is forwarded; Garage's admin
+port and the rest of the Compose stack stay unreachable from pods.
+`./stop.sh` stops the forwarder and `./stop.sh --clean` removes it.
+
 </details>
 
 <details>
