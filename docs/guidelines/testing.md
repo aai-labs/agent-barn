@@ -102,18 +102,18 @@ deployment limits cannot change their expected budget contracts.
 | `make coverage` | All API tests with terminal and XML coverage, including the Kubernetes client test | Docker, Node.js, and the Kubernetes prerequisites above |
 | `make lint-ui` | ESLint | None |
 | `make check-ui` | TypeScript type check | None |
-| `make test-ui` | Playwright end-to-end suite with two workers per run. CI splits it into eight shards. To override locally, run `pnpm exec playwright test --workers=N` from `ui/`. Tracing is off locally. To keep traces for failures as CI does, run `pnpm exec playwright test --trace=retain-on-failure` from `ui/` | Installed Chromium browser |
+| `make test-ui` | Playwright end-to-end suite with two workers per run. CI splits it into eight shards. To override locally, run `pnpm exec playwright test --workers=N` from `web/`. Tracing is off locally. To keep traces for failures as CI does, run `pnpm exec playwright test --trace=retain-on-failure` from `web/` | Installed Chromium browser |
 | `(cd workers/email-inbound && pnpm test)` | Email inbound Worker: the payload `buildPayload` makes of the contract message, that every part outside the body is forwarded as a file, the bounce-or-retry answer for each API response, and an 8 MiB attachment inside a 128 MB heap. Plain `node --test`; the Worker workflow runs it before bundling. `UPDATE_CONTRACT=1 pnpm test` regenerates `contract/inbound-payload.json` | Node.js 24 and `pnpm install` in `workers/email-inbound` |
 | `make check-monitoring` | Prometheus rule tests and dashboard PromQL parsing | uv, Helm, Docker, and built chart dependencies |
 
 Install the Playwright browser once after dependency setup:
 
 ```bash
-(cd ui && pnpm exec playwright install chromium)
+(cd web && pnpm exec playwright install chromium)
 ```
 
 On Linux, use
-`(cd ui && pnpm exec playwright install --with-deps chromium)` when the host
+`(cd web && pnpm exec playwright install --with-deps chromium)` when the host
 also needs Playwright's system packages.
 
 Before `make check-monitoring`, prepare the pinned chart dependencies:
@@ -126,7 +126,7 @@ The Kubernetes test creates and deletes resources in `K8S_NAMESPACE`, which
 defaults to `agent-farm`. Confirm `kubectl config current-context` and use a
 disposable local cluster and namespace; never point this test at production.
 
-From `../../ui/` when debugging Playwright:
+From `../../web/` when debugging Playwright:
 
 ```bash
 pnpm test:watch
@@ -460,10 +460,10 @@ Changed UI behavior SHOULD include Playwright coverage when regression risk is n
 
 Use this ownership split:
 
-- Specs and assertions: `../../ui/tests/e2e/`
-- Selectors and user interactions: `../../ui/tests/pages/`
-- Request interception and reusable mocks: `../../ui/tests/pages/data-support/`
-- Static response data: `../../ui/tests/fixtures/`
+- Specs and assertions: `../../web/tests/e2e/`
+- Selectors and user interactions: `../../web/tests/pages/`
+- Request interception and reusable mocks: `../../web/tests/pages/data-support/`
+- Static response data: `../../web/tests/fixtures/`
 
 Page objects expose user-level actions and stable locators; specs describe behavior and outcomes. Keep mock setup out of specs when a shared domain support helper can own it.
 
@@ -591,7 +591,7 @@ cover read-only keys, tenant scope, authentication, disabled storage and recover
 without discovery. Compose/chart contracts exclude the retired provisioner and
 restrict management authority to API/maintenance. Persistent Garage checks call
 the generated loopback management endpoint with its private credential and verify
-settings-file permissions. `ui/tests/e2e/artifacts.spec.ts` covers missing storage,
+settings-file permissions. `web/tests/e2e/artifacts.spec.ts` covers missing storage,
 progress to READY, failure/retry and permission denial; these use synthetic API
 responses. The explicit runtime/deployment contracts above retain real byte evidence.
 

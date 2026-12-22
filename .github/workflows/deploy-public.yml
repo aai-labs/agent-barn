@@ -162,8 +162,8 @@ jobs:
             tag: ${{ needs.resolve.outputs.api_image_tag }}
           - image: agentbarn-ui
             name: ui
-            context: ui
-            file: ui/Dockerfile
+            context: web
+            file: web/Dockerfile
             tag: ${{ needs.resolve.outputs.ui_image_tag }}
           - image: agentbarn-hermes-base
             name: hermes-base

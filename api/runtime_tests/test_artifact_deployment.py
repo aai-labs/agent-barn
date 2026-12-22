@@ -144,7 +144,7 @@ def test_real_runtimes_persistent_garage_and_authenticated_files_ui(tmp_path):
                 with open(tmp_path / "next.log", "w") as log:
                     ui = subprocess.Popen(
                         ["pnpm", "exec", "next", "dev", "-p", str(ui_port)],
-                        cwd=ROOT / "ui",
+                        cwd=ROOT / "web",
                         env=environment,
                         stdout=log,
                         stderr=log,
@@ -160,7 +160,7 @@ def test_real_runtimes_persistent_garage_and_authenticated_files_ui(tmp_path):
                             time.sleep(1)
                         probe = subprocess.run(
                             ["node", "tests/support/artifact-live-probe.mjs"],
-                            cwd=ROOT / "ui",
+                            cwd=ROOT / "web",
                             env=environment,
                             capture_output=True,
                             text=True,

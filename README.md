@@ -494,8 +494,8 @@ storage credentials:
 ```bash
 make check-api check-ui lint-ui check-migrations
 (cd api && uv run pytest tests/integration/test_artifacts.py tests/integration/test_artifact_review.py tests/integration/test_artifact_creation.py -q)
-(cd ui && pnpm exec playwright install chromium)
-(cd ui && pnpm exec playwright test tests/e2e/artifacts.spec.ts)
+(cd web && pnpm exec playwright install chromium)
+(cd web && pnpm exec playwright test tests/e2e/artifacts.spec.ts)
 ```
 
 Helm chart checks and the opt-in real-image/storage/browser contracts have extra
@@ -783,7 +783,7 @@ How connecting works, and its limits:
 | What                                                                                           | Where                                                                                     |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [`api/`](api/)                                                                                 | FastAPI control plane, ingest and communications apps, Dramatiq worker, migrations, tests |
-| [`ui/`](ui/)                                                                                   | Vite + TanStack Router frontend (single-page app)                                                               |
+| [`web/`](web/)                                                                                   | Vite + TanStack Router frontend (single-page app)                                                               |
 | [`helm/`](helm/)                                                                               | Helm charts for every deployed service                                                    |
 | [`k8s/`](k8s/)                                                                                 | Cluster prerequisites the charts don't own                                                |
 | [`hermes-base/`](hermes-base/), [`openclaw-base/`](openclaw-base/)                             | Agent runtime base images                                                                 |

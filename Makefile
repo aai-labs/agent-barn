@@ -37,7 +37,7 @@ restart-ui:
 # .env from the tracked template if one doesn't already exist.
 setup:
 	cd api && uv sync
-	cd ui && pnpm install
+	cd web && pnpm install
 	@test -f .env || cp .env.spec .env
 	@echo "Setup complete. Fill in .env, then run: ./run.sh"
 
@@ -145,7 +145,7 @@ dev-gateway:
 	cd api && uv run python -m fastapi dev gateway_main.py --host 0.0.0.0 --port $(GATEWAY_PORT)
 
 dev-ui:
-	cd ui && pnpm dev
+	cd web && pnpm dev
 
 dev-worker:
 	cd api && uv run dramatiq api.worker_app --path .. --processes 1 --threads 4 --watch .
@@ -303,13 +303,13 @@ test-integration-isolation:
 	cd api && ISOLATION_TEST_RUNTIME=$(RUNTIME) uv run python -m pytest k8s_runtime_tests -v --junitxml=../.scratch/isolation-junit.xml
 
 test-ui:
-	cd ui && pnpm test
+	cd web && pnpm test
 
 lint-ui:
-	cd ui && pnpm lint $(ESLINT_ARGS)
+	cd web && pnpm lint $(ESLINT_ARGS)
 
 check-ui:
-	cd ui && pnpm exec tsc --noEmit $(TSC_ARGS)
+	cd web && pnpm exec tsc --noEmit $(TSC_ARGS)
 
 coverage:
 	cd api && uv run python -m pytest tests -v --cov=api --cov-report=term-missing --cov-report=xml

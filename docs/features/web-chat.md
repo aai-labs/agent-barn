@@ -160,7 +160,7 @@ deleted. A chat whose first message has only files is titled like one with no me
 
 The Chat tab loads a chat's newest 100 messages and offers "Load earlier messages" while a
 full page came back; the chat list loads 100 chats at a time with "Show more"
-(`../../ui/src/features/agents/hooks/use-web-chat.ts`, `use-web-chat-threads.ts`).
+(`../../web/src/features/agents/hooks/use-web-chat.ts`, `use-web-chat-threads.ts`).
 
 The composer's paperclip shows only while the Agent's file storage is ready. Each chosen
 file uploads at once and shows as a chip; removing a chip deletes the uploaded file, and a
@@ -168,7 +168,7 @@ message takes at most 10. Send waits for uploads still running: a chip removed m
 left out of the message, and when one of them fails, the others stay attached, so removing
 the failed one and sending again sends the rest. A sent file shows under its message as a chip that downloads it,
 or as "Unavailable" once it is no longer available
-(`../../ui/src/features/agents/components/web-chat-attachments.tsx`).
+(`../../web/src/features/agents/components/web-chat-attachments.tsx`).
 
 An Agent's link to its own connection page (`/connect/{organization}/{agent}`) shows under
 its message as a card, in place of the bare link, whose **Add key** or **Replace key** opens the
@@ -199,7 +199,7 @@ reloads the archived chats and whether the open chat is archived.
 When a chat's title changes while the chat list is shown (its first message arrives, its
 generated title is stored, or it is renamed), the new title types in a character at a time;
 with reduced motion it switches at once
-(`../../ui/src/features/agents/hooks/use-typed-text.ts`).
+(`../../web/src/features/agents/hooks/use-typed-text.ts`).
 
 When the viewer has sent at least two of the open chat's loaded messages and the pane has
 room beside the message column, a rail at the chat's left edge has one tick per message
@@ -207,7 +207,7 @@ they sent. Hovering or focusing a tick shows the start of that message, or its f
 when it has no text; choosing it scrolls the message to the top of the chat and marks that tick current until
 the viewer scrolls; otherwise the tick for the message in view is current. The arrow keys, Home and End move between
 ticks. Only loaded messages get ticks; "Load earlier messages" adds the earlier ones
-(`../../ui/src/features/agents/components/web-chat-prompt-navigator.tsx`).
+(`../../web/src/features/agents/components/web-chat-prompt-navigator.tsx`).
 
 Below the desktop layout the Chat tab is a framed panel with its own chat list beside the
 chat. On a phone-width screen (under 640px) the list moves into a sheet opened from the

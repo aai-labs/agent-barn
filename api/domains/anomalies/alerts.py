@@ -20,13 +20,13 @@ from api.domains.anomalies.models import ActivityKind, AgentAnomaly, AnomalySign
 
 # Below this probability that the activity is unusual, a flagged item is more likely
 # noise than something to look at. The UI's "Probably fine" badge uses the same value
-# (`LIKELY_UNUSUAL` in ui/src/features/anomalies/utils.ts); keep the two together.
+# (`LIKELY_UNUSUAL` in web/src/features/anomalies/utils.ts); keep the two together.
 LIKELY_UNUSUAL = 0.5
 # Severities that stay in the tab without an alert.
 QUIET_SEVERITIES = frozenset({"LOW"})
 
 # What the email calls things: the Unusual activity tab's wording
-# (ui/src/features/anomalies/utils.ts), so the email reads like the tab it links to.
+# (web/src/features/anomalies/utils.ts), so the email reads like the tab it links to.
 SIGNAL_LABELS: dict[str, str] = {
     AnomalySignal.LLM_TOKENS_PER_HOUR: "Model tokens per hour",
     AnomalySignal.LLM_CALLS_PER_HOUR: "Model calls per hour",

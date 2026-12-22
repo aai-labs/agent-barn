@@ -38,8 +38,8 @@ jobs:
             file: api/Dockerfile
             version_kind: workflow_input
           - name: ui
-            context: ui
-            file: ui/Dockerfile
+            context: web
+            file: web/Dockerfile
             version_kind: workflow_input
           - name: hermes-base
             context: hermes-base

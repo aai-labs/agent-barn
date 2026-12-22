@@ -10,7 +10,7 @@
  * own origin.
  */
 
-/** The font files in `ui/public/fonts/share`. */
+/** The font files in `web/public/fonts/share`. */
 export const TRANSCRIPT_FONTS = [
   { family: "General Sans", weight: 400, file: "general-sans-400.woff2" },
   { family: "General Sans", weight: 600, file: "general-sans-600.woff2" },

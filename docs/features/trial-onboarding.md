@@ -219,8 +219,8 @@ own address, and a per-address limit would throttle everyone together.
 | --- | --- |
 | Onboarding status and Agent setup | `../../api/domains/onboarding/service.py`, `../../api/domains/onboarding/routes.py` |
 | Trial settings | `../../api/domains/onboarding/settings_service.py`, `../../api/domains/onboarding/repository.py` |
-| Onboarding UI | `../../ui/src/features/onboarding/`, `../../ui/src/app/onboarding/page.tsx`, `../../ui/src/app/(auth)/signup/page.tsx` |
-| Tests | `../../api/tests/integration/test_onboarding.py`, `../../api/tests/integration/test_trial_organizations.py`, `../../api/tests/integration/test_platform_trial_settings.py`, `../../ui/tests/e2e/trial-onboarding.spec.ts`, `../../ui/tests/e2e/platform-trials.spec.ts` |
+| Onboarding UI | `../../web/src/features/onboarding/`, `../../web/src/app/onboarding/page.tsx`, `../../web/src/app/(auth)/signup/page.tsx` |
+| Tests | `../../api/tests/integration/test_onboarding.py`, `../../api/tests/integration/test_trial_organizations.py`, `../../api/tests/integration/test_platform_trial_settings.py`, `../../web/tests/e2e/trial-onboarding.spec.ts`, `../../web/tests/e2e/platform-trials.spec.ts` |
 
 ## Change impact
 

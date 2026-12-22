@@ -2,10 +2,10 @@
 
 ## Project-defining frontend rules
 
-- The web app is a client-rendered single-page app: Vite builds it and TanStack Router routes it. There is no web server of its own behind it, so nothing in `ui/` runs on a server; a page reads data through the API. Do not add `"use client"` directives.
-- Import `Link`, `useRouter`, `usePathname`, `useSearchParams` and `useParams` from `../../ui/src/shared/navigation`, which take plain href strings. Only route files under `../../ui/src/routes/` import from `@tanstack/react-router`.
-- Use the shared branded `ConfirmationDialog` from `../../ui/src/components/confirmation-dialog.tsx` for every user confirmation, including publish, discard, destructive, and unsaved-change flows. Never use browser-native `window.confirm`, `window.alert`, or `alert()` in the UI.
-- Use the shadcn `Select` primitives from `../../ui/src/components/ui/select.tsx` for user-facing option selectors; do not add native `<select>` controls. Keep `SelectItem` elements inside a `SelectGroup`.
+- The web app is a client-rendered single-page app: Vite builds it and TanStack Router routes it. There is no web server of its own behind it, so nothing in `web/` runs on a server; a page reads data through the API. Do not add `"use client"` directives.
+- Import `Link`, `useRouter`, `usePathname`, `useSearchParams` and `useParams` from `../../web/src/shared/navigation`, which take plain href strings. Only route files under `../../web/src/routes/` import from `@tanstack/react-router`.
+- Use the shared branded `ConfirmationDialog` from `../../web/src/components/confirmation-dialog.tsx` for every user confirmation, including publish, discard, destructive, and unsaved-change flows. Never use browser-native `window.confirm`, `window.alert`, or `alert()` in the UI.
+- Use the shadcn `Select` primitives from `../../web/src/components/ui/select.tsx` for user-facing option selectors; do not add native `<select>` controls. Keep `SelectItem` elements inside a `SelectGroup`.
 
 Read `../architecture/ui.md` before changing authentication, organization scoping, provider composition, query-cache isolation, or SSE behavior.
 
@@ -16,7 +16,7 @@ width and margins (`.af-page`). A page MUST NOT set its own width, horizontal ma
 page padding (no `af-page`, `max-w-[...] mx-auto`, `px-10 pt-9 pb-24` wrappers); it renders
 its content and the frame does the rest. A page that needs a different frame on desktop
 (edge to edge, or grown to the window's height) is named in `usePageFrame`
-(`../../ui/src/features/navigation/hooks/use-page-frame.ts`), which is the one place frames
+(`../../web/src/features/navigation/hooks/use-page-frame.ts`), which is the one place frames
 are chosen.
 
 ## Feature structure
@@ -24,7 +24,7 @@ are chosen.
 Use this baseline when the feature earns each part:
 
 ```text
-ui/src/features/<feature>/
+web/src/features/<feature>/
   schemas.ts
   hooks/
     use-<feature>-query.ts
@@ -34,13 +34,13 @@ ui/src/features/<feature>/
   utils.ts
 ```
 
-Optional additions include `providers/`, `stores/`, `constants.ts`, and a small barrel export. Route composition remains under `../../ui/src/routes/`.
+Optional additions include `providers/`, `stores/`, `constants.ts`, and a small barrel export. Route composition remains under `../../web/src/routes/`.
 
 ## Schemas and API boundaries
 
 - Export a Zod schema and its inferred type from the same feature-local file.
 - Avoid handwritten interfaces that duplicate schema-inferred API types.
-- Route ordinary app HTTP calls through `../../ui/src/shared/api`, reusing its
+- Route ordinary app HTTP calls through `../../web/src/shared/api`, reusing its
   snake_case/camelCase transformations; do not add ad hoc fetch wrappers or
   Axios instances.
 - A request body that uses enum codes as map keys, such as
@@ -51,7 +51,7 @@ Optional additions include `providers/`, `stores/`, `constants.ts`, and a small 
 
 ## Queries and mutations
 
-- Define keys through `../../ui/src/shared/query-keys.ts` patterns and feature-local helpers.
+- Define keys through `../../web/src/shared/query-keys.ts` patterns and feature-local helpers.
 - Add `enabled` guards when required IDs or context may be absent.
 - Prefer `useInfiniteQuery` for progressive load-more behavior.
 - Mutations MUST invalidate affected list and detail families.
@@ -97,7 +97,7 @@ For a typical UI feature:
 2. Add or update centralized query keys.
 3. Add query and mutation hooks through the shared API client.
 4. Build feature components.
-5. Compose them from a route file under `../../ui/src/routes/` (a page is a file named for its last path segment, such as `dashboard/$orgId/tasks.tsx`; `$name` is a path parameter; only a path that also has pages beneath it uses a folder with `index.tsx`).
+5. Compose them from a route file under `../../web/src/routes/` (a page is a file named for its last path segment, such as `dashboard/$orgId/tasks.tsx`; `$name` is a path parameter; only a path that also has pages beneath it uses a folder with `index.tsx`).
 6. Add or update Playwright coverage using the guidance in
    [`testing.md`](testing.md#ui-and-browser-tests).
 7. Run the applicable UI checks listed in

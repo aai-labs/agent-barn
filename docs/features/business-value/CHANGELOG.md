@@ -158,7 +158,7 @@ Delivered:
   - On success it invalidates the Organization value family (`organizationValueKey.listScope({ organizationId })`) and the value settings detail. It never touches the activity family.
   - On error it raises a `toastError`.
 - The Sheet's Save sends only the changed fields (`changesFrom`), closes on success, and stays open with the edits on failure.
-- `ui/src/shared/api/interceptor/default.ts` leaves UPPER_SNAKE request keys (`/^[A-Z0-9_]+$/`) unchanged, beside the existing `-` exemption.
+- `web/src/shared/api/interceptor/default.ts` leaves UPPER_SNAKE request keys (`/^[A-Z0-9_]+$/`) unchanged, beside the existing `-` exemption.
 
 Defect found and fixed:
 - `humps.decamelizeKeys` split every capital letter, so `{ outcomeMinutes: { MESSAGE_SENT: 7 } }` was sent as `{ outcome_minutes: { m_e_s_s_a_g_e__s_e_n_t: 7 } }`.
@@ -166,7 +166,7 @@ Defect found and fixed:
 - No request body sent ALL-CAPS keys before this, and no response carries them, so nothing else changes.
 - Docs: `docs/architecture/ui.md` (the transform invariant) and `docs/guidelines/webapp.md` (Schemas and API boundaries).
 
-Coverage, `ui/tests/e2e/kpis.spec.ts`, with `interceptUpdateValueSettings` recording each `PUT` body:
+Coverage, `web/tests/e2e/kpis.spec.ts`, with `interceptUpdateValueSettings` recording each `PUT` body:
 - an override save sends exactly `{"outcome_minutes":{"MESSAGE_SENT":7}}`, closes the Sheet, and the tiles show the recalculated figures;
 - a reset sends `{"outcome_minutes":{"MESSAGE_SENT":null}}`;
 - a rate is sent as `75.5`, and an emptied rate as `null`;
@@ -190,7 +190,7 @@ Delivered:
   - The draft is set from the stored settings when the form mounts, with no `useEffect`.
 - Save validates but sends nothing yet. Saving is the next slice.
 
-Coverage, `ui/tests/e2e/kpis.spec.ts`, with `valueSettings()` and `interceptValueSettings` in `kpis-data-support.po.ts` (catalogue order from `catalogue.py:31-41`):
+Coverage, `web/tests/e2e/kpis.spec.ts`, with `valueSettings()` and `interceptValueSettings` in `kpis-data-support.po.ts` (catalogue order from `catalogue.py:31-41`):
 - the rate and every row's minutes, with Default and Custom badges, the recalculation copy, and Save disabled while unchanged;
 - a three-decimal rate and zero minutes rejected inline, with Save disabled;
 - resetting an override;
@@ -209,7 +209,7 @@ Delivered:
 - Local skeletons in the tiles (`kpi-tile-skeleton`), the chart (`kpi-chart-skeleton`), and the table (`kpi-table-skeleton`). The rules are in the feature doc's [Empty and loading states](../business-value.md#empty-and-loading-states).
 - The table waits for both endpoints to answer. While one was still loading, the table had shown "—", the same mark as a failed endpoint.
 
-Coverage, `ui/tests/e2e/kpis.spec.ts`:
+Coverage, `web/tests/e2e/kpis.spec.ts`:
 - An empty period shows the explanation, with no chart or table, and the tiles still render.
 - With both reads held, all six tile skeletons, the chart skeleton, and the table skeleton show. Once released, the figures replace them.
 - The mocks gain `hold`, which holds a response until the test releases it, so the loading state is reached without timing.
@@ -231,7 +231,7 @@ Decisions made while building, from the API contract:
 - An Agent missing from one response reads zero for that response's counts. The doc's row rules define both lists, so its absence means nothing to report there, not an unknown.
 - An empty Top outcomes list reads "No successful writes in this period."
 
-Coverage, `ui/tests/e2e/kpis.spec.ts`:
+Coverage, `web/tests/e2e/kpis.spec.ts`:
 - rows merged from both reads and ranked by hours saved;
 - per-Agent value and activity figures, including coverage and minute-scale response times;
 - an activity-only Agent with zero value and "not enough data" rates;
@@ -249,10 +249,10 @@ Test-first:
 ### 2026-10-02 — AF-348 — KPIs trend chart
 
 Delivered:
-- `ui/src/features/business-value/components/kpi-trend-chart.tsx` uses `@/components/ui/chart` (Recharts 3.10.1), with `Tabs` switching between "Value vs spend" and "Requests". The rules are in the feature doc's [Trend chart](../business-value.md#trend-chart).
+- `web/src/features/business-value/components/kpi-trend-chart.tsx` uses `@/components/ui/chart` (Recharts 3.10.1), with `Tabs` switching between "Value vs spend" and "Requests". The rules are in the feature doc's [Trend chart](../business-value.md#trend-chart).
 - It reuses `formatBucket`, `formatBucketLong`, `evenlySpacedTicks` (platform stats), and `formatSpendCompact` and `EmptyChart` (Costs).
 
-Coverage, `ui/tests/e2e/kpis.spec.ts`:
+Coverage, `web/tests/e2e/kpis.spec.ts`:
 - The chart opens on "Value vs spend" with two series drawn; switching to "Requests" draws one, and the value chart is unmounted.
 - With no rate set, spend alone is drawn, with the note.
 - A failed `/value` keeps "Requests" working.
@@ -264,7 +264,7 @@ Test-first:
 
 ### 2026-10-02 — AF-348 — KPIs data layer, date range, and headline tiles
 
-Delivered, in `ui/src/features/business-value/`:
+Delivered, in `web/src/features/business-value/`:
 - `schemas.ts`: Zod schemas for the `/value` and `/value/activity` responses. `outcome_type` is a plain string, so a new catalogue Outcome Type cannot fail parsing.
 - `use-organization-value.ts` and `use-organization-activity.ts`, through `@/shared/api`.
   - Keys are `createQueryKeyStructure("organization-value")` and `("organization-activity")`, with the Organization ID in the list scope, so `ORG_SCOPED_QUERY_KEYS` is unchanged.
@@ -278,7 +278,7 @@ Found and fixed during this slice:
 - A test that checks the reason text is not cut off failed first (`"Set an hourly rate" is cut off in kpi-value`).
 - A missing figure now shows "—" with its reason on the wrapping line below.
 
-Coverage, `ui/tests/e2e/kpis.spec.ts`, with mocks in `ui/tests/pages/data-support/kpis-data-support.po.ts` (registered as `data.kpis`):
+Coverage, `web/tests/e2e/kpis.spec.ts`, with mocks in `web/tests/pages/data-support/kpis-data-support.po.ts` (registered as `data.kpis`):
 - populated tiles with the coverage hint;
 - no rate: "Set an hourly rate" and no `$0`;
 - zero spend: "not enough data";
@@ -298,10 +298,10 @@ Test-first:
 ### 2026-10-02 — AF-348 — KPIs navigation, route, and access gate
 
 Delivered:
-- `ui/src/app/dashboard/[orgId]/kpis/page.tsx` renders `KpisPage` (`ui/src/features/business-value/components/kpis-page.tsx`), which gates with `useRequireOrgManager` before mounting the dashboard. The dashboard is only a heading so far.
+- `web/src/app/dashboard/[orgId]/kpis/page.tsx` renders `KpisPage` (`web/src/features/business-value/components/kpis-page.tsx`), which gates with `useRequireOrgManager` before mounting the dashboard. The dashboard is only a heading so far.
 - `top-nav.tsx` lists "KPIs" right after Costs, inside the same `canManageMembers` spread, so the desktop row and the mobile drawer both hide it from Members.
 
-Coverage: `ui/tests/e2e/kpis.spec.ts`, with locators in `ui/tests/pages/kpis-page.po.ts`:
+Coverage: `web/tests/e2e/kpis.spec.ts`, with locators in `web/tests/pages/kpis-page.po.ts`:
 - an Owner sees KPIs right after Costs, on desktop and in the drawer, and following it opens the page with the tab marked current;
 - a Member sees no KPIs entry, on desktop or in the drawer;
 - a Member who opens `/kpis` is redirected to the Organization home.
