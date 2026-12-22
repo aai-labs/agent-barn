@@ -36,7 +36,7 @@ const QUIET_ACTIONS = {
 const GAP = "[^\\S\\n]";
 const SHELL_WORD = "if|then|elif|else|do|while|until|!|\\{";
 const ASSIGNMENT = "\\w+=\\S*";
-const WRAPPER = `(?:\\S*/)?(?:sudo|env|exec|nohup|setsid|time|command|builtin)(?:${GAP}+-(?:[ug]${GAP}+\\S+|(?![ug]${GAP})\\S+))*`;
+const WRAPPER = `(?:(?!-)[^\\s=]*/)?(?:sudo|env|exec|nohup|setsid|time|command|builtin)(?:${GAP}+-(?:[ug]${GAP}+\\S+|(?![ug]${GAP})\\S+))*`;
 const COMMAND_START = `(?:^|[\\n\`]|\\$\\()${GAP}*(?:(?:${SHELL_WORD}|${ASSIGNMENT}|${WRAPPER})${GAP}+)*(?:/(?:usr/)?s?bin/)?`;
 const RM = `${COMMAND_START}rm\\s+(-[^\\s]*\\s+)*`;
 const RAW_DISK = "/dev/(sd|nvme|hd|mmcblk|vd|xvd)[a-z0-9]*";

@@ -20,7 +20,7 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
 
 ### 2026-12-22 — AF-444 — Review fixes
 
-- Fixed: a crafted command could hold up the Gateway for seconds or longer, in part also on Off, because some patterns took exponential or cubic time. The patterns no longer overlap, and long commands are checked in overlapping pieces of 8,000 characters.
+- Fixed: a crafted command could hold up the Gateway for seconds or longer, in part also on Off, because some patterns took exponential or cubic time. The patterns no longer overlap, and long commands are checked in overlapping pieces of 8,000 characters. The second review found one overlap left, on Off too: `A=/env` and, after `env`, `-/env` could each be read in two ways. A wrapper's folder can no longer contain `=` or start with `-`.
 - Fixed: masking could hide part of the command from the decision model, which then allowed deletes it could not see (`find . -name token= -delete`). Masking that crosses a space or a line end, or removes a private key, now counts as `ask`. Secrets inside one shell word, a quoted header or a JSON value are still masked and judged.
 - Changed: `-u user:password` and `--password value` are masked too. The second counts as `ask`.
 - Changed: the always-blocked list also covers assignments, wrappers such as `command` and `sudo -u`, full paths such as `/bin/rm`, shell keywords, and commands after a comment.

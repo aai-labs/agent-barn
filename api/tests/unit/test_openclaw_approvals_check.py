@@ -241,8 +241,20 @@ def test_ordinary_commands_are_not_mistaken_for_blocked_ones(command: str) -> No
         "dd " * 33_000,
         "sudo -a " * 12_000,
         "x " + "/../" * 25_000,
+        "A=/env " * 1_000,
+        "env " + "-/env " * 1_000,
     ],
-    ids=["flags", "blank-lines", "assignments", "sudo-users", "dd", "sudo-flags", "path"],
+    ids=[
+        "flags",
+        "blank-lines",
+        "assignments",
+        "sudo-users",
+        "dd",
+        "sudo-flags",
+        "path",
+        "assigned-wrappers",
+        "wrapper-flags",
+    ],
 )
 @pytest.mark.parametrize("mode", ["off", "auto"])
 def test_a_crafted_command_cannot_hold_up_the_gateway(mode: str, command: str, tmp_path: Path) -> None:
