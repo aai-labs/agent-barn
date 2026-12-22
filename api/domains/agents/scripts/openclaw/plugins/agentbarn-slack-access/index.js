@@ -29,6 +29,16 @@ const MISSED_HEADER =
 const MISSED_FOOTER = "[End of messages from other bots]";
 const SLACK_SESSION_AGENT = /^agent:([^:]+):slack:/;
 const THREAD_PART = ":thread:";
+const SLACK_CONVERSATION = /^agent:[^:]+:slack:(channel|group|direct):([^:]+)/;
+// OpenClaw merges a hook's params over the call's, so a param left out would stay.
+const NO_CONVERSATION = {
+  target: undefined,
+  to: undefined,
+  channelId: undefined,
+  roomId: undefined,
+  threadId: undefined,
+  replyTo: undefined,
+};
 const DROP_DISPATCH = { handled: true };
 const PAUSE_DISPATCH = { handled: true, text: PAUSE_NOTE };
 const DROP_REPLY = { handled: true, queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } };
@@ -60,6 +70,17 @@ function isCommand(text) {
 function channelOf(sessionKey) {
   const at = sessionKey.indexOf(THREAD_PART);
   return at < 0 ? sessionKey : sessionKey.slice(0, at);
+}
+
+// OpenClaw refuses a Slack file download that doesn't name the conversation the agent is in, and
+// refuses the `target` the agent would name it with. Slack's plugin also refuses a file posted outside
+// the thread the call names. So name the conversation the way OpenClaw accepts, without a thread:
+// OpenClaw still checks it is the current one, and Slack's plugin that the file was posted there.
+function downloadFromConversation(params, sessionKey) {
+  if (params?.action !== "download-file" || (params.channel ?? "slack") !== "slack") return undefined;
+  const [, kind, id] = SLACK_CONVERSATION.exec(sessionKey ?? "") ?? [];
+  if (!id) return undefined;
+  return { ...params, ...NO_CONVERSATION, chatId: `${kind === "direct" ? "user" : "channel"}:${id.toUpperCase()}` };
 }
 
 function clip(text) {
@@ -124,7 +145,7 @@ async function checkConversation(agent, messages) {
 export default {
   id: "agentbarn-slack-access",
   name: "Agent Barn Slack access",
-  description: "Decide which Slack bots each agent answers",
+  description: "Decide which Slack bots each agent answers, and let it open files from its conversation",
   register(api) {
     const access = new Map(
       Object.entries(api.pluginConfig?.agents ?? {}).map(([agent, { policy, allowed }]) => [
@@ -360,7 +381,12 @@ export default {
       if (event.toolName === QUESTION_TOOL && turn && turn.runId === ctx.runId) turn.asking = asking;
       return undefined;
     };
-    api.on("before_tool_call", markAsking(true));
+    const asksNow = markAsking(true);
+    api.on("before_tool_call", (event, ctx) => {
+      asksNow(event, ctx);
+      const params = event.toolName === "message" && downloadFromConversation(event.params, ctx.sessionKey);
+      return params ? { params } : undefined;
+    });
     api.on("after_tool_call", markAsking(false));
 
     api.on("before_prompt_build", (_event, ctx) => {

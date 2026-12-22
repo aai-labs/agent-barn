@@ -40,6 +40,7 @@ from api.domains.agents.builders.openclaw import (
     OPENCLAW_LIVE_PORT,
     OPENCLAW_PLUGINS_SH,
     OPENCLAW_WORKSPACE_DIR,
+    declare_image_input,
 )
 from api.domains.communications.models import ConversationLocation
 from api.domains.communications.plugins.agentbarn_telegram import AgentBarnTelegramRuntime
@@ -1022,3 +1023,13 @@ def test_discord_keeps_auto_threads_without_listen_in_rooms() -> None:
     rooms = _discord_rooms(build_openclaw_gateway_config("litellm/gpt-5", "http://litellm:4000", channels))
 
     assert rooms["*"]["autoThread"] is True
+
+
+def test_gateway_config_declares_image_input_only_when_asked() -> None:
+    config = build_openclaw_gateway_config("litellm/openai/gpt-4o", "http://localhost:8090")
+    [model] = config["models"]["providers"]["litellm"]["models"]
+    assert model["input"] == ["text"]
+
+    declare_image_input(config)
+
+    assert model["input"] == ["text", "image"]

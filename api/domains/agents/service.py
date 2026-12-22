@@ -85,6 +85,7 @@ from api.domains.agents.builders import (
 )
 from api.domains.agents.builders.openclaw import (
     OpenClawBot,
+    declare_image_input,
     multi_agent_gateway_config,
     multi_agent_runtime_env,
 )
@@ -253,6 +254,7 @@ from api.domains.integrations.runtime import (
 )
 from api.domains.llm_providers.access import NO_LLM_PROVIDER
 from api.domains.llm_providers.lookup import LlmProviderAccessLookup
+from api.domains.llm_providers.model_images import ModelImageLookup
 from api.domains.llm_providers.models import OPENROUTER_SLUG
 from api.domains.mcp_servers import runtime as mcp_runtime
 from api.domains.mcp_servers.repository import McpServerRepository
@@ -746,6 +748,7 @@ class AgentService:
     artifact_buckets: ArtifactBucketRepository
     usage: UsageGuard
     llm_provider_access: LlmProviderAccessLookup
+    model_images: ModelImageLookup
     key_models: AgentKeyModelService
     checks: TemplateCheckService
 
@@ -4021,6 +4024,8 @@ class AgentService:
         secret.string_data.update(custom_artifacts.env)
         secret.string_data.update(artifacts.env)
         if overlay is not None:
+            if self.model_images.accepts_images(effective_model, org_id):
+                declare_image_input(overlay)
             # Always present, even empty: init-openclaw.js replaces mcp.servers wholesale, so a
             # server removed since the last start does not survive on the volume.
             overlay["mcp"] = {

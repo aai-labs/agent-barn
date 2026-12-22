@@ -264,7 +264,10 @@ class OpenRouterClient:
                         else {}
                     ),
                     **(
-                        {"output_modalities": entry["architecture"].get("output_modalities", [])}
+                        {
+                            "input_modalities": entry["architecture"].get("input_modalities", []),
+                            "output_modalities": entry["architecture"].get("output_modalities", []),
+                        }
                         if "architecture" in entry
                         else {}
                     ),

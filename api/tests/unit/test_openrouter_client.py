@@ -231,6 +231,7 @@ def _service(openrouter, allowlist=None, default_model=""):
         artifact_buckets=MagicMock(),
         usage=MagicMock(),
         llm_provider_access=llm_provider_access,
+        model_images=MagicMock(),
         key_models=MagicMock(),
     )
 
@@ -443,3 +444,18 @@ def test_an_unreachable_openrouter_raises_without_the_key():
 
     assert CANDIDATE_KEY not in str(raised.value)
     assert raised.value.__cause__ is None
+
+
+def test_list_models_keeps_what_a_model_takes_and_gives():
+    architecture = {"modality": "text+image->text", "input_modalities": ["text", "image"]}
+    payload = {
+        "data": [
+            {"id": "openai/gpt-4o", "architecture": {**architecture, "output_modalities": ["text"]}},
+            {"id": "old/model", "architecture": {}},
+        ]
+    }
+    with patch(HTTPX_GET, _mock_get(payload)):
+        [described, bare] = _client().list_models()
+
+    assert (described["input_modalities"], described["output_modalities"]) == (["text", "image"], ["text"])
+    assert (bare["input_modalities"], bare["output_modalities"]) == ([], [])

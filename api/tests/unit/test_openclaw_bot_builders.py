@@ -129,7 +129,7 @@ def test_each_bot_bills_its_own_key_read_from_a_private_file():
         "api": "openai-completions",
         "auth": "api-key",
         "apiKey": {"source": "file", "provider": "bot1", "id": "/LITELLM_API_KEY"},
-        "models": [{"id": "gpt-5-mini", "name": "gpt-5-mini"}],
+        "models": [{"id": "gpt-5-mini", "name": "gpt-5-mini", "input": ["text"]}],
     }
     assert config["secrets"]["providers"] == {
         "bot1": {"source": "file", "path": f"/tmp/agentbarn-keys/{BOT_A}.json", "mode": "json"},
