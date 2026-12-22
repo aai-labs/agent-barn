@@ -239,15 +239,19 @@ const browser = await chromium.launch({
   args: resolve.length > 0 ? [`--host-resolver-rules=${resolve.join(", ")}`] : [],
 });
 const raw = Object.fromEntries(hosts.map((host) => [host.name, []]));
-for (let run = 0; run < RUNS; run += 1) {
+// A run that fails (a page that never loads) is tried again, up to twice RUNS rounds.
+for (let round = 0; round < RUNS * 2; round += 1) {
+  const short = hosts.filter((host) => raw[host.name].length < RUNS);
+  if (short.length === 0) break;
   // Alternate who goes first.
-  const order = run % 2 === 0 ? hosts : [...hosts].reverse();
+  const order = round % 2 === 0 ? short : [...short].reverse();
   for (const host of order) {
+    const label = `round ${round + 1} ${host.name} (${raw[host.name].length + 1}/${RUNS})`;
     try {
       raw[host.name].push(await runOnce(browser, host));
-      process.stderr.write(`run ${run + 1}/${RUNS} ${host.name} ok\n`);
+      process.stderr.write(`${label} ok\n`);
     } catch (error) {
-      process.stderr.write(`run ${run + 1}/${RUNS} ${host.name} failed: ${error.message.split("\n")[0]}\n`);
+      process.stderr.write(`${label} failed: ${error.message.split("\n")[0]}\n`);
     }
   }
 }
