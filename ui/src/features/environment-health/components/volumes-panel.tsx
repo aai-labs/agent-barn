@@ -2,9 +2,17 @@ import { formatPercent } from "@/features/costs/format";
 import { UsageMeter } from "@/features/resource-usage/components/usage-meter";
 import { formatBytes } from "@/features/resource-usage/format";
 
-import type { SourceState, VolumeAllocation, VolumeGroup, VolumeUsage } from "../schemas";
-import { TONE_COLOR, VOLUME_GROUP_LABELS, formatAge, notMeasuredText, volumeUsageTone } from "../utils";
-import { AgentLabel, EmptyRow, Section, ExpandableList } from "./section";
+import type { GarageStorage, SourceState, VolumeAllocation, VolumeGroup, VolumeUsage } from "../schemas";
+import {
+  capacityTone,
+  SOURCE_STATE_TEXT,
+  TONE_COLOR,
+  VOLUME_GROUP_LABELS,
+  formatAge,
+  notMeasuredText,
+  volumeUsageTone,
+} from "../utils";
+import { AgentLabel, EmptyRow, Section, ExpandableList, StatusDot } from "./section";
 
 const GROUP_COLOR: Record<VolumeGroup, string> = {
   infrastructure: "var(--ink-3)",
@@ -13,6 +21,62 @@ const GROUP_COLOR: Record<VolumeGroup, string> = {
   restore_points: "var(--ink-2)",
   orphaned: "var(--err)",
 };
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * Garage's disk, which agent artifacts and restore point archives share. The figures are its
+ * fullest node's, since a write can land on any node.
+ */
+function GarageCard({ garage, state }: { garage: GarageStorage; state: SourceState | undefined }) {
+  const intoGarage = garage.restorePointStorage === "garage";
+  const known = garage.totalBytes !== null && garage.availableBytes !== null && garage.usedBytes !== null;
+  const refusing = intoGarage && known && (garage.availableBytes ?? 0) <= garage.minFreeBytes;
+  return (
+    <div className="af-card mt-3 px-4 py-3.5 text-[13px]" data-testid="garage-storage" data-level={garage.level}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="flex items-center gap-2 font-medium" style={{ color: "var(--ink)" }}>
+          <StatusDot tone={capacityTone(garage.level)} label={garage.level} />
+          Garage
+        </span>
+        <span className="ml-auto text-[12px]" style={{ color: "var(--ink-4)" }}>
+          New restore points go {intoGarage ? "to Garage" : "to a volume each"}
+        </span>
+      </div>
+      {known ? (
+        <>
+          <p
+            className="m-0 mt-1 font-semibold"
+            style={{ color: garage.level === "ok" ? "var(--ink)" : TONE_COLOR[capacityTone(garage.level)] }}
+            data-testid="garage-usage"
+          >
+            {formatBytes(garage.usedBytes ?? 0)} of {formatBytes(garage.totalBytes ?? 0)} used ·{" "}
+            {formatBytes(garage.availableBytes ?? 0)} free
+          </p>
+          {garage.ratio !== null && (
+            <UsageMeter ratio={garage.ratio} label="Garage disk used" className="mt-2" />
+          )}
+        </>
+      ) : (
+        <p className="m-0 mt-1" style={{ color: "var(--ink-3)" }} data-testid="garage-usage">
+          {state && state !== "available"
+            ? `Free space not shown: ${SOURCE_STATE_TEXT[state]}.`
+            : "Free space not shown."}
+        </p>
+      )}
+      <p className="m-0 mt-2" style={{ color: "var(--ink-3)" }} data-testid="garage-restore-points">
+        Restore points: {plural(garage.restorePoints, "archive", "archives")} · {formatBytes(garage.restorePointBytes)}
+      </p>
+      {refusing && (
+        <p className="m-0 mt-1" style={{ color: "var(--warn)" }} data-testid="garage-refusing">
+          {formatBytes(garage.minFreeBytes)} or less free: new restore points are refused until space is freed.
+        </p>
+      )}
+    </div>
+  );
+}
 
 /**
  * One volume's used and free space against what its file system holds. A volume with no
@@ -72,18 +136,23 @@ function VolumeUsageRow({ volume }: { volume: VolumeUsage }) {
 /**
  * Every volume claim in the namespace, by what it belongs to. A stopped agent keeps its
  * volume, and an orphaned one is left behind by an agent that no longer exists; both count
- * against the storage quota.
+ * against the storage quota. Restore points kept in Garage have no volume; Garage's own
+ * disk is shown below the claims.
  */
 export function VolumesPanel({
   volumes,
   attentionTotal,
   usageTotal,
   state,
+  garage,
+  garageState,
 }: {
   volumes: VolumeAllocation;
   attentionTotal: number;
   usageTotal: number;
   state: SourceState | undefined;
+  garage: GarageStorage | null;
+  garageState: SourceState | undefined;
 }) {
   const total = volumes.totalRequestedBytes;
   const groups = volumes.groups.filter((group) => group.claims > 0);
@@ -168,6 +237,8 @@ export function VolumesPanel({
           ))}
         </ExpandableList>
       )}
+
+      {garage && <GarageCard garage={garage} state={garageState} />}
     </Section>
   );
 }

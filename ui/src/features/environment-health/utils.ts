@@ -46,6 +46,7 @@ export const SOURCE_LABELS: Record<EnvironmentSource, string> = {
   prometheus: "Monitoring",
   // Without it, Agent volumes are still measured from inside each Agent; platform ones are not.
   kubelet: "Platform volume usage",
+  garage: "Garage",
 };
 
 /** Why a source is missing, in the words an administrator would act on. */

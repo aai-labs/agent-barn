@@ -192,7 +192,8 @@ test.describe("Agent restore points", () => {
             status: "FAILED",
             archive_bytes: null,
             file_count: null,
-            failure_reason: "The destination volume ran out of space.",
+            failure_reason:
+              "This Agent's restore points have reached their storage limit. Delete older restore points, or raise RESTORE_POINT_MAX_BYTES_PER_AGENT.",
           },
         ],
         manualCount: 0,
@@ -203,7 +204,7 @@ test.describe("Agent restore points", () => {
     await openRestorePoints(configurationPage);
     const row = configurationPage.restorePointRow("Before the rewrite");
     await expect(row).toContainText("Failed");
-    await expect(row).toContainText("ran out of space");
+    await expect(row).toContainText("reached their storage limit");
 
     const deleteRequest = page.waitForRequest(
       (request) =>

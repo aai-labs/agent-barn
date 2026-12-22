@@ -1,3 +1,4 @@
+import enum
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -230,6 +231,19 @@ class ScheduledBackupFailures:
     last_failed_at: datetime
 
 
+class StorageRefusal(str, enum.Enum):
+    """Why restore point storage refuses an Agent's next capture into Garage."""
+
+    # No Garage S3 endpoint is set.
+    NOT_CONFIGURED = "not_configured"
+    # Garage could not be asked for its free space.
+    UNAVAILABLE = "unavailable"
+    # The Agent's archives in Garage are at `RESTORE_POINT_MAX_BYTES_PER_AGENT`.
+    AGENT_FULL = "agent_full"
+    # Garage would keep less than `RESTORE_POINT_GARAGE_MIN_FREE_BYTES` free.
+    GARAGE_FULL = "garage_full"
+
+
 @dataclass(frozen=True)
 class OverdueScheduledBackup:
     """A running Agent with no successful scheduled backup for longer than the schedule allows."""
@@ -237,6 +251,9 @@ class OverdueScheduledBackup:
     agent_id: UUID
     # Its newest successful scheduled backup. None when it never had one.
     last_backup_at: datetime | None
+    # Why the schedule's next capture of it would be refused now. None when it would not be,
+    # or when new archives go to volumes.
+    storage_refusal: StorageRefusal | None = None
 
 
 @dataclass(frozen=True)
@@ -247,3 +264,16 @@ class ScheduledBackupHealth:
     interval_minutes: int
     failures: list[ScheduledBackupFailures]
     overdue: list[OverdueScheduledBackup]
+
+
+@dataclass(frozen=True)
+class RestorePointStorageHealth:
+    """Where new archives go and what Garage holds of them, for the environment health page."""
+
+    # `pvc` (a volume each) or `garage` (the Agent's bucket).
+    storage: str
+    # Archives in Garage and their bytes, as the rows know them.
+    garage_archives: int
+    garage_archive_bytes: int
+    # Captures into Garage are refused once it would keep less than this free.
+    garage_min_free_bytes: int

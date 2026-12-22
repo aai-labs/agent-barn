@@ -361,6 +361,49 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(backups.getByTestId("backup-overdue").nth(1)).toContainText("never backed up");
   });
 
+  test("says why an overdue backup is held up by restore point storage", async () => {
+    const ada = {
+      agent_id: ENV_ADA_ID,
+      agent_name: "Ada",
+      organization_id: ENV_ACME_ID,
+      organization_name: "Acme",
+      status: "RUNNING",
+    };
+    await data.environmentHealth.interceptEnvironmentHealth({
+      body: mockEnvironmentHealth({
+        backups: {
+          enabled: true,
+          interval_minutes: 360,
+          failure_window_hours: 24,
+          running_agents: 10,
+          failed_total: 0,
+          overdue_total: 2,
+          storage_refused_total: 1,
+          failed: [],
+          overdue: [
+            { agent: ada, last_backup_at: null, storage_refusal: "agent_full" },
+            {
+              agent: { ...ada, agent_id: ENV_ORPHAN_ID, agent_name: "Bo" },
+              last_backup_at: null,
+              storage_refusal: null,
+            },
+          ],
+        },
+      }),
+    });
+
+    await healthPage.goto("agents");
+
+    const backups = healthPage.backups();
+    await expect(backups.getByTestId("backups-summary")).toHaveText(
+      "2 of 10 running agents are overdue for a backup · 1 held up by restore point storage"
+    );
+    await expect(backups.getByTestId("backup-overdue").first()).toContainText(
+      "held up: its restore points are at their storage limit"
+    );
+    await expect(backups.getByTestId("backup-overdue").nth(1).getByTestId("backup-storage-refusal")).toHaveCount(0);
+  });
+
   test("lists agents no one has written to as cleanup candidates, with what they hold", async () => {
     const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000 - 60_000).toISOString();
     const ada = {
@@ -670,6 +713,64 @@ test.describe("Platform environment health (platform_admin)", () => {
     await healthPage.goto("storage");
 
     await expect(healthPage.sourcesNotice()).toContainText("Platform volume usage not permitted for the service account");
+  });
+
+  test("shows Garage's free space, what restore points take of it, and when it refuses new ones", async () => {
+    await data.environmentHealth.interceptEnvironmentHealth();
+
+    await healthPage.goto("storage");
+
+    const garage = healthPage.garageStorage();
+    await expect(garage).toHaveAttribute("data-level", "warning");
+    await expect(garage).toContainText("New restore points go to Garage");
+    await expect(garage.getByTestId("garage-usage")).toHaveText("400 GiB of 500 GiB used · 100 GiB free");
+    await expect(garage.getByTestId("garage-restore-points")).toHaveText("Restore points: 4 archives · 271 GiB");
+    await expect(garage.getByTestId("garage-refusing")).toHaveCount(0);
+
+    await data.environmentHealth.interceptEnvironmentHealth({
+      body: mockEnvironmentHealth({
+        garage: {
+          restore_point_storage: "garage",
+          total_bytes: 500 * GIB,
+          available_bytes: 15 * GIB,
+          used_bytes: 485 * GIB,
+          ratio: 0.97,
+          min_free_bytes: 20 * GIB,
+          restore_points: 4,
+          restore_point_bytes: 271 * GIB,
+          level: "critical",
+        },
+      }),
+    });
+    await healthPage.goto("storage");
+
+    await expect(garage.getByTestId("garage-refusing")).toContainText("new restore points are refused");
+  });
+
+  test("says when Garage's free space cannot be read and still counts its restore points", async () => {
+    await data.environmentHealth.interceptEnvironmentHealth({
+      body: mockEnvironmentHealth({
+        sources: [{ source: "garage", state: "unavailable" }],
+        garage: {
+          restore_point_storage: "pvc",
+          total_bytes: null,
+          available_bytes: null,
+          used_bytes: null,
+          ratio: null,
+          min_free_bytes: 20 * GIB,
+          restore_points: 0,
+          restore_point_bytes: 0,
+          level: "unknown",
+        },
+      }),
+    });
+
+    await healthPage.goto("storage");
+
+    const garage = healthPage.garageStorage();
+    await expect(garage).toContainText("New restore points go to a volume each");
+    await expect(garage.getByTestId("garage-usage")).toHaveText("Free space not shown: could not be read.");
+    await expect(garage.getByTestId("garage-restore-points")).toHaveText("Restore points: 0 archives · 0 B");
   });
 
   test("says which parts the service account may not read instead of showing them empty", async () => {

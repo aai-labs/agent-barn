@@ -69,6 +69,7 @@ export function mockEnvironmentHealth(overrides: Record<string, unknown> = {}): 
       { source: "resource_quotas", state: "forbidden" },
       { source: "events", state: "forbidden" },
       { source: "prometheus", state: "available" },
+      { source: "garage", state: "available" },
     ],
     ceilings: {
       limits_memory_bytes: 52 * GIB,
@@ -117,6 +118,17 @@ export function mockEnvironmentHealth(overrides: Record<string, unknown> = {}): 
         level: "ok",
       },
     ],
+    garage: {
+      restore_point_storage: "garage",
+      total_bytes: 500 * GIB,
+      available_bytes: 100 * GIB,
+      used_bytes: 400 * GIB,
+      ratio: 0.8,
+      min_free_bytes: 20 * GIB,
+      restore_points: 4,
+      restore_point_bytes: 271 * GIB,
+      level: "warning",
+    },
     volumes: {
       total_claims: 3,
       total_requested_bytes: 12 * GIB,
