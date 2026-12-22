@@ -9,12 +9,13 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from fastapi import status
 from injector import inject, singleton
 
 from api.core.config import Config
 from api.domains.restore_points.models import ACTIVE_CAPTURE_STATUSES
 from api.domains.restore_points.repository import RestorePointRepository
-from api.domains.restore_points.service import RestorePointService
+from api.domains.restore_points.service import RestorePointService, RestorePointStorageRefused
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,8 @@ logger = logging.getLogger(__name__)
 class ScheduledSnapshotResult:
     in_flight: int = 0
     started: int = 0
+    # Agents left for the next run because restore point storage had no room, or no Garage.
+    skipped_storage: int = 0
     failed: int = 0
 
 
@@ -54,14 +57,23 @@ class ScheduledSnapshotRunner:
                 try:
                     if self.service.capture_scheduled(agent_id) is not None:
                         result.started += 1
+                except RestorePointStorageRefused as refused:
+                    result.skipped_storage += 1
+                    logger.warning("Skipped the scheduled snapshot of agent %s: %s", agent_id, refused.detail)
+                    # Each Agent would wait out Garage's timeout, past this job's time limit. One
+                    # Agent's own broken bucket is refused the same way, and must not stop the rest.
+                    if refused.status_code == status.HTTP_503_SERVICE_UNAVAILABLE and not self.service.garage_answers():
+                        logger.warning("Left the other scheduled snapshots for the next run: Garage does not answer.")
+                        break
                 except Exception:
                     result.failed += 1
                     logger.warning("Could not start a scheduled snapshot of agent %s", agent_id, exc_info=True)
 
         logger.info(
-            "Scheduled snapshot summary: in_flight=%s started=%s failed=%s",
+            "Scheduled snapshot summary: in_flight=%s started=%s skipped_storage=%s failed=%s",
             result.in_flight,
             result.started,
+            result.skipped_storage,
             result.failed,
         )
         return result

@@ -1162,6 +1162,20 @@ That editorial process does not change tag, image, or deployment rules.
   staging, unprefixed for production (`deploy.yml`), and `PUBLIC_`-prefixed for the public
   deploy (`deploy-public.yml`). Unset leaves the Helmfile default from `.env.deploy.spec`.
   `make check-restore-points` fails if a deploy workflow stops passing one through.
+- **Where archives are stored.** `RESTORE_POINT_STORAGE` decides where new restore point
+  archives go: `pvc` (the default) gives each its own volume, as described above; `garage`
+  streams each into the Agent's restore-point bucket in Garage. Restore points already
+  stored stay readable and restorable after a switch either way. With `garage`, a capture,
+  restore or scheduled snapshot is refused (`409`) when Garage is not configured, when the
+  Agent's bucket would pass its quota, or when Garage would keep less free space than
+  `RESTORE_POINT_GARAGE_MIN_FREE_BYTES`, and answered `503` when Garage can't be reached, as
+  is deleting a restore point stored there; a scheduled run counts all of these as
+  `skipped_storage`, and ends early when Garage does not answer.
+  Each Job gets its own Garage key in a Secret the Job owns, so the API's kubeconfig needs
+  `secrets` `create`, as it already has for Agent Secrets; Kubernetes removes the Secret with
+  its Job. The jobs worker, which runs the restore point passes, loads
+  `artifacts.existingSecret` and `artifacts.provisionerSecret` like the API does; set
+  `artifacts.existingSecret` before switching.
 - **Restore-point buckets in Garage.** `RESTORE_POINT_MAX_BYTES_PER_AGENT` (200 GiB) is each
   Agent's restore-point bucket quota and the most one capture may upload, and a change reaches
   an existing bucket at the Agent's next capture or restore;
@@ -1169,8 +1183,8 @@ That editorial process does not change tag, image, or deployment rules.
   capture, because artifacts share it; `RESTORE_POINT_S3_JOB_ENDPOINT_URL` (empty: the artifact
   endpoint) is Garage's S3 address as restore point Job pods reach it. `GARAGE_DATA_SIZE`
   (10Gi) is Garage's data volume, and changing it on an installed Garage follows the
-  [resize procedure](garage.md#resizing-the-data-volume). All four are optional GitHub
-  Variables with the same naming as above.
+  [resize procedure](garage.md#resizing-the-data-volume). These four and
+  `RESTORE_POINT_STORAGE` are optional GitHub Variables with the same naming as above.
 - **Agent storage class.** `AGENT_STORAGE_CLASS` sets the StorageClass of Agent and restore
   point volumes only; the platform's own volumes (Postgres, Garage, Prometheus) keep
   `STORAGE_CLASS`. Unset, Agents use `STORAGE_CLASS` too. It is an optional GitHub Variable with

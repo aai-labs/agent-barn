@@ -385,7 +385,10 @@ bucket grants, website configuration or storage-wide credentials.
 
 ## Resizing the data volume
 
-Restore point archives share Garage's data volume with artifacts. `GARAGE_DATA_SIZE`
+Restore point archives share Garage's data volume with artifacts. With
+`RESTORE_POINT_STORAGE=garage`, a capture is refused once Garage would keep less than
+`RESTORE_POINT_GARAGE_MIN_FREE_BYTES` free, so a full volume shows up as refused
+restore points before it affects artifacts. `GARAGE_DATA_SIZE`
 (default `10Gi`; GitHub Variable `STAGING_GARAGE_DATA_SIZE`, `GARAGE_DATA_SIZE` or
 `PUBLIC_GARAGE_DATA_SIZE`) reaches both the CI Garage bootstrap and Helmfile, so they
 render the same StatefulSet volume template. Kubernetes refuses to change that

@@ -597,6 +597,42 @@ resources younger than a minimum age, caps deletions per run, refuses to delete 
 identifiable by neither route, and fails no rows at all when the volume listing is empty or
 failed.
 
+### Archives in Garage
+
+With `RESTORE_POINT_STORAGE=garage` no restore point volume is made. Capture streams a
+zstd tar of the Agent volume as a multipart upload to `<restore-point-id>/archive.tar.zst`
+in the Agent's restore-point bucket, stopping at what it was granted: the rest of the Agent's
+`RESTORE_POINT_MAX_BYTES_PER_AGENT`, or at most half of Garage's spare space unless the Agent's
+last archive or its volume's size asks for more. The grant is recorded
+(`archive_reserved_bytes`) and set aside from the free space while the capture runs, so captures
+running together can't fill Garage. Garage's bucket quota refuses the upload as a second bound. The manifest in the Job's log
+adds the object key and the archive's SHA-256. Restore reads the archive twice: a
+validation pass that applies the same member checks and compares the checksum, then,
+after the wipe, an extraction pass over the same object version (`If-Match`). That second read
+is opened before the wipe, so an archive replaced in between, or a Garage that stopped
+answering, is refused with the volume untouched. Before either pass,
+and before any safety copy, the restore judges whether the files fit the volume from the
+`content_bytes` the capture recorded; only an archive without it, such as one copied over
+from a volume, is read once more to measure them. The owner and permissions of the
+captured volume, which a restore onto a new volume gives back, travel in the object's
+metadata instead of a manifest file. A restore's safety copy goes to the same bucket. Archives stored on volumes before a switch are still read
+from their volumes.
+
+Each Job reaches Garage with a key of its own, valid for that one bucket and expiring a
+little after the Job's own time limit. The key is in a Secret the Job owns, created just
+after the Job (its pod waits for it), so the Secret goes when the Job does. The API
+revokes the key as soon as it sees the Job finish. The API and reconciliation reach
+Garage's admin port; Job pods reach only its S3 port, through
+`RESTORE_POINT_S3_JOB_ENDPOINT_URL` when that differs from the API's endpoint.
+
+Reconciliation adds a Garage pass. It checks that the archives of ready restore points
+still exist, oldest-checked first and a bounded number per run, and fails the ones that
+are gone. It deletes objects in a sample of buckets that no restore point owns, once they
+are older than the same minimum age, and aborts unfinished uploads older than a day. It
+revokes Job keys that have expired or whose Job is no longer running, and skips that step
+when the Job listing failed. Why the archives moved is recorded in
+[`../adr/2026-12-02-restore-points-stored-in-garage.md`](../adr/2026-12-02-restore-points-stored-in-garage.md).
+
 CSI `VolumeSnapshot` is deliberately unused; see
 [`../adr/2026-09-10-restore-points-use-tar-jobs-not-csi-snapshots.md`](../adr/2026-09-10-restore-points-use-tar-jobs-not-csi-snapshots.md).
 
