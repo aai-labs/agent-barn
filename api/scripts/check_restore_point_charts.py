@@ -4,10 +4,12 @@ Every periodic job runs in the jobs worker, so no CronJob may come back, and the
 must be told to run every job and carry the restore point settings. Agent and restore
 point volumes take their own storage class, so they can move to sized storage while the
 platform's volumes stay where they are. Each job's schedule and time limit are checked
-with the registry, in api/tests/unit/test_jobs_app.py.
+with the registry, in api/tests/unit/test_jobs_app.py. Garage's data size reaches both the
+Garage bootstrap and Helmfile, so the two never disagree about the volume template.
 """
 
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +26,11 @@ RESTORE_POINT_VARIABLES = (
     "RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES",
     "RESTORE_POINT_SCHEDULED_MAX_PER_AGENT",
     "RESTORE_POINT_SCHEDULE_MAX_CONCURRENT",
+    "RESTORE_POINT_MAX_BYTES_PER_AGENT",
+    "RESTORE_POINT_GARAGE_MIN_FREE_BYTES",
+    "RESTORE_POINT_S3_JOB_ENDPOINT_URL",
     "AGENT_STORAGE_CLASS",
+    "GARAGE_DATA_SIZE",
 )
 # Each deploy reads its own environment's GitHub Variables. An unset variable
 # arrives empty and Helmfile's default applies, so none of them is required.
@@ -34,7 +40,7 @@ DEPLOY_WORKFLOWS = {
 }
 
 
-def render() -> list[dict[str, Any]]:
+def render(*extra: str) -> list[dict[str, Any]]:
     result = subprocess.run(
         [
             "helm",
@@ -78,6 +84,7 @@ def render() -> list[dict[str, Any]]:
             "artifacts.purgeEnabled=true",
             "--set",
             "artifacts.existingSecret=test",
+            *extra,
         ],
         check=False,
         capture_output=True,
@@ -88,20 +95,27 @@ def render() -> list[dict[str, Any]]:
     return [document for document in yaml.safe_load_all(result.stdout) if document]
 
 
-def helmfile_sync_env(workflow: str) -> dict[str, str]:
+def workflow_step(workflow: str, name: str) -> dict[str, Any]:
     document = yaml.safe_load((ROOT / workflow).read_text())
     for job in document["jobs"].values():
         for step in job.get("steps", []):
-            if step.get("name") == "Helmfile sync":
-                return step.get("env", {})
-    raise AssertionError(f"{workflow} has no Helmfile sync step")
+            if step.get("name") == name:
+                return step
+    raise AssertionError(f"{workflow} has no {name} step")
 
 
 def check_deploy_passthrough() -> None:
     for workflow, expected in DEPLOY_WORKFLOWS.items():
-        env = helmfile_sync_env(workflow)
+        env = workflow_step(workflow, "Helmfile sync").get("env", {})
         for name in RESTORE_POINT_VARIABLES:
             assert env.get(name) == expected.format(name=name), f"{workflow} does not pass {name} through"
+        # Garage's bootstrap installs the chart before Helmfile does. Both must ask for the
+        # same data size, since Kubernetes refuses to change a StatefulSet's volume template.
+        bootstrap = workflow_step(workflow, "Bootstrap private Garage")
+        assert bootstrap.get("env", {}).get("GARAGE_DATA_SIZE") == expected.format(name="GARAGE_DATA_SIZE"), (
+            f"{workflow} does not pass GARAGE_DATA_SIZE to the Garage bootstrap"
+        )
+        assert '--data-size "$GARAGE_DATA_SIZE"' in bootstrap["run"], f"{workflow} bootstrap ignores GARAGE_DATA_SIZE"
 
 
 def check_agent_storage_class() -> None:
@@ -114,8 +128,21 @@ def check_agent_storage_class() -> None:
     )
 
 
+def check_byte_counts() -> None:
+    """A byte count in a values file reaches the API as a whole number, and a reserve of 0 as 0."""
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml") as values:
+        values.write("restorePoints:\n  maxBytesPerAgent: 214748364800\n  garageMinFreeBytes: 0\n")
+        values.flush()
+        documents = render("--values", values.name)
+    api = next(d for d in documents if d["kind"] == "Deployment" and d["metadata"]["name"] == "restore-points-test")
+    env = {entry["name"]: entry.get("value") for entry in api["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert env["RESTORE_POINT_MAX_BYTES_PER_AGENT"] == "214748364800", env["RESTORE_POINT_MAX_BYTES_PER_AGENT"]
+    assert env["RESTORE_POINT_GARAGE_MIN_FREE_BYTES"] == "0", "a Garage reserve of 0 is dropped"
+
+
 def main() -> None:
     check_deploy_passthrough()
+    check_byte_counts()
     check_agent_storage_class()
     documents = render()
     assert not [d["metadata"]["name"] for d in documents if d["kind"] == "CronJob"], "the chart renders a CronJob"
@@ -133,6 +160,8 @@ def main() -> None:
         "RESTORE_POINT_SCHEDULE_MAX_CONCURRENT",
     ):
         assert name in env, f"the jobs worker has no {name}"
+    for name in ("RESTORE_POINT_MAX_BYTES_PER_AGENT", "RESTORE_POINT_GARAGE_MIN_FREE_BYTES"):
+        assert name not in env, f"{name} is set although the chart's value is empty"
     print("API jobs worker chart checks passed")
     check_event_worker_environment(documents)
     print("API event worker chart checks passed")

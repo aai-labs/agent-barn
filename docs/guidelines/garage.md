@@ -18,7 +18,8 @@ requests after the creation/Provision response. The existing artifact-purge work
 same private authority for request recovery and deleted-owner reclamation. There
 is no separate provisioner process or Agent-discovery scan. Management credentials
 never reach Agent runtimes or other application workloads. Cluster NetworkPolicy
-allows admin port 3903 only from API and artifact-purge pods. Local Compose also
+allows admin port 3903 only from API, artifact-purge and jobs-worker pods; the jobs
+worker's restore point passes create restore-point buckets and read Garage's free space. Local Compose also
 publishes management on an automatically assigned **127.0.0.1-only** port for
 native API/cleanup; it is never exposed to the LAN or an ingress. The API remains
 trusted with the encrypted credential catalogue. Product ownership, readiness,
@@ -198,7 +199,8 @@ credentials and must remain private. Destinations must be absolute, outside the
 repository and outside the live configuration directory. Copy operations have no
 fixed timeout so large backups are not truncated by a two-minute deadline.
 Stop API and artifact-purge writes for a consistent maintenance
-point. Back up PostgreSQL metadata, including `artifact_bucket`, and preserve
+point. Back up PostgreSQL metadata, including `artifact_bucket` and
+`restore_point_bucket`, and preserve
 `AGENT_TOKEN_ENCRYPTION_KEY` at that same point. Garage bytes cannot reconstruct
 ownership/references or the encrypted per-Agent credential catalogue.
 
@@ -268,8 +270,11 @@ not for the app download path. A network plugin must enforce NetworkPolicy.
 DNS is allowed in `kube-system`;
 NodeLocal DNS needs an installation-specific additional egress rule.
 No Garage port is publicly exposed. RPC is restricted to Garage peers; S3 accepts
-only API and artifact-purge pods when ingress is disabled. Admin port 3903 accepts
-only API and artifact-purge pods; it has no ingress or cluster host-published port. ServiceAccount tokens and privilege escalation are disabled.
+only API, artifact-purge and jobs worker pods when ingress is
+disabled, plus restore point Job pods (`agentbarn.io/component=restore-point`), each
+of which holds a short-lived key to one Agent's restore-point bucket. Admin port 3903
+accepts only API, artifact-purge and jobs worker pods, never restore
+point Jobs; it has no ingress or cluster host-published port. ServiceAccount tokens and privilege escalation are disabled.
 The default chart and Helmfile values deploy one replica with replication factor one.
 Always create the RPC Secret before syncing. For a three-node installation, explicitly
 set `replicas=3`, `replicationFactor=3`, and `requireDistinctNodes=true`; Helmfile
@@ -377,6 +382,29 @@ disabled in favor of explicit SHA-256 readback. Garage 2.4.1 ignores conditional
 the locked application lifecycle supplies immutability. Exclude other bucket writers.
 Never configure bucket age expiry to remove pinned objects. The app creates no public
 bucket grants, website configuration or storage-wide credentials.
+
+## Resizing the data volume
+
+Restore point archives share Garage's data volume with artifacts. `GARAGE_DATA_SIZE`
+(default `10Gi`; GitHub Variable `STAGING_GARAGE_DATA_SIZE`, `GARAGE_DATA_SIZE` or
+`PUBLIC_GARAGE_DATA_SIZE`) reaches both the CI Garage bootstrap and Helmfile, so they
+render the same StatefulSet volume template. Kubernetes refuses to change that
+template in place, so a deploy with a new value fails until the StatefulSet has been
+replaced. Growing an installed Garage is a system administrator's change, done once
+per environment:
+
+1. Grow the claim `data-garage-0` (and each other replica's) to the new size with
+   `kubectl patch pvc`. This needs a StorageClass that allows expansion; on
+   `local-path` the size is not a limit and the node's free disk is the real one.
+2. Delete the StatefulSet without its pods, `kubectl delete statefulset garage
+   --cascade=orphan`, so Garage keeps serving.
+3. Set the GitHub Variable to the new size and deploy. The bootstrap and Helmfile
+   recreate the StatefulSet around the running pod and its grown claim.
+4. Raise the layout capacity, which bootstrap sets only at first install: read the
+   node ID and layout version with `kubectl exec garage-0 -- /garage layout show`,
+   then `/garage layout assign -c <capacity> <node ID>` and
+   `/garage layout apply --version <next version>`. Keep the capacity below the
+   volume size.
 
 ## Cluster backup, repair and application rollback
 
