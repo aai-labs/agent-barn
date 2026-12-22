@@ -201,7 +201,6 @@ from api.domains.agents.runtime_versions import pending_changes
 from api.domains.agents.runtime_versions import snapshot as runtime_snapshot
 from api.domains.agents.selection import (
     SelectionValidator,
-    ensure_approval_mode_supported,
     ensure_max_turns_supported,
     ensure_verbose_mode_supported,
     is_model_allowed,
@@ -874,10 +873,6 @@ class AgentService:
         return None if size.is_default else size.id
 
     @staticmethod
-    def _ensure_approval_mode_supported(agent_type: AgentType, approval_mode: CommandApprovalMode | None) -> None:
-        ensure_approval_mode_supported(agent_type, approval_mode)
-
-    @staticmethod
     def _ensure_verbose_mode_supported(agent_type: AgentType, verbose_mode: bool | None) -> None:
         ensure_verbose_mode_supported(agent_type, verbose_mode)
 
@@ -1193,12 +1188,9 @@ class AgentService:
             ),
             agents_md_over_limit=_agents_md_over_limit(agent),
             storage_move=self._storage_move_read(agent, storage_size_catalog),
-            # OpenClaw ignores approval_mode; report the effective AUTO default
-            # instead of a stored value from before this became enforced, so
-            # reads stay truthful even for agents persisted prior to this check.
-            approval_mode=(agent.approval_mode if agent.agent_type == AgentType.HERMES else CommandApprovalMode.AUTO),
-            # OpenClaw ignores verbose_mode for the same reason; report the
-            # effective no-op default rather than a stored value.
+            approval_mode=agent.approval_mode,
+            # OpenClaw ignores verbose_mode; report the effective no-op default
+            # rather than a stored value.
             verbose_mode=agent.verbose_mode if agent.agent_type == AgentType.HERMES else False,
             # Same for max_turns: only the Hermes builder reads it.
             max_turns=agent.max_turns if agent.agent_type == AgentType.HERMES else None,
@@ -1506,7 +1498,6 @@ class AgentService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=NO_LLM_PROVIDER)
         self._require_pool(org_id, lambda: self.llm_provider_access.check_models(run_models, org_id))
         self._ensure_model_allowed(data.model, org_id)
-        self._ensure_approval_mode_supported(data.agent_type, data.approval_mode)
         self._ensure_verbose_mode_supported(data.agent_type, data.verbose_mode)
         self._ensure_max_turns_supported(data.agent_type, data.max_turns)
         # Omitted means the default, which anyone who may create an Agent gets.
@@ -2953,9 +2944,6 @@ class AgentService:
         if SecretProvider.SHAREPOINT in (data.removed_secret_providers or []):
             self._refuse_forgetting_granted_sites(agent.id)
 
-        if "approval_mode" in updated:
-            self._ensure_approval_mode_supported(agent.agent_type, updated["approval_mode"])
-
         if "verbose_mode" in updated:
             self._ensure_verbose_mode_supported(agent.agent_type, updated["verbose_mode"])
 
@@ -3833,6 +3821,7 @@ class AgentService:
                 memory_enabled=agent.memory_enabled,
                 listen_in_allowed_tools=listen_in_allowed_tools,
                 slack_bot_access=slack_bot_access,
+                approval_mode=CommandApprovalMode(agent.approval_mode).value,
             )
             hermes_cfg = None
             secret = build_secret_runtime(

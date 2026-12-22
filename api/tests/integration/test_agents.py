@@ -553,38 +553,18 @@ def test_create_agent_rejects_a_turn_limit_outside_its_bounds():
                 assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY))
 
 
-def test_create_openclaw_agent_with_approval_mode_off_returns_400():
+@pytest.mark.parametrize("mode", ["manual", "auto", "off"])
+def test_create_openclaw_agent_keeps_the_chosen_approval_mode(mode: str):
     with given(_GIVEN) as context:
         client: TestClient = context.client
 
-        with when("I create an OpenClaw agent with approval_mode off"):
-            response = client.post(
-                _BASE,
-                json={**_VALID_CREATE, "approval_mode": "off"},
-                headers=_auth(context),
-            )
+        with when(f"I create an OpenClaw agent with approval_mode {mode}"):
+            created = client.post(_BASE, json={**_VALID_CREATE, "approval_mode": mode}, headers=_auth(context))
 
-        with then("it returns 400 because OpenClaw does not support command approval"):
-            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(response.json()["detail"], contains_string("OpenClaw"))
-
-
-def test_create_openclaw_agent_with_approval_mode_manual_returns_400_and_does_not_persist_agent():
-    with given(_GIVEN) as context:
-        client: TestClient = context.client
-
-        with when("I create an OpenClaw agent with approval_mode manual"):
-            response = client.post(
-                _BASE,
-                json={**_VALID_CREATE, "approval_mode": "manual"},
-                headers=_auth(context),
-            )
-
-        with then("it returns 400 and no agent is persisted"):
-            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(response.json()["detail"], contains_string("OpenClaw"))
-            agents = client.get(_BASE, headers=_auth(context)).json()["items"]
-            assert_that(len(agents), equal_to(0))
+        with then("it is created and read back with that mode"):
+            assert_that(created.status_code, equal_to(status.HTTP_201_CREATED), created.text)
+            read = client.get(f"{_BASE}/{created.json()['id']}", headers=_auth(context)).json()
+            assert_that(read["approval_mode"], equal_to(mode))
 
 
 def test_create_hermes_agent_with_approval_mode_manual():
@@ -925,41 +905,18 @@ def test_patch_hermes_agent_approval_mode_to_off():
             assert_that(response.json()["approval_mode"], equal_to("off"))
 
 
-def test_patch_openclaw_agent_approval_mode_manual_returns_400_and_leaves_agent_unchanged():
+@pytest.mark.parametrize("mode", ["manual", "off"])
+def test_patch_openclaw_agent_approval_mode(mode: str):
     with given([*_GIVEN, there_is_an_agent()]) as context:
         client: TestClient = context.client
-        agent_id = str(context.agent.id)
-        original = client.get(f"{_BASE}/{agent_id}", headers=_auth(context)).json()
+        url = f"{_BASE}/{context.agent.id}"
 
-        with when("I update the OpenClaw agent's approval_mode to manual"):
-            response = client.patch(
-                f"{_BASE}/{agent_id}",
-                json={"approval_mode": "manual"},
-                headers=_auth(context),
-            )
+        with when(f"I update the OpenClaw agent's approval_mode to {mode}"):
+            response = client.patch(url, json={"approval_mode": mode}, headers=_auth(context))
 
-        with then("it returns 400 and the agent is unchanged"):
-            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(response.json()["detail"], contains_string("OpenClaw"))
-            current = client.get(f"{_BASE}/{agent_id}", headers=_auth(context)).json()
-            assert_that(current["approval_mode"], equal_to(original["approval_mode"]))
-
-
-def test_patch_openclaw_agent_approval_mode_off_returns_400():
-    with given([*_GIVEN, there_is_an_agent()]) as context:
-        client: TestClient = context.client
-        agent_id = str(context.agent.id)
-
-        with when("I update the OpenClaw agent's approval_mode to off"):
-            response = client.patch(
-                f"{_BASE}/{agent_id}",
-                json={"approval_mode": "off"},
-                headers=_auth(context),
-            )
-
-        with then("it returns 400"):
-            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(response.json()["detail"], contains_string("OpenClaw"))
+        with then("the agent reads back with that mode"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            assert_that(client.get(url, headers=_auth(context)).json()["approval_mode"], equal_to(mode))
 
 
 def test_patch_agent_approval_mode_null_returns_422_and_leaves_agent_unchanged():
@@ -3591,6 +3548,19 @@ def test_start_hermes_agent_carries_the_chosen_approval_mode_to_the_runtime(appr
             assert_that(cfg["approvals"]["mode"], equal_to(runtime_mode))
             _, secret = k8s.create_secret.call_args.args
             assert_that(secret.string_data["APPROVAL_MODE"], equal_to(approval_mode.value))
+
+
+def test_start_openclaw_agent_gives_the_approvals_plugin_the_chosen_mode():
+    with given([*_GIVEN, there_is_an_agent(approval_mode=CommandApprovalMode.MANUAL)]) as context:
+        k8s: MagicMock = context.injector.get(KubernetesClient)
+
+        response = context.client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        overlay = json.loads(k8s.create_config_map.call_args.args[1].data["openclaw-config-overlay.json"])
+        assert_that(
+            overlay["plugins"]["entries"]["agentbarn-approvals"]["config"], equal_to({"modes": {"main": "manual"}})
+        )
 
 
 def test_start_hermes_agent_deployment_has_workspace_volume():

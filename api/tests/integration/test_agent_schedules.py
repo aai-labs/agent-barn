@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import status
-from hamcrest import assert_that, close_to, equal_to, has_length, is_not, none
+from hamcrest import assert_that, close_to, contains_string, equal_to, has_length, is_not, none
 
 from api.core.config import Config
 from api.domains.agent_schedules.models import AgentScheduleSnapshot
@@ -294,6 +294,18 @@ def test_the_pods_refusal_is_passed_on(pod_status, expected):
         context.pod.change_status = pod_status
 
         assert_that(_change(context, "job-1", "pause").status_code, equal_to(expected))
+
+
+def test_a_schedule_that_command_approval_keeps_paused_says_so():
+    jobs = {8082: [_job(state="paused", needs_approvals_off=True), _job("job-2")]}
+    with given(agent_memory_api_setup(_running(), the_pod_answers(jobs))) as context:
+        listed = _list(context).json()["schedules"]
+        context.pod.change_status = 423
+        response = _change(context, "job-1", "resume")
+
+        assert_that([job["needs_approvals_off"] for job in listed], equal_to([True, False]))
+        assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+        assert_that(response.json()["detail"], contains_string("Turn command approval off"))
 
 
 def _edit(context, schedule_id: str, body: dict, agent_id=None):

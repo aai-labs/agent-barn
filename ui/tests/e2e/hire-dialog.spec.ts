@@ -70,10 +70,6 @@ async function openHire(page: Page, dataSupport: DataSupport, dashboardPage: Das
   await expect(dashboardPage.agentNameInput()).toHaveValue("Brandon the Assistant");
 }
 
-async function chooseOpenClaw(page: Page) {
-  await page.getByRole("radiogroup", { name: "Runtime" }).getByRole("radio", { name: "OpenClaw", exact: true }).click();
-}
-
 async function chooseTemplate(page: Page) {
   await page.getByRole("combobox", { name: "Template", exact: true }).click();
   await page.getByRole("option", { name: "General Purpose · v1" }).click();
@@ -260,7 +256,7 @@ test.describe("Hire Dialog", () => {
     await expect(page.getByRole("switch", { name: /^Sync files with/ })).toHaveCount(0);
   });
 
-  test("puts the hint beside Command approval for Hermes without a sync provider", async ({ page }) => {
+  test("puts the hint beside Command approval without a sync provider", async ({ page }) => {
     await openHire(page, dataSupport, dashboardPage, false);
 
     const hint = await box(page.getByText(HINT));
@@ -271,7 +267,7 @@ test.describe("Hire Dialog", () => {
     expect(hint.width).toBeLessThan(name.width * 1.5);
   });
 
-  test("puts the hint on its own full row below the sync toggle for Hermes", async ({ page }) => {
+  test("puts the hint on its own full row below the sync toggle", async ({ page }) => {
     await openHire(page, dataSupport, dashboardPage, true);
 
     const hint = await box(page.getByText(HINT));
@@ -280,28 +276,6 @@ test.describe("Hire Dialog", () => {
 
     expect(hint.y).toBeGreaterThan(toggle.y + toggle.height);
     expect(hint.width).toBeGreaterThan(name.width * 1.5);
-  });
-
-  test("puts the hint on its own full row for OpenClaw without a sync provider", async ({ page }) => {
-    await openHire(page, dataSupport, dashboardPage, false);
-    await chooseOpenClaw(page);
-
-    const hint = await box(page.getByText(HINT));
-    const name = await box(dashboardPage.agentNameInput());
-
-    expect(hint.width).toBeGreaterThan(name.width * 1.5);
-  });
-
-  test("puts the hint beside the sync toggle for OpenClaw", async ({ page }) => {
-    await openHire(page, dataSupport, dashboardPage, true);
-    await chooseOpenClaw(page);
-
-    const hint = await box(page.getByText(HINT));
-    const toggle = await box(syncFilesCheckbox(page));
-    const name = await box(dashboardPage.agentNameInput());
-
-    expect(sameRow(hint, toggle)).toBe(true);
-    expect(hint.width).toBeLessThan(name.width * 1.5);
   });
 
   test("preserves manual edits when selecting a template", async ({ page }) => {
@@ -716,8 +690,6 @@ test.describe("Hire Dialog", () => {
     await dataSupport.agents.interceptStartAgentRequest();
 
     await dashboardPage.gotoHireDialog();
-    // Pick a non-default approval mode while still on Hermes, then switch to
-    // OpenClaw, to prove the stale value is dropped rather than sent along.
     await page.getByRole("combobox", { name: "Command approval", exact: true }).click();
     await page.getByRole("option", { name: "Manual" }).click();
 
@@ -743,19 +715,25 @@ test.describe("Hire Dialog", () => {
     expect(payload).toMatchObject({
       agent_type: "openclaw",
       template_key: "general-purpose",
+      approval_mode: "manual",
     });
-    expect(payload).not.toHaveProperty("approval_mode");
   });
 
-  test("shows Command approval only for the Hermes runtime", async ({ page }) => {
+  test("offers Command approval, starting on Automatic, for both runtimes", async ({ page }) => {
     await dashboardPage.gotoHireDialog();
-    await expect(page.getByText("Command approval", { exact: true })).toBeVisible();
-    await expect(page.getByRole("combobox")).toHaveCount(2);
+    const approval = page.getByRole("combobox", { name: "Command approval", exact: true });
+    const hint = page.getByText("OpenClaw can't ask for approval yet");
+    await expect(approval).toHaveText("Automatic");
 
     await page.getByRole("radiogroup", { name: "Runtime" }).getByRole("radio", { name: "OpenClaw", exact: true }).click();
 
-    await expect(page.getByText("Command approval", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("combobox")).toHaveCount(1);
+    await expect(approval).toHaveText("Automatic");
+    await expect(hint).toHaveCount(0);
+    await approval.click();
+    await page.getByRole("option", { name: "Manual" }).click();
+    await expect(hint).toBeVisible();
+    await page.getByRole("radiogroup", { name: "Runtime" }).getByRole("radio", { name: "Hermes", exact: true }).click();
+    await expect(hint).toHaveCount(0);
   });
 
   test("keeps hire disabled until a template is selected", async ({ page }) => {

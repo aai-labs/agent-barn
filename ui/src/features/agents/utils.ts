@@ -4,6 +4,7 @@ import type {
   Agent,
   AgentAccessSettingsRead,
   AgentPermissionKey,
+  CommandApprovalMode,
   TemplateRequiredSkill,
 } from "./schemas";
 
@@ -16,6 +17,7 @@ export const MAX_BOT_LIMIT = 10;
 export const TEMPLATES_PAGE_SIZE = 50;
 export const CONVERSATION_MESSAGES_PAGE_SIZE = 6;
 export const TOOL_CALLS_PAGE_SIZE = 20;
+const OPENCLAW_MANUAL_HINT = "OpenClaw can't ask for approval yet, so every command in a conversation is refused.";
 const _agentsKeyBase = createQueryKeyStructure("agents");
 
 export const templatesKey = createQueryKeyStructure("templates");
@@ -311,4 +313,9 @@ export function isQuiet(lastActivityAt: string | null | undefined, now = Date.no
 /** Last activity within the past day. */
 export function isRecent(lastActivityAt: string | null | undefined, now = Date.now()) {
   return !!lastActivityAt && now - new Date(lastActivityAt).getTime() < 86_400_000;
+}
+
+/** What a command approval choice does differently on this runtime, when it needs saying. */
+export function approvalHint(agentType: Agent["agentType"], mode: CommandApprovalMode): string | undefined {
+  return agentType === "openclaw" && mode === "manual" ? OPENCLAW_MANUAL_HINT : undefined;
 }

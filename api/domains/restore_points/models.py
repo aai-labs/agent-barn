@@ -10,6 +10,7 @@ from sqlmodel import Field as SqlField
 
 from api.domains.agents.models import (
     AgentTemplateSelection,
+    AgentType,
     CommandApprovalMode,
     RestorePointOrigin,
     RestorePointStatus,
@@ -18,7 +19,9 @@ from api.domains.agents.models import (
 from api.infrastructure.postgres.models import BaseModel
 from api.infrastructure.shared.models import PaginatedItems
 
-CONFIG_MANIFEST_VERSION = 2
+CONFIG_MANIFEST_VERSION = 3
+OLDEST_REPLAYABLE_MANIFEST_VERSION = 2
+OPENCLAW_APPROVAL_MANIFEST_VERSION = 3
 
 TERMINAL_STATUSES = (RestorePointStatus.READY, RestorePointStatus.FAILED)
 
@@ -138,12 +141,14 @@ def selection_from_manifest(
     the write that runs after it are reading the same record the same way.
     """
     parsed = RestorePointConfigManifest.model_validate(manifest)
-    if parsed.version < CONFIG_MANIFEST_VERSION or not parsed.template_selection_type:
+    if parsed.version < OLDEST_REPLAYABLE_MANIFEST_VERSION or not parsed.template_selection_type:
         return None
 
     skill_ids = [skill.skill_id for skill in parsed.skills]
     skill_versions = [SkillVersionPin(skill_id=skill.skill_id, version=skill.pinned_version) for skill in parsed.skills]
     approval_mode = CommandApprovalMode(parsed.approval_mode) if parsed.approval_mode else None
+    if parsed.agent_type == AgentType.OPENCLAW and parsed.version < OPENCLAW_APPROVAL_MANIFEST_VERSION:
+        approval_mode = CommandApprovalMode.OFF
     if parsed.template_selection_type == "override":
         selection = AgentTemplateSelection(
             selection_type="override",

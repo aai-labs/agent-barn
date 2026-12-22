@@ -264,9 +264,12 @@ def mask_secrets(text: str) -> str:
     runs mixing letters and digits, judging each part of a path, in a link or on disk, on
     its own when they are all plain words.
     Everything else is left as it was. Linear time."""
-    text = _KNOWN_SECRET.sub("[secret]", text)
-    text = _BEARER.sub(r"\1 [secret]", text)
-    return _LINK_OR_LONG_TOKEN.sub(_masked_link_or_token, text)
+    return mask_tokens(_BEARER.sub(r"\1 [secret]", text))
+
+
+def mask_tokens(text: str) -> str:
+    """`mask_secrets` without `Bearer` values, for text where what follows one must stay readable."""
+    return _LINK_OR_LONG_TOKEN.sub(_masked_link_or_token, _KNOWN_SECRET.sub("[secret]", text))
 
 
 def _masked_link_or_token(match: re.Match[str]) -> str:

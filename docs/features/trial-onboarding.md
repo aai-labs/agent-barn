@@ -83,7 +83,7 @@ dropped in favour of the page kept earlier: onboarding never returns to itself.
    through the Gmail step, to this Agent's Web Chat without requiring a Telegram link.
 3. **Build my own: Set up your agent**. The wizard shares the hire dialog's form logic
    and ordinary create/start calls, including template-required Skills, group choices,
-   credential validation, model inheritance and Hermes command approval. No quick-start
+   credential validation, model inheritance and command approval. No quick-start
    Agent or Telegram Connection is created. A failed start retries the created Agent
    rather than consuming another trial slot. Back is available before creation.
    Templates are paginated in groups of six full cards, without an inner scrolling

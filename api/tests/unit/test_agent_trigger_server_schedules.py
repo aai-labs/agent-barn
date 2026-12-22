@@ -357,6 +357,55 @@ def test_a_job_the_runtime_declares_from_configuration_is_read_only(server_modul
         server_module.change_schedule("job-heartbeat", "resume")
 
 
+WATCHED_JOBS = [
+    {"id": "watched", "name": "watch", "enabled": False, "schedule": {"kind": "stream"}},
+    {
+        "id": "command",
+        "agentId": BOT,
+        "name": "run",
+        "enabled": False,
+        "schedule": {"kind": "every"},
+        "payload": {"kind": "command"},
+    },
+    {"id": "plain", "name": "plain", "enabled": False, "schedule": {"kind": "every"}},
+]
+
+
+def _approvals(module, monkeypatch, tmp_path, entries: dict) -> None:
+    overlay = tmp_path / "overlay.json"
+    overlay.write_text(json.dumps({"plugins": {"entries": entries}}))
+    monkeypatch.setattr(module, "OPENCLAW_OVERLAY_PATH", overlay)
+
+
+def test_a_job_that_skips_the_approval_check_cannot_be_resumed(server_module, monkeypatch, tmp_path) -> None:
+    calls = _openclaw(server_module, monkeypatch, WATCHED_JOBS)
+    modes = {"main": "manual", BOT: "off"}
+    _approvals(server_module, monkeypatch, tmp_path, {"agentbarn-approvals": {"config": {"modes": modes}}})
+
+    listed = {entry["id"]: entry["needs_approvals_off"] for entry in server_module.list_schedules()}
+    with pytest.raises(server_module.ScheduleNeedsApprovalsOffError):
+        server_module.change_schedule("watched", "resume")
+    server_module.change_schedule("command", "resume")
+    server_module.change_schedule("plain", "resume")
+    server_module.change_schedule("watched", "remove")
+
+    assert listed == {"watched": True, "command": False, "plain": False}
+    assert [call for call in calls if call[0] != "list"] == [
+        ["enable", "command"],
+        ["enable", "plain"],
+        ["rm", "watched"],
+    ]
+
+
+def test_a_pod_without_the_approvals_plugin_resumes_any_job(server_module, monkeypatch, tmp_path) -> None:
+    calls = _openclaw(server_module, monkeypatch, WATCHED_JOBS)
+    _approvals(server_module, monkeypatch, tmp_path, {})
+
+    server_module.change_schedule("watched", "resume")
+
+    assert ["enable", "watched"] in calls
+
+
 def test_a_bot_cannot_change_its_parents_job(server_module, monkeypatch) -> None:
     _openclaw(server_module, monkeypatch, OPENCLAW_JOBS, model=f"openclaw/{BOT}")
 
