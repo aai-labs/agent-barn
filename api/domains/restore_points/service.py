@@ -28,10 +28,12 @@ from api.domains.agents.builders.restore_point import (
     build_job_secret,
     build_restore_job,
     build_restore_point_pvc,
+    build_transfer_job,
     capture_job_name,
     job_secret_name,
     restore_job_name,
     restore_point_resource_name,
+    transfer_job_name,
 )
 from api.domains.agents.error_messages import friendly_k8s_error
 from api.domains.agents.exceptions import refuse_during_storage_move, refuse_on_bot
@@ -76,7 +78,7 @@ from api.domains.restore_points.constants import (
     RESTORE_POINT_POD_TERMINATION_TIMEOUT_SECONDS,
     RESTORE_POINT_RECONCILIATION_PENDING_GRACE_SECONDS,
 )
-from api.domains.restore_points.garage import RestorePointBuckets, archive_object_key
+from api.domains.restore_points.garage import RestorePointBuckets, archive_object_key, transferred_object_key
 from api.domains.restore_points.models import (
     ACTIVE_CAPTURE_STATUSES,
     AUTOMATIC_BACKUP_ORIGINS,
@@ -173,6 +175,14 @@ GARAGE_FULL_DETAIL = (
     "or ask a platform administrator to add storage."
 )
 ARCHIVE_NOT_STORED_DETAIL = "The capture finished, but its archive was not stored."
+MOVING_DETAIL = "This restore point is being moved to new storage. Try again in a minute."
+TRANSFER_JOB_GONE_DETAIL = "The transfer Job is no longer in the cluster."
+TRANSFER_NOT_CONFIRMED_DETAIL = "The transfer finished, but its copy in Garage could not be confirmed."
+TRANSFER_TIMEOUT_DETAIL = (
+    f"The transfer did not finish within its time limit. Raise {CAPTURE_TIMEOUT_SETTING} for large archives."
+)
+# A transfer's Job is created right after its row is claimed; until then, no Job is no news.
+_TRANSFER_START_GRACE = timedelta(minutes=2)
 # A Job's Garage key outlives the Job's own deadline by this much, for scheduling and start-up.
 _JOB_KEY_GRACE = timedelta(minutes=15)
 
@@ -293,6 +303,12 @@ def archive_volume_bytes(storage_bytes: int) -> int:
     return -(-wanted // RESTORE_POINT_ARCHIVE_ROUNDING_BYTES) * RESTORE_POINT_ARCHIVE_ROUNDING_BYTES
 
 
+class TransferOutcome(str, enum.Enum):
+    RUNNING = "running"
+    MOVED = "moved"
+    FAILED = "failed"
+
+
 @inject
 @singleton
 @dataclass
@@ -346,7 +362,7 @@ class RestorePointService:
         stored = self.repository.garage_stored_bytes_for_agents(agent_ids)
         last = self.repository.last_ready_archive_bytes_for_agents(agent_ids)
         reserved = self.repository.garage_reserved_bytes_by_agent()
-        total_reserved = sum(reserved.values())
+        total_reserved = sum(reserved.values()) + self.repository.transferring_bytes()
         try:
             return [
                 self.capacity.allowance(
@@ -363,11 +379,19 @@ class RestorePointService:
     def storage_health(self) -> RestorePointStorageHealth:
         """Where new archives go and how much of Garage restore points take. For `require_platform_admin` routes only."""
         archives, archive_bytes = self.repository.garage_totals()
+        on_volumes, moving, stopped, kept = self.repository.transfer_totals(
+            max_attempts=self.config.restore_point_transfer_max_attempts
+        )
         return RestorePointStorageHealth(
             storage=self.config.restore_point_storage,
             garage_archives=archives,
             garage_archive_bytes=archive_bytes,
             garage_min_free_bytes=self.config.restore_point_garage_min_free_bytes,
+            transfer_enabled=self.config.restore_point_transfer_enabled,
+            on_volumes=on_volumes,
+            moving=moving,
+            transfers_stopped=stopped,
+            volumes_kept=kept,
         )
 
     def garage_disk_space(self) -> GarageDiskSpace | None:
@@ -728,9 +752,10 @@ class RestorePointService:
 
         `strict` raises when Garage can't be reached, so a removal stays DELETING and
         reconciliation retries it. Otherwise a leftover is only logged: an unfinished
-        upload expires by the bucket's lifecycle rule.
+        upload expires by the bucket's lifecycle rule. A restore point returned to its
+        volume after a move still names its copy in Garage, which goes with it too.
         """
-        if row.storage_backend != RestorePointStorage.GARAGE or not row.object_key:
+        if not row.object_key:
             return
         try:
             objects = self._objects_for(row)
@@ -1252,6 +1277,8 @@ class RestorePointService:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Restore point {restore_point_id} not found",
                 )
+            if target.transfer_job_name:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MOVING_DETAIL)
             if target.status != RestorePointStatus.READY:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_READY_DETAIL)
             # A managed update rolls back to a backup it took minutes earlier, of this volume.
@@ -1561,6 +1588,8 @@ class RestorePointService:
             )
         if restore_point.status in NON_TERMINAL_STATUSES or restore_point.reapply_configuration:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DELETE_IN_FLIGHT_DETAIL)
+        if restore_point.transfer_job_name:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MOVING_DETAIL)
 
         agent = self.agent_repository.get_by_id(agent_id)
         if agent is None:
@@ -1621,6 +1650,132 @@ class RestorePointService:
         for pvc in self.k8s.list_pvcs(namespace, selector):
             self.k8s.delete_pvc(pvc.metadata.name, namespace)
         self.repository.delete_for_agent(agent_id)
+
+    # --- moving restore points from their volumes into Garage -----------------
+
+    def transfer_in_flight_bytes(self) -> int:
+        """The most captures and transfers into Garage still running may write."""
+        return sum(self.repository.garage_reserved_bytes_by_agent().values()) + self.repository.transferring_bytes()
+
+    def start_transfer(self, row: AgentRestorePoint, *, in_flight: int) -> bool:
+        """Start copying a volume-backed restore point's archive into its Agent's bucket.
+
+        False when it was not started: the Agent is gone, has a capture or restore running,
+        or is in a storage move or managed update, whose backup may be restored at any moment
+        and must not be refused as moving; or the row is no longer one to move. Raises
+        `RestorePointStorageRefused` when Garage has no room for it or can't be reached; that
+        costs the row no attempt.
+        """
+        agent = self.agent_repository.get_by_id(row.agent_id)
+        if agent is None or not row.pvc_name or row.archive_bytes is None:
+            return False
+        if storage_move_unfinished(agent) or managed_update_in_flight(agent):
+            return False
+        if self.repository.has_agent_volume_operation(agent.id):
+            return False
+        bucket = self._ready_bucket(agent)
+        try:
+            allowance = self.capacity.allowance(
+                estimate=row.archive_bytes,
+                in_flight=in_flight,
+                agent_stored_bytes=self.repository.garage_stored_bytes(agent.id),
+            )
+        except Exception as exc:
+            logger.warning("Could not read Garage's free space", exc_info=True)
+            raise RestorePointStorageRefused(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=STORAGE_UNAVAILABLE_DETAIL
+            ) from exc
+        if not allowance.allowed:
+            detail = AGENT_STORAGE_FULL_DETAIL if allowance.refusal == StorageRefusal.AGENT_FULL else GARAGE_FULL_DETAIL
+            raise RestorePointStorageRefused(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
+        job_name = transfer_job_name(row.id)
+        if not self.repository.claim_transfer(row.id, job_name):
+            return False
+        timeout = self.config.restore_point_capture_timeout_seconds
+        job = build_transfer_job(
+            job_name=job_name,
+            restore_point_id=row.id,
+            agent_id=agent.id,
+            org_id=agent.organization_id,
+            namespace=self.config.k8s_namespace,
+            image=self.config.api_image,
+            archive_pvc=row.pvc_name,
+            garage=self._garage_access(bucket, job_name),
+            dest_object=transferred_object_key(row.id),
+            max_archive_bytes=allowance.max_archive_bytes,
+            timeout_seconds=timeout,
+            image_pull_secret=self.config.agent_image_pull_secret or None,
+        )
+        try:
+            self._start_job(job, bucket, timeout)
+        except Exception as exc:
+            self.repository.fail_transfer(row.id, job_name, f"The transfer Job could not be started: {exc}")
+            raise
+        return True
+
+    def settle_transfer(self, row: AgentRestorePoint) -> TransferOutcome:
+        """Read a running transfer's Job and record how it ended.
+
+        A copy counts only with the manifest the Job prints once Garage returned the
+        same bytes the volume holds. Otherwise the row stays on its volume, its partial
+        copy is deleted, and the attempt is counted.
+        """
+        job_name = row.transfer_job_name
+        if not job_name:
+            return TransferOutcome.RUNNING
+        namespace = self.config.k8s_namespace
+        job = self.k8s.get_job(job_name, namespace)
+        if job is None:
+            attempted = row.transfer_attempted_at
+            if attempted is not None and attempted > datetime.now(UTC) - _TRANSFER_START_GRACE:
+                return TransferOutcome.RUNNING
+            return self._end_transfer(row, job_name, TRANSFER_JOB_GONE_DETAIL)
+        status_block = job.status
+        if status_block is not None and status_block.succeeded:
+            logs = self.k8s.read_job_logs(job_name, namespace)
+            manifest = _parse_manifest(logs) if logs else {}
+            key = transferred_object_key(row.id)
+            if manifest.get("object_key") != key or not manifest.get("sha256"):
+                return self._end_transfer(row, job_name, TRANSFER_NOT_CONFIRMED_DETAIL)
+            moved = self.repository.complete_transfer(
+                row.id, job_name, object_key=key, archive_sha256=manifest["sha256"]
+            )
+            self._finish_transfer_job(row, job_name)
+            return TransferOutcome.MOVED if moved else TransferOutcome.FAILED
+        if (status_block is not None and status_block.failed) or _deadline_exceeded(job):
+            reason = (
+                TRANSFER_TIMEOUT_DETAIL if _deadline_exceeded(job) else self._job_failure_reason(job_name, namespace)
+            )
+            return self._end_transfer(row, job_name, reason)
+        return TransferOutcome.RUNNING
+
+    def _end_transfer(self, row: AgentRestorePoint, job_name: str, reason: str) -> TransferOutcome:
+        self.repository.fail_transfer(row.id, job_name, reason[:_MAX_FAILURE_REASON])
+        try:
+            objects = self._objects_for(row)
+            if objects is not None:
+                objects.delete(transferred_object_key(row.id))
+        except Exception:
+            logger.warning("Could not delete the partial copy of restore point %s", row.id, exc_info=True)
+        self._finish_transfer_job(row, job_name)
+        return TransferOutcome.FAILED
+
+    def _finish_transfer_job(self, row: AgentRestorePoint, job_name: str) -> None:
+        """Revoke the Job's key and delete it, which also frees the volume it mounted."""
+        self._revoke_job_key(row, job_name)
+        self._quietly(self.k8s.delete_job, job_name, self.config.k8s_namespace)
+
+    def release_moved_volume(self, row: AgentRestorePoint) -> bool:
+        """Delete the old volume of a restore point moved into Garage, once its grace period is over."""
+        if row.storage_backend != RestorePointStorage.GARAGE or not row.pvc_name:
+            return False
+        namespace = self.config.k8s_namespace
+        for job in self.k8s.list_jobs(namespace, f"{COMPONENT_LABEL_KEY}={COMPONENT_LABEL}"):
+            if row.pvc_name in _mounted_claims(job):
+                self.k8s.delete_job(job.metadata.name, namespace)
+        self.k8s.delete_pvc(row.pvc_name, namespace)
+        return self.repository.release_moved_volume(row.id, row.pvc_name)
 
     def reopen_failed_restore(self, restore_point_id: UUID) -> bool:
         """Make a restore point restorable again after a restore from it failed.
@@ -1694,8 +1849,8 @@ class RestorePointService:
     def _prepare_garage(self, agent: Agent) -> _GarageCapture | None:
         """Where a new archive of this Agent goes in Garage, after checking there is room.
 
-        None while new archives still go to volumes. Captures already running are not
-        on disk yet, so Garage's free space can't show them; what each was allowed to
+        None while new archives still go to volumes. Captures and transfers already running
+        are not on disk yet, so Garage's free space can't show them; the most each may
         write is subtracted here instead.
         """
         if self.config.restore_point_storage != "garage":
@@ -1704,10 +1859,13 @@ class RestorePointService:
         stored = self.repository.garage_stored_bytes(agent.id)
         estimate = estimate_archive_bytes(self.repository.last_ready_archive_bytes(agent.id))
         reserved = self.repository.garage_reserved_bytes_by_agent()
+        # A scheduled capture of this Agent is stopped for this one, so its own is not counted.
+        in_flight = sum(size for other, size in reserved.items() if other != agent.id)
+        in_flight += self.repository.transferring_bytes()
         try:
             allowance = self.capacity.allowance(
                 estimate=estimate,
-                in_flight=sum(size for other, size in reserved.items() if other != agent.id),
+                in_flight=in_flight,
                 agent_stored_bytes=stored,
                 storage_bytes=archive_volume_bytes(self._agent_storage_bytes(agent)),
             )

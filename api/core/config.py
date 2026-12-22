@@ -98,6 +98,15 @@ class Config(BaseSettings):
     restore_point_garage_min_free_bytes: int = Field(default=20 * 1024**3, ge=0)
     # Garage's S3 endpoint as restore point Job pods reach it. Empty uses ARTIFACT_S3_ENDPOINT_URL.
     restore_point_s3_job_endpoint_url: str = ""
+    # Moving restore points still on volumes into Garage, driven by reconciliation. Off
+    # until an environment has switched new archives to Garage.
+    restore_point_transfer_enabled: bool = False
+    # Transfers running at once. Each Job's memory limit counts against the namespace quota.
+    restore_point_transfer_max_concurrent: int = Field(default=1, ge=1, le=10)
+    # Tries per restore point before its transfer stops and waits for an operator.
+    restore_point_transfer_max_attempts: int = Field(default=5, ge=1, le=20)
+    # Days a moved restore point keeps its old volume, so the move can be undone.
+    restore_point_transfer_pvc_grace_days: int = Field(default=7, ge=0, le=90)
     # How long a managed update waits for the new pod to report ready before it
     # rolls back, counted from when the start returns. It has to cover pulling
     # an image the node has never seen, init, the start script's installs, and

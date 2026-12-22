@@ -31,6 +31,7 @@ JOB_KEY_PREFIX = "rp-job-"
 ABORT_INCOMPLETE_UPLOADS_DAYS = 1
 _PERMISSIONS = {"read": True, "write": True, "owner": False}
 ARCHIVE_OBJECT_NAME = "archive.tar.zst"
+TRANSFERRED_OBJECT_NAME = "archive.tar.gz"
 
 
 def job_key_name(job_name: str) -> str:
@@ -45,6 +46,11 @@ def job_name_of_key(key_name: str) -> str | None:
 def archive_object_key(restore_point_id: UUID) -> str:
     """The bucket is the Agent's own, so a restore point id is enough to name its archive."""
     return f"{restore_point_id}/{ARCHIVE_OBJECT_NAME}"
+
+
+def transferred_object_key(restore_point_id: UUID) -> str:
+    """Where a restore point moved from its volume keeps its archive: still gzip, copied unchanged."""
+    return f"{restore_point_id}/{TRANSFERRED_OBJECT_NAME}"
 
 
 def restore_point_id_of_object(key: str) -> UUID | None:

@@ -30,6 +30,7 @@ from api.domains.agents.restore_point_job import (
     LIMITED_BY_GARAGE,
     MODE_CAPTURE,
     MODE_RESTORE,
+    MODE_TRANSFER,
     OWNER_RECORDED,
 )
 
@@ -41,6 +42,7 @@ RESTORE_POINT_ID_LABEL_KEY = "agentbarn.io/restore-point-id"
 PVC_NAME_PREFIX = "restore-point-"
 CAPTURE_JOB_NAME_PREFIX = "rp-cap-"
 RESTORE_JOB_NAME_PREFIX = "rp-res-"
+TRANSFER_JOB_NAME_PREFIX = "rp-mv-"
 _UUID_LENGTH = 36
 
 SOURCE_MOUNT_PATH = "/source"
@@ -97,6 +99,11 @@ def restore_job_name(restore_point_id: UUID) -> str:
     return f"{RESTORE_JOB_NAME_PREFIX}{restore_point_id}-{secrets.token_hex(3)}"
 
 
+def transfer_job_name(restore_point_id: UUID) -> str:
+    """Unique per attempt, so a retry never meets the previous attempt's Job or key."""
+    return f"{TRANSFER_JOB_NAME_PREFIX}{restore_point_id}-{secrets.token_hex(3)}"
+
+
 def restore_point_id_from_name(name: str) -> UUID | None:
     """The restore point a resource belongs to, read back out of its own name.
 
@@ -105,7 +112,7 @@ def restore_point_id_from_name(name: str) -> UUID | None:
     a second exact identifier rather than a guess; anything that does not match
     a prefix this module produces still resolves to None and is left alone.
     """
-    for prefix in (PVC_NAME_PREFIX, CAPTURE_JOB_NAME_PREFIX, RESTORE_JOB_NAME_PREFIX):
+    for prefix in (PVC_NAME_PREFIX, CAPTURE_JOB_NAME_PREFIX, RESTORE_JOB_NAME_PREFIX, TRANSFER_JOB_NAME_PREFIX):
         if not name.startswith(prefix):
             continue
         try:
@@ -361,6 +368,48 @@ def build_restore_job(
         backoff_limit=_RESTORE_BACKOFF_LIMIT,
         image_pull_secret=image_pull_secret,
         garage=garage if uses_garage else None,
+    )
+
+
+def build_transfer_job(
+    *,
+    job_name: str,
+    restore_point_id: UUID,
+    agent_id: UUID,
+    org_id: UUID,
+    namespace: str,
+    image: str,
+    archive_pvc: str,
+    garage: GarageAccess,
+    dest_object: str,
+    max_archive_bytes: int,
+    timeout_seconds: int,
+    image_pull_secret: str | None = None,
+) -> client.V1Job:
+    """Copy the archive on `archive_pvc` into `dest_object` in Garage, unchanged.
+
+    The volume is mounted read-only, so a failed copy leaves the archive as it was.
+    """
+    if max_archive_bytes <= 0:
+        raise ValueError("A transfer into Garage needs a byte budget")
+    return _build_job(
+        job_name=job_name,
+        restore_point_id=restore_point_id,
+        agent_id=agent_id,
+        org_id=org_id,
+        namespace=namespace,
+        image=image,
+        env={
+            ENV_MODE: MODE_TRANSFER,
+            ENV_ARCHIVE: ARCHIVE_MOUNT_PATH,
+            ENV_DEST_OBJECT: dest_object,
+            ENV_MAX_ARCHIVE_BYTES: str(max_archive_bytes),
+        },
+        volumes=[("archive", archive_pvc, ARCHIVE_MOUNT_PATH, True)],
+        timeout_seconds=timeout_seconds,
+        backoff_limit=_RESTORE_BACKOFF_LIMIT,
+        image_pull_secret=image_pull_secret,
+        garage=garage,
     )
 
 
