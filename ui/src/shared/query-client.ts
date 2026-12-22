@@ -1,4 +1,4 @@
-import { QueryClient, type FetchQueryOptions, type QueryKey } from "@tanstack/react-query";
+import { QueryClient, type FetchInfiniteQueryOptions, type FetchQueryOptions, type QueryKey } from "@tanstack/react-query";
 
 /** The app's one query cache: read by components through the provider, and by route loaders. */
 export const queryClient = new QueryClient({
@@ -20,4 +20,11 @@ export const WARM_STALE_MS = 5_000;
  */
 export function warm<TData, TKey extends QueryKey>(query: FetchQueryOptions<TData, Error, TData, TKey>): void {
   void queryClient.prefetchQuery({ ...query, staleTime: WARM_STALE_MS });
+}
+
+/** `warm` for a paged read: its first page. A read that sets its own `staleTime` keeps it. */
+export function warmPaged<TData, TKey extends QueryKey, TPageParam>(
+  query: FetchInfiniteQueryOptions<TData, Error, TData, TKey, TPageParam>,
+): void {
+  void queryClient.prefetchInfiniteQuery({ staleTime: WARM_STALE_MS, ...query });
 }

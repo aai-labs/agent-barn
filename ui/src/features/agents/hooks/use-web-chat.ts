@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import {
+  infiniteQueryOptions,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
@@ -77,6 +78,33 @@ function withMessage(current: MessagePages | undefined, message: CachedMessage):
   return { ...current, pages: [placed, ...older] };
 }
 
+async function fetchMessages(orgApiBase: string, agentId: string, threadId: string, beforeId: string | null) {
+  const response = await api.get<WebChatMessage[]>(
+    `${orgApiBase}/agents/${agentId}/web-chat/messages`,
+    {
+      params: {
+        thread_id: threadId,
+        limit: WEB_CHAT_MESSAGE_PAGE_SIZE,
+        ...(beforeId ? { before_id: beforeId } : {}),
+      },
+      schema: MessagesListSchema,
+    },
+  );
+  return response.data;
+}
+
+/** A chat's messages, newest page first. Read once: the stream keeps the cache current after that. */
+export function webChatHistoryQuery(orgApiBase: string, agentId: string, threadId: string) {
+  return infiniteQueryOptions({
+    queryKey: agentsKey.webChatMessages(agentId, threadId),
+    queryFn: ({ pageParam }): Promise<CachedMessage[]> => fetchMessages(orgApiBase, agentId, threadId, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) =>
+      page.length < WEB_CHAT_MESSAGE_PAGE_SIZE ? undefined : page[0]?.id,
+    staleTime: Infinity,
+  });
+}
+
 export function useWebChat(
   agentId: string,
   threadId: string,
@@ -92,32 +120,10 @@ export function useWebChat(
     [agentId, threadId],
   );
 
-  const fetchPage = useCallback(
-    async (beforeId: string | null) => {
-      const response = await api.get<WebChatMessage[]>(
-        `${orgApiBase}/agents/${agentId}/web-chat/messages`,
-        {
-          params: {
-            thread_id: threadId,
-            limit: WEB_CHAT_MESSAGE_PAGE_SIZE,
-            ...(beforeId ? { before_id: beforeId } : {}),
-          },
-          schema: MessagesListSchema,
-        },
-      );
-      return response.data;
-    },
-    [orgApiBase, agentId, threadId],
-  );
-
   const historyQuery = useInfiniteQuery({
+    ...webChatHistoryQuery(orgApiBase, agentId, threadId),
     queryKey,
-    queryFn: ({ pageParam }) => fetchPage(pageParam),
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) =>
-      page.length < WEB_CHAT_MESSAGE_PAGE_SIZE ? undefined : page[0]?.id,
     enabled: enabled && !!agentId && !!threadId,
-    staleTime: Infinity,
   });
 
   const messages = useMemo(
@@ -181,12 +187,12 @@ export function useWebChat(
     if (!beforeId) return;
     setLoadingEarlierMessages(true);
     try {
-      const page = await fetchPage(beforeId);
+      const page = await fetchMessages(orgApiBase, agentId, threadId, beforeId);
       queryClient.setQueryData<MessagePages>(queryKey, (current) => withOlderPage(current, beforeId, page));
     } finally {
       setLoadingEarlierMessages(false);
     }
-  }, [fetchPage, queryClient, queryKey]);
+  }, [orgApiBase, agentId, threadId, queryClient, queryKey]);
 
   const streamReady = enabled && !!agentId && !!threadId && !historyQuery.isPending;
 

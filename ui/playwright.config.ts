@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = 3003;
+const PORT = Number(process.env.E2E_PORT ?? 3003);
 const STUB_BACKEND_PORT = 3013;
 const baseURL = `http://127.0.0.1:${PORT}`;
 const isCI = !!process.env.CI;

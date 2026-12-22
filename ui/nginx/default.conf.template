@@ -10,7 +10,10 @@ server {
     resolver ${NGINX_LOCAL_RESOLVERS} valid=30s;
     set $backend "${BACKEND_URL}";
 
+    # The build ships a .gz beside each text file; anything else is compressed here.
+    gzip_static on;
     gzip on;
+    gzip_comp_level 6;
     gzip_types text/css application/javascript application/json image/svg+xml text/plain;
     gzip_min_length 1024;
 

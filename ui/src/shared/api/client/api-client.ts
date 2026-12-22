@@ -1,4 +1,6 @@
-import axios from "axios";
+import axios, { getAdapter } from "axios";
+
+import { takeEarlyRead } from "../early-refresh";
 import {
   createRequestInterceptor,
   createResponseInterceptor,
@@ -35,6 +37,18 @@ export class ApiClient {
         ...this.config.headers,
       },
     });
+    // A read index.html already sent answers the matching request; everything else, and
+    // an early read that did not succeed, goes to the network as usual.
+    const send = getAdapter(this.axiosInstance.defaults.adapter);
+    this.axiosInstance.defaults.adapter = async (config) => {
+      if (config.method?.toLowerCase() === "get") {
+        const data = await takeEarlyRead(axios.getUri(config));
+        if (data != null) {
+          return { data, status: 200, statusText: "OK", headers: {}, config, request: null };
+        }
+      }
+      return send(config);
+    };
 
     this.setupInterceptors();
   }

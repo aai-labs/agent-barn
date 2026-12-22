@@ -10,6 +10,8 @@ RUN pnpm install --frozen-lockfile
 FROM deps AS builder
 COPY . .
 RUN pnpm run build
+# Compressed once here, as small as gzip goes, instead of lightly on every request.
+RUN find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' -o -name '*.html' \) -size +1k -exec gzip -9 -k {} +
 
 # The web app is static files: nginx serves them and answers every other path with the
 # app shell, so the client router takes it.

@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import {
+  queryOptions,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -151,14 +152,8 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
   };
 }
 
-/**
- * One of the caller's chats, read whether or not it is archived. `isKnown` holds only while
- * the last read succeeded and no newer read is running, so a chat that may have been archived
- * elsewhere is not treated as active until it is read again.
- */
-export function useWebChatThread(agentId: string, threadId: string) {
-  const orgApiBase = useOrganizationApiBase();
-  const query = useQuery({
+export function webChatThreadQuery(orgApiBase: string, agentId: string, threadId: string) {
+  return queryOptions({
     queryKey: agentsKey.webChatThread(agentId, threadId),
     queryFn: async () => {
       const response = await api.get<WebChatThread>(
@@ -167,6 +162,18 @@ export function useWebChatThread(agentId: string, threadId: string) {
       );
       return response.data;
     },
+  });
+}
+
+/**
+ * One of the caller's chats, read whether or not it is archived. `isKnown` holds only while
+ * the last read succeeded and no newer read is running, so a chat that may have been archived
+ * elsewhere is not treated as active until it is read again.
+ */
+export function useWebChatThread(agentId: string, threadId: string) {
+  const orgApiBase = useOrganizationApiBase();
+  const query = useQuery({
+    ...webChatThreadQuery(orgApiBase, agentId, threadId),
     enabled: !!agentId && !!threadId,
     refetchOnMount: "always",
   });
