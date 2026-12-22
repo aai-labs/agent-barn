@@ -2,7 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-02
-Origin: TICKET
+Origin: AF-518 (epic AF-517)
 
 Every Agent Restore Point archive is an object in the in-cluster Garage instead of a file on its
 own PVC. A PVC per restore point reserves a whole volume per archive: on storage that enforces
@@ -80,8 +80,9 @@ credential material and regenerated state.
   permission includes deletes. It can never reach another Agent's bucket.
 - A live Job key sits in a namespace Secret, readable by anyone who can read Secrets there. The
   expiry and the revocation on resolve bound how long it is useful.
-- The scheduled-snapshot and reconciliation CronJobs gain Garage administrative access, to create
-  buckets and keys and read free space. Until now only the API and the artifact purge had it.
+- The jobs worker, which runs the scheduled-snapshot and reconciliation passes, needs Garage
+  administrative access to create buckets and keys and read free space. It already holds it for the
+  artifact purge; besides the API, nothing else does.
 
 ## Revisit
 
