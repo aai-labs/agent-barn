@@ -2,7 +2,7 @@ import json
 import os
 import shutil
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 from hamcrest import assert_that, contains_string, equal_to, has_entries
@@ -49,8 +49,11 @@ def _exec(commands: list[str]) -> list:
     return _drive(calls, {"modes": _MODES})["results"]
 
 
-def test_the_hook_runs_for_commands_only() -> None:
-    assert_that(_drive([], {"modes": _MODES})["matcher"], equal_to(["exec"]))
+def test_the_hook_runs_for_the_tools_that_could_get_around_approval() -> None:
+    assert_that(
+        _drive([], {"modes": _MODES})["matcher"],
+        equal_to(["exec", "process", "terminal", "write", "edit", "apply_patch", "automations", "cron"]),
+    )
 
 
 @pytest.mark.parametrize("ctx", [{"agentId": "main"}, {"sessionKey": "agent:main:telegram:direct:1"}])
@@ -146,3 +149,138 @@ def test_an_always_blocked_command_says_why() -> None:
 
 def test_a_command_that_is_not_text_is_refused() -> None:
     assert_that(_run(["rm", "-rf", "/"], {"agentId": "main"}, {"modes": _MODES}), has_entries(block=True))
+
+
+def _call(tool: str, params: dict, agent: str = _BOT) -> dict:
+    return _drive([[{"toolName": tool, "params": params}, {"agentId": agent}]], {"modes": _MODES})["results"][0] or {}
+
+
+_STATE = PurePosixPath("/home/node/.openclaw")
+_GUARDED_FILES = [
+    str(_STATE / "openclaw.json"),
+    "~/.openclaw/openclaw.json",
+    "@~/.openclaw/openclaw.json",
+    "file:///home/node/.openclaw/openclaw.json",
+    "../openclaw.json",
+    str(_STATE / "local-plugins/agentbarn-approvals/index.js"),
+    str(_STATE / f"workspace-{_BOT}/../openclaw.json"),
+    str(_STATE / "workspace/BOOT.md"),
+    str(_STATE),
+]
+
+
+@pytest.mark.parametrize("path", _GUARDED_FILES)
+def test_openclaws_own_files_cannot_be_written(path: str) -> None:
+    for tool, params in (
+        ("write", {"path": path, "content": "x"}),
+        ("edit", {"file_path": path}),
+        ("apply_patch", {"input": f"*** Begin Patch\n*** Update File: {path}\n@@\n-a\n+b\n*** End Patch"}),
+        ("apply_patch", {"input": f"*** Begin Patch\n*** Update File: a.md\n*** Move to: {path}\n*** End Patch"}),
+    ):
+        assert_that(_call(tool, params), has_entries(block=True, blockReason=contains_string("own files")), tool)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "notes.md",
+        f"{_STATE}/workspace-{_BOT}/reports/a.md",
+        "~/.openclaw/media/inbound/a.csv",
+        "/tmp/openclaw.json",
+        "/home/node/.openclaw-notes/a.md",
+    ],
+)
+def test_an_agents_own_files_can_be_written(path: str) -> None:
+    assert_that(_call("write", {"path": path, "content": "x"}), equal_to({}))
+    assert_that(_call("apply_patch", {"input": f"*** Begin Patch\n*** Add File: {path}\n+x"}), equal_to({}))
+
+
+def test_a_file_change_without_a_readable_path_is_refused() -> None:
+    assert_that(_call("write", {"target": "a"}), has_entries(block=True))
+    assert_that(_call("apply_patch", {"input": "nothing"}), has_entries(block=True))
+
+
+def test_off_leaves_every_other_tool_alone() -> None:
+    for tool, params in (
+        ("write", {"path": _GUARDED_FILES[0]}),
+        ("process", {"action": "write", "data": "ls"}),
+        ("terminal", {"action": "input", "data": "ls"}),
+        ("automations", {"action": "add", "job": {"schedule": {"kind": "stream", "command": ["ls"]}}}),
+    ):
+        assert_that(_call(tool, params, "main"), equal_to({}), tool)
+
+
+@pytest.mark.parametrize(
+    ("tool", "action", "refused"),
+    [
+        ("process", "write", True),
+        ("process", "send-keys", True),
+        ("process", "submit", True),
+        ("process", "paste", True),
+        ("process", "something-new", True),
+        ("process", "poll", False),
+        ("process", "log", False),
+        ("process", "list", False),
+        ("process", "kill", False),
+        ("terminal", "input", True),
+        ("terminal", "read", False),
+    ],
+)
+def test_typing_into_an_open_shell_is_refused(tool: str, action: str, refused: bool) -> None:
+    assert_that(_call(tool, {"action": action, "data": "ls"}).get("block", False), equal_to(refused))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "openclaw config set plugins.enabled false",
+        "cd /tmp && openclaw plugins disable agentbarn-approvals",
+        "/usr/local/bin/openclaw automations add --command ls",
+        "npx openclaw cron enable j1",
+        "openclaw --profile x gateway call config.patch",
+        "bash -c 'openclaw hooks enable mine'",
+        "sed -i s/a/b/ ~/.openclaw/openclaw.json",
+        "cp x.js ~/.openclaw/local-plugins/agentbarn-approvals/index.js",
+    ],
+)
+def test_commands_that_change_openclaw_itself_say_so(command: str) -> None:
+    assert_that(
+        _call("exec", {"command": command}),
+        has_entries(block=True, blockReason=contains_string("OpenClaw's own settings")),
+    )
+    assert_that(_call("exec", {"command": command}, "main"), equal_to({}))
+
+
+@pytest.mark.parametrize(
+    "command", ["openclaw --version", "cat ~/.openclaw/media/inbound/config.csv", "ls ~/.openclaw/workspace/plugins"]
+)
+def test_other_commands_only_need_approval(command: str) -> None:
+    assert_that(_call("exec", {"command": command}), has_entries(blockReason=contains_string("needs approval")))
+
+
+@pytest.mark.parametrize("tool", ["automations", "cron"])
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"action": "add", "job": {"schedule": {"kind": "stream", "command": ["ls"]}}},
+        {"action": "update", "jobId": "j", "job": {"schedule": {"kind": "Stream "}}},
+        {"action": "add", "kind": "stream", "command": ["ls"]},
+        {"action": "add", "job": {"schedule": "stream"}},
+        {"action": "add", "job": {"schedule": {"kind ": "on-exit"}}},
+        {"action": "add", "job": {"payload": {"kind": "command", "argv": ["ls"]}}},
+    ],
+)
+def test_a_schedule_whose_command_nobody_checks_is_refused(tool: str, params: dict) -> None:
+    assert_that(_call(tool, params), has_entries(block=True, blockReason=contains_string("without a check")))
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"action": "list"},
+        {"action": "add", "job": {"name": "stream", "schedule": {"kind": "cron"}, "payload": {"kind": "agentTurn"}}},
+        {"action": "add", "job": {"schedule": {"kind": "every"}, "payload": {"kind": "script", "script": "x"}}},
+    ],
+)
+def test_ordinary_schedules_are_left_alone(params: dict) -> None:
+    assert_that(_call("automations", params), equal_to({}))

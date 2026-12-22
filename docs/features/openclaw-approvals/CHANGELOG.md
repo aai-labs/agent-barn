@@ -8,14 +8,22 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
 
 - Delivered: OpenClaw Agents and Bots have the Auto, Manual and Off modes. Off runs commands. An always-blocked list applies in every mode. Existing OpenClaw Agents are on Off.
 - In transition: Auto and Manual refuse every command, including commands of scheduled runs and Workflow steps, because nothing can approve one yet. New OpenClaw Agents start on Auto, so they run no commands until they are switched to Off or the next slices land.
+- Delivered: on Auto and Manual an Agent cannot change OpenClaw's own files, create or start a scheduled job whose command skips the check, or type into an open shell. Such jobs are paused before OpenClaw starts and resume when the Agent returns to Off.
 - Next:
-  1. Close the ways around the check: OpenClaw's own config, plugins and schedules, typing into an open shell, and scheduled jobs that run a command without a tool call.
-  2. Auto: a model decides whether a command runs, asks or is refused.
-  3. Asking in Web Chat and Email, then Telegram, Slack and Discord, then Teams and WhatsApp.
-  4. Workflow steps.
+  1. Auto: a model decides whether a command runs, asks or is refused.
+  2. Asking in Web Chat and Email, then Telegram, Slack and Discord, then Teams and WhatsApp.
+  3. Workflow steps.
+- Known gap: Bots share one container and one OpenClaw config with their Parent Agent. An Agent on Off can change files the others depend on, so approvals protect a pod fully only when none of its Agents is on Off.
 - Blockers: answering while a turn waits has not been tried live in Slack, Discord, Teams or WhatsApp.
 
 ## Changes
+
+### 2026-12-22 — AF-444 — Ways around the check closed
+
+- Delivered: the plugin also guards `write`, `edit`, `apply_patch`, `process`, `terminal` and `automations` (alias `cron`) for Agents on Auto or Manual.
+- Changed (startup): `init-openclaw.js` drops saved `plugins.enabled` and `plugins.deny` at every start. When an Agent in the pod is not on Off, it also restores Agent Barn's own `hooks.internal` list and pauses scheduled jobs that skip the check.
+- Changed (Schedules): a job reports `needs_approvals_off`. The tab says why it is paused and offers no Resume, and the API refuses one with `409`.
+- Learned: pausing from OpenClaw's `cron_reconciled` hook alone is too late. In a container run a watched command had already started, so the pause is written to OpenClaw's job store before the Gateway starts. The hooks remain for jobs that change later, and they resume jobs on Off.
 
 ### 2026-12-22 — AF-444 — Modes, always-blocked list and migration
 

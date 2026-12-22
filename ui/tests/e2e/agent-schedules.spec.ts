@@ -99,6 +99,20 @@ test.describe("Agent schedules", () => {
     await expect(check).toContainText("No useful output in its recent runs.");
   });
 
+  test("a schedule paused because of command approval says why and can't be resumed", async ({ page }) => {
+    await openSchedules(page, {
+      schedules: [
+        mockSchedule({ agent_id: MOCK_AGENT_ID, state: "paused", needs_approvals_off: true }),
+        mockSchedule({ agent_id: MOCK_AGENT_ID, id: "job-2", name: "paused-by-hand", state: "paused" }),
+      ],
+    });
+
+    await expect(row(page, "blocker-scan")).toContainText("It can run again when command approval is off.");
+    await expect(row(page, "blocker-scan").getByRole("button", { name: "Resume blocker-scan" })).toHaveCount(0);
+    await expect(row(page, "blocker-scan").getByRole("button", { name: "Remove blocker-scan" })).toBeVisible();
+    await expect(row(page, "paused-by-hand").getByRole("button", { name: "Resume paused-by-hand" })).toBeVisible();
+  });
+
   test("a schedule whose runs fail says so, apart from runs that said nothing", async ({ page }) => {
     await openSchedules(page, {
       schedules: [

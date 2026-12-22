@@ -1,6 +1,22 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 const MODE_OFF = "off";
+const MAIN_AGENT = "main";
 const SESSION_AGENT = /^agent:([^:]+):/;
 const HOME = process.env.HOME || "/home/node";
+const STATE_DIR = path.join(HOME, ".openclaw");
+const PAUSED_JOBS_FILE = path.join(STATE_DIR, "agentbarn-approvals", "paused-jobs.json");
+const UNCHECKED_JOBS = Symbol.for("agentbarn.uncheckedJobs");
+const FILE_TOOLS = ["write", "edit", "apply_patch"];
+const SCHEDULE_TOOLS = ["automations", "cron"];
+const PATCH_PATH = /^\s*\*\*\* (?:Add File|Delete File|Update File|Move to):\s*(.+?)\s*$/gm;
+const UNCHECKED_KINDS = new Set(["stream", "on-exit", "command"]);
+const QUIET_ACTIONS = {
+  process: new Set(["list", "poll", "log", "kill", "clear", "remove"]),
+  terminal: new Set(["list", "read", "resize", "close"]),
+};
 
 const COMMAND_START =
   "(?:^|[\\n`]|\\$\\()\\s*(?:sudo\\s+(?:-[^\\s]+\\s+)*)?(?:env\\s+(?:\\w+=\\S*\\s+)*)?(?:(?:exec|nohup|setsid|time)\\s+)*\\s*";
@@ -29,6 +45,11 @@ const ALWAYS_BLOCKED = [
   [`${COMMAND_START}systemctl\\s+(poweroff|reboot|halt|kexec)\\b`, "it shuts the machine down"],
 ].map(([pattern, reason]) => [new RegExp(pattern, "is"), reason]);
 const SHELL_PAYLOAD = /\b(?:ba|da|z|k)?sh\s+(?:-\S+\s+)*-\w*c\s+(?:'([^']*)'|"((?:[^"\\]|\\.)*)")/gis;
+
+const OPENCLAW_CLI =
+  /(?:^|[\s/"'])openclaw(?:\.mjs)?["']?\s+(?:--?\S+\s+(?:[^-\s]\S*\s+)?)*(?:config|configure|plugins?|automations|cron|gateway|daemon|hooks|doctor|setup|onboard|reset|uninstall|update|approvals)\b/i;
+const OPENCLAW_FILES =
+  /openclaw\.json|\.openclaw\/+(?:local-plugins|extensions|plugins|npm|hooks|state|cron|agentbarn-approvals)\b/i;
 
 function markCommandStarts(command) {
   let quote = "";
@@ -59,10 +80,13 @@ function unescaped(command) {
     .replace(/\$\{IFS\b[^}]*\}|\$IFS\b/g, " ");
 }
 
-function alwaysBlockedReason(command) {
+function readingsOf(command) {
   const joined = command.replace(/\0/g, "").normalize("NFKC").replace(/\\\r?\n/g, "");
   const payloads = [...joined.matchAll(SHELL_PAYLOAD)].map((match) => match[1] ?? match[2]);
-  const readings = [joined, ...payloads].map((text) => unescaped(markCommandStarts(text)));
+  return [joined, ...payloads].map((text) => unescaped(markCommandStarts(text)));
+}
+
+function alwaysBlockedReason(readings) {
   return ALWAYS_BLOCKED.find(([pattern]) => readings.some((reading) => pattern.test(reading)))?.[1];
 }
 
@@ -74,23 +98,172 @@ function refused(blockReason) {
   return { block: true, blockReason };
 }
 
+function checkCommand(params, mode) {
+  if (typeof params.command !== "string") return refused("The command was not run: it is not text.");
+  const readings = readingsOf(params.command);
+  const reason = alwaysBlockedReason(readings);
+  if (reason) return refused(`This command is always blocked because ${reason}. It was not run.`);
+  if (mode === MODE_OFF) return undefined;
+  if (readings.some((reading) => OPENCLAW_CLI.test(reading) || OPENCLAW_FILES.test(reading))) {
+    return refused("The command was not run: OpenClaw's own settings can't be changed while command approval is on.");
+  }
+  return refused("The command was not run: it needs approval, and this Agent can't ask for it yet.");
+}
+
+function workspaceOf(agent) {
+  return path.join(STATE_DIR, !agent || agent === MAIN_AGENT ? "workspace" : `workspace-${agent}`);
+}
+
+function followLinks(target) {
+  let existing = target;
+  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
+  return path.join(fs.realpathSync(existing), path.relative(existing, target));
+}
+
+function isInside(target, directory) {
+  const relative = path.relative(directory, target);
+  return relative === "" || (relative.split(path.sep)[0] !== ".." && !path.isAbsolute(relative));
+}
+
+function isGuarded(name, agent) {
+  let given = name.startsWith("@") ? name.slice(1) : name;
+  if (given.startsWith("file://")) given = fileURLToPath(given, { windows: false });
+  if (given === "~" || given.startsWith("~/")) given = path.join(HOME, given.slice(1));
+  const workspace = workspaceOf(agent);
+  const target = path.resolve(workspace, given);
+  const writable = [workspace, path.join(STATE_DIR, "media")];
+  return [[target, (value) => value], [followLinks(target), followLinks]].some(
+    ([place, real]) => isInside(place, real(STATE_DIR)) && !writable.some((folder) => isInside(place, real(folder))),
+  );
+}
+
+function checkFile(tool, params, agent) {
+  const names =
+    tool === "apply_patch"
+      ? [...String(params.input ?? "").matchAll(PATCH_PATH)].map((match) => match[1])
+      : [params.path, params.file_path, params.filePath].filter((name) => typeof name === "string" && name.trim());
+  if (names.length === 0) return refused("The file was not changed: its path could not be read.");
+  try {
+    if (!names.some((name) => isGuarded(name, agent))) return undefined;
+  } catch {
+    return refused("The file was not changed: its path could not be read.");
+  }
+  return refused("The file was not changed: OpenClaw's own files can't be changed while command approval is on.");
+}
+
+function namesUncheckedKind(value) {
+  if (Array.isArray(value)) return value.some(namesUncheckedKind);
+  if (!value || typeof value !== "object") return false;
+  return Object.entries(value).some(
+    ([key, item]) =>
+      (["kind", "schedule"].includes(key.trim().toLowerCase()) &&
+        typeof item === "string" &&
+        UNCHECKED_KINDS.has(item.trim().toLowerCase())) ||
+      namesUncheckedKind(item),
+  );
+}
+
+function checkSchedule(params, uncheckedJobs) {
+  const action = String(params.action ?? "").trim();
+  const ids = [params.jobId, params.id].map((id) => String(id ?? "").trim());
+  const known = ["run", "update"].includes(action) && ids.some((id) => uncheckedJobs.has(id));
+  if (!known && !(["add", "update"].includes(action) && namesUncheckedKind(params))) return undefined;
+  return refused("The schedule was not changed: it would run a command without a check while command approval is on.");
+}
+
+function readPausedJobs() {
+  try {
+    const ids = JSON.parse(fs.readFileSync(PAUSED_JOBS_FILE, "utf8"));
+    return new Set(Array.isArray(ids) ? ids : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function savePausedJobs(ids) {
+  fs.mkdirSync(path.dirname(PAUSED_JOBS_FILE), { recursive: true });
+  fs.writeFileSync(`${PAUSED_JOBS_FILE}.tmp`, JSON.stringify([...ids]));
+  fs.renameSync(`${PAUSED_JOBS_FILE}.tmp`, PAUSED_JOBS_FILE);
+}
+
+function scheduleGuard(modeOf, log) {
+  const uncheckedJobs = (globalThis[UNCHECKED_JOBS] ??= new Set());
+  let cron;
+
+  async function settle(job) {
+    if (!UNCHECKED_KINDS.has(job.schedule?.kind) && !UNCHECKED_KINDS.has(job.payload?.kind)) {
+      uncheckedJobs.delete(job.id);
+      const paused = readPausedJobs();
+      if (paused.delete(job.id)) savePausedJobs(paused);
+      return;
+    }
+    uncheckedJobs.add(job.id);
+    const paused = readPausedJobs();
+    if (modeOf(job.agentId || MAIN_AGENT) === MODE_OFF) {
+      if (!paused.has(job.id)) return;
+      if (!job.enabled) await cron.update(job.id, { enabled: true });
+      paused.delete(job.id);
+      savePausedJobs(paused);
+    } else if (job.enabled) {
+      savePausedJobs(paused.add(job.id));
+      await cron.update(job.id, { enabled: false });
+    }
+  }
+
+  async function settleSafely(job) {
+    try {
+      await settle(job);
+    } catch (error) {
+      log?.warn?.(`could not settle scheduled job ${job.id}: ${error}`);
+    }
+  }
+
+  return {
+    uncheckedJobs,
+    async onReconciled(_event, ctx) {
+      cron = ctx.getCron?.();
+      if (!cron) return;
+      const jobs = await cron.list({ includeDisabled: true });
+      uncheckedJobs.clear();
+      const ids = new Set(jobs.map((job) => job.id));
+      const paused = readPausedJobs();
+      const kept = new Set([...paused].filter((id) => ids.has(id)));
+      if (kept.size !== paused.size) savePausedJobs(kept);
+      for (const job of jobs) await settleSafely(job);
+    },
+    async onChanged(event) {
+      if (!cron || !event.job || !["added", "updated"].includes(event.action)) return;
+      if (modeOf(event.job.agentId || MAIN_AGENT) === MODE_OFF) return;
+      await settleSafely(event.job);
+    },
+  };
+}
+
 export default {
   id: "agentbarn-approvals",
   name: "Agent Barn approvals",
   description: "Decide whether an agent's commands may run",
   register(api) {
     const modes = new Map(Object.entries(api.pluginConfig?.modes ?? {}));
+    const modeOf = (agent) => modes.get(agent);
+    const schedules = scheduleGuard(modeOf, api.logger);
+    api.on("cron_reconciled", schedules.onReconciled);
+    api.on("cron_changed", schedules.onChanged);
     api.on(
       "before_tool_call",
       (event, ctx) => {
-        const command = event.params?.command;
-        if (typeof command !== "string") return refused("The command was not run: it is not text.");
-        const reason = alwaysBlockedReason(command);
-        if (reason) return refused(`This command is always blocked because ${reason}. It was not run.`);
-        if (modes.get(agentOf(ctx)) === MODE_OFF) return undefined;
-        return refused("The command was not run: it needs approval, and this Agent can't ask for it yet.");
+        const agent = agentOf(ctx);
+        const mode = modeOf(agent);
+        const params = event.params ?? {};
+        const tool = event.toolName;
+        if (tool === "exec") return checkCommand(params, mode);
+        if (mode === MODE_OFF) return undefined;
+        if (FILE_TOOLS.includes(tool)) return checkFile(tool, params, agent);
+        if (SCHEDULE_TOOLS.includes(tool)) return checkSchedule(params, schedules.uncheckedJobs);
+        if (QUIET_ACTIONS[tool]?.has(params.action)) return undefined;
+        return refused("Nothing was typed: input to an open shell needs approval, and this Agent can't ask for it yet.");
       },
-      { matcher: ["exec"] },
+      { matcher: ["exec", "process", "terminal", ...FILE_TOOLS, ...SCHEDULE_TOOLS] },
     );
   },
 };

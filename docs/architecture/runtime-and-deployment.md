@@ -68,6 +68,14 @@ On OpenClaw, `tools.exec.mode` stays `full`, so OpenClaw itself never asks, and 
 2. Runs it in `off`.
 3. Refuses it otherwise, and tells the Agent that the command needs an approval it cannot ask for yet. A missing or unknown mode counts as this case.
 
+In `auto` and `manual` the plugin also closes the ways around that check:
+
+- `write`, `edit` and `apply_patch` cannot change anything under `~/.openclaw` except the Agent's own workspace and `media`.
+- `process` and `terminal` cannot send input to an open shell. Listing, reading and stopping still work.
+- `automations` (alias `cron`) cannot create, change or run a job that OpenClaw starts without a tool call: a `stream` or `on-exit` schedule, or a `command` payload. Commands inside a `script` job do reach the plugin, so those jobs stay.
+
+`init-openclaw.js` does the rest at every start. It drops saved `plugins.enabled` and `plugins.deny`, which would keep the plugin from loading. When any Agent in the pod is not on `off`, it restores the `hooks.internal` list to Agent Barn's own, because a hook runs code outside any tool call, and it pauses the unchecked jobs of Agents that are not on `off` in OpenClaw's job store (`~/.openclaw/state/openclaw.sqlite`), before the Gateway can start them. The paused ids are kept in `~/.openclaw/agentbarn-approvals/paused-jobs.json`. The plugin pauses such a job again if something enables it while the Gateway runs, and resumes the remembered ones once their Agent is on `off`.
+
 The list is a text check, not a sandbox: a command can be written so that it does not match, and an approved script can do anything the Agent can. [`openclaw-approvals/CHANGELOG.md`](../features/openclaw-approvals/CHANGELOG.md) tracks what is still missing.
 
 Alongside the mode, the generated config pins `approvals.timeout`, `approvals.cron_mode`, and `approvals.single_query_mode` to the pinned image's own defaults. This changes no behaviour today; it stops a runtime upgrade from moving the approval policy silently. `unattended_mode` is deliberately not emitted — v2026.8.19 does not read it, so writing it would be a no-op rather than an error. Headless approval policy therefore remains `deny`: a cron or heartbeat run that trips a dangerous-command gate is refused immediately rather than waiting out the timeout, because no human is present on those paths to answer. `BOOT.md` is the exception — it is driven through `/v1/runs` by `boot-run.py`, which the runtime treats as an interactive gateway session, so a flagged startup command parks awaiting an approval no one is watching for until the timeout denies it. Keeping startup work clear of flagged commands is the practical remedy. The image smoke test asserts each of these keys is still recognised, so an upgrade that renames one fails on the version bump rather than on a live Agent.

@@ -17,6 +17,7 @@ export const mockSchedule = (overrides: Partial<MockSchedule> & { agent_id: stri
   prompt: "List the sprint's blocked tickets.",
   skills: null,
   tools: null,
+  needs_approvals_off: false,
   recent_runs: 7,
   failed_runs: 0,
   silent_runs: 1,
