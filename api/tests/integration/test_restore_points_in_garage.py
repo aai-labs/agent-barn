@@ -312,7 +312,16 @@ def test_restore_points_in_garage_need_garage_configured(storage):
 
 
 def _maintenance(context, live_job_names: set[str] | None):
-    return context.injector.get(RestorePointGarageMaintenance).run(live_job_names, lambda: False)
+    """One pass that sees only this Agent's Job keys. Parallel test workers share one Garage, and
+    a sweep of every key in it would revoke those of captures running in other tests."""
+    maintenance = context.injector.get(RestorePointGarageMaintenance)
+    buckets = maintenance.buckets
+    bucket = maintenance.bucket_repository.get(context.agent.id, context.agent.organization_id)
+    assert bucket is not None
+    own = {access_key for access_key, _ in buckets.job_keys(bucket)}
+    keys = [key for key in buckets.provider.list_keys() if key["id"] in own]
+    with patch.object(buckets.provider, "list_keys", return_value=keys):
+        return maintenance.run(live_job_names, lambda: False)
 
 
 def test_reconciliation_fails_a_ready_restore_point_whose_archive_is_gone_and_vouches_for_the_rest(storage, tmp_path):
@@ -369,8 +378,7 @@ def test_reconciliation_removes_archives_and_job_keys_nothing_owns(storage, tmp_
             assert_that(_stored_keys(context), equal_to([]))
             assert_that(garage.key(stale.access_key), none())
             assert_that(garage.key(running.access_key), not_none())
-            # Garage is shared by the module, so keys other tests left count towards keys_revoked too.
-            assert_that(result.orphan_objects_deleted, equal_to(1))
+            assert_that((result.orphan_objects_deleted, result.keys_revoked), equal_to((1, 1)))
 
 
 def test_a_restore_point_listed_while_its_job_is_being_created_keeps_its_key(storage, tmp_path):
