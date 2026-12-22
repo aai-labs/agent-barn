@@ -18,7 +18,7 @@ A listen-in turn starts from a message that doesn't mention the Agent. Until now
 - Existing Agents get every tool too, from their next start, rather than keeping the old list.
 - Only Organization Owners and Admins set the list, through a new Organization Permission, `agent.listen_in.manage`. A Bot can't have one.
 - Both runtimes. The listen-in prompt says to check facts but change nothing.
-- Nothing on a listening turn waits for an approval nobody in the room can give. Hermes denies it, as for a scheduled job. OpenClaw never waits: its approvals plugin refuses the command, or runs it when approval is off.
+- Nothing on a listening turn waits for an approval nobody in the room can give. Hermes denies it, as for a scheduled job. OpenClaw never waits: with approval off its approvals plugin runs the command, and otherwise it runs only a command the decision model allows and refuses the rest.
 
 ## Consequences
 

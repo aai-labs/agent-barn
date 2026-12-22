@@ -28,17 +28,34 @@ _RUN_AT = 0.8
 _MASK = "[secret]"
 # More masked text than this could hide what the command really does.
 _MAX_MASKED_LENGTH = 64
-_SHELL_SYNTAX = re.compile(r"\$\(|[`;|&<>\n]")
+_SHELL_SYNTAX = re.compile(r"[$`;|&<>\n]")
 _PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)")
-_LABELLED_SECRETS = (
-    re.compile(r"(?P<label>://[^/\s:@]+:)(?P<value>[^/\s@]+)(?=@)"),
-    re.compile(r"(?P<label>\bbearer\s+)(?P<value>[^\s\"']+)", re.IGNORECASE),
+_SECRET_NAME = r"(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)"
+# A secret inside one shell word, so masking it hides nothing else the command does.
+_SECRETS_IN_ONE_WORD = (
     re.compile(
-        r"(?P<label>\w*(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)"
-        r"\w*[\"']?\s*(?:[:=]|\bis\b)\s*[\"']?)(?P<value>[^\s\"',}]+)",
+        rf"(?P<label>(?:-H|--header)[ =]?(?P<quote>[\"'])(?:authorization:[ \t]*(?:[a-z]+[ \t]+)?|"
+        rf"[\w-]*{_SECRET_NAME}[\w-]{{0,40}}:[ \t]*))(?P<value>[^\s\"'-][^\s\"']*)(?=(?P=quote))",
         re.IGNORECASE,
     ),
+    re.compile(
+        rf"(?P<label>[{{,]\s*\"\w*{_SECRET_NAME}\w{{0,40}}\":[ \t]*\")(?P<value>[^\s\"'-][^\s\"']*)(?=\"[,}}])",
+        re.IGNORECASE,
+    ),
+    re.compile(r"(?P<label>://[^/\s:@]+:)(?P<value>[^/\s@]+)(?=@)"),
+    re.compile(rf"(?P<label>{_SECRET_NAME}\w{{0,40}}[\"']?[:=][\"']?)(?P<value>[^\s\"',}}]+)", re.IGNORECASE),
+    re.compile(r"(?P<label>(?:^|\s)(?:-u|--user)[ =]?[\"']?[^\s:\"']+:)(?P<value>(?!\d+(?:\s|$))[^\s\"']+)"),
     re.compile(r"(?P<label>)(?P<value>\bAIza[0-9A-Za-z_-]{35}\b)"),
+)
+# These also match across a space or a line end, where the next word may be part of the command.
+_SECRETS_ACROSS_WORDS = (
+    re.compile(r"(?P<label>\bbearer\s+)(?P<value>[^\s\"']+)", re.IGNORECASE),
+    re.compile(
+        rf"(?P<label>{_SECRET_NAME}\w{{0,40}}[\"']?\s*(?:[:=]|\bis\b)\s*[\"']?)(?P<value>[^\s\"',}}]+)", re.IGNORECASE
+    ),
+    re.compile(
+        rf"(?P<label>(?:^|\s)--(?:[\w-]*-)?{_SECRET_NAME}\s+[\"']?)(?P<value>[^\s\"'-][^\s\"']*)", re.IGNORECASE
+    ),
 )
 _QUESTION = ChoiceQuestion(
     "An AI agent working in its own container wants to run this shell command for the user. Judge only what the "
@@ -75,22 +92,24 @@ class MaskedCommand:
 
 
 def mask_command(command: str) -> MaskedCommand:
-    hides_syntax = False
+    hides_behaviour = _PRIVATE_KEY.search(command) is not None
 
     def masked(match: re.Match[str]) -> str:
-        nonlocal hides_syntax
+        nonlocal hides_behaviour
         value = match.group("value")
-        if value.startswith("$") or value == _MASK:
+        if value == _MASK or value.startswith("$"):
             return match.group(0)
-        hides_syntax = hides_syntax or _SHELL_SYNTAX.search(value) is not None
+        hides_behaviour = (
+            hides_behaviour or match.re in _SECRETS_ACROSS_WORDS or _SHELL_SYNTAX.search(value) is not None
+        )
         return match.group("label") + _MASK
 
     text = _PRIVATE_KEY.sub(_MASK, command)
-    for pattern in _LABELLED_SECRETS:
+    for pattern in (*_SECRETS_IN_ONE_WORD, *_SECRETS_ACROSS_WORDS):
         text = pattern.sub(masked, text)
     text = mask_tokens(text)
     added = (text.count(_MASK) - command.count(_MASK)) * len(_MASK)
-    return MaskedCommand(text, hides_syntax or len(command) - len(text) + added > _MAX_MASKED_LENGTH)
+    return MaskedCommand(text, hides_behaviour or len(command) - len(text) + added > _MAX_MASKED_LENGTH)
 
 
 @inject

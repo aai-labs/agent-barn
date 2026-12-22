@@ -2,16 +2,18 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
-from hamcrest import assert_that, contains_string, equal_to, has_entries
+from hamcrest import assert_that, contains_string, equal_to, has_entries, less_than
 
 _PLUGIN = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "openclaw" / "plugins" / "agentbarn-approvals"
 _BOT = "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 _PERSON = {"channel": "telegram", "senderId": "7"}
 _WEB = {"channel": "webchat"}
 _SUB_AGENT = {"channel": "telegram"}
+_MAX_CHECK_SECONDS = 5
 _ENV = {"INGEST_URL": "http://ingest.test/v1/", "AGENT_ID": "parent-id", "INGEST_API_KEY": "parent-key"}
 _DRIVE = """
 const { default: plugin } = await import(process.argv[1]);
@@ -27,6 +29,15 @@ plugin.register({ pluginConfig: { modes }, logger: { warn() {} }, on: (name, han
 if (run) hooks.before_agent_run(run, { runId: "r1" });
 const result = await hooks.before_tool_call({ toolName: "exec", params }, { runId: "r1", ...ctx });
 console.log(JSON.stringify({ sent, result: result ?? {} }));
+"""
+
+_TIMED = """
+import fs from "node:fs";
+const { default: plugin } = await import(process.argv[2]);
+const hooks = {};
+plugin.register({ pluginConfig: { modes: { main: process.argv[3] } }, on: (name, handler) => { hooks[name] = handler; } });
+const params = { command: fs.readFileSync(process.argv[4], "utf8") };
+await hooks.before_tool_call({ toolName: "exec", params }, { agentId: "main" });
 """
 
 
@@ -176,3 +187,77 @@ def test_a_bot_without_its_own_key_never_uses_the_parents(tmp_path: Path) -> Non
 
     assert_that(result["result"], has_entries(block=True))
     assert_that(result["sent"], equal_to([]))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "A=1 rm -rf /",
+        "/bin/rm -rf /",
+        "command rm -rf /",
+        "! rm -rf /",
+        "sudo -u root rm -rf /",
+        "sudo A=1 rm -rf /etc",
+        "/usr/sbin/reboot",
+        "if true; then rm -rf /; fi",
+        "for i in 1; do rm -rf ~; done",
+        "# don't\nrm -rf /",
+        "echo ${#x}; rm -rf /",
+        "echo \\ # 'x'; rm -rf /",
+        "echo a#b; rm -rf /",
+        "echo " + "x " * 5_000 + "\nrm -rf /",
+    ],
+)
+def test_common_forms_of_a_blocked_command_never_run(command: str) -> None:
+    result = _check("off", _verdict("run"), _PERSON, params={"command": command})
+
+    assert_that(result["result"], _refused("always blocked"))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo rm -rf /",
+        "ls # rm -rf /",
+        "grep reboot system.log",
+        "git commit -m 'then rm -rf / was refused'",
+        "A=/bin/rm echo hi",
+        "/bin/rm -rf ./build",
+        "echo " + "a" * 7_984 + "; rm -rf /tmp/build",
+        "echo " + "a" * 6_994 + " rm -rf /",
+    ],
+)
+def test_ordinary_commands_are_not_mistaken_for_blocked_ones(command: str) -> None:
+    assert_that(_check("off", _verdict("run"), _PERSON, params={"command": command})["result"], equal_to({}))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "openclaw " + "--a1 " * 1_000 + "status",
+        "echo" + "\n" * 100_000 + "x",
+        "echo" + "\nA=1" * 25_000,
+        "sudo -u env " * 8_000,
+        "dd " * 33_000,
+        "sudo -a " * 12_000,
+        "x " + "/../" * 25_000,
+    ],
+    ids=["flags", "blank-lines", "assignments", "sudo-users", "dd", "sudo-flags", "path"],
+)
+@pytest.mark.parametrize("mode", ["off", "auto"])
+def test_a_crafted_command_cannot_hold_up_the_gateway(mode: str, command: str, tmp_path: Path) -> None:
+    script = tmp_path / "time.mjs"
+    (tmp_path / "command.txt").write_text(command, encoding="utf-8", newline="")
+    script.write_text(_TIMED, encoding="utf-8")
+    node = shutil.which("node")
+    assert node is not None, "node is required to exercise the OpenClaw plugin"
+    started = time.monotonic()
+
+    subprocess.run(
+        [node, str(script), (_PLUGIN / "index.js").as_uri(), mode, str(tmp_path / "command.txt")],
+        check=True,
+        timeout=20,
+        env={**os.environ, "HOME": "/home/node"},
+    )
+
+    assert_that(time.monotonic() - started, less_than(_MAX_CHECK_SECONDS))

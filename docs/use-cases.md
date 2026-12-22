@@ -19,9 +19,10 @@ repositories for your first tool actions. Model calls can incur provider charges
 
 Both runtimes run as separate Agent pods managed by Agent Barn. Runtime choice
 does not imply identical features: both have a command-approval mode, but only
-Hermes can ask a person. OpenClaw refuses commands in its automatic and manual
-modes and runs them when approval is off. Do not assume that every action waits
-for human approval.
+Hermes can ask a person. In its automatic mode OpenClaw runs the commands a
+decision model judges safe and refuses the rest; in manual mode it refuses every
+command in a conversation; with approval off it runs them. Do not assume that
+every action waits for human approval.
 
 See [runtime assembly and approval behavior](architecture/runtime-and-deployment.md)
 and [Agent lifecycle](features/agents.md) for the current boundaries.

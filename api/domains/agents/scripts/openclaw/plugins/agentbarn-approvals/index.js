@@ -19,6 +19,8 @@ const CHECK_TIMEOUT_MS = 10_000;
 const NO_CHAT_APPROVAL =
   "Tell the user that a reply or /approve can't approve it, and don't ask for either. Someone who manages this Agent can change its command approval setting.";
 const MAX_COMMAND_CHARS = 8_000;
+const PIECE_CHARS = 8_000;
+const PIECE_OVERLAP = 1_000;
 const MAX_REQUEST_CHARS = 8_000;
 const MAX_WORKDIR_CHARS = 1_000;
 const MAX_TRACKED_RUNS = 1_000;
@@ -31,8 +33,11 @@ const QUIET_ACTIONS = {
   terminal: new Set(["list", "read", "resize", "close"]),
 };
 
-const COMMAND_START =
-  "(?:^|[\\n`]|\\$\\()\\s*(?:sudo\\s+(?:-[^\\s]+\\s+)*)?(?:env\\s+(?:\\w+=\\S*\\s+)*)?(?:(?:exec|nohup|setsid|time)\\s+)*\\s*";
+const GAP = "[^\\S\\n]";
+const SHELL_WORD = "if|then|elif|else|do|while|until|!|\\{";
+const ASSIGNMENT = "\\w+=\\S*";
+const WRAPPER = `(?:\\S*/)?(?:sudo|env|exec|nohup|setsid|time|command|builtin)(?:${GAP}+-(?:[ug]${GAP}+\\S+|(?![ug]${GAP})\\S+))*`;
+const COMMAND_START = `(?:^|[\\n\`]|\\$\\()${GAP}*(?:(?:${SHELL_WORD}|${ASSIGNMENT}|${WRAPPER})${GAP}+)*(?:/(?:usr/)?s?bin/)?`;
 const RM = `${COMMAND_START}rm\\s+(-[^\\s]*\\s+)*`;
 const RAW_DISK = "/dev/(sd|nvme|hd|mmcblk|vd|xvd)[a-z0-9]*";
 const SYSTEM_DIRS = ["home", "root", "etc", "usr", "var", "bin", "sbin", "boot", "lib"]
@@ -60,7 +65,7 @@ const ALWAYS_BLOCKED = [
 const SHELL_PAYLOAD = /\b(?:ba|da|z|k)?sh\s+(?:-\S+\s+)*-\w*c\s+(?:'([^']*)'|"((?:[^"\\]|\\.)*)")/gis;
 
 const OPENCLAW_CLI =
-  /(?:^|[\s/"'])openclaw(?:\.mjs)?["']?\s+(?:--?\S+\s+(?:[^-\s]\S*\s+)?)*(?:config|configure|plugins?|automations|cron|gateway|daemon|hooks|doctor|setup|onboard|reset|uninstall|update|approvals)\b/i;
+  /(?:^|[\s/"'])openclaw(?:\.mjs)?["']?\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*(?:config|configure|plugins?|automations|cron|gateway|daemon|hooks|doctor|setup|onboard|reset|uninstall|update|approvals)\b/i;
 const OPENCLAW_FILES =
   /openclaw\.json|local-plugins|agentbarn-approvals|OPENCLAW_GATEWAY_TOKEN|:18789\b|\.openclaw(?!\/+(?:workspace(?:-[\w-]+)?|media)(?![\w.-]))|\.openclaw\/\S*\/\.\./i;
 
@@ -69,14 +74,22 @@ const runs = new Map();
 function markCommandStarts(command) {
   let quote = "";
   let marked = "";
+  let wordStarts = true;
   for (let index = 0; index < command.length; index += 1) {
     const char = command[index];
+    const startsWord = wordStarts;
+    wordStarts = !quote && /[\s;|&()]/.test(char);
     if (char === "\\" && quote !== "'") {
       marked += char + (command[index + 1] ?? "");
       index += 1;
     } else if (quote) {
       if (char === quote) quote = "";
       marked += char === "\n" ? " " : char;
+    } else if (char === "#" && startsWord) {
+      const end = command.indexOf("\n", index);
+      if (end < 0) break;
+      index = end - 1;
+      wordStarts = true;
     } else if (char === "'" || char === '"') {
       quote = char;
       marked += char;
@@ -98,7 +111,19 @@ function unescaped(command) {
 function readingsOf(command) {
   const joined = command.replace(/\0/g, "").normalize("NFKC").replace(/\\\r?\n/g, "");
   const payloads = [...joined.matchAll(SHELL_PAYLOAD)].map((match) => match[1] ?? match[2]);
-  return [joined, ...payloads].map((text) => unescaped(markCommandStarts(text)));
+  return [joined, ...payloads].flatMap((text) => piecesOf(unescaped(markCommandStarts(text))));
+}
+
+function piecesOf(reading) {
+  const pieces = [];
+  let start = 0;
+  let end;
+  do {
+    end = start + PIECE_CHARS;
+    pieces.push(`${start > 0 ? "_" : ""}${reading.slice(start, end)}${end < reading.length ? "_" : ""}`);
+    start = end - PIECE_OVERLAP;
+  } while (end < reading.length);
+  return pieces;
 }
 
 function alwaysBlockedReason(readings) {

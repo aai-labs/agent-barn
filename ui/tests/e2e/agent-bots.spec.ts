@@ -224,6 +224,7 @@ test.describe("New bot dialog", () => {
   test("a bot on an OpenClaw parent has its own command approval choice", async ({ page }) => {
     const { created } = await setUp(page, { ...openclawParent, approval_mode: "manual" }, openclawBots);
     await goto(page);
+    await expect(page.getByText("Manual — OpenClaw can't ask for approval yet")).toBeVisible();
 
     await openNewBot(page);
     const approval = page.getByRole("combobox", { name: "Command approval" });
@@ -231,6 +232,9 @@ test.describe("New bot dialog", () => {
     await expect(page.getByText(/^Manual must be on for/)).toHaveCount(0);
     await approval.click();
     await expect(page.getByRole("option")).toHaveText(["Automatic", "Manual", "Off"]);
+    await page.getByRole("option", { name: "Manual" }).click();
+    await expect(page.getByRole("dialog").getByText("OpenClaw can't ask for approval yet")).toBeVisible();
+    await approval.click();
     await page.getByRole("option", { name: "Off" }).click();
     await page.getByRole("button", { name: "Add bot" }).click();
 

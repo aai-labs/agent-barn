@@ -18,6 +18,14 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
 
 ## Changes
 
+### 2026-12-22 — AF-444 — Review fixes
+
+- Fixed: a crafted command could hold up the Gateway for seconds or longer, in part also on Off, because some patterns took exponential or cubic time. The patterns no longer overlap, and long commands are checked in overlapping pieces of 8,000 characters.
+- Fixed: masking could hide part of the command from the decision model, which then allowed deletes it could not see (`find . -name token= -delete`). Masking that crosses a space or a line end, or removes a private key, now counts as `ask`. Secrets inside one shell word, a quoted header or a JSON value are still masked and judged.
+- Changed: `-u user:password` and `--password value` are masked too. The second counts as `ask`.
+- Changed: the always-blocked list also covers assignments, wrappers such as `command` and `sudo -u`, full paths such as `/bin/rm`, shell keywords, and commands after a comment.
+- Changed (UI): Manual on an OpenClaw Agent says that commands in a conversation are refused until it can ask.
+
 ### 2026-12-22 — AF-444 — Automatic decisions
 
 - Delivered: `POST /ingest/v1/agents/{agent_id}/command-check` answers `run`, `ask` or `block`, authenticated by the Agent's ingest key and billed to that Agent. The plugin calls it for Auto, and for Manual when nobody can answer.

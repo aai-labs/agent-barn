@@ -17,6 +17,7 @@ import { FILE_SYNC } from "@/features/sync-provider/schemas";
 import { useHireAgentForm, type HiredAgent } from "../hooks/use-hire-agent-form";
 import { CredentialErrorAlert } from "./credential-error-alert";
 import { AgentErrorBanner } from "./agent-error-banner";
+import { approvalHint } from "../utils";
 import { DialogShell, FormField } from "./hire-dialog-primitives";
 import { SkillsStep } from "./hire-dialog-steps";
 import { ModelChoice } from "./model-choice";
@@ -144,7 +145,7 @@ export function HireFormDialog({ onClose, onHired }: HireDialogProps) {
             disabled={pending}
           />
         </FormField>
-        <FormField label="Command approval">
+        <FormField label="Command approval" hint={approvalHint(agentType, approvalMode)}>
           <Select value={approvalMode} onValueChange={(value) => setApprovalMode(value as "manual" | "auto" | "off")} disabled={pending}>
           <SelectTrigger aria-label="Command approval" className="w-full"><SelectValue /></SelectTrigger>
             <SelectContent><SelectGroup><SelectItem value="auto">Automatic</SelectItem><SelectItem value="manual">Manual</SelectItem><SelectItem value="off">Off</SelectItem></SelectGroup></SelectContent>

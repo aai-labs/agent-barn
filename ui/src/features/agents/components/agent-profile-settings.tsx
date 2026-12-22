@@ -12,7 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { MAX_TURNS_MAX, MAX_TURNS_MIN, currentModelOf, formatModelName, turnLimitLabel } from "../utils";
+import { MAX_TURNS_MAX, MAX_TURNS_MIN, approvalHint, currentModelOf, formatModelName, turnLimitLabel } from "../utils";
 import { useAgentApplyAndRestart } from "../hooks/use-agent-apply-and-restart";
 import { useModels } from "../hooks/use-models";
 import { useUpdateAgent } from "../hooks/use-update-agent";
@@ -125,6 +125,11 @@ export function AgentProfileSettings({
                 <SelectItem value="off">Off — skip all approval prompts</SelectItem>
               </SelectContent>
             </Select>
+            {approvalHint(agent.agentType, approvalMode) && (
+              <span className="text-xs font-normal" style={{ color: "var(--ink-3)" }}>
+                {approvalHint(agent.agentType, approvalMode)}
+              </span>
+            )}
           </label>
           {agent.agentType === "hermes" && (
             <Label className="flex items-center gap-2 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
