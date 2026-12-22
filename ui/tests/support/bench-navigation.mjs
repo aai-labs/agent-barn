@@ -9,6 +9,10 @@
 // click, as a person's does), BENCH_OUT (a JSON file for the raw samples), BENCH_RESOLVE
 // ("host=ip,host=ip": addresses for the browser to use instead of looking the hosts up).
 //
+// Per step: "url" is when the address changed (first paint, for a page load), "shown" is
+// the last time the page itself changed, and "quiet" is when the network also went quiet.
+// "shown" is what a person waits for; "quiet" includes polls and refetches they never see.
+//
 // Each run is a fresh browser context (empty cache), signed in through the login form.
 // The hosts take turns, so drift in the API or the network lands on both.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -34,10 +38,16 @@ const STEP_TIMEOUT_MS = 30_000;
  * navigation can be timed to the moment the page went quiet.
  */
 function instrument() {
-  const state = { inFlight: 0, lastActivity: performance.now(), longTaskMs: 0 };
+  const state = { inFlight: 0, lastActivity: performance.now(), lastChange: 0, longTaskMs: 0 };
   window.__bench = state;
   const touch = () => {
     state.lastActivity = performance.now();
+  };
+  // What the person sees: the last time the page itself changed. A request that comes
+  // back with nothing new (a poll, a refetch) moves `lastActivity` but not this.
+  const changed = () => {
+    state.lastChange = performance.now();
+    touch();
   };
   const originalFetch = window.fetch;
   window.fetch = (...args) => {
@@ -60,7 +70,7 @@ function instrument() {
     return originalSend.apply(this, args);
   };
   const observe = () => {
-    new MutationObserver(touch).observe(document.documentElement, {
+    new MutationObserver(changed).observe(document.documentElement, {
       childList: true,
       subtree: true,
       characterData: true,
@@ -79,7 +89,8 @@ function instrument() {
 }
 
 /**
- * Resolves with the time of the page's last activity once it has been quiet for QUIET_MS.
+ * Resolves with the times of the page's last activity and last change (`{ quietAt,
+ * changedAt }`) once it has been quiet for QUIET_MS; null when it never went quiet.
  *
  * Quiet is counted in checks that ran on time. A check that ran late means the page was
  * busy in between, and one that sees no activity since `after` means the work being timed
@@ -93,14 +104,14 @@ function waitForQuiet(page, after = 0) {
         let previous = started;
         let quietSince = null;
         const check = () => {
-          const { inFlight, lastActivity } = window.__bench;
+          const { inFlight, lastActivity, lastChange } = window.__bench;
           const now = performance.now();
           const onTime = now - previous < tickMs * 3;
           previous = now;
           const idle = inFlight <= 0 && lastActivity > after && now - lastActivity >= tickMs;
           if (!idle || !onTime) quietSince = null;
           else if (quietSince === null) quietSince = now;
-          if (quietSince !== null && now - quietSince >= quietMs) resolve(lastActivity);
+          if (quietSince !== null && now - quietSince >= quietMs) resolve({ quietAt: lastActivity, changedAt: lastChange });
           else if (now - started > timeoutMs) resolve(null);
           else setTimeout(check, tickMs);
         };
@@ -138,11 +149,12 @@ async function clickAndMeasure(page, locator, traffic) {
   );
   await locator.click();
   const { start, urlChanged } = await clicked;
-  const quietAt = await waitForQuiet(page, start);
+  const quiet = await waitForQuiet(page, start);
   const longTaskMs = await page.evaluate(() => window.__bench.longTaskMs);
   return {
     urlMs: urlChanged === null ? null : urlChanged - start,
-    quietMs: quietAt === null ? null : quietAt - start,
+    shownMs: quiet === null ? null : Math.max(quiet.changedAt - start, 0),
+    quietMs: quiet === null ? null : quiet.quietAt - start,
     longTaskMs: longTaskMs - before.longTaskMs,
     requests: traffic.requests,
     kiloBytes: traffic.bytes / 1024,
@@ -164,6 +176,50 @@ function trackTraffic(page) {
     if (sizes) traffic.bytes += sizes.responseBodySize + sizes.responseHeadersSize;
   });
   return traffic;
+}
+
+/** A full page load of `path`: first paint, last change, and quiet, from the navigation's start. */
+async function measureLoad(page, url, traffic) {
+  traffic.reset();
+  await page.goto(url, { waitUntil: "commit" });
+  const quiet = await waitForQuiet(page);
+  const paint = await page.evaluate(
+    () => performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null,
+  );
+  return {
+    urlMs: paint,
+    shownMs: quiet?.changedAt ?? null,
+    quietMs: quiet?.quietAt ?? null,
+    longTaskMs: await page.evaluate(() => window.__bench.longTaskMs),
+    requests: traffic.requests,
+    kiloBytes: traffic.bytes / 1024,
+  };
+}
+
+/**
+ * The dashboard as a first visit after a release loads it: signed in, nothing cached. The
+ * session comes from the API directly, so no page of the app has been fetched yet.
+ */
+async function coldLoad(browser, host) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    await context.addInitScript(instrument);
+    const login = await context.request.post(`${host.url}/api/v1/auth/login`, {
+      multipart: { username: email, password },
+      timeout: STEP_TIMEOUT_MS,
+    });
+    if (!login.ok()) throw new Error(`login answered ${login.status()}`);
+    const page = await context.newPage();
+    if (CPU_THROTTLE > 1) {
+      const session = await context.newCDPSession(page);
+      await session.send("Emulation.setCPUThrottlingRate", { rate: CPU_THROTTLE });
+    }
+    const traffic = trackTraffic(page);
+    // /dashboard sends the person on to their Organization, as a bookmark would.
+    return await measureLoad(page, `${host.url}/dashboard`, traffic);
+  } finally {
+    await context.close();
+  }
 }
 
 async function runOnce(browser, host) {
@@ -188,21 +244,7 @@ async function runOnce(browser, host) {
 
   // A full page load of the dashboard, with the files already cached by the login page
   // load where the two share them: what a reload or a followed link costs.
-  traffic.reset();
-  const loadStart = Date.now();
-  await page.goto(`${host.url}${home}`, { waitUntil: "commit" });
-  const quietAt = await waitForQuiet(page);
-  const paint = await page.evaluate(
-    () => performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null,
-  );
-  samples["load: dashboard"] = {
-    urlMs: paint,
-    quietMs: quietAt,
-    longTaskMs: await page.evaluate(() => window.__bench.longTaskMs),
-    requests: traffic.requests,
-    kiloBytes: traffic.bytes / 1024,
-    wallMs: Date.now() - loadStart,
-  };
+  samples["load: dashboard"] = await measureLoad(page, `${host.url}${home}`, traffic);
 
   const rail = (suffix) => page.locator(`a[href="${home}${suffix}"]`).first();
   const steps = [
@@ -224,6 +266,7 @@ async function runOnce(browser, host) {
     samples[name] = await clickAndMeasure(page, locator, traffic);
   }
   await context.close();
+  samples["cold load: dashboard"] = await coldLoad(browser, host);
   return samples;
 }
 
@@ -270,6 +313,7 @@ for (const host of hosts) {
         {
           samples: samples.length,
           urlMs: metric("urlMs"),
+          shownMs: metric("shownMs"),
           quietMs: metric("quietMs"),
           longTaskMs: metric("longTaskMs"),
           requests: metric("requests"),
@@ -285,12 +329,14 @@ if (process.env.BENCH_OUT) writeFileSync(process.env.BENCH_OUT, JSON.stringify(r
 const round = (value) => (value === null ? "—" : Math.round(value));
 for (const [name, steps] of Object.entries(summary)) {
   console.log(`\n${name}`);
-  console.log("step".padEnd(26), "n".padStart(3), "url p50".padStart(8), "quiet p50".padStart(10), "quiet p95".padStart(10), "long p50".padStart(9), "reqs".padStart(5), "kB".padStart(7));
+  console.log("step".padEnd(26), "n".padStart(3), "url p50".padStart(8), "shown p50".padStart(10), "shown p95".padStart(10), "quiet p50".padStart(10), "quiet p95".padStart(10), "long p50".padStart(9), "reqs".padStart(5), "kB".padStart(7));
   for (const [step, m] of Object.entries(steps)) {
     console.log(
       step.padEnd(26),
       String(m.samples).padStart(3),
       String(round(m.urlMs.median)).padStart(8),
+      String(round(m.shownMs.median)).padStart(10),
+      String(round(m.shownMs.p95)).padStart(10),
       String(round(m.quietMs.median)).padStart(10),
       String(round(m.quietMs.p95)).padStart(10),
       String(round(m.longTaskMs.median)).padStart(9),
