@@ -54,9 +54,7 @@ export class PlatformStatsDataSupport {
       await route.fulfill({
         status,
         contentType: "application/json",
-        body: JSON.stringify(
-          status >= 400 ? { detail } : (body ?? mockPlatformMessageStats),
-        ),
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockPlatformMessageStats)),
       });
     });
   }
@@ -78,9 +76,7 @@ export class PlatformStatsDataSupport {
       await route.fulfill({
         status,
         contentType: "application/json",
-        body: JSON.stringify(
-          status >= 400 ? { detail } : (body ?? mockPlatformAgentStats),
-        ),
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockPlatformAgentStats)),
       });
     });
   }

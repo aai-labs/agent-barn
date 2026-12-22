@@ -1,11 +1,6 @@
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart";
+import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { formatBucket, formatBucketLong } from "@/features/platform-stats/format";
 import { evenlySpacedTicks } from "@/features/platform-stats/ticks";
 
@@ -22,10 +17,7 @@ const CHART_CONFIG = {
   spend: { label: "Spend", color: "var(--ink-3)" },
 } satisfies ChartConfig;
 
-export function SpendOverTimeChart({
-  series,
-  granularity,
-}: SpendOverTimeChartProps) {
+export function SpendOverTimeChart({ series, granularity }: SpendOverTimeChartProps) {
   if (series.length === 0) {
     return <EmptyChart>No spend in this period.</EmptyChart>;
   }
@@ -55,9 +47,7 @@ export function SpendOverTimeChart({
         <ChartTooltip
           content={
             <ChartTooltipContent
-              labelFormatter={(value) =>
-                formatBucketLong(String(value), granularity)
-              }
+              labelFormatter={(value) => formatBucketLong(String(value), granularity)}
               formatter={(value) => formatSpendCompact(Number(value))}
             />
           }
@@ -77,9 +67,5 @@ export function SpendOverTimeChart({
 }
 
 export function EmptyChart({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex h-[220px] items-center justify-center text-[14px] text-muted-foreground">
-      {children}
-    </div>
-  );
+  return <div className="flex h-[220px] items-center justify-center text-[14px] text-muted-foreground">{children}</div>;
 }

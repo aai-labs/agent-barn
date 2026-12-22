@@ -19,10 +19,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 import { chromium } from "@playwright/test";
 
-const hosts = (process.env.BENCH_HOSTS ?? "").split(",").filter(Boolean).map((entry) => {
-  const [name, ...url] = entry.split("=");
-  return { name, url: url.join("=").replace(/\/$/, "") };
-});
+const hosts = (process.env.BENCH_HOSTS ?? "")
+  .split(",")
+  .filter(Boolean)
+  .map((entry) => {
+    const [name, ...url] = entry.split("=");
+    return { name, url: url.join("=").replace(/\/$/, "") };
+  });
 if (hosts.length < 1) throw new Error("BENCH_HOSTS is required: name=url,name=url");
 const email = readFileSync(process.env.BENCH_EMAIL_FILE, "utf8").trim();
 const password = readFileSync(process.env.BENCH_PASSWORD_FILE, "utf8").trim();
@@ -111,7 +114,8 @@ function waitForQuiet(page, after = 0) {
           const idle = inFlight <= 0 && lastActivity > after && now - lastActivity >= tickMs;
           if (!idle || !onTime) quietSince = null;
           else if (quietSince === null) quietSince = now;
-          if (quietSince !== null && now - quietSince >= quietMs) resolve({ quietAt: lastActivity, changedAt: lastChange });
+          if (quietSince !== null && now - quietSince >= quietMs)
+            resolve({ quietAt: lastActivity, changedAt: lastChange });
           else if (now - started > timeoutMs) resolve(null);
           else setTimeout(check, tickMs);
         };
@@ -183,9 +187,7 @@ async function measureLoad(page, url, traffic) {
   traffic.reset();
   await page.goto(url, { waitUntil: "commit" });
   const quiet = await waitForQuiet(page);
-  const paint = await page.evaluate(
-    () => performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null,
-  );
+  const paint = await page.evaluate(() => performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null);
   return {
     urlMs: paint,
     shownMs: quiet?.changedAt ?? null,
@@ -277,7 +279,10 @@ function summarize(values) {
   return { median: at(0.5), p95: at(0.95) };
 }
 
-const resolve = (process.env.BENCH_RESOLVE ?? "").split(",").filter(Boolean).map((entry) => `MAP ${entry.replace("=", " ")}`);
+const resolve = (process.env.BENCH_RESOLVE ?? "")
+  .split(",")
+  .filter(Boolean)
+  .map((entry) => `MAP ${entry.replace("=", " ")}`);
 const browser = await chromium.launch({
   args: resolve.length > 0 ? [`--host-resolver-rules=${resolve.join(", ")}`] : [],
 });
@@ -329,7 +334,18 @@ if (process.env.BENCH_OUT) writeFileSync(process.env.BENCH_OUT, JSON.stringify(r
 const round = (value) => (value === null ? "—" : Math.round(value));
 for (const [name, steps] of Object.entries(summary)) {
   console.log(`\n${name}`);
-  console.log("step".padEnd(26), "n".padStart(3), "url p50".padStart(8), "shown p50".padStart(10), "shown p95".padStart(10), "quiet p50".padStart(10), "quiet p95".padStart(10), "long p50".padStart(9), "reqs".padStart(5), "kB".padStart(7));
+  console.log(
+    "step".padEnd(26),
+    "n".padStart(3),
+    "url p50".padStart(8),
+    "shown p50".padStart(10),
+    "shown p95".padStart(10),
+    "quiet p50".padStart(10),
+    "quiet p95".padStart(10),
+    "long p50".padStart(9),
+    "reqs".padStart(5),
+    "kB".padStart(7),
+  );
   for (const [step, m] of Object.entries(steps)) {
     console.log(
       step.padEnd(26),

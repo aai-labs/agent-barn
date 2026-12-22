@@ -123,9 +123,10 @@ export class CommunicationConnectionDetailPage {
 
   waitForDeliveryLifecyclePageRequest(deliveryId: string, page: number): Promise<Request> {
     return this.page.waitForRequest(
-      (request) => request.url().includes(`delivery_id=${deliveryId}`)
-        && request.url().includes("order=asc")
-        && request.url().includes(`page=${page}`),
+      (request) =>
+        request.url().includes(`delivery_id=${deliveryId}`) &&
+        request.url().includes("order=asc") &&
+        request.url().includes(`page=${page}`),
     );
   }
 

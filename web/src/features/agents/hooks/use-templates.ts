@@ -3,11 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/shared/api";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 
-import {
-  PaginatedTemplates,
-  PaginatedTemplatesSchema,
-  TemplateSource,
-} from "../schemas";
+import { PaginatedTemplates, PaginatedTemplatesSchema, TemplateSource } from "../schemas";
 import { TEMPLATES_PAGE_SIZE, templatesKey } from "../utils";
 
 export type TemplatesFilters = {
@@ -29,10 +25,9 @@ export function useTemplates(filters: TemplatesFilters = {}) {
       params.set("page_size", String(pageSize));
       if (search) params.set("search", search);
       if (source) params.set("source", source);
-      const response = await api.get<PaginatedTemplates>(
-        `${orgApiBase}/templates?${params.toString()}`,
-        { schema: PaginatedTemplatesSchema },
-      );
+      const response = await api.get<PaginatedTemplates>(`${orgApiBase}/templates?${params.toString()}`, {
+        schema: PaginatedTemplatesSchema,
+      });
       return response.data;
     },
   });

@@ -91,9 +91,7 @@ export function useSseStream({ url, enabled, onLine, resolveUrl }: UseSseStreamO
         setStatus("streaming");
         retriesRef.current = 0;
 
-        const reader = response.body
-          .pipeThrough(new TextDecoderStream())
-          .getReader();
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
 
         let buffer = "";
         for (;;) {
@@ -126,10 +124,7 @@ export function useSseStream({ url, enabled, onLine, resolveUrl }: UseSseStreamO
 
     function scheduleReconnect() {
       if (!mountedRef.current) return;
-      const delay = Math.min(
-        RECONNECT_BASE_MS * 2 ** retriesRef.current,
-        RECONNECT_MAX_MS,
-      );
+      const delay = Math.min(RECONNECT_BASE_MS * 2 ** retriesRef.current, RECONNECT_MAX_MS);
       retriesRef.current += 1;
       reconnectTimer = setTimeout(() => {
         void connect();

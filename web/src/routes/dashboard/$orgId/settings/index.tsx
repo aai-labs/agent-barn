@@ -24,7 +24,6 @@ import { SpendLimitsPanel } from "@/features/spend-limits/components/spend-limit
 import { SyncProvidersPanel } from "@/features/sync-provider/components/sync-providers-panel";
 import { TierHoldsPanel } from "@/features/tiers/components/tier-holds-panel";
 
-
 function SettingsPage() {
   const { role, canManage, selectedOrganization } = useActiveOrgRole();
   const isMembershipAdmin = role === "OWNER" || role === "ADMIN";
@@ -39,8 +38,7 @@ function SettingsPage() {
   const visibleSections = visibleOrganizationSettingsSections(canManage, isMembershipAdmin, anomalies.settings);
   // A Member who deep-links to an admin-only section lands on the first one they can
   // see rather than an empty page.
-  const section =
-    visibleSections.find((item) => item.key === activeSection) ?? visibleSections[0];
+  const section = visibleSections.find((item) => item.key === activeSection) ?? visibleSections[0];
 
   if (!section) return null;
 
@@ -62,11 +60,11 @@ function SettingsPage() {
           {section.key === "agents" && <AgentDefaultsPanel canEdit={canManage} />}
           {section.key === "spend-limits" && <SpendLimitsPanel />}
           {section.key === "idle-agents" && <AgentIdleAutostopPanel canEdit={canManage} />}
-          {section.key === "templates" && (
-            <TemplatesPanel scope={{ kind: "organization" }} canManage={canManage} />
-          )}
+          {section.key === "templates" && <TemplatesPanel scope={{ kind: "organization" }} canManage={canManage} />}
           {section.key === "skills" && <SkillsPanel scope={{ kind: "organization" }} canManage={canManage} />}
-          {section.key === "organization-memory" && <MemoryItemsViewer key={selectedOrganization?.id} enabled={isMembershipAdmin} />}
+          {section.key === "organization-memory" && (
+            <MemoryItemsViewer key={selectedOrganization?.id} enabled={isMembershipAdmin} />
+          )}
           {section.key === "memory-access" && <MemoryAccessPanel canManage={isMembershipAdmin} />}
           {section.key === "shared-credentials" && <SharedCredentialsPanel />}
           {/* mcp_server.manage belongs to Owner and Admin Memberships only, not platform administrators. */}
@@ -76,7 +74,9 @@ function SettingsPage() {
           )}
           {section.key === "unusual-activity" && <UnusualActivityPanel />}
           {/* shared_transcript.manage belongs to Owner and Admin Memberships; Members see their own shares. */}
-          {section.key === "shared-chats" && <SharedTranscriptsPanel scope={{ kind: "organization", canManage: isMembershipAdmin }} />}
+          {section.key === "shared-chats" && (
+            <SharedTranscriptsPanel scope={{ kind: "organization", canManage: isMembershipAdmin }} />
+          )}
           {section.key === "sync" && <SyncProvidersPanel canManage={canManage} />}
           {section.key === "tier" && selectedOrganization && (
             <TierHoldsPanel organizationId={selectedOrganization.id} canManage={isMembershipAdmin} />

@@ -78,7 +78,9 @@ test.describe("Settings — Skill detail page", () => {
     await expect(fileInput).toHaveValue("# Edited fork");
   });
 
-  test("reloading ?edit=1 hydrates the editor from the persisted draft, not the published version", async ({ page }) => {
+  test("reloading ?edit=1 hydrates the editor from the persisted draft, not the published version", async ({
+    page,
+  }) => {
     await dataSupportPage.skills.interceptGetSkillFilesRequest({
       skill: { ...mockCustomSkill, hasDraft: true },
       files: [{ path: "SKILL.md", content: "# Published" }],
@@ -164,8 +166,7 @@ test.describe("Settings — Skill detail page", () => {
 
     let draftUpdateCalled = false;
     const skillUpdateRequest = page.waitForRequest(
-      (request) =>
-        request.url().endsWith(`/skills/${MOCK_CUSTOM_SKILL_ID}`) && request.method() === "PATCH",
+      (request) => request.url().endsWith(`/skills/${MOCK_CUSTOM_SKILL_ID}`) && request.method() === "PATCH",
     );
     await page.route(`**/api/v1/organizations/*/skills/${MOCK_CUSTOM_SKILL_ID}/draft`, async (route) => {
       if (route.request().method() !== "PATCH") {

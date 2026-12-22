@@ -18,9 +18,7 @@ export class DecisionDataSupport {
     const writes: unknown[] = [];
     let current = model;
     let isAvailable = available;
-    await this.page.route("**/api/v1/platform/settings/decisions/models", (route) =>
-      json(route, 200, options),
-    );
+    await this.page.route("**/api/v1/platform/settings/decisions/models", (route) => json(route, 200, options));
     await this.page.route("**/api/v1/platform/settings/decisions", async (route) => {
       if (route.request().method() === "PUT") {
         const payload = route.request().postDataJSON();

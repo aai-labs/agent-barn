@@ -31,7 +31,10 @@ function textOf(size: AgentSize | null): Record<FieldKey, string> {
 }
 
 /** The values the text describes, or why they can't be used, per field. */
-function parse(text: Record<FieldKey, string>): { values: AgentSizeValues | null; errors: Partial<Record<FieldKey, string>> } {
+function parse(text: Record<FieldKey, string>): {
+  values: AgentSizeValues | null;
+  errors: Partial<Record<FieldKey, string>>;
+} {
   const errors: Partial<Record<FieldKey, string>> = {};
   const cpu = (key: FieldKey) => {
     const value = text[key].trim();
@@ -68,7 +71,12 @@ function parse(text: Record<FieldKey, string>): { values: AgentSizeValues | null
   return { values: Object.keys(errors).length ? null : values, errors };
 }
 
-const FIELDS: { key: Exclude<FieldKey, "name">; label: string; placeholder: string; inputMode: "decimal" | "numeric" }[] = [
+const FIELDS: {
+  key: Exclude<FieldKey, "name">;
+  label: string;
+  placeholder: string;
+  inputMode: "decimal" | "numeric";
+}[] = [
   { key: "cpuRequest", label: "CPU request (vCPU)", placeholder: "e.g. 0.25", inputMode: "decimal" },
   { key: "cpuLimit", label: "CPU limit (vCPU)", placeholder: "e.g. 1", inputMode: "decimal" },
   { key: "memoryRequest", label: "Memory request (MiB)", placeholder: "e.g. 512", inputMode: "numeric" },
@@ -162,7 +170,12 @@ export function AgentSizeDialog({
           </div>
 
           {failure && (
-            <p className="m-0 text-[0.8rem]" style={{ color: "var(--err)" }} role="alert" data-testid="agent-size-error">
+            <p
+              className="m-0 text-[0.8rem]"
+              style={{ color: "var(--err)" }}
+              role="alert"
+              data-testid="agent-size-error"
+            >
               {failure}
             </p>
           )}
@@ -181,7 +194,17 @@ export function AgentSizeDialog({
   );
 }
 
-function Field({ id, label, error, children }: { id: string; label: string; error?: string; children: React.ReactNode }) {
+function Field({
+  id,
+  label,
+  error,
+  children,
+}: {
+  id: string;
+  label: string;
+  error?: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className="flex flex-col gap-1.5">
       <label className="text-[0.8rem] font-medium" style={{ color: "var(--ink-2)" }} htmlFor={id}>

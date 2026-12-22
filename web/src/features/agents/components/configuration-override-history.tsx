@@ -3,25 +3,15 @@ import { Check } from "lucide-react";
 import type { AgentOverrideVersion } from "../schemas";
 import { ConfigurationSnapshotMeta } from "./configuration-snapshot-meta";
 
-export function AgentConfigurationOverrideHistory({
-  versions,
-}: {
-  versions: AgentOverrideVersion[];
-}) {
+export function AgentConfigurationOverrideHistory({ versions }: { versions: AgentOverrideVersion[] }) {
   return (
     <section className="af-card p-5">
-      <h2
-        className="m-0 text-[1rem] font-semibold"
-        style={{ color: "var(--ink)" }}
-      >
+      <h2 className="m-0 text-[1rem] font-semibold" style={{ color: "var(--ink)" }}>
         Published override history
       </h2>
       <div className="mt-4 divide-y" style={{ borderColor: "var(--line)" }}>
         {versions.map((version) => (
-          <div
-            key={version.id}
-            className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0"
-          >
+          <div key={version.id} className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div
@@ -40,10 +30,7 @@ export function AgentConfigurationOverrideHistory({
                     Published
                   </span>
                 </div>
-                <p
-                  className="mb-0 mt-1 text-[0.78rem]"
-                  style={{ color: "var(--ink-3)" }}
-                >
+                <p className="mb-0 mt-1 text-[0.78rem]" style={{ color: "var(--ink-3)" }}>
                   A private Agent-owned configuration based on the source template below.
                 </p>
               </div>

@@ -14,9 +14,7 @@ import type { ApiError } from "@/shared/api/error/errors";
 function makeSchema(collectName: boolean) {
   return z
     .object({
-      fullName: collectName
-        ? z.string().min(1, { message: "Enter your name" })
-        : z.string(),
+      fullName: collectName ? z.string().min(1, { message: "Enter your name" }) : z.string(),
       newPassword: strongPasswordSchema,
       confirmPassword: z.string().min(1, { message: "Confirm your password" }),
     })
@@ -49,11 +47,7 @@ export interface TokenPasswordCardProps {
   /** When true, collect the user's (required) name — invite acceptance sets it. */
   collectName?: boolean;
   /** Runs the mutation for the given token + password (+ name on invite acceptance). */
-  run: (vars: {
-    token: string;
-    newPassword: string;
-    fullName?: string;
-  }) => Promise<unknown>;
+  run: (vars: { token: string; newPassword: string; fullName?: string }) => Promise<unknown>;
   isPending: boolean;
 }
 

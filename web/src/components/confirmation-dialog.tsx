@@ -67,9 +67,7 @@ export function ConfirmationDialog({
             <div
               className="mb-4 flex size-10 items-center justify-center rounded-xl"
               style={{
-                background: isDestructive
-                  ? "var(--err-soft)"
-                  : "var(--accent-soft)",
+                background: isDestructive ? "var(--err-soft)" : "var(--accent-soft)",
                 color: isDestructive ? "var(--err)" : "var(--accent-ink)",
               }}
             >
@@ -77,39 +75,23 @@ export function ConfirmationDialog({
             </div>
           )}
           <DialogHeader className="gap-1">
-            <DialogTitle
-              className="text-[19px] font-semibold tracking-tight"
-              style={{ color: "var(--ink)" }}
-            >
+            <DialogTitle className="text-[19px] font-semibold tracking-tight" style={{ color: "var(--ink)" }}>
               {title}
             </DialogTitle>
-            <DialogDescription
-              className="text-[13.5px] leading-[1.6]"
-              style={{ color: "var(--ink-3)" }}
-            >
+            <DialogDescription className="text-[13.5px] leading-[1.6]" style={{ color: "var(--ink-3)" }}>
               {description}
             </DialogDescription>
           </DialogHeader>
           {children}
         </div>
 
-        <DialogFooter
-          className="mt-0 border-t px-6 py-4"
-          style={{ borderColor: "var(--line)" }}
-        >
-          <button
-            type="button"
-            className="af-btn"
-            onClick={() => onOpenChange(false)}
-            disabled={isPending}
-          >
+        <DialogFooter className="mt-0 border-t px-6 py-4" style={{ borderColor: "var(--line)" }}>
+          <button type="button" className="af-btn" onClick={() => onOpenChange(false)} disabled={isPending}>
             {cancelLabel}
           </button>
           <button
             type="button"
-            className={
-              isDestructive ? "af-btn af-btn-danger" : "af-btn af-btn-primary"
-            }
+            className={isDestructive ? "af-btn af-btn-danger" : "af-btn af-btn-primary"}
             onClick={() => void onConfirm()}
             disabled={isPending || confirmDisabled}
           >

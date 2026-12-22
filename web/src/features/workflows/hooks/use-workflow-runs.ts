@@ -1,9 +1,4 @@
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { api } from "@/shared/api";
@@ -25,8 +20,7 @@ const AWAITING_PAGE = 100;
 
 /** Runs are addressed by their own id; the Agent that runs one is a filter or a field, never the path. */
 function useRunScope() {
-  const organizationId =
-    useOrganizationContext().selectedOrganization?.id ?? "";
+  const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
   return {
     // Not useOrganizationApiBase, which throws: the navigation badge also runs with no Organization.
     base: `/api/v1/organizations/${organizationId}/workflow-runs`,
@@ -57,11 +51,7 @@ const runQuery = (filters: WorkflowRunFilters, extra: Record<string, string>) =>
 };
 
 /** Runs on every Agent the viewer can read, newest first, narrowed by the filters. */
-export function useWorkflowRuns(
-  filters: WorkflowRunFilters,
-  page: number,
-  enabled = true,
-) {
+export function useWorkflowRuns(filters: WorkflowRunFilters, page: number, enabled = true) {
   const scope = useRunScope();
   return useQuery({
     queryKey: [...scope.key, "list", filters, page],
@@ -69,16 +59,12 @@ export function useWorkflowRuns(
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
       // Parked runs (paused, blocked, awaiting approval) change only on a person's action.
-      !query.state.error &&
-      query.state.data?.items.some((run) => isRunProgressing(run.state))
-        ? 3000
-        : false,
+      !query.state.error && query.state.data?.items.some((run) => isRunProgressing(run.state)) ? 3000 : false,
     queryFn: async () =>
       (
-        await api.get<WorkflowRunList>(
-          `${scope.base}?${runQuery(filters, { page: String(page) })}`,
-          { schema: WorkflowRunListSchema },
-        )
+        await api.get<WorkflowRunList>(`${scope.base}?${runQuery(filters, { page: String(page) })}`, {
+          schema: WorkflowRunListSchema,
+        })
       ).data,
   });
 }
@@ -94,10 +80,9 @@ export function useLatestWorkflowRun() {
         staleTime: 0,
         queryFn: async () =>
           (
-            await api.get<WorkflowRunList>(
-              `${scope.base}?${runQuery({ workflowId, pageSize: 1 }, {})}`,
-              { schema: WorkflowRunListSchema },
-            )
+            await api.get<WorkflowRunList>(`${scope.base}?${runQuery({ workflowId, pageSize: 1 }, {})}`, {
+              schema: WorkflowRunListSchema,
+            })
           ).data,
       })
     ).items[0] ?? null;
@@ -187,8 +172,7 @@ export function useWorkflowRunActions() {
   const scope = useRunScope();
   const client = useQueryClient();
   const invalidate = () => client.invalidateQueries({ queryKey: scope.key });
-  const invalidateCounts = () =>
-    client.invalidateQueries({ queryKey: scope.workflowLists });
+  const invalidateCounts = () => client.invalidateQueries({ queryKey: scope.workflowLists });
   const start = useMutation({
     mutationFn: async (payload: {
       workflowId: string;
@@ -231,13 +215,7 @@ export function useWorkflowRunActions() {
   });
   // The server copies the version and inputs from the original run.
   const rerun = useMutation({
-    mutationFn: async ({
-      run,
-      clientRequestId,
-    }: {
-      run: WorkflowRun;
-      clientRequestId: string;
-    }) =>
+    mutationFn: async ({ run, clientRequestId }: { run: WorkflowRun; clientRequestId: string }) =>
       (
         await api.post<WorkflowRun>(
           `${scope.base}/${run.id}/re-run`,

@@ -59,10 +59,7 @@ function ShareCandidateRow({
   return (
     <div className="flex items-center gap-3 py-2.5">
       <div className="min-w-0 flex-1">
-        <div
-          className="font-medium text-[13.5px] truncate"
-          style={{ color: "var(--ink)" }}
-        >
+        <div className="font-medium text-[13.5px] truncate" style={{ color: "var(--ink)" }}>
           {member.fullName || member.email}
         </div>
         <div className="text-[12px] truncate" style={{ color: "var(--ink-3)" }}>
@@ -70,34 +67,22 @@ function ShareCandidateRow({
         </div>
       </div>
       {status.kind === "already-has-access" && (
-        <span
-          className="text-[12px] shrink-0"
-          style={{ color: "var(--ink-4)" }}
-        >
+        <span className="text-[12px] shrink-0" style={{ color: "var(--ink-4)" }}>
           Already has access
         </span>
       )}
       {status.kind === "implicit-owner" && (
-        <span
-          className="text-[12px] shrink-0"
-          style={{ color: "var(--ink-4)" }}
-        >
+        <span className="text-[12px] shrink-0" style={{ color: "var(--ink-4)" }}>
           {formatRoleName(member.role)} — full access already
         </span>
       )}
       {status.kind === "pending" && (
-        <span
-          className="text-[12px] shrink-0"
-          style={{ color: "var(--ink-4)" }}
-        >
+        <span className="text-[12px] shrink-0" style={{ color: "var(--ink-4)" }}>
           Pending invite
         </span>
       )}
       {status.kind === "needs-parent" && (
-        <span
-          className="text-[12px] shrink-0"
-          style={{ color: "var(--ink-4)" }}
-        >
+        <span className="text-[12px] shrink-0" style={{ color: "var(--ink-4)" }}>
           Needs access to {parentName} first
         </span>
       )}
@@ -170,10 +155,7 @@ export function ShareAddMember({
           Search for a Member to grant them direct access.
         </p>
       ) : isLoading ? (
-        <div
-          className="flex items-center gap-2 mt-2 text-[12.5px]"
-          style={{ color: "var(--ink-3)" }}
-        >
+        <div className="flex items-center gap-2 mt-2 text-[12.5px]" style={{ color: "var(--ink-3)" }}>
           <Loader2 width={13} height={13} className="animate-spin" /> Searching…
         </div>
       ) : results.length === 0 ? (
@@ -197,8 +179,7 @@ export function ShareAddMember({
           </div>
           {hasMore && (
             <p className="mt-1 text-[12px]" style={{ color: "var(--ink-4)" }}>
-              Showing the first {RESULTS_LIMIT} matches — refine your search to
-              see more.
+              Showing the first {RESULTS_LIMIT} matches — refine your search to see more.
             </p>
           )}
         </>

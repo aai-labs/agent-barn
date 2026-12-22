@@ -21,10 +21,7 @@ function buildParams(filters: StatsFilters, range: StatsRange): string {
   return params.toString();
 }
 
-export function usePlatformMessageStats(
-  filters: StatsFilters,
-  range: StatsRange,
-) {
+export function usePlatformMessageStats(filters: StatsFilters, range: StatsRange) {
   const query = useQuery({
     queryKey: platformStatsKey.list({
       scope: { resource: "messages" },
@@ -48,10 +45,7 @@ export function usePlatformMessageStats(
   };
 }
 
-export function usePlatformAgentStats(
-  filters: StatsFilters,
-  range: StatsRange,
-) {
+export function usePlatformAgentStats(filters: StatsFilters, range: StatsRange) {
   const query = useQuery({
     queryKey: platformStatsKey.list({
       scope: { resource: "agents" },

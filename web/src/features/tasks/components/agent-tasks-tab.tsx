@@ -89,9 +89,7 @@ export function AgentTasksTab({ agent }: { agent: Agent }) {
           scope={scope}
           status={status}
           dates={dates}
-          emptyMessage={
-            status ? "No tasks with this status." : recordedAny ? windowEmptyMessage(dates.picked) : EMPTY
-          }
+          emptyMessage={status ? "No tasks with this status." : recordedAny ? windowEmptyMessage(dates.picked) : EMPTY}
           onOpen={open}
         />
       )}

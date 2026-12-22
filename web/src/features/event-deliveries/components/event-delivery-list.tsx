@@ -8,8 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { EventDelivery } from "../schemas";
 import { EventDeliveryRow } from "./event-delivery-row";
 
-const ROW_GRID_HEADER =
-  "grid-cols-[28px_130px_minmax(160px,1.3fr)_minmax(140px,1fr)_minmax(140px,1fr)_90px_70px]";
+const ROW_GRID_HEADER = "grid-cols-[28px_130px_minmax(160px,1.3fr)_minmax(140px,1fr)_minmax(140px,1fr)_90px_70px]";
 
 interface EventDeliveryListProps {
   deliveries: EventDelivery[];
@@ -39,9 +38,7 @@ export function EventDeliveryList({
   isFetchingNextPageError,
 }: EventDeliveryListProps) {
   const [scrollMargin, setScrollMargin] = useState(0);
-  const virtualRowCount = hasNextPage
-    ? deliveries.length + 1
-    : deliveries.length;
+  const virtualRowCount = hasNextPage ? deliveries.length + 1 : deliveries.length;
   const rowVirtualizer = useWindowVirtualizer({
     count: virtualRowCount,
     estimateSize: () => 44,
@@ -61,50 +58,21 @@ export function EventDeliveryList({
     ) {
       fetchNextPage();
     }
-  }, [
-    deliveries.length,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isFetchingNextPageError,
-    virtualRows,
-  ]);
+  }, [deliveries.length, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchingNextPageError, virtualRows]);
 
   if (isLoading) {
     return (
-      <div
-        data-testid="event-delivery-list-skeleton"
-        className="af-card overflow-hidden"
-        style={{ padding: 0 }}
-      >
-        <div
-          className={`grid ${ROW_GRID_HEADER} border-b px-3 py-2`}
-          style={{ borderColor: "var(--line)" }}
-        >
+      <div data-testid="event-delivery-list-skeleton" className="af-card overflow-hidden" style={{ padding: 0 }}>
+        <div className={`grid ${ROW_GRID_HEADER} border-b px-3 py-2`} style={{ borderColor: "var(--line)" }}>
           <div />
-          {[
-            "Status",
-            "Event",
-            "Organization",
-            "Handler",
-            "Age",
-            "Attempts",
-          ].map((label) => (
-            <div
-              key={label}
-              className="text-[11px] font-medium"
-              style={{ color: "var(--ink-4)" }}
-            >
+          {["Status", "Event", "Organization", "Handler", "Age", "Attempts"].map((label) => (
+            <div key={label} className="text-[11px] font-medium" style={{ color: "var(--ink-4)" }}>
               {label}
             </div>
           ))}
         </div>
         {Array.from({ length: 8 }).map((_, i) => (
-          <div
-            key={i}
-            className="px-3 py-2.5"
-            style={{ borderTop: i > 0 ? "1px solid var(--line)" : undefined }}
-          >
+          <div key={i} className="px-3 py-2.5" style={{ borderTop: i > 0 ? "1px solid var(--line)" : undefined }}>
             <Skeleton className="h-4 w-full" />
           </div>
         ))}
@@ -134,13 +102,8 @@ export function EventDeliveryList({
         ) : (
           <Waypoints size={20} style={{ color: "var(--ink-4)" }} />
         )}
-        <div
-          className="font-medium text-[15px]"
-          style={{ color: "var(--ink)" }}
-        >
-          {hasActiveFilters
-            ? "No matching Event Deliveries"
-            : "No Event Deliveries yet"}
+        <div className="font-medium text-[15px]" style={{ color: "var(--ink)" }}>
+          {hasActiveFilters ? "No matching Event Deliveries" : "No Event Deliveries yet"}
         </div>
         <div className="text-[13.5px]" style={{ color: "var(--ink-3)" }}>
           {hasActiveFilters
@@ -153,22 +116,13 @@ export function EventDeliveryList({
 
   return (
     <div className="af-card overflow-hidden" style={{ padding: 0 }}>
-      <div
-        className={`grid ${ROW_GRID_HEADER} border-b px-3 py-2`}
-        style={{ borderColor: "var(--line)" }}
-      >
+      <div className={`grid ${ROW_GRID_HEADER} border-b px-3 py-2`} style={{ borderColor: "var(--line)" }}>
         <div />
-        {["Status", "Event", "Organization", "Handler", "Age", "Attempts"].map(
-          (label) => (
-            <div
-              key={label}
-              className="text-[11px] font-medium"
-              style={{ color: "var(--ink-4)" }}
-            >
-              {label}
-            </div>
-          ),
-        )}
+        {["Status", "Event", "Organization", "Handler", "Age", "Attempts"].map((label) => (
+          <div key={label} className="text-[11px] font-medium" style={{ color: "var(--ink-4)" }}>
+            {label}
+          </div>
+        ))}
       </div>
       <div
         ref={(node) => setScrollMargin(node?.offsetTop ?? 0)}
@@ -195,8 +149,7 @@ export function EventDeliveryList({
                 >
                   {isFetchingNextPage ? (
                     <>
-                      <Loader2 size={15} className="animate-spin" /> Loading more
-                      deliveries…
+                      <Loader2 size={15} className="animate-spin" /> Loading more deliveries…
                     </>
                   ) : (
                     "Scroll to load more deliveries"

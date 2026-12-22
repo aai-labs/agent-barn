@@ -91,9 +91,7 @@ export class EventDeliveryDataSupport {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(
-          eventTypes ?? [{ event_name: "organization.role.changed", schema_versions: [1] }],
-        ),
+        body: JSON.stringify(eventTypes ?? [{ event_name: "organization.role.changed", schema_versions: [1] }]),
       });
     });
   }

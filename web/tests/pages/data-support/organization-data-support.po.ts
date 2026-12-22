@@ -178,20 +178,17 @@ export class OrganizationDataSupport {
     budget?: unknown;
     status?: number;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/${organizationId}/llm-budget`,
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(status >= 400 ? { detail: "Forbidden" } : (budget ?? organizationLlmBudget())),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/${organizationId}/llm-budget`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail: "Forbidden" } : (budget ?? organizationLlmBudget())),
+      });
+    });
   }
 
   /** Captures what the organization's own-limit PUT sent, answering with `budget`. */
@@ -231,20 +228,17 @@ export class OrganizationDataSupport {
     coverage?: unknown;
     status?: number;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/platform/organizations/${organizationId}/llm-budget/coverage`,
-      async (route) => {
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(
-            status >= 400
-              ? { detail: "Coverage unavailable" }
-              : (coverage ?? { total_agents: 0, enrolled_agents: 0, uncovered: [], newly_enrolled: 0 }),
-          ),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/platform/organizations/${organizationId}/llm-budget/coverage`, async (route) => {
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(
+          status >= 400
+            ? { detail: "Coverage unavailable" }
+            : (coverage ?? { total_agents: 0, enrolled_agents: 0, uncovered: [], newly_enrolled: 0 }),
+        ),
+      });
+    });
   }
 
   async interceptEnrollOrganizationLlmKeys({
@@ -257,21 +251,18 @@ export class OrganizationDataSupport {
     status?: number;
   } = {}) {
     const calls: string[] = [];
-    await this.page.route(
-      `**/api/v1/platform/organizations/${organizationId}/llm-budget/enroll`,
-      async (route) => {
-        calls.push(route.request().method());
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(
-            status >= 400
-              ? { detail: "LiteLLM is not configured for this deployment" }
-              : (coverage ?? { total_agents: 2, enrolled_agents: 2, uncovered: [], newly_enrolled: 2 }),
-          ),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/platform/organizations/${organizationId}/llm-budget/enroll`, async (route) => {
+      calls.push(route.request().method());
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(
+          status >= 400
+            ? { detail: "LiteLLM is not configured for this deployment" }
+            : (coverage ?? { total_agents: 2, enrolled_agents: 2, uncovered: [], newly_enrolled: 2 }),
+        ),
+      });
+    });
     return calls;
   }
 
@@ -286,21 +277,18 @@ export class OrganizationDataSupport {
     status?: number;
   } = {}) {
     const requests: unknown[] = [];
-    await this.page.route(
-      `**/api/v1/platform/organizations/${organizationId}/llm-budget`,
-      async (route) => {
-        if (route.request().method() !== "PUT") {
-          await route.fallback();
-          return;
-        }
-        requests.push(route.request().postDataJSON());
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(status >= 400 ? { detail: "Proxy unavailable" } : organization),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/platform/organizations/${organizationId}/llm-budget`, async (route) => {
+      if (route.request().method() !== "PUT") {
+        await route.fallback();
+        return;
+      }
+      requests.push(route.request().postDataJSON());
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail: "Proxy unavailable" } : organization),
+      });
+    });
     return requests;
   }
 
@@ -400,7 +388,10 @@ export class OrganizationDataSupport {
     });
   }
 
-  async interceptRenameOrganization({ status = 200, detail = "Unable to rename organization" }: { status?: number; detail?: string } = {}) {
+  async interceptRenameOrganization({
+    status = 200,
+    detail = "Unable to rename organization",
+  }: { status?: number; detail?: string } = {}) {
     const state = { name: "AAI Labs", payload: undefined as unknown };
     await this.page.route(`**/api/v1/organizations/${ORG_A_ID}`, async (route) => {
       const method = route.request().method();
@@ -465,7 +456,8 @@ export class OrganizationDataSupport {
             effective_default_agent_llm_budget_usd: amount ?? 25,
           };
         }
-        if ("idle_autostop_enabled" in body) current = { ...current, idle_autostop_enabled: body.idle_autostop_enabled };
+        if ("idle_autostop_enabled" in body)
+          current = { ...current, idle_autostop_enabled: body.idle_autostop_enabled };
         if ("idle_autostop_days" in body) current = { ...current, idle_autostop_days: body.idle_autostop_days };
         // While the platform has it on, it is on, for at most the platform's days.
         const platformOn = current.platform_idle_autostop_enabled as boolean;
@@ -550,9 +542,7 @@ export class OrganizationDataSupport {
       let items =
         search && !members
           ? (source as typeof DEFAULT_MEMBERS).filter(
-              (m) =>
-                m.full_name?.toLowerCase().includes(search) ||
-                m.email.toLowerCase().includes(search),
+              (m) => m.full_name?.toLowerCase().includes(search) || m.email.toLowerCase().includes(search),
             )
           : source;
       if (limit) items = items.slice(0, Number(limit));
@@ -609,51 +599,45 @@ export class OrganizationDataSupport {
   }
 
   async interceptChangeMemberRole({ success = true } = {}) {
-    await this.page.route(
-      "**/api/v1/organizations/*/members/*",
-      async (route) => {
-        if (route.request().method() !== "PATCH") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status: success ? 200 : 403,
-          contentType: "application/json",
-          body: JSON.stringify(
-            success
-              ? {
-                  user_id: MEMBER_ID,
-                  email: "ada@example.com",
-                  full_name: "Ada Lovelace",
-                  role: "ADMIN",
-                  is_pending: false,
-                }
-              : { detail: "You don't have permission" },
-          ),
-        });
-      },
-    );
+    await this.page.route("**/api/v1/organizations/*/members/*", async (route) => {
+      if (route.request().method() !== "PATCH") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status: success ? 200 : 403,
+        contentType: "application/json",
+        body: JSON.stringify(
+          success
+            ? {
+                user_id: MEMBER_ID,
+                email: "ada@example.com",
+                full_name: "Ada Lovelace",
+                role: "ADMIN",
+                is_pending: false,
+              }
+            : { detail: "You don't have permission" },
+        ),
+      });
+    });
   }
 
   async interceptRemoveMember({ success = true } = {}) {
-    await this.page.route(
-      "**/api/v1/organizations/*/members/*",
-      async (route) => {
-        if (route.request().method() !== "DELETE") {
-          await route.fallback();
-          return;
-        }
-        if (!success) {
-          await route.fulfill({
-            status: 403,
-            contentType: "application/json",
-            body: JSON.stringify({ detail: "You don't have permission" }),
-          });
-          return;
-        }
-        await route.fulfill({ status: 204 });
-      },
-    );
+    await this.page.route("**/api/v1/organizations/*/members/*", async (route) => {
+      if (route.request().method() !== "DELETE") {
+        await route.fallback();
+        return;
+      }
+      if (!success) {
+        await route.fulfill({
+          status: 403,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "You don't have permission" }),
+        });
+        return;
+      }
+      await route.fulfill({ status: 204 });
+    });
   }
 
   async interceptSetPassword({

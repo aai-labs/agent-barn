@@ -15,15 +15,9 @@ export function EventDeliveryDetail({ delivery }: { delivery: EventDelivery }) {
       <Section title="Delivery">
         <EventDeliveryDetailRow label="Delivery ID" value={delivery.id} mono />
         <EventDeliveryDetailRow label="Event ID" value={delivery.eventId} mono />
-        <EventDeliveryDetailRow
-          label="Event"
-          value={`${delivery.eventName} · v${delivery.schemaVersion}`}
-        />
+        <EventDeliveryDetailRow label="Event" value={`${delivery.eventName} · v${delivery.schemaVersion}`} />
         <EventDeliveryDetailRow label="Handler" value={delivery.handlerName} />
-        <EventDeliveryDetailRow
-          label="Organization"
-          value={organizationLabel}
-        />
+        <EventDeliveryDetailRow label="Organization" value={organizationLabel} />
         {delivery.actorDisplay && <EventDeliveryDetailRow label="Actor" value={delivery.actorDisplay} />}
         {delivery.subjectDisplay && <EventDeliveryDetailRow label="Subject" value={delivery.subjectDisplay} />}
         <EventDeliveryDetailRow label="Attempt count" value={delivery.attemptCount} />
@@ -56,10 +50,7 @@ export function EventDeliveryDetail({ delivery }: { delivery: EventDelivery }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h3
-        className="mb-2 text-xs font-semibold uppercase tracking-wide"
-        style={{ color: "var(--ink-4)" }}
-      >
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--ink-4)" }}>
         {title}
       </h3>
       <div className="divide-y rounded-lg" style={{ border: "1px solid var(--line)", background: "var(--bg)" }}>

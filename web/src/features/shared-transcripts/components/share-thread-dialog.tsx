@@ -724,9 +724,7 @@ function ChooseStep({
           </li>
         )}
         {shown?.size === 0 && (
-          <li className="px-3 py-6 text-center text-sm text-muted-foreground">
-            No messages match “{query.trim()}”.
-          </li>
+          <li className="px-3 py-6 text-center text-sm text-muted-foreground">No messages match “{query.trim()}”.</li>
         )}
         {layout.items.map((item) => {
           if (item.kind === "message") {
@@ -851,7 +849,9 @@ function ChooseStep({
         className="border-[color-mix(in_srgb,var(--warn)_28%,transparent)] bg-[var(--warn-soft)] *:data-[slot=alert-description]:text-[var(--ink-2)]"
       >
         <TriangleAlert className="text-[var(--warn)]" />
-        <AlertTitle>{place === "direct message" ? "This is a direct message" : "Anyone with the link can read it"}</AlertTitle>
+        <AlertTitle>
+          {place === "direct message" ? "This is a direct message" : "Anyone with the link can read it"}
+        </AlertTitle>
         <AlertDescription>
           {place === "direct message" &&
             `Someone wrote to ${agentName} privately. Share it only if they would be comfortable with anyone reading it. `}
@@ -1044,27 +1044,31 @@ function EarlierLinks({ shares, manageHref }: { shares: SharedTranscriptListItem
           <CopyIcon /> {shares.length === 1 ? "Copy link" : "Copy latest"}
         </Button>
         <Popover>
-            <PopoverTrigger asChild>
-              <Button type="button" variant="ghost" size="sm">
-                All links <ChevronDown />
+          <PopoverTrigger asChild>
+            <Button type="button" variant="ghost" size="sm">
+              All links <ChevronDown />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="end"
+            aria-label="Links shared before"
+            className="w-96 max-w-[calc(100vw-2rem)] gap-0 p-1.5"
+          >
+            <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">Live links, newest first</p>
+            <ul className="flex flex-col">
+              {shares.map((share) => (
+                <EarlierLink key={share.id} share={share} />
+              ))}
+            </ul>
+            <div className="mt-1 border-t px-1 pt-1.5">
+              <Button asChild variant="ghost" size="sm" className="w-full justify-between">
+                <Link href={manageHref}>
+                  Manage links <ArrowRight />
+                </Link>
               </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" aria-label="Links shared before" className="w-96 max-w-[calc(100vw-2rem)] gap-0 p-1.5">
-              <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">Live links, newest first</p>
-              <ul className="flex flex-col">
-                {shares.map((share) => (
-                  <EarlierLink key={share.id} share={share} />
-                ))}
-              </ul>
-              <div className="mt-1 border-t px-1 pt-1.5">
-                <Button asChild variant="ghost" size="sm" className="w-full justify-between">
-                  <Link href={manageHref}>
-                    Manage links <ArrowRight />
-                  </Link>
-                </Button>
-              </div>
-            </PopoverContent>
-          </Popover>
+            </div>
+          </PopoverContent>
+        </Popover>
       </span>
     </section>
   );

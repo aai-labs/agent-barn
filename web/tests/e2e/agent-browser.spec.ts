@@ -2,11 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { TEST_ORG_ID } from "../constants";
 import { AgentConfigurationPage } from "../pages/agent-configuration-page.po";
-import {
-  MOCK_AGENT_ID,
-  mockAgent,
-  mockAgentAllowedActions,
-} from "../pages/data-support/agent-data-support.po";
+import { MOCK_AGENT_ID, mockAgent, mockAgentAllowedActions } from "../pages/data-support/agent-data-support.po";
 import { AgentSizeDataSupport } from "../pages/data-support/agent-size-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 
@@ -29,9 +25,7 @@ async function openProfile(page: Page, agent: Record<string, unknown>) {
 }
 
 test.describe("Agent Browser setting", () => {
-  test("an owner turns Browser on for a running agent and is told to restart", async ({
-    page,
-  }) => {
+  test("an owner turns Browser on for a running agent and is told to restart", async ({ page }) => {
     const agent = {
       ...mockAgent,
       browser_enabled: false,
@@ -39,23 +33,20 @@ test.describe("Agent Browser setting", () => {
       allowed_actions: OWNER_ACTIONS,
     };
     const writes: { enabled: boolean }[] = [];
-    await page.route(
-      `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/browser`,
-      async (route) => {
-        const body = route.request().postDataJSON() as { enabled: boolean };
-        writes.push(body);
-        const updated = {
-          ...agent,
-          browser_enabled: body.enabled,
-          pending_browser: true,
-        };
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(updated),
-        });
-      },
-    );
+    await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/browser`, async (route) => {
+      const body = route.request().postDataJSON() as { enabled: boolean };
+      writes.push(body);
+      const updated = {
+        ...agent,
+        browser_enabled: body.enabled,
+        pending_browser: true,
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(updated),
+      });
+    });
 
     const tile = await openProfile(page, agent);
     const toggle = tile.getByRole("switch", { name: "Browser" });
@@ -65,18 +56,12 @@ test.describe("Agent Browser setting", () => {
     await toggle.click();
 
     await expect(toggle).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("agent-pending-browser-note")).toHaveText(
-      "Pending: applies on restart",
-    );
-    await expect(page.getByTestId("agent-pending-browser-restart")).toHaveText(
-      /Restart to apply/,
-    );
+    await expect(page.getByTestId("agent-pending-browser-note")).toHaveText("Pending: applies on restart");
+    await expect(page.getByTestId("agent-pending-browser-restart")).toHaveText(/Restart to apply/);
     expect(writes).toEqual([{ enabled: true }]);
   });
 
-  test("a refusal for too little memory is shown and nothing changes", async ({
-    page,
-  }) => {
+  test("a refusal for too little memory is shown and nothing changes", async ({ page }) => {
     const agent = {
       ...mockAgent,
       browser_enabled: false,
@@ -84,29 +69,22 @@ test.describe("Agent Browser setting", () => {
     };
     const detail =
       "Browser needs a size with at least 2 GiB of memory, and Standard has less. Choose Medium or bigger for this agent first.";
-    await page.route(
-      `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/browser`,
-      (route) =>
-        route.fulfill({
-          status: 409,
-          contentType: "application/json",
-          body: JSON.stringify({ detail }),
-        }),
+    await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/browser`, (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ detail }),
+      }),
     );
 
     const tile = await openProfile(page, agent);
     await tile.getByRole("switch", { name: "Browser" }).click();
 
     await expect(page.getByText(detail)).toBeVisible();
-    await expect(tile.getByRole("switch", { name: "Browser" })).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
+    await expect(tile.getByRole("switch", { name: "Browser" })).toHaveAttribute("aria-checked", "false");
   });
 
-  test("an agent whose size shrank under Browser says it starts without one", async ({
-    page,
-  }) => {
+  test("an agent whose size shrank under Browser says it starts without one", async ({ page }) => {
     const tile = await openProfile(page, {
       ...mockAgent,
       browser_enabled: true,
@@ -114,14 +92,10 @@ test.describe("Agent Browser setting", () => {
       allowed_actions: OWNER_ACTIONS,
     });
 
-    await expect(
-      tile.getByTestId("agent-browser-size-too-small"),
-    ).toContainText("starts without a browser");
+    await expect(tile.getByTestId("agent-browser-size-too-small")).toContainText("starts without a browser");
   });
 
-  test("an agent whose storage shrank under Browser says it starts without one", async ({
-    page,
-  }) => {
+  test("an agent whose storage shrank under Browser says it starts without one", async ({ page }) => {
     const tile = await openProfile(page, {
       ...mockAgent,
       browser_enabled: true,
@@ -129,14 +103,10 @@ test.describe("Agent Browser setting", () => {
       allowed_actions: OWNER_ACTIONS,
     });
 
-    await expect(
-      tile.getByTestId("agent-browser-storage-too-small"),
-    ).toContainText("starts without a browser");
+    await expect(tile.getByTestId("agent-browser-storage-too-small")).toContainText("starts without a browser");
   });
 
-  test("an agent editor sees the setting but cannot change it", async ({
-    page,
-  }) => {
+  test("an agent editor sees the setting but cannot change it", async ({ page }) => {
     const tile = await openProfile(page, {
       ...mockAgent,
       browser_enabled: true,

@@ -3,26 +3,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { api } from "@/shared/api";
 
-import {
-  WorkflowProposalSchema,
-  type WorkflowProposal,
-} from "../proposal-schemas";
+import { WorkflowProposalSchema, type WorkflowProposal } from "../proposal-schemas";
 import { workflowsKey } from "./use-workflows";
 
 // A pending proposal can be confirmed in Slack, replaced or lapse meanwhile, so it is read again.
 const PENDING_INTERVAL = 10_000;
 
 function useProposalScope(proposalId: string) {
-  const organizationId =
-    useOrganizationContext().selectedOrganization?.id ?? "";
+  const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
   return {
     path: `/api/v1/organizations/${organizationId}/workflow-proposals/${proposalId}`,
-    key: [
-      ...workflowsKey.all,
-      "proposals",
-      { organizationId },
-      proposalId,
-    ] as const,
+    key: [...workflowsKey.all, "proposals", { organizationId }, proposalId] as const,
     enabled: Boolean(organizationId && proposalId),
   };
 }
@@ -35,9 +26,7 @@ export function useWorkflowProposal(proposalId: string) {
     enabled: scope.enabled,
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
-      !query.state.error && query.state.data?.state === "PENDING"
-        ? PENDING_INTERVAL
-        : false,
+      !query.state.error && query.state.data?.state === "PENDING" ? PENDING_INTERVAL : false,
     queryFn: async () =>
       (
         await api.get<WorkflowProposal>(scope.path, {

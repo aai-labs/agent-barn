@@ -19,15 +19,11 @@ test.describe("Change Password", () => {
   test("Account page shows change password form", async ({ page }) => {
     await page.goto("/dashboard/account");
 
-    await expect(
-      page.getByRole("heading", { name: /change password/i }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: /change password/i })).toBeVisible();
     await expect(page.getByLabel(/old password/i)).toBeVisible();
   });
 
-  test("Submitting form with correct old password succeeds", async ({
-    page,
-  }) => {
+  test("Submitting form with correct old password succeeds", async ({ page }) => {
     await page.goto("/dashboard/account");
 
     await page.getByLabel(/old password/i).fill("OldPass123");
@@ -39,9 +35,7 @@ test.describe("Change Password", () => {
     await expect(page.getByText(/password changed/i)).toBeVisible();
   });
 
-  test("Account link in user menu navigates to account page", async ({
-    page,
-  }) => {
+  test("Account link in user menu navigates to account page", async ({ page }) => {
     await data.agents.interceptGetAgentsRequest();
     await page.goto("/dashboard");
     await page.getByTitle("Grace Hopper").click();

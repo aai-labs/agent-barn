@@ -1,13 +1,6 @@
 import type { BadgeVariant } from "@/components/badge";
 
-import type {
-  ActivityKind,
-  AnomalyCategory,
-  AnomalySeverity,
-  AnomalySignal,
-  RateSignal,
-  Sensitivity,
-} from "./schemas";
+import type { ActivityKind, AnomalyCategory, AnomalySeverity, AnomalySignal, RateSignal, Sensitivity } from "./schemas";
 
 export const anomaliesKey = {
   all: ["anomalies"] as const,
@@ -20,7 +13,8 @@ export const anomaliesKey = {
     ["anomalies", "agent", organizationId, agentId, "normal"] as const,
   activity: (organizationId: string, agentId: string, anomalyId: string) =>
     ["anomalies", "agent", organizationId, agentId, "activity", anomalyId] as const,
-  organization: (organizationId: string, filters: object) => ["anomalies", "organization", organizationId, filters] as const,
+  organization: (organizationId: string, filters: object) =>
+    ["anomalies", "organization", organizationId, filters] as const,
 };
 
 /** The status choices on the Organization page and an Agent's tab, and the review statuses each one lists. */

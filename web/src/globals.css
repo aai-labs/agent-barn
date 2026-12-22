@@ -54,19 +54,19 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
   @keyframes collapsible-down {
-  from {
-    height: 0;
+    from {
+      height: 0;
     }
-  to {
-    height: var(--radix-collapsible-content-height, var(--collapsible-panel-height, auto));
+    to {
+      height: var(--radix-collapsible-content-height, var(--collapsible-panel-height, auto));
     }
   }
   @keyframes collapsible-up {
-  from {
-    height: var(--radix-collapsible-content-height, var(--collapsible-panel-height, auto));
+    from {
+      height: var(--radix-collapsible-content-height, var(--collapsible-panel-height, auto));
     }
-  to {
-    height: 0;
+    to {
+      height: 0;
     }
   }
 }
@@ -108,35 +108,35 @@
   --foreground: #1a1815;
 
   /* Agent Barn custom tokens */
-  --bg:            #fbfaf8;
-  --bg-elev:       #ffffff;
-  --bg-soft:       #f4f2ee;
-  --bg-sunken:     #ebe9e3;
-  --line:          #e7e4dc;
-  --line-strong:   #d4d0c4;
-  --ink:           #1a1815;
-  --ink-2:         #36322c;
-  --ink-3:         #6a655c;
-  --ink-4:         #97928a;
-  --ink-5:         #c4beb2;
+  --bg: #fbfaf8;
+  --bg-elev: #ffffff;
+  --bg-soft: #f4f2ee;
+  --bg-sunken: #ebe9e3;
+  --line: #e7e4dc;
+  --line-strong: #d4d0c4;
+  --ink: #1a1815;
+  --ink-2: #36322c;
+  --ink-3: #6a655c;
+  --ink-4: #97928a;
+  --ink-5: #c4beb2;
 
-  --accent-color:  #4338ca;
-  --accent-soft:   #ece9ff;
-  --accent-ink:    #2a2294;
+  --accent-color: #4338ca;
+  --accent-soft: #ece9ff;
+  --accent-ink: #2a2294;
 
-  --ok:            #15803d;
-  --ok-soft:       #e1f3e7;
-  --ok-muted:      #5b8266;
-  --warn:          #b45309;
-  --warn-soft:     #fcefda;
-  --warn-muted:    #a97b52;
-  --err:           #b42318;
-  --err-soft:      #fbe2dd;
-  --err-muted:     #a15c52;
+  --ok: #15803d;
+  --ok-soft: #e1f3e7;
+  --ok-muted: #5b8266;
+  --warn: #b45309;
+  --warn-soft: #fcefda;
+  --warn-muted: #a97b52;
+  --err: #b42318;
+  --err-soft: #fbe2dd;
+  --err-muted: #a15c52;
 
-  --shadow-sm:     0 1px 0 rgba(20,16,10,.03), 0 1px 2px rgba(20,16,10,.04);
-  --shadow:        0 1px 0 rgba(20,16,10,.03), 0 4px 14px rgba(20,16,10,.06);
-  --shadow-pop:    0 20px 60px rgba(20,16,10,.16), 0 2px 6px rgba(20,16,10,.06);
+  --shadow-sm: 0 1px 0 rgba(20,16,10,.03), 0 1px 2px rgba(20,16,10,.04);
+  --shadow: 0 1px 0 rgba(20,16,10,.03), 0 4px 14px rgba(20,16,10,.06);
+  --shadow-pop: 0 20px 60px rgba(20,16,10,.16), 0 2px 6px rgba(20,16,10,.06);
 }
 
 @layer base {
@@ -202,7 +202,9 @@
   background: var(--bg-elev);
   border: 1px solid var(--line);
   border-radius: 16px;
-  transition: border-color .15s, box-shadow .15s;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 
 .af-card-hover:hover {
@@ -222,7 +224,9 @@
   font-weight: 500;
   color: var(--ink-2);
   white-space: nowrap;
-  transition: background .12s, border-color .12s;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
   cursor: default;
 }
 .af-btn:not(:disabled):hover {
@@ -299,7 +303,9 @@
   color: var(--ink);
   width: 100%;
   outline: none;
-  transition: border-color .12s, box-shadow .12s;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
   font-family: inherit;
 }
 .af-input:focus,
@@ -333,7 +339,7 @@
   display: inline-flex;
   align-items: center;
   cursor: default;
-  transition: color .12s;
+  transition: color 0.12s;
 }
 .ap-tab:hover {
   color: var(--ink);
@@ -343,7 +349,7 @@
   font-weight: 600;
 }
 .ap-tab[data-active="true"]::after {
-  content: '';
+  content: "";
   position: absolute;
   bottom: -1px;
   left: 16px;
@@ -377,7 +383,7 @@
 
 /* Simple background hover — use instead of inline onMouseEnter/Leave */
 .af-hover-bg {
-  transition: background .12s;
+  transition: background 0.12s;
 }
 .af-hover-bg:hover {
   background: var(--bg-soft);
@@ -394,11 +400,17 @@
 
 /* Drawer slide-in animation */
 .af-drawer-panel {
-  animation: af-drawer-in .25s cubic-bezier(.2,.7,.2,1);
+  animation: af-drawer-in 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 @keyframes af-drawer-in {
-  from { transform: translateX(40px); opacity: 0; }
-  to   { transform: translateX(0); opacity: 1; }
+  from {
+    transform: translateX(40px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
 }
 
 /* Navigation link waiting on the server (LinkPendingHint). Hidden for the first 100ms
@@ -425,24 +437,30 @@
   transform: translateX(-100%);
 }
 .af-link-pending[data-pending="true"] {
-  animation: af-link-pending-in .15s ease-out .1s forwards;
+  animation: af-link-pending-in 0.15s ease-out 0.1s forwards;
 }
 .af-link-pending[data-pending="true"]::after {
-  animation: af-link-pending-slide 1s cubic-bezier(.4,0,.2,1) .1s infinite;
+  animation: af-link-pending-slide 1s cubic-bezier(0.4, 0, 0.2, 1) 0.1s infinite;
 }
 @keyframes af-link-pending-in {
-  to { opacity: 1; }
+  to {
+    opacity: 1;
+  }
 }
 @keyframes af-link-pending-slide {
-  from { transform: translateX(-100%); }
-  to   { transform: translateX(250%); }
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .af-link-pending[data-pending="true"]::after {
     animation: none;
     width: 100%;
     transform: none;
-    opacity: .6;
+    opacity: 0.6;
   }
 }
 
@@ -451,18 +469,33 @@
   animation: af-pulse 2s infinite;
 }
 @keyframes af-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 currentColor; opacity: 1; }
-  50%       { box-shadow: 0 0 0 4px rgba(0,0,0,0); opacity: .6; }
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 currentColor;
+    opacity: 1;
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(0, 0, 0, 0);
+    opacity: 0.6;
+  }
 }
 
 /* Typing animation */
 .af-bounce {
   animation: af-bounce 1.2s infinite;
-  opacity: .3;
+  opacity: 0.3;
 }
 @keyframes af-bounce {
-  0%, 60%, 100% { transform: translateY(0); opacity: .3; }
-  30%            { transform: translateY(-3px); opacity: 1; }
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.3;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
 }
 
 @custom-variant data-open (&:where([data-state="open"], [data-open]:not([data-open="false"])));
@@ -471,7 +504,7 @@
 /* Full-page loading screen: the pixel barn builds itself, holds, and dissolves */
 .af-barn-ghost {
   fill: var(--ink-5);
-  opacity: .28;
+  opacity: 0.28;
 }
 .af-barn-cell {
   fill: #f45a17;
@@ -479,13 +512,26 @@
   transform-origin: center;
 }
 .af-barn-build[data-busy="true"] .af-barn-cell {
-  animation: af-barn-build 3.2s cubic-bezier(.2,.7,.2,1) var(--af-barn-delay) infinite both;
+  animation: af-barn-build 3.2s cubic-bezier(0.2, 0.7, 0.2, 1) var(--af-barn-delay) infinite both;
 }
 @keyframes af-barn-build {
-  0%       { opacity: 0; transform: translateY(-70%) scale(.6); }
-  10%, 70% { opacity: 1; transform: none; }
-  82%, 100% { opacity: 0; transform: none; }
+  0% {
+    opacity: 0;
+    transform: translateY(-70%) scale(0.6);
+  }
+  10%,
+  70% {
+    opacity: 1;
+    transform: none;
+  }
+  82%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .af-barn-build[data-busy="true"] .af-barn-cell { animation: none; }
+  .af-barn-build[data-busy="true"] .af-barn-cell {
+    animation: none;
+  }
 }

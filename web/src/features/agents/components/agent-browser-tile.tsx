@@ -45,10 +45,7 @@ export function AgentBrowserTile({ agent }: { agent: Agent }) {
       style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}
     >
       <div className="flex items-center justify-between gap-3">
-        <div
-          className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]"
-          style={{ color: "var(--ink-4)" }}
-        >
+        <div className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
           Browser
         </div>
         {canManage && (
@@ -73,13 +70,9 @@ export function AgentBrowserTile({ agent }: { agent: Agent }) {
         {supported ? (enabled ? "On" : "Off") : "OpenClaw agents only"}
       </div>
       {supported && (
-        <p
-          className="mb-0 mt-1 text-[0.72rem]"
-          style={{ color: "var(--ink-4)" }}
-        >
-          A headless Chrome the agent drives with agent-browser, installed onto
-          its storage at start. Needs at least 2 GiB of memory and 2 GiB of
-          storage.
+        <p className="mb-0 mt-1 text-[0.72rem]" style={{ color: "var(--ink-4)" }}>
+          A headless Chrome the agent drives with agent-browser, installed onto its storage at start. Needs at least 2
+          GiB of memory and 2 GiB of storage.
         </p>
       )}
       {agent.browserSizeTooSmall && (
@@ -88,8 +81,7 @@ export function AgentBrowserTile({ agent }: { agent: Agent }) {
           data-testid="agent-browser-size-too-small"
           style={{ color: "var(--warn)" }}
         >
-          This agent&apos;s size has less than 2 GiB of memory, so it starts
-          without a browser.
+          This agent&apos;s size has less than 2 GiB of memory, so it starts without a browser.
         </p>
       )}
       {agent.browserStorageTooSmall && (
@@ -98,17 +90,12 @@ export function AgentBrowserTile({ agent }: { agent: Agent }) {
           data-testid="agent-browser-storage-too-small"
           style={{ color: "var(--warn)" }}
         >
-          This agent&apos;s storage is under 2 GiB, so it starts without a
-          browser.
+          This agent&apos;s storage is under 2 GiB, so it starts without a browser.
         </p>
       )}
       {agent.pendingBrowser && (
         <div className="mt-1.5 flex flex-wrap items-center gap-2">
-          <span
-            className="text-[0.72rem]"
-            data-testid="agent-pending-browser-note"
-            style={{ color: "var(--ink-4)" }}
-          >
+          <span className="text-[0.72rem]" data-testid="agent-pending-browser-note" style={{ color: "var(--ink-4)" }}>
             Pending: applies on restart
           </span>
           {canRestart && (
@@ -117,12 +104,9 @@ export function AgentBrowserTile({ agent }: { agent: Agent }) {
               className="af-btn af-btn-sm"
               data-testid="agent-pending-browser-restart"
               disabled={restartAgent.isPending || volumeHeld(agent)}
-              onClick={() =>
-                void restartAgent.restart(agent.id).catch(toastError)
-              }
+              onClick={() => void restartAgent.restart(agent.id).catch(toastError)}
             >
-              <RotateCcw size={13} />{" "}
-              {restartAgent.isPending ? "Restarting…" : "Restart to apply"}
+              <RotateCcw size={13} /> {restartAgent.isPending ? "Restarting…" : "Restart to apply"}
             </button>
           )}
         </div>

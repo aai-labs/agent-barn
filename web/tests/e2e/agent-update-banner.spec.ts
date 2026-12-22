@@ -10,11 +10,7 @@
 
 import { expect, test } from "@playwright/test";
 
-import {
-  MOCK_AGENT_ID,
-  mockAgent,
-  mockAgentAllowedActions,
-} from "../pages/data-support/agent-data-support.po";
+import { MOCK_AGENT_ID, mockAgent, mockAgentAllowedActions } from "../pages/data-support/agent-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { AgentDetailPage } from "../pages/agent-detail-page.po";
 
@@ -181,9 +177,7 @@ test.describe("Agent update banner", () => {
     await agentDetailPage.goto(MOCK_AGENT_ID);
 
     const requested = page.waitForRequest(
-      (request) =>
-        request.url().endsWith(`/agents/${MOCK_AGENT_ID}/managed-update`) &&
-        request.method() === "POST",
+      (request) => request.url().endsWith(`/agents/${MOCK_AGENT_ID}/managed-update`) && request.method() === "POST",
     );
 
     await agentDetailPage.updateButton().click();
@@ -191,9 +185,7 @@ test.describe("Agent update banner", () => {
     await requested;
   });
 
-  test("stays busy while the server runs the update, then goes away once it succeeds", async ({
-    page,
-  }) => {
+  test("stays busy while the server runs the update, then goes away once it succeeds", async ({ page }) => {
     let current: Record<string, unknown> = { ...mockAgent, status: "RUNNING", update_available: true };
     await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}`, async (route) => {
       if (route.request().method() !== "GET") {
@@ -346,9 +338,7 @@ test.describe("Agent update banner", () => {
         ...mockAgent,
         status: "RUNNING",
         update_available: true,
-        allowed_actions: mockAgentAllowedActions.filter(
-          (action) => action !== "agent.lifecycle.manage",
-        ),
+        allowed_actions: mockAgentAllowedActions.filter((action) => action !== "agent.lifecycle.manage"),
       },
     });
 
@@ -366,9 +356,7 @@ test.describe("Agent update banner", () => {
         status: "STOPPED",
         running_model: "",
         last_managed_update: { outcome: "BACKUP_FAILED", restore_point_id: null, failure_reason: "disk full" },
-        allowed_actions: mockAgentAllowedActions.filter(
-          (action) => action !== "agent.lifecycle.manage",
-        ),
+        allowed_actions: mockAgentAllowedActions.filter((action) => action !== "agent.lifecycle.manage"),
       },
     });
 
@@ -435,9 +423,7 @@ test.describe("Agent update notice in the path bar", () => {
     );
 
     const requested = page.waitForRequest(
-      (request) =>
-        request.url().endsWith(`/agents/${MOCK_AGENT_ID}/managed-update`) &&
-        request.method() === "POST",
+      (request) => request.url().endsWith(`/agents/${MOCK_AGENT_ID}/managed-update`) && request.method() === "POST",
     );
     await details.getByRole("button", { name: "Update", exact: true }).click();
     await requested;

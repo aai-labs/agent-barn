@@ -36,12 +36,7 @@ export function AgentOverviewDetails({ item, health, period, agentHref }: AgentO
       <Panel title="Status" href={agentHref} linkLabel="Open agent" testId="agent-overview-status">
         <StatusPanel item={item} health={health} />
       </Panel>
-      <Panel
-        title="Cost"
-        href={`${agentHref}?tab=costs`}
-        linkLabel="See costs"
-        testId="agent-overview-cost"
-      >
+      <Panel title="Cost" href={`${agentHref}?tab=costs`} linkLabel="See costs" testId="agent-overview-cost">
         {canAgent(item, "cost.read") ? (
           <CostPanel item={item} period={period} />
         ) : (

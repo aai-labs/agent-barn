@@ -1,6 +1,5 @@
 import type { Provider } from "./types";
 
-
 export const PROVIDERS: Provider[] = [
   {
     id: "p_slack",
@@ -57,4 +56,3 @@ export const PROVIDERS: Provider[] = [
     lastUsed: "2d ago",
   },
 ];
-

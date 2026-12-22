@@ -126,25 +126,26 @@ function MoreSheetBody({
           as the desktop switcher offers it. */}
       {(organizations.length > 1 || canCreateOrganization) && (
         <SheetSection label="Organizations">
-          {organizations.length > 1 && organizations.map((org) => {
-            const isSelected = !isPlatformView && org.id === selectedOrganization?.id;
-            return (
-              <button
-                key={org.id}
-                type="button"
-                className="af-hover-bg flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px]"
-                style={{ color: "var(--ink-2)", fontWeight: isSelected ? 600 : 500 }}
-                onClick={() => {
-                  onNavigate();
-                  selectOrganization(org);
-                }}
-              >
-                <Building2 size={16} aria-hidden style={{ color: "var(--ink-3)" }} />
-                <span className="flex-1 truncate">{org.name}</span>
-                {isSelected && <Check size={16} aria-label="Current" />}
-              </button>
-            );
-          })}
+          {organizations.length > 1 &&
+            organizations.map((org) => {
+              const isSelected = !isPlatformView && org.id === selectedOrganization?.id;
+              return (
+                <button
+                  key={org.id}
+                  type="button"
+                  className="af-hover-bg flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px]"
+                  style={{ color: "var(--ink-2)", fontWeight: isSelected ? 600 : 500 }}
+                  onClick={() => {
+                    onNavigate();
+                    selectOrganization(org);
+                  }}
+                >
+                  <Building2 size={16} aria-hidden style={{ color: "var(--ink-3)" }} />
+                  <span className="flex-1 truncate">{org.name}</span>
+                  {isSelected && <Check size={16} aria-label="Current" />}
+                </button>
+              );
+            })}
           {canCreateOrganization && (
             <button
               type="button"

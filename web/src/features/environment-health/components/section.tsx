@@ -137,7 +137,11 @@ export function ExpandableList({
       {shown}
       {(canExpand || partial) && (
         <li className="flex flex-wrap items-center gap-x-3 px-4 py-2 text-[12.5px]" style={{ color: "var(--ink-4)" }}>
-          {partial && <span>Showing {rows.length} of {count}, worst first.</span>}
+          {partial && (
+            <span>
+              Showing {rows.length} of {count}, worst first.
+            </span>
+          )}
           {canExpand && (
             <button
               type="button"

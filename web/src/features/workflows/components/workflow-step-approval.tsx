@@ -5,18 +5,11 @@ import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
 import { useWorkflowRunActions } from "../hooks/use-workflow-runs";
-import {
-  waitingStepApproval,
-  type WorkflowRun,
-  type WorkflowStepApproval,
-} from "../run-schemas";
+import { waitingStepApproval, type WorkflowRun, type WorkflowStepApproval } from "../run-schemas";
 import { WorkflowFiles } from "./workflow-files";
 import { WorkflowMarkdown } from "./workflow-markdown";
 
-const outcome: Record<
-  Exclude<WorkflowStepApproval["state"], "WAITING">,
-  { label: string; tone: string }
-> = {
+const outcome: Record<Exclude<WorkflowStepApproval["state"], "WAITING">, { label: string; tone: string }> = {
   APPROVED: { label: "Approved", tone: "var(--ok)" },
   CHANGES_REQUESTED: { label: "Changes requested", tone: "var(--warn)" },
   REJECTED: { label: "Rejected", tone: "var(--err)" },
@@ -61,16 +54,11 @@ export function StepApprovalPanel({
           <UserCheck size={18} aria-hidden />
         </span>
         <div>
-          <p
-            className="text-[11px] font-bold uppercase tracking-widest"
-            style={{ color: "var(--warn)" }}
-          >
+          <p className="text-[11px] font-bold uppercase tracking-widest" style={{ color: "var(--warn)" }}>
             Approval step {waiting.stepIndex + 1}
             {waiting.round > 1 ? ` · round ${waiting.round}` : ""}
           </p>
-          <h3 className="text-xl font-semibold">
-            Approve step {reviewedNumber} before the run continues?
-          </h3>
+          <h3 className="text-xl font-semibold">Approve step {reviewedNumber} before the run continues?</h3>
           {/* The step's name stands on its own line so it never reads as part of the question. */}
           {reviewed && (
             <p className="mt-1 text-sm text-[var(--ink-2)]">
@@ -131,9 +119,7 @@ export function StepApprovalPanel({
             />
           </label>
         ) : (
-          <p className="text-sm">
-            Ask someone who can edit {agentName} to decide on this step.
-          </p>
+          <p className="text-sm">Ask someone who can edit {agentName} to decide on this step.</p>
         )}
       </div>
       {canDecide && (
@@ -184,8 +170,8 @@ export function StepApprovalPanel({
         title="Reject this run?"
         description={
           <span className="block">
-            The run ends as rejected and no further steps run. Completed results stay in the
-            run history{note.trim() ? ", with your note as the reason" : ""}.
+            The run ends as rejected and no further steps run. Completed results stay in the run history
+            {note.trim() ? ", with your note as the reason" : ""}.
           </span>
         }
         cancelLabel="Keep waiting"
@@ -208,20 +194,14 @@ export function StepApprovalPanel({
 /** The decided rounds of an Approval step, oldest first. */
 export function StepApprovalRounds({ run, stepIndex }: { run: WorkflowRun; stepIndex: number }) {
   const { user } = useCurrentUser();
-  const decided = (run.stepApprovals ?? []).filter(
-    (item) => item.stepIndex === stepIndex && item.state !== "WAITING",
-  );
+  const decided = (run.stepApprovals ?? []).filter((item) => item.stepIndex === stepIndex && item.state !== "WAITING");
   if (decided.length === 0) return null;
   return (
     <section aria-label={`Decisions at step ${stepIndex + 1}`} className="mb-5 space-y-3">
       <h5 className="text-sm font-semibold">Decisions at this step</h5>
       {decided.map((item) => {
         const result = outcome[item.state as keyof typeof outcome];
-        const who = item.decidedByUserId
-          ? item.decidedByUserId === user?.id
-            ? "You"
-            : "Another member"
-          : null;
+        const who = item.decidedByUserId ? (item.decidedByUserId === user?.id ? "You" : "Another member") : null;
         return (
           <div key={item.id} className="space-y-2 border-b border-[var(--line)] pb-3 last:border-0">
             <p className="flex flex-wrap justify-between gap-2 text-xs">
@@ -234,9 +214,7 @@ export function StepApprovalRounds({ run, stepIndex }: { run: WorkflowRun; stepI
                 </span>
               )}
             </p>
-            {item.note && (
-              <p className="rounded-lg bg-[var(--warn-soft)] px-3 py-2 text-sm">“{item.note}”</p>
-            )}
+            {item.note && <p className="rounded-lg bg-[var(--warn-soft)] px-3 py-2 text-sm">“{item.note}”</p>}
           </div>
         );
       })}
@@ -263,10 +241,7 @@ export function EarlierRounds({
         Results sent back with Request changes. Later steps use only the current round.
       </p>
       {rounds.map((round) => (
-        <details
-          key={round.round}
-          className="rounded-xl border border-[var(--line)] px-4 py-3"
-        >
+        <details key={round.round} className="rounded-xl border border-[var(--line)] px-4 py-3">
           <summary className="cursor-pointer text-sm font-semibold">
             Round {round.round} · {new Date(round.completedAt).toLocaleString()}
           </summary>

@@ -1,14 +1,7 @@
 import { useId, useState } from "react";
 import { AlertTriangle, Loader2, Wallet } from "lucide-react";
 
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import {
   useEnrollOrganizationLlmKeys,
@@ -67,14 +60,12 @@ export function LlmBudgetCard({ organization }: { organization: PlatformOrganiza
 
   return (
     <div className="af-card p-4 mb-9">
-      <h2
-        className="m-0 flex items-center gap-2 text-[16px] font-semibold"
-        style={{ color: "var(--ink)" }}
-      >
+      <h2 className="m-0 flex items-center gap-2 text-[16px] font-semibold" style={{ color: "var(--ink)" }}>
         <Wallet width={15} height={15} aria-hidden /> Model spend limit
       </h2>
       <p className="m-0 mt-1 mb-3 text-[13px]" style={{ color: "var(--ink-3)" }}>
-        {ceiling != null && `The most this organization can spend is ${formatUsd(ceiling)} ${windowLabel(storedWindow)}. `}
+        {ceiling != null &&
+          `The most this organization can spend is ${formatUsd(ceiling)} ${windowLabel(storedWindow)}. `}
         {own != null
           ? `It has set its own lower limit of ${formatUsd(own)}, which is the one in force.`
           : "It can set a lower limit of its own, but never a higher one."}
@@ -96,11 +87,7 @@ export function LlmBudgetCard({ organization }: { organization: PlatformOrganiza
             Renewal period
           </span>
           <Select value={duration} disabled={busy} onValueChange={setDuration}>
-            <SelectTrigger
-              className="af-input !h-auto"
-              style={{ width: 180 }}
-              aria-labelledby={renewalLabelId}
-            >
+            <SelectTrigger className="af-input !h-auto" style={{ width: 180 }} aria-labelledby={renewalLabelId}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -139,8 +126,7 @@ export function LlmBudgetCard({ organization }: { organization: PlatformOrganiza
       </div>
 
       <p id={hintId} className="m-0 mt-2 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
-        Every limit beneath this one renews on the same schedule. For no practical limit, enter a very
-        large amount.
+        Every limit beneath this one renews on the same schedule. For no practical limit, enter a very large amount.
       </p>
 
       {setBudget.error && (
@@ -150,10 +136,7 @@ export function LlmBudgetCard({ organization }: { organization: PlatformOrganiza
       )}
 
       {inForce != null && !coverageLoading && (
-        <p
-          className="m-0 mt-2 text-[12.5px]"
-          style={{ color: exhausted ? "var(--err)" : "var(--ink-3)" }}
-        >
+        <p className="m-0 mt-2 text-[12.5px]" style={{ color: exhausted ? "var(--err)" : "var(--ink-3)" }}>
           {spend == null
             ? "Spend against this limit is unavailable right now."
             : `${formatUsage(spend, inForce)} used${exhausted ? " — limit reached" : ""}${
@@ -189,22 +172,16 @@ function EnrollmentGate({
   onEnroll: () => void;
 }) {
   return (
-    <div
-      className="mt-3 rounded-lg p-3"
-      style={{ background: "var(--bg-soft)", border: "1px solid var(--line)" }}
-    >
-      <p
-        className="m-0 flex items-center gap-2 text-[13px] font-medium"
-        style={{ color: "var(--ink)" }}
-      >
+    <div className="mt-3 rounded-lg p-3" style={{ background: "var(--bg-soft)", border: "1px solid var(--line)" }}>
+      <p className="m-0 flex items-center gap-2 text-[13px] font-medium" style={{ color: "var(--ink)" }}>
         <AlertTriangle width={14} height={14} />
         {/* One expression, not interleaved text nodes: inside a flex container the
             whitespace between them is not reliably preserved. */}
         <span>{`${uncoveredCount} of ${total} Agents aren't covered by this limit yet`}</span>
       </p>
       <p className="m-0 mt-1 text-[12.5px]" style={{ color: "var(--ink-3)" }}>
-        Agents created before this organization had a spend limit aren&apos;t bound by it.
-        Enroll them so the limit applies to them too.
+        Agents created before this organization had a spend limit aren&apos;t bound by it. Enroll them so the limit
+        applies to them too.
       </p>
 
       <ul className="m-0 mt-2 list-none p-0 text-[12.5px]" style={{ color: "var(--ink-3)" }}>

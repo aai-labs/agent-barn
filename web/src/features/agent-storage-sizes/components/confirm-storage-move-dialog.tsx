@@ -45,10 +45,11 @@ export function ConfirmStorageMoveDialog({
       title={`Move ${agentName} to ${size.name}?`}
       description={
         <>
-          {size.name} ({formatStorage(size.storageBytes)}) is less than the {formatStorage(required.provisionedStorageBytes)}{" "}
-          {agentName} has, so its files move to new, smaller storage. {agentName} is stopped while they move
-          {running ? " and starts again once they have" : ""}. A backup is taken first, and if the files don&apos;t
-          fit, nothing changes.
+          {size.name} ({formatStorage(size.storageBytes)}) is less than the{" "}
+          {formatStorage(required.provisionedStorageBytes)} {agentName} has, so its files move to new, smaller storage.{" "}
+          {agentName} is stopped while they move
+          {running ? " and starts again once they have" : ""}. A backup is taken first, and if the files don&apos;t fit,
+          nothing changes.
         </>
       }
       confirmLabel="Move files"
@@ -64,8 +65,8 @@ export function ConfirmStorageMoveDialog({
         </p>
         {tight && (
           <p className="m-0" data-testid="storage-move-tight" style={{ color: "var(--warn)" }}>
-            That leaves {size.name} too little room to keep working, so the move is likely to stop with nothing
-            changed. Free some space first, or pick a larger size.
+            That leaves {size.name} too little room to keep working, so the move is likely to stop with nothing changed.
+            Free some space first, or pick a larger size.
           </p>
         )}
         {error && (

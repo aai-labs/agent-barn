@@ -318,7 +318,9 @@ test.describe("An Agent's spend limit", () => {
     await configuration.agentSpendLimitInput().fill("10");
     await configuration.saveSpendLimitButton().click();
 
-    await expect(page.getByRole("dialog")).toContainText("already spent $18.00 this month, so it will stop making model calls");
+    await expect(page.getByRole("dialog")).toContainText(
+      "already spent $18.00 this month, so it will stop making model calls",
+    );
     await expect(page.getByRole("dialog").getByRole("button", { name: "Lower limit and stop Agent" })).toBeVisible();
   });
 
@@ -327,7 +329,9 @@ test.describe("An Agent's spend limit", () => {
     await openSpendLimit();
 
     const section = configuration.spendLimitSection();
-    await expect(section).toContainText("This Agent has reached its limit and can't make model calls until Oct 1, 2026.");
+    await expect(section).toContainText(
+      "This Agent has reached its limit and can't make model calls until Oct 1, 2026.",
+    );
     await expect(section.getByRole("link", { name: "Raise the limit in Spend limits" })).toHaveAttribute(
       "href",
       `/dashboard/${TEST_ORG_ID}/settings?tab=spend-limits`,
@@ -354,12 +358,21 @@ test.describe("An Agent's spend limit", () => {
 
   test("an Agent whose organization has used up its credit says so, without a renewal date", async () => {
     await data.agents.interceptAgentLlmBudget({
-      budget: { window: "once", limit_usd: 10, source: "organization", state: "exhausted", spend_usd: 10.2, renews_at: null },
+      budget: {
+        window: "once",
+        limit_usd: 10,
+        source: "organization",
+        state: "exhausted",
+        spend_usd: 10.2,
+        renews_at: null,
+      },
     });
     await openSpendLimit();
 
     const section = configuration.spendLimitSection();
-    await expect(section).toContainText("Your organization's credit has run out, so this Agent can't make model calls.");
+    await expect(section).toContainText(
+      "Your organization's credit has run out, so this Agent can't make model calls.",
+    );
     await expect(section).not.toContainText("until");
   });
 

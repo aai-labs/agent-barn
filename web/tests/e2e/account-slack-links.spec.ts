@@ -89,10 +89,9 @@ test.describe("Account Slack links", () => {
     const account = new AccountSlackLinksPage(page);
     await account.goto();
 
-    await expect(account.section().getByRole("alert")).toContainText(
-      "Could not load your linked Slack accounts.",
-      { timeout: 10_000 },
-    );
+    await expect(account.section().getByRole("alert")).toContainText("Could not load your linked Slack accounts.", {
+      timeout: 10_000,
+    });
 
     slack.setListStatus(200);
     await account.tryAgainButton().click();

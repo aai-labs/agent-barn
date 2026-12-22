@@ -35,7 +35,10 @@ test.describe("Organization MCP servers", () => {
 
     await expect(ui.dialog).toHaveCount(0);
     const probe = data.requests.find((request) => request.url.endsWith("/mcp-servers/probe"));
-    expect(probe?.body).toMatchObject({ url: "https://mcp.deepwiki.com/mcp", auth: { type: "bearer", token: "fixture-token" } });
+    expect(probe?.body).toMatchObject({
+      url: "https://mcp.deepwiki.com/mcp",
+      auth: { type: "bearer", token: "fixture-token" },
+    });
     const create = data.requests.find((request) => request.method === "POST" && request.url.endsWith("/mcp-servers"));
     expect(create?.body).toMatchObject({
       name: "Deep Wiki",
@@ -133,7 +136,9 @@ test.describe("Organization MCP servers", () => {
     await expect(page.getByText(`several tools would share these names in OpenClaw: ${collision}`)).toBeVisible();
     await expect(ui.serverRow("Notion")).toContainText("Hide colliding tools");
     await expect(ui.serverRow("Notion")).toContainText("Agents can't use it until then");
-    await expect(ui.serverRow("Notion").getByRole("button", { name: "Sign in Notion for the organization" })).toHaveCount(0);
+    await expect(
+      ui.serverRow("Notion").getByRole("button", { name: "Sign in Notion for the organization" }),
+    ).toHaveCount(0);
     await ui.editButton("Notion").click();
     // Held back, but still signed in: the tools can be tested and a filter chosen.
     await expect(ui.dialog.getByRole("button", { name: "Test connection" })).toBeEnabled();
@@ -209,7 +214,9 @@ test.describe("Organization MCP servers", () => {
     await ui.submit("Add server");
 
     const create = data.requests.find((request) => request.method === "POST" && request.url.endsWith("/mcp-servers"));
-    expect(create?.body).toMatchObject({ auth: { type: "oauth", client_id: "Iv1.example", client_secret: "app-secret" } });
+    expect(create?.body).toMatchObject({
+      auth: { type: "oauth", client_id: "Iv1.example", client_secret: "app-secret" },
+    });
   });
 
   test("a Member sees an OAuth server's sign-in status but cannot sign it in", async ({ page }) => {
@@ -434,7 +441,10 @@ test.describe("Agent MCP servers", () => {
     await expect(ui.dialog.locator("#agent-mcp-header-0-name")).toHaveValue("X-Org");
     await expect(ui.dialog.locator("#agent-mcp-header-0-value")).toHaveValue("acme");
     await expect(ui.dialog.locator("#agent-mcp-header-1-name")).toHaveValue("X-Signing");
-    await expect(ui.dialog.locator("#agent-mcp-header-1-value")).toHaveAttribute("placeholder", "Saved — leave blank to keep it");
+    await expect(ui.dialog.locator("#agent-mcp-header-1-value")).toHaveAttribute(
+      "placeholder",
+      "Saved — leave blank to keep it",
+    );
 
     await ui.dialog.getByRole("button", { name: "Save credential" }).click();
     await expect(ui.dialog).toHaveCount(0);
@@ -455,7 +465,9 @@ test.describe("Agent MCP servers", () => {
 
     await expect(ui.agentRow("DeepWiki")).toContainText("Restricted");
     await expect(ui.agentRow("DeepWiki")).toContainText("Only organization Owners and Admins can change it");
-    await expect(ui.agentRow("DeepWiki").getByRole("button", { name: "Use this Agent's own credential" })).toHaveCount(0);
+    await expect(ui.agentRow("DeepWiki").getByRole("button", { name: "Use this Agent's own credential" })).toHaveCount(
+      0,
+    );
     await expect(ui.agentSwitch("DeepWiki")).toBeDisabled();
   });
 

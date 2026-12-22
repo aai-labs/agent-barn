@@ -85,7 +85,12 @@ function Detail({ detail }: { detail: AnomalyActivityDetail }) {
         ) : (
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {detail.earlierMessages.map((message, index) => (
-              <li key={index} data-testid="earlier-message" className="text-[0.84rem]" style={{ color: "var(--ink-2)" }}>
+              <li
+                key={index}
+                data-testid="earlier-message"
+                className="text-[0.84rem]"
+                style={{ color: "var(--ink-2)" }}
+              >
                 <span className="font-medium">{message.direction === "INBOUND" ? "Received" : "Sent"}</span>
                 <span style={{ color: "var(--ink-3)" }}> · {formatDate(message.occurredAt)}</span>
                 <div className="break-words whitespace-pre-wrap">{message.text}</div>

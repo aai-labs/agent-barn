@@ -19,10 +19,9 @@ export function useAgentHealth(
   const query = useQuery({
     queryKey: agentsKey.health(agentId),
     queryFn: async () => {
-      const response = await api.get<AgentHealth>(
-        `${orgApiBase}/agents/${agentId}/healthz`,
-        { schema: AgentHealthSchema }
-      );
+      const response = await api.get<AgentHealth>(`${orgApiBase}/agents/${agentId}/healthz`, {
+        schema: AgentHealthSchema,
+      });
       return response.data;
     },
     enabled,

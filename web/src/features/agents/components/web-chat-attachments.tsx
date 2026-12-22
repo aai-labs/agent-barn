@@ -1,5 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
-import { type Attachment as ComposerAttachment, type AttachmentAdapter, AttachmentPrimitive } from "@assistant-ui/react";
+import {
+  type Attachment as ComposerAttachment,
+  type AttachmentAdapter,
+  AttachmentPrimitive,
+} from "@assistant-ui/react";
 import { File as FileIcon, XIcon } from "lucide-react";
 
 import {

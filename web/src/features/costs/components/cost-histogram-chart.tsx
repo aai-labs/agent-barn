@@ -1,11 +1,6 @@
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart";
+import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 
 import { formatHistogramBand, formatHistogramTick } from "../format";
 import type { CostHistogramBucket } from "../schemas";
@@ -56,26 +51,9 @@ export function CostHistogramChart({ buckets }: CostHistogramChartProps) {
           interval={0}
           tick={{ fontSize: 10 }}
         />
-        <YAxis
-          tickLine={false}
-          axisLine={false}
-          width={48}
-          allowDecimals={false}
-          tick={{ fontSize: 11 }}
-        />
-        <ChartTooltip
-          content={
-            <ChartTooltipContent
-              labelFormatter={(value) => `Calls costing ${String(value)}`}
-            />
-          }
-        />
-        <Bar
-          dataKey="calls"
-          fill="var(--color-calls)"
-          isAnimationActive={false}
-          maxBarSize={48}
-        />
+        <YAxis tickLine={false} axisLine={false} width={48} allowDecimals={false} tick={{ fontSize: 11 }} />
+        <ChartTooltip content={<ChartTooltipContent labelFormatter={(value) => `Calls costing ${String(value)}`} />} />
+        <Bar dataKey="calls" fill="var(--color-calls)" isAnimationActive={false} maxBarSize={48} />
       </BarChart>
     </ChartContainer>
   );

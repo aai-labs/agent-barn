@@ -25,8 +25,7 @@ test.describe("Session refresh during an API outage", () => {
   });
 
   const outages: Record<string, (route: Route) => Promise<void>> = {
-    "answers 503": (route) =>
-      route.fulfill({ status: 503, contentType: "text/plain", body: "Service Unavailable" }),
+    "answers 503": (route) => route.fulfill({ status: 503, contentType: "text/plain", body: "Service Unavailable" }),
     "is unreachable": (route) => route.abort("connectionrefused"),
   };
 
@@ -40,9 +39,7 @@ test.describe("Session refresh during an API outage", () => {
 
       await expect(page.getByText("Can't reach Agent Barn")).toBeVisible();
       await expect(
-        page.getByText(
-          "The server isn't responding right now. You're still signed in. Try again in a moment.",
-        ),
+        page.getByText("The server isn't responding right now. You're still signed in. Try again in a moment."),
       ).toBeVisible();
       await expect(page).toHaveURL(/\/dashboard\//);
 
@@ -54,9 +51,7 @@ test.describe("Session refresh during an API outage", () => {
     });
   }
 
-  test("shows the account error, not the outage one, when the API refuses the account", async ({
-    page,
-  }) => {
+  test("shows the account error, not the outage one, when the API refuses the account", async ({ page }) => {
     await page.route("**/api/v1/auth/me", (route) =>
       route.fulfill({
         status: 400,

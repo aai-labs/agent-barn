@@ -4,9 +4,7 @@ const mediumDateTimeFormatter = new Intl.DateTimeFormat(undefined, {
 });
 
 export function formatDate(value: string | Date): string {
-  return mediumDateTimeFormatter.format(
-    typeof value === "string" ? new Date(value) : value,
-  );
+  return mediumDateTimeFormatter.format(typeof value === "string" ? new Date(value) : value);
 }
 
 const relativeTimeFormatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });

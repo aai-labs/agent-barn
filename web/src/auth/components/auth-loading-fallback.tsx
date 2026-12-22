@@ -1,20 +1,12 @@
 import type { CSSProperties } from "react";
 
 // The pixel barn of `LogoMark`, one string per row, top to bottom: `#` is a filled cell.
-const BARN = [
-  "..###..",
-  ".#####.",
-  "#######",
-  "#######",
-  "##....#",
-  "#######",
-  "##....#",
-];
+const BARN = ["..###..", ".#####.", "#######", "#######", "##....#", "#######", "##....#"];
 
 // Built from the ground up: bottom row first, each row left to right.
-const CELLS = BARN.flatMap((row, y) =>
-  [...row].flatMap((cell, x) => (cell === "#" ? [{ x, y }] : [])),
-).sort((a, b) => b.y - a.y || a.x - b.x);
+const CELLS = BARN.flatMap((row, y) => [...row].flatMap((cell, x) => (cell === "#" ? [{ x, y }] : []))).sort(
+  (a, b) => b.y - a.y || a.x - b.x,
+);
 
 const STEP_MS = 30;
 

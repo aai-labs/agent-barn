@@ -21,7 +21,15 @@ import { EmptyTeam } from "@/features/agents/components/empty-team";
 import { HireDialog, type HireChoice } from "@/features/agents/components/hire-dialog";
 import { HireTeammateCard } from "@/features/agents/components/hire-teammate-card";
 import { TeamList, TeamListSkeleton } from "@/features/agents/components/team-list";
-import { filterTeam, readsHealth, TEAM_STATUS_OPTIONS, TEAM_STATUSES, TEAM_VIEW_OPTIONS, teamFilterOptions, type TeamStatusFilter } from "@/features/agents/components/team-filters";
+import {
+  filterTeam,
+  readsHealth,
+  TEAM_STATUS_OPTIONS,
+  TEAM_STATUSES,
+  TEAM_VIEW_OPTIONS,
+  teamFilterOptions,
+  type TeamStatusFilter,
+} from "@/features/agents/components/team-filters";
 import type { AgentSummary } from "@/features/agents/schemas";
 import { useTeamViewStore } from "@/features/agents/stores/team-view-store";
 import { isQuiet } from "@/features/agents/utils";
@@ -52,7 +60,10 @@ function LoadingCard() {
 
 function NoMatches({ filtering = false, onClearFilters }: { filtering?: boolean; onClearFilters?: () => void }) {
   return (
-    <div className="col-span-full flex min-h-56 flex-col items-center justify-center gap-1 text-center" style={{ color: "var(--ink-3)" }}>
+    <div
+      className="col-span-full flex min-h-56 flex-col items-center justify-center gap-1 text-center"
+      style={{ color: "var(--ink-3)" }}
+    >
       <div className="font-medium text-[0.9375rem]" style={{ color: "var(--ink)" }}>
         No teammates match
       </div>
@@ -107,7 +118,10 @@ function DashboardPage() {
   const agents = useMemo(() => agentsWithBots.filter((agent) => !agent.parentAgentId), [agentsWithBots]);
   // One request for the whole team's health, Bots included (they share their parent's pod, so
   // they cost the API no extra probe); each card and row reads its own answer from the cache.
-  useAgentsHealth(agentsWithBots.filter(readsHealth).map((agent) => agent.id), TEAM_HEALTH_REFETCH_MS);
+  useAgentsHealth(
+    agentsWithBots.filter(readsHealth).map((agent) => agent.id),
+    TEAM_HEALTH_REFETCH_MS,
+  );
   const health = useListedAgentsHealth(agentsWithBots.map((agent) => ({ id: agent.id, enabled: readsHealth(agent) })));
   const filterOptions = useMemo(() => teamFilterOptions(agentsWithBots), [agentsWithBots]);
   const botsByParent = useMemo(() => {
@@ -134,27 +148,48 @@ function DashboardPage() {
     <div>
       <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-medium tracking-[-0.028em] leading-[1.18] m-0 mb-3" style={{ color: "var(--ink)" }}>
+          <h1
+            className="text-4xl font-medium tracking-[-0.028em] leading-[1.18] m-0 mb-3"
+            style={{ color: "var(--ink)" }}
+          >
             {greet}, {firstName}
           </h1>
           <div className="text-[0.906rem]" style={{ color: "var(--ink-3)" }}>
-            {isLoading ? "Loading…" : !error && agents.length === 0 ? "Make room for the work you want to do." : `${running} working now · ${idle} idle`}
+            {isLoading
+              ? "Loading…"
+              : !error && agents.length === 0
+                ? "Make room for the work you want to do."
+                : `${running} working now · ${idle} idle`}
             {!isLoading && quiet > 0 && <span style={{ color: "var(--warn)" }}> · {quiet} quiet for 2+ weeks</span>}
           </div>
         </div>
       </div>
 
-      {!isLoading && !error && <TierHoldsNotice organizationId={orgId} heldAgents={agents.filter((agent) => agent.suspendedAt).length} />}
+      {!isLoading && !error && (
+        <TierHoldsNotice organizationId={orgId} heldAgents={agents.filter((agent) => agent.suspendedAt).length} />
+      )}
 
       <div className="mb-12">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 pb-4" style={{ borderBottom: "1px solid var(--line)" }}>
-          <h2 className="text-lg font-semibold tracking-tight m-0" style={{ color: "var(--ink)" }}>Your team</h2>
+        <div
+          className="mb-5 flex flex-wrap items-center justify-between gap-3 pb-4"
+          style={{ borderBottom: "1px solid var(--line)" }}
+        >
+          <h2 className="text-lg font-semibold tracking-tight m-0" style={{ color: "var(--ink)" }}>
+            Your team
+          </h2>
           <div className="flex flex-wrap items-center gap-2.5">
             {!isLoading && !error && agents.length > 0 && (
               <ViewToggle views={TEAM_VIEW_OPTIONS} value={view} onChange={setView} />
             )}
             {!isLoading && !error && agents.length > 0 && (
-              <Input className="w-48" type="search" aria-label="Search displayed teammates" placeholder="Search teammates…" value={search} onChange={(event) => setSearch(event.target.value)} />
+              <Input
+                className="w-48"
+                type="search"
+                aria-label="Search displayed teammates"
+                placeholder="Search teammates…"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
             )}
             {/* Hiring starts here, with the team; no other page offers it. An empty team
                 gets the first-agent welcome instead, so this would only compete with it. */}
@@ -174,39 +209,117 @@ function DashboardPage() {
         </div>
         {!isLoading && !error && agents.length > 0 && (
           <div className="mb-4 flex flex-wrap items-end gap-3">
-            <TaskFilterSelect label="Status" allLabel="All statuses" value={filters.status} options={TEAM_STATUS_OPTIONS} onChange={(next) => void setFilters({ status: next as TeamStatusFilter | null })} />
-            <TaskFilterSelect label="Model" allLabel="All models" value={filters.model} options={filterOptions.models} onChange={(next) => void setFilters({ model: next })} />
-            <TaskFilterSelect label="Channel" allLabel="All channels" value={filters.channel} options={filterOptions.channels} onChange={(next) => void setFilters({ channel: next })} />
+            <TaskFilterSelect
+              label="Status"
+              allLabel="All statuses"
+              value={filters.status}
+              options={TEAM_STATUS_OPTIONS}
+              onChange={(next) => void setFilters({ status: next as TeamStatusFilter | null })}
+            />
+            <TaskFilterSelect
+              label="Model"
+              allLabel="All models"
+              value={filters.model}
+              options={filterOptions.models}
+              onChange={(next) => void setFilters({ model: next })}
+            />
+            <TaskFilterSelect
+              label="Channel"
+              allLabel="All channels"
+              value={filters.channel}
+              options={filterOptions.channels}
+              onChange={(next) => void setFilters({ channel: next })}
+            />
           </div>
         )}
 
         {error ? (
-          <AppErrorState error={error} title="We couldn't load your agents" description="The agents list is unavailable right now." onRetry={() => { void refetch(); }} retryLabel="Retry" className="min-h-60 p-0" />
+          <AppErrorState
+            error={error}
+            title="We couldn't load your agents"
+            description="The agents list is unavailable right now."
+            onRetry={() => {
+              void refetch();
+            }}
+            retryLabel="Retry"
+            className="min-h-60 p-0"
+          />
         ) : view === "list" && isLoading ? (
           <TeamListSkeleton />
         ) : view === "list" && agents.length > 0 ? (
           displayedTeam.length > 0 ? (
-            <TeamList entries={displayedTeam} health={health} expanded={expanded} onToggle={toggleBots} hrefOf={hrefOf} />
+            <TeamList
+              entries={displayedTeam}
+              health={health}
+              expanded={expanded}
+              onToggle={toggleBots}
+              hrefOf={hrefOf}
+            />
           ) : (
             <NoMatches filtering={filtering} onClearFilters={clearFilters} />
           )
         ) : (
-          <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 18rem), 1fr))" }}>
+          <div
+            className="grid gap-4"
+            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 18rem), 1fr))" }}
+          >
             {isLoading
               ? Array.from({ length: 3 }).map((_, i) => <LoadingCard key={i} />)
               : displayedTeam.map(({ agent }) => (
-                  <AgentCard key={agent.id} agent={agent} bots={botsByParent.get(agent.id) ?? []} href={hrefOf(agent)} />
+                  <AgentCard
+                    key={agent.id}
+                    agent={agent}
+                    bots={botsByParent.get(agent.id) ?? []}
+                    href={hrefOf(agent)}
+                  />
                 ))}
-            {!isLoading && agents.length === 0 && needsTier && <EmptyTeam subscribeHref={`/dashboard/${orgId}/billing`} />}
-            {!isLoading && agents.length === 0 && !needsTier && <EmptyTeam onReady={selectedOrganization?.isTrial || premadeOnly ? () => { setHireChoice("ready"); setHireOpen(true); } : undefined} onCustom={premadeOnly ? undefined : () => { setHireChoice("custom"); setHireOpen(true); }} />}
-            {!isLoading && agents.length > 0 && displayedTeam.length === 0 && <NoMatches filtering={filtering} onClearFilters={clearFilters} />}
-            {!isLoading && agents.length > 0 && <HireTeammateCard onHire={() => { setHireChoice(undefined); setHireOpen(true); }} />}
+            {!isLoading && agents.length === 0 && needsTier && (
+              <EmptyTeam subscribeHref={`/dashboard/${orgId}/billing`} />
+            )}
+            {!isLoading && agents.length === 0 && !needsTier && (
+              <EmptyTeam
+                onReady={
+                  selectedOrganization?.isTrial || premadeOnly
+                    ? () => {
+                        setHireChoice("ready");
+                        setHireOpen(true);
+                      }
+                    : undefined
+                }
+                onCustom={
+                  premadeOnly
+                    ? undefined
+                    : () => {
+                        setHireChoice("custom");
+                        setHireOpen(true);
+                      }
+                }
+              />
+            )}
+            {!isLoading && agents.length > 0 && displayedTeam.length === 0 && (
+              <NoMatches filtering={filtering} onClearFilters={clearFilters} />
+            )}
+            {!isLoading && agents.length > 0 && (
+              <HireTeammateCard
+                onHire={() => {
+                  setHireChoice(undefined);
+                  setHireOpen(true);
+                }}
+              />
+            )}
           </div>
         )}
       </div>
 
       {hireOpen && (
-        <HireDialog initialChoice={hireChoice} onClose={() => setHireOpen(false)} onHired={({ name }) => { setHireOpen(false); toast.success(`${name} was hired successfully.`); }} />
+        <HireDialog
+          initialChoice={hireChoice}
+          onClose={() => setHireOpen(false)}
+          onHired={({ name }) => {
+            setHireOpen(false);
+            toast.success(`${name} was hired successfully.`);
+          }}
+        />
       )}
     </div>
   );

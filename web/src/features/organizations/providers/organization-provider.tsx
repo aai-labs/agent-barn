@@ -1,12 +1,4 @@
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useParams, usePathname, useRouter } from "@/shared/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -46,9 +38,7 @@ type OrganizationContextValue = {
   selectedOrganization: Organization | null;
 };
 
-const OrganizationContext = createContext<OrganizationContextValue | undefined>(
-  undefined,
-);
+const OrganizationContext = createContext<OrganizationContextValue | undefined>(undefined);
 
 export function OrganizationProvider({ children }: { children: ReactNode }) {
   const { user, userContext } = useCurrentUser();
@@ -56,42 +46,29 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "";
   const router = useRouter();
   const hasHydrated = useOrgStoreHydrated();
-  const storedOrganizationId = useOrgStore(
-    (state) => state.selectedByUser[user.id],
-  );
+  const storedOrganizationId = useOrgStore((state) => state.selectedByUser[user.id]);
   const setOrganizationId = useOrgStore((state) => state.setOrganizationId);
 
   // The active org lives in the URL (`/dashboard/[orgId]/...`). Platform and account
   // routes have no active org; there we only keep a remembered fallback for switching
   // back into organization view.
-  const urlOrganizationId =
-    typeof params?.orgId === "string" ? params.orgId : null;
+  const urlOrganizationId = typeof params?.orgId === "string" ? params.orgId : null;
 
   const organizations = useMemo(
-    () =>
-      (userContext.organizationUsers ?? []).map(
-        (membership) => membership.organization,
-      ),
+    () => (userContext.organizationUsers ?? []).map((membership) => membership.organization),
     [userContext.organizationUsers],
   );
 
-  const fallbackOrganization = useMemo(
-    () => organizations[0] ?? null,
-    [organizations],
-  );
+  const fallbackOrganization = useMemo(() => organizations[0] ?? null, [organizations]);
 
   const selectedOrganization = useMemo(() => {
     if (organizations.length === 0) {
       return null;
     }
-    const byUrl = urlOrganizationId
-      ? organizations.find((org) => org.id === urlOrganizationId)
-      : undefined;
+    const byUrl = urlOrganizationId ? organizations.find((org) => org.id === urlOrganizationId) : undefined;
     if (byUrl) return byUrl;
 
-    const byStore = storedOrganizationId
-      ? organizations.find((org) => org.id === storedOrganizationId)
-      : undefined;
+    const byStore = storedOrganizationId ? organizations.find((org) => org.id === storedOrganizationId) : undefined;
     return byStore ?? fallbackOrganization;
   }, [organizations, urlOrganizationId, storedOrganizationId, fallbackOrganization]);
 
@@ -129,8 +106,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
     // reload. Nothing stale exists before the first org is known, so skip it.
     if (previousOrgId === null || activeOrgId === null) return;
     queryClient.removeQueries({
-      predicate: (query) =>
-        ORG_SCOPED_QUERY_KEYS.has(query.queryKey[0] as string),
+      predicate: (query) => ORG_SCOPED_QUERY_KEYS.has(query.queryKey[0] as string),
     });
   }, [activeOrgId, queryClient]);
 
@@ -139,18 +115,11 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
   // The page an Agent links to from chat (/connect/...) says itself that the person has no
   // access; a redirect to their own dashboard would hide why the link didn't work.
   const canAccessUrlOrg =
-    !urlOrganizationId ||
-    pathname.startsWith("/connect/") ||
-    organizations.some((org) => org.id === urlOrganizationId);
+    !urlOrganizationId || pathname.startsWith("/connect/") || organizations.some((org) => org.id === urlOrganizationId);
 
-  const deletingOrganizationId = useOrgStore(
-    (state) => state.deletingOrganizationId,
-  );
-  const setDeletingOrganizationId = useOrgStore(
-    (state) => state.setDeletingOrganizationId,
-  );
-  const isLeavingDeletedOrg =
-    !!urlOrganizationId && urlOrganizationId === deletingOrganizationId;
+  const deletingOrganizationId = useOrgStore((state) => state.deletingOrganizationId);
+  const setDeletingOrganizationId = useOrgStore((state) => state.setDeletingOrganizationId);
+  const isLeavingDeletedOrg = !!urlOrganizationId && urlOrganizationId === deletingOrganizationId;
 
   useEffect(() => {
     if (!hasHydrated) return;
@@ -158,13 +127,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
     if (!canAccessUrlOrg && fallbackOrganization) {
       router.replace(`/dashboard/${fallbackOrganization.id}`);
     }
-  }, [
-    canAccessUrlOrg,
-    fallbackOrganization,
-    hasHydrated,
-    isLeavingDeletedOrg,
-    router,
-  ]);
+  }, [canAccessUrlOrg, fallbackOrganization, hasHydrated, isLeavingDeletedOrg, router]);
 
   useEffect(() => {
     if (deletingOrganizationId && urlOrganizationId !== deletingOrganizationId) {
@@ -190,9 +153,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
 export function useOrganizationContext() {
   const context = useContext(OrganizationContext);
   if (!context) {
-    throw new Error(
-      "useOrganizationContext must be used inside OrganizationProvider",
-    );
+    throw new Error("useOrganizationContext must be used inside OrganizationProvider");
   }
   return context;
 }

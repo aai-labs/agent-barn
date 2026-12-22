@@ -57,8 +57,7 @@ export function PlatformCostsPage() {
     filters.toDate
   );
 
-  const { summary, isLoading: isLoadingSummary, refetch: refetchSummary } =
-    usePlatformCostSummary(filters);
+  const { summary, isLoading: isLoadingSummary, refetch: refetchSummary } = usePlatformCostSummary(filters);
   const { agentOptions, modelOptions } = usePlatformCostFilterOptions(filters);
   const { organizations } = usePlatformCostOrganizations(filters);
   const monthly = usePlatformMonthlyCosts(filters);
@@ -140,10 +139,7 @@ export function PlatformCostsPage() {
     <div>
       <div className="flex flex-wrap items-start justify-between gap-3 mb-7">
         <div>
-          <h1
-            className="text-[28px] font-semibold tracking-tight m-0 mb-1"
-            style={{ color: "var(--ink)" }}
-          >
+          <h1 className="text-[28px] font-semibold tracking-tight m-0 mb-1" style={{ color: "var(--ink)" }}>
             Platform Costs
           </h1>
           <p className="text-[14px] m-0" style={{ color: "var(--ink-3)" }}>
@@ -157,11 +153,7 @@ export function PlatformCostsPage() {
 
       {summary && <OpenRouterCreditsWarning summary={summary} />}
 
-      <CostSummaryCards
-        summary={summary}
-        isLoading={isLoadingSummary}
-        cardCount={8}
-      >
+      <CostSummaryCards summary={summary} isLoading={isLoadingSummary} cardCount={8}>
         {summary && (
           <>
             <StatCard
@@ -227,16 +219,9 @@ export function PlatformCostsPage() {
       />
 
       {isFetchingNextPageError && (
-        <p
-          className="py-4 text-center text-[13px]"
-          style={{ color: "var(--err)" }}
-        >
+        <p className="py-4 text-center text-[13px]" style={{ color: "var(--err)" }}>
           Unable to load more calls.{" "}
-          <button
-            type="button"
-            className="underline"
-            onClick={() => void fetchNextPage()}
-          >
+          <button type="button" className="underline" onClick={() => void fetchNextPage()}>
             Try again
           </button>
         </p>

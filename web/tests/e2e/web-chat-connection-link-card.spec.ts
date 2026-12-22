@@ -39,7 +39,9 @@ async function interceptConnections(page: Page): Promise<Saved[]> {
       ...inventory,
       id: "55555555-5555-4555-8555-000000000001",
       name: body.name ?? inventory.name,
-      slug: String(body.name ?? inventory.slug).toLowerCase().replace(/\s+/g, "-"),
+      slug: String(body.name ?? inventory.slug)
+        .toLowerCase()
+        .replace(/\s+/g, "-"),
       base_url: body.base_url ?? inventory.base_url,
       auth_type: body.auth?.type ?? inventory.auth_type,
       headers: [],

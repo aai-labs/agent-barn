@@ -11,10 +11,9 @@ export function useAgentLogs(agentId: string, enabled: boolean = true) {
   const query = useQuery({
     queryKey: agentsKey.logs(agentId),
     queryFn: async () => {
-      const response = await api.get<AgentLogsRead>(
-        `${orgApiBase}/agents/${agentId}/logs`,
-        { schema: AgentLogsReadSchema },
-      );
+      const response = await api.get<AgentLogsRead>(`${orgApiBase}/agents/${agentId}/logs`, {
+        schema: AgentLogsReadSchema,
+      });
       return response.data;
     },
     enabled: !!agentId && enabled,

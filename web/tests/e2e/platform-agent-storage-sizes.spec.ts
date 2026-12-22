@@ -240,9 +240,7 @@ test.describe("Platform Agent storage (platform_admin)", () => {
     await expect(dialog).toContainText(`${sally.organization_name} can't change storage set here`);
     await dialog.getByRole("combobox", { name: "Storage" }).click();
     // A smaller size is offered too: choosing it moves the agent's files (see below).
-    await expect(page.getByRole("option", { name: "Standard · 1 GiB (default)" })).not.toHaveAttribute(
-      "data-disabled",
-    );
+    await expect(page.getByRole("option", { name: "Standard · 1 GiB (default)" })).not.toHaveAttribute("data-disabled");
     await page.getByRole("option", { name: "Large · 20 GiB" }).click();
     await dialog.getByRole("button", { name: "Set storage" }).click();
 
@@ -340,7 +338,13 @@ test.describe("Platform Agent storage (platform_admin)", () => {
   test("the Agents page shows a running move and finishes an interrupted one", async ({ page }) => {
     await storage.intercept();
     const target = { id: MEDIUM_ID, name: "Medium", storage_bytes: 5 * GIB, is_default: false };
-    const move = { step: "RESTORING", outcome: null, target_storage_size: target, restore_point_id: null, failure_reason: null };
+    const move = {
+      step: "RESTORING",
+      outcome: null,
+      target_storage_size: target,
+      restore_point_id: null,
+      failure_reason: null,
+    };
     const standard = { id: STANDARD_STORAGE_SIZE_ID, name: "Standard", storage_bytes: 20 * GIB, is_default: true };
     const moving = mockPlatformAgent({
       agent_storage_size: standard,
@@ -367,7 +371,9 @@ test.describe("Platform Agent storage (platform_admin)", () => {
 
     await agentsPage.goto();
 
-    await expect(agentsPage.row(moving.id).getByTestId("platform-agent-storage-moving")).toHaveText("Moving to Medium…");
+    await expect(agentsPage.row(moving.id).getByTestId("platform-agent-storage-moving")).toHaveText(
+      "Moving to Medium…",
+    );
     await expect(page.getByRole("button", { name: `Restart ${moving.name}` })).toBeDisabled();
     await expect(agentsPage.row(stuck.id).getByTestId("platform-agent-storage-moving")).toHaveText(
       "Moving to Medium was interrupted",

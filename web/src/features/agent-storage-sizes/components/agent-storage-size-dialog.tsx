@@ -74,8 +74,8 @@ export function AgentStorageSizeDialog({
         <DialogHeader>
           <DialogTitle>{size ? `Edit ${size.name}` : "Add a storage size"}</DialogTitle>
           <DialogDescription>
-            How much an Agent can store. Agents on this size get it the next time they start. An Agent that already
-            has more keeps what it has.
+            How much an Agent can store. Agents on this size get it the next time they start. An Agent that already has
+            more keeps what it has.
           </DialogDescription>
         </DialogHeader>
 
@@ -138,7 +138,17 @@ export function AgentStorageSizeDialog({
   );
 }
 
-function Field({ id, label, error, children }: { id: string; label: string; error?: string; children: React.ReactNode }) {
+function Field({
+  id,
+  label,
+  error,
+  children,
+}: {
+  id: string;
+  label: string;
+  error?: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className="flex flex-col gap-1.5">
       <label className="text-[0.8rem] font-medium" style={{ color: "var(--ink-2)" }} htmlFor={id}>

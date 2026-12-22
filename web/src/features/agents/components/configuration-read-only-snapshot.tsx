@@ -30,10 +30,7 @@ export function ConfigurationReadOnlySnapshot({
         <div>
           <div className="flex items-center gap-2">
             <LockKeyhole size={15} style={{ color: "var(--ink-3)" }} />
-            <h2
-              className="m-0 text-[1rem] font-semibold"
-              style={{ color: "var(--ink)" }}
-            >
+            <h2 className="m-0 text-[1rem] font-semibold" style={{ color: "var(--ink)" }}>
               {title}
             </h2>
           </div>
@@ -44,17 +41,10 @@ export function ConfigurationReadOnlySnapshot({
         {actions && <div className="flex gap-2">{actions}</div>}
       </div>
       <div className="p-5">
-        <p
-          className="mb-4 mt-0 text-[0.86rem]"
-          style={{ color: "var(--ink-2)" }}
-        >
+        <p className="mb-4 mt-0 text-[0.86rem]" style={{ color: "var(--ink-2)" }}>
           {snapshot.description || "No description"}
         </p>
-        <ConfigurationArtifactSurface
-          snapshot={snapshot}
-          openFile={openFile}
-          onOpenFile={onOpenFile}
-        />
+        <ConfigurationArtifactSurface snapshot={snapshot} openFile={openFile} onOpenFile={onOpenFile} />
         <ConfigurationRequiredSkills snapshot={snapshot} />
       </div>
     </section>

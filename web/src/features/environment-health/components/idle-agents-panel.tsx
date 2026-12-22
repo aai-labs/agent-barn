@@ -16,7 +16,9 @@ function holdings(row: IdleAgent): string {
     parts.push(`${plural(row.volumeClaims, "volume", "volumes")} · ${formatBytes(row.requestedBytes ?? 0)}`);
   }
   if (row.restorePoints > 0) {
-    parts.push(`${plural(row.restorePoints, "restore point", "restore points")} · ${formatBytes(row.restorePointBytes)}`);
+    parts.push(
+      `${plural(row.restorePoints, "restore point", "restore points")} · ${formatBytes(row.restorePointBytes)}`,
+    );
   }
   if (parts.length > 0) return parts.join(" · ");
   // Pods and volumes could not be read, so "nothing" would be a guess.

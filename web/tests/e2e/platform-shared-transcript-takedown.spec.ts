@@ -46,9 +46,7 @@ test("a Platform Administrator takes a Share Link down after confirming", async 
   expect(admin.takedowns).toEqual([]);
   await confirm.getByRole("button", { name: "Take down link" }).click();
 
-  await expect(page.getByRole("status")).toContainText(
-    "Taken down: “How do I rotate my API key?” from Ella in Acme.",
-  );
+  await expect(page.getByRole("status")).toContainText("Taken down: “How do I rotate my API key?” from Ella in Acme.");
   expect(admin.takedowns).toEqual([{ link: LINK }]);
   await expect(page.getByLabel("Share Link")).toHaveValue("");
 });
@@ -62,7 +60,9 @@ test("a link that was already revoked says so", async ({ page }) => {
   await page.getByRole("button", { name: "Take down" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Take down link" }).click();
 
-  await expect(page.getByRole("status")).toContainText("was already revoked. It is taken down now, so it can't be restored.");
+  await expect(page.getByRole("status")).toContainText(
+    "was already revoked. It is taken down now, so it can't be restored.",
+  );
 });
 
 test("an unknown link shows the API's reason and keeps what was pasted", async ({ page }) => {

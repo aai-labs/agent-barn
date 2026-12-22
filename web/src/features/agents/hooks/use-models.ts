@@ -18,12 +18,9 @@ export function useModels({ catalog = false }: { catalog?: boolean } = {}) {
   const query = useQuery({
     queryKey: [...agentsKey.models(), { catalog }],
     queryFn: async () => {
-      const response = await api.get<ModelOption[]>(
-        `${orgApiBase}/agents/models${catalog ? "?catalog=true" : ""}`,
-        {
-          schema: z.array(ModelOptionSchema),
-        },
-      );
+      const response = await api.get<ModelOption[]>(`${orgApiBase}/agents/models${catalog ? "?catalog=true" : ""}`, {
+        schema: z.array(ModelOptionSchema),
+      });
       return response.data;
     },
     // The response carries the Organization's resolved default. It must be refreshed
@@ -33,8 +30,7 @@ export function useModels({ catalog = false }: { catalog?: boolean } = {}) {
   });
 
   const models = query.data ?? FALLBACK_MODELS;
-  const defaultModel =
-    models.find((m) => m.isDefault)?.value ?? models[0]?.value ?? "";
+  const defaultModel = models.find((m) => m.isDefault)?.value ?? models[0]?.value ?? "";
 
   return {
     models,

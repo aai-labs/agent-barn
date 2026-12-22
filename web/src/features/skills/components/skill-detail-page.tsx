@@ -7,14 +7,7 @@ import { toast } from "sonner";
 import { AppErrorState } from "@/components/app-error-state";
 import { Badge } from "@/components/badge";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { PlaybookProvenance } from "@/features/playbooks/components/playbook-provenance";
 
@@ -119,7 +112,7 @@ export function SkillDetailPage({
   }
 
   const latestVersion = versions.length > 0 ? Math.max(...versions.map((v) => v.version)) : (detail?.version ?? 0);
-  const hasPublishedVersion = detail?.version !== null && detail?.version !== undefined || versions.length > 0;
+  const hasPublishedVersion = (detail?.version !== null && detail?.version !== undefined) || versions.length > 0;
   const viewingHistorical = selectedVersion !== null && selectedVersion !== latestVersion;
   const { files: historicalFiles, isLoading: historicalLoading } = useSkillVersionDetail(
     viewingHistorical ? skillId : null,
@@ -190,18 +183,11 @@ export function SkillDetailPage({
   const canDeleteLineage = canEdit && detail.source === "custom";
   const deleteBlocked = detail.isAssignedToAgent;
   const draftFiles = existingDraft?.files.map((f) => ({ path: f.path, content: f.content })) ?? [];
-  const showDraftPreview =
-    !editing && existingDraft && detail.hasDraft && (viewingDraft || !hasPublishedVersion);
-  const displayedFiles = showDraftPreview
-    ? draftFiles
-    : viewingHistorical
-      ? historicalFiles
-      : detail.files;
+  const showDraftPreview = !editing && existingDraft && detail.hasDraft && (viewingDraft || !hasPublishedVersion);
+  const displayedFiles = showDraftPreview ? draftFiles : viewingHistorical ? historicalFiles : detail.files;
 
   function toggleProvider(value: string) {
-    setSelectedProviders((prev) =>
-      prev.includes(value) ? prev.filter((p) => p !== value) : [...prev, value],
-    );
+    setSelectedProviders((prev) => (prev.includes(value) ? prev.filter((p) => p !== value) : [...prev, value]));
   }
 
   async function enterEditing() {
@@ -387,41 +373,41 @@ export function SkillDetailPage({
               variant: "destructive" as const,
               icon: <Trash2 size={18} />,
             }
-        : confirmation === "delete-version"
-          ? {
-              title: `Delete version ${deletingVersion}?`,
-              description: `Permanently remove version ${deletingVersion} of ${detail.name} from its history? This cannot be undone.`,
-              confirmLabel: "Delete version",
-              pendingLabel: "Deleting…",
-              onConfirm: confirmDeleteVersion,
-              isPending: deleteSkillVersion.isPending,
-              variant: "destructive" as const,
-              icon: <Trash2 size={18} />,
-            }
-          : confirmation === "fork"
+          : confirmation === "delete-version"
             ? {
-                title: "Fork this skill?",
-                description: `Create an editable copy of ${detail.name} for your organization? It opens as a draft and keeps the source version available for future updates.`,
-                confirmLabel: "Fork skill",
-                pendingLabel: "Forking…",
-                onConfirm: confirmFork,
-                isPending: forkSkill.isPending,
-                icon: <GitFork size={18} />,
+                title: `Delete version ${deletingVersion}?`,
+                description: `Permanently remove version ${deletingVersion} of ${detail.name} from its history? This cannot be undone.`,
+                confirmLabel: "Delete version",
+                pendingLabel: "Deleting…",
+                onConfirm: confirmDeleteVersion,
+                isPending: deleteSkillVersion.isPending,
+                variant: "destructive" as const,
+                icon: <Trash2 size={18} />,
               }
-            : confirmation === "source-update"
+            : confirmation === "fork"
               ? {
-                  title: "Apply source update?",
-                  description: detail.hasDraft
-                    ? `Replace the current draft for ${detail.name} with the latest source version? Your draft changes will be replaced, but the result will remain unpublished.`
-                    : `Copy and publish the latest source version of ${detail.name}? Any local customizations in this lineage will be overwritten. Existing pins remain unchanged.`,
-                  confirmLabel: "Apply update",
-                  pendingLabel: "Applying…",
-                  onConfirm: confirmSourceUpdate,
-                  isPending: applySourceUpdate.isPending,
-                  variant: detail.hasDraft ? ("destructive" as const) : undefined,
-                  icon: <Upload size={18} />,
+                  title: "Fork this skill?",
+                  description: `Create an editable copy of ${detail.name} for your organization? It opens as a draft and keeps the source version available for future updates.`,
+                  confirmLabel: "Fork skill",
+                  pendingLabel: "Forking…",
+                  onConfirm: confirmFork,
+                  isPending: forkSkill.isPending,
+                  icon: <GitFork size={18} />,
                 }
-              : null;
+              : confirmation === "source-update"
+                ? {
+                    title: "Apply source update?",
+                    description: detail.hasDraft
+                      ? `Replace the current draft for ${detail.name} with the latest source version? Your draft changes will be replaced, but the result will remain unpublished.`
+                      : `Copy and publish the latest source version of ${detail.name}? Any local customizations in this lineage will be overwritten. Existing pins remain unchanged.`,
+                    confirmLabel: "Apply update",
+                    pendingLabel: "Applying…",
+                    onConfirm: confirmSourceUpdate,
+                    isPending: applySourceUpdate.isPending,
+                    variant: detail.hasDraft ? ("destructive" as const) : undefined,
+                    icon: <Upload size={18} />,
+                  }
+                : null;
 
   return (
     <div>
@@ -493,7 +479,10 @@ export function SkillDetailPage({
           {mutationError instanceof Error && (
             <div
               className="rounded-xl px-4 py-3 mb-5"
-              style={{ background: "var(--err-soft)", border: "1px solid color-mix(in srgb, var(--err) 30%, transparent)" }}
+              style={{
+                background: "var(--err-soft)",
+                border: "1px solid color-mix(in srgb, var(--err) 30%, transparent)",
+              }}
             >
               <div className="font-medium text-[13px]" style={{ color: "var(--err)" }}>
                 Could not complete the request
@@ -520,10 +509,13 @@ export function SkillDetailPage({
             </div>
           ) : editing ? (
             <div className="af-card overflow-hidden">
-              <div className="border-b px-6 py-5 flex items-center justify-between gap-3" style={{ borderColor: "var(--line)" }}>
+              <div
+                className="border-b px-6 py-5 flex items-center justify-between gap-3"
+                style={{ borderColor: "var(--line)" }}
+              >
                 <p className="text-[13px] leading-[1.5] m-0" style={{ color: "var(--ink-3)" }}>
-                  Agents currently using this skill will keep running the published version until
-                  they are restarted after you publish.
+                  Agents currently using this skill will keep running the published version until they are restarted
+                  after you publish.
                 </p>
                 <button className="af-btn flex-shrink-0" onClick={exitEditing} disabled={isPending}>
                   <X size={14} /> Close
@@ -566,12 +558,8 @@ export function SkillDetailPage({
                     <Trash2 size={14} /> Discard
                   </button>
                   <button className="af-btn" onClick={() => void handleSaveDraft()} disabled={isPending}>
-                    {updateDraft.isPending ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <Save size={14} />
-                    )}{" "}
-                    Save draft
+                    {updateDraft.isPending ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save
+                    draft
                   </button>
                 </div>
               </div>
@@ -660,7 +648,11 @@ export function SkillDetailPage({
                         {startDraft.isPending ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />}
                         Edit
                       </button>
-                      <button className="af-btn af-btn-primary" onClick={handlePublish} disabled={publishDraft.isPending}>
+                      <button
+                        className="af-btn af-btn-primary"
+                        onClick={handlePublish}
+                        disabled={publishDraft.isPending}
+                      >
                         {publishDraft.isPending ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
                         Publish
                       </button>
@@ -699,7 +691,7 @@ export function SkillDetailPage({
                     Required integrations
                   </h2>
                   <SkillRequiredProviders
-                    providers={showDraftPreview ? existingDraft?.requiredProviders ?? [] : detail.requiredProviders}
+                    providers={showDraftPreview ? (existingDraft?.requiredProviders ?? []) : detail.requiredProviders}
                   />
                 </section>
 

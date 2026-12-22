@@ -90,10 +90,7 @@ export function AgentsBySpend({
 
   return (
     <div className="af-card mb-6 p-4" data-testid="agents-by-spend">
-      <h2
-        className="m-0 mb-1 text-[14px] font-semibold"
-        style={{ color: "var(--ink)" }}
-      >
+      <h2 className="m-0 mb-1 text-[14px] font-semibold" style={{ color: "var(--ink)" }}>
         Agents by spend
       </h2>
       <p className="m-0 mb-3 text-[12px]" style={{ color: "var(--ink-4)" }}>
@@ -112,13 +109,7 @@ export function AgentsBySpend({
                     scope="col"
                     className={`py-2 font-medium ${numeric ? "text-right" : "text-left"}`}
                     style={{ borderBottom: "1px solid var(--line)" }}
-                    aria-sort={
-                      active
-                        ? direction === "asc"
-                          ? "ascending"
-                          : "descending"
-                        : "none"
-                    }
+                    aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : "none"}
                   >
                     <button
                       type="button"
@@ -129,12 +120,7 @@ export function AgentsBySpend({
                       onClick={() => toggle(key)}
                     >
                       {label}
-                      {active &&
-                        (direction === "asc" ? (
-                          <ChevronUp size={13} />
-                        ) : (
-                          <ChevronDown size={13} />
-                        ))}
+                      {active && (direction === "asc" ? <ChevronUp size={13} /> : <ChevronDown size={13} />)}
                     </button>
                   </th>
                 );
@@ -157,22 +143,13 @@ export function AgentsBySpend({
                   <td className="py-2" style={{ color: "var(--ink-2)" }}>
                     {agent.agentName ?? "Unattributed"}
                   </td>
-                  <td
-                    className="py-2 text-right tabular-nums"
-                    style={{ color: "var(--ink)" }}
-                  >
+                  <td className="py-2 text-right tabular-nums" style={{ color: "var(--ink)" }}>
                     {formatSpend(agent.spend)}
                   </td>
-                  <td
-                    className="py-2 text-right tabular-nums"
-                    style={{ color: "var(--ink-3)" }}
-                  >
+                  <td className="py-2 text-right tabular-nums" style={{ color: "var(--ink-3)" }}>
                     {agent.calls.toLocaleString()}
                   </td>
-                  <td
-                    className="py-2 text-right tabular-nums"
-                    style={{ color: "var(--ink-3)" }}
-                  >
+                  <td className="py-2 text-right tabular-nums" style={{ color: "var(--ink-3)" }}>
                     {formatTokens(tokensOf(agent))}
                   </td>
                 </tr>

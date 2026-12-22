@@ -33,7 +33,9 @@ export function TelegramAccountLinking({
   const [error, setError] = useState<string | null>(null);
   const { linkStatus } = useTelegramLinkStatus(agentId, connectionId, pending?.id ?? null);
   const waiting = pending !== null && (linkStatus === undefined || linkStatus.status === "waiting");
-  const { linkedAccounts, error: linkedAccountsError } = useTelegramLinkedAccounts(agentId, connectionId, { whileLinking: waiting });
+  const { linkedAccounts, error: linkedAccountsError } = useTelegramLinkedAccounts(agentId, connectionId, {
+    whileLinking: waiting,
+  });
   const { createLink, unlink } = useTelegramAccountLinkingActions(agentId, connectionId);
 
   function startLinking() {
@@ -69,9 +71,7 @@ export function TelegramAccountLinking({
         </ul>
       )}
 
-      {linkedAccountsError && (
-        <span style={{ color: "var(--err)" }}>Could not load linked Telegram accounts.</span>
-      )}
+      {linkedAccountsError && <span style={{ color: "var(--err)" }}>Could not load linked Telegram accounts.</span>}
 
       {canManage && !enabled && <span>Turn this connection on to link Telegram accounts.</span>}
 

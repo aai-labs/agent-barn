@@ -11,12 +11,7 @@ import { formatPercent, formatSpend } from "@/features/costs/format";
 
 import { formatBytes, formatCores } from "../format";
 import type { AgentOverviewItem, AgentUsageSnapshot } from "../schemas";
-import {
-  OVERVIEW_HEALTH_REFETCH_MS,
-  THROTTLING_WARN_RATIO,
-  usageRatio,
-  type OverviewPeriod,
-} from "../utils";
+import { OVERVIEW_HEALTH_REFETCH_MS, THROTTLING_WARN_RATIO, usageRatio, type OverviewPeriod } from "../utils";
 import { AgentOverviewDetails } from "./agent-overview-details";
 import { LimitLabel } from "./limit-label";
 import { UsageMeter } from "./usage-meter";
@@ -150,8 +145,7 @@ export function AgentsOverviewTable({ items, period, orgId }: AgentsOverviewTabl
                     data-testid={`agents-overview-sort-${key}`}
                   >
                     {label}
-                    {active &&
-                      (direction === "asc" ? <ChevronUp size={13} /> : <ChevronDown size={13} />)}
+                    {active && (direction === "asc" ? <ChevronUp size={13} /> : <ChevronDown size={13} />)}
                   </button>
                 </th>
               );
@@ -381,7 +375,11 @@ function MemoryCell({ item }: { item: AgentOverviewItem }) {
         className="mt-1.5"
       />
       {usage.memoryRequestBytes !== null && (
-        <div className="mt-0.5 text-[12px]" style={{ color: "var(--ink-4)" }} data-testid="agents-overview-memory-request">
+        <div
+          className="mt-0.5 text-[12px]"
+          style={{ color: "var(--ink-4)" }}
+          data-testid="agents-overview-memory-request"
+        >
           requests {formatBytes(usage.memoryRequestBytes)}
         </div>
       )}

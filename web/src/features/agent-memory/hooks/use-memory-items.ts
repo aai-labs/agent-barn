@@ -36,9 +36,7 @@ export function useMemoryItems(
     // Keep pages only within the same Agent and Organization. An observer may
     // survive navigation; its previous data must not follow it to another target.
     placeholderData: (previousData, previousQuery) =>
-      queryKey.slice(0, -1).every((part, index) => previousQuery?.queryKey[index] === part)
-        ? previousData
-        : undefined,
+      queryKey.slice(0, -1).every((part, index) => previousQuery?.queryKey[index] === part) ? previousData : undefined,
     refetchInterval: agentId ? 60_000 : false,
     refetchOnWindowFocus: true,
     retry: false,

@@ -36,11 +36,9 @@ export function useCreateUser() {
 export function useResendUserInvite() {
   return useMutation({
     mutationFn: async (userId: string) => {
-      const response = await api.post(
-        `/api/v1/platform/users/${userId}/resend-invite`,
-        undefined,
-        { schema: PlatformUserInviteResultSchema },
-      );
+      const response = await api.post(`/api/v1/platform/users/${userId}/resend-invite`, undefined, {
+        schema: PlatformUserInviteResultSchema,
+      });
       return response.data;
     },
   });

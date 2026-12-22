@@ -22,10 +22,10 @@ export function useOrganizationMemberSearch(
       filters: { search, limit },
     }),
     queryFn: async () => {
-      const response = await api.get<OrganizationMember[]>(
-        `/api/v1/organizations/${organizationId}/members`,
-        { schema: OrganizationMembersSchema, params: { search, limit } },
-      );
+      const response = await api.get<OrganizationMember[]>(`/api/v1/organizations/${organizationId}/members`, {
+        schema: OrganizationMembersSchema,
+        params: { search, limit },
+      });
       return response.data;
     },
     enabled: enabled && !!organizationId,

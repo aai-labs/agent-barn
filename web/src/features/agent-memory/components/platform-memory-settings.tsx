@@ -57,8 +57,8 @@ export function PlatformMemorySettings() {
       <section className="af-card mt-5 p-5" aria-label="About memory processing">
         <h3 className="m-0 text-[0.95rem] font-semibold">About memory processing</h3>
         <p className="mb-0 mt-2 text-[0.84rem] leading-relaxed" style={{ color: "var(--ink-3)" }}>
-          Each Agent keeps its own chat model. This model processes long-term memories across the platform. Changing
-          it preserves saved memories and applies to new memory work within five seconds.
+          Each Agent keeps its own chat model. This model processes long-term memories across the platform. Changing it
+          preserves saved memories and applies to new memory work within five seconds.
         </p>
       </section>
     </>

@@ -66,10 +66,7 @@ export function AgentModelMapSection() {
       {open && (
         <div id={panelId} className="px-5 py-2" style={{ borderTop: "1px solid var(--line)" }}>
           {isLoading ? (
-            <div
-              className="flex items-center gap-2 py-3 text-[0.84rem]"
-              style={{ color: "var(--ink-3)" }}
-            >
+            <div className="flex items-center gap-2 py-3 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
               <Loader2 size={15} className="animate-spin" /> Loading Agents…
             </div>
           ) : agents.length === 0 ? (
@@ -85,10 +82,7 @@ export function AgentModelMapSection() {
                   style={index > 0 ? { borderTop: "1px solid var(--line)" } : undefined}
                 >
                   <div className="min-w-0">
-                    <div
-                      className="truncate text-[0.84rem] font-medium"
-                      style={{ color: "var(--ink)" }}
-                    >
+                    <div className="truncate text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
                       {agent.name}
                     </div>
                     <PendingModelNote pendingModel={agent.pendingModel} />

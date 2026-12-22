@@ -12,9 +12,15 @@ const INTEGRATIONS = `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configur
 test.describe("Custom API connection link from chat", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test("adds an isolated connection to a running Agent without a restart, prefilled from the link", async ({ page }) => {
+  test("adds an isolated connection to a running Agent without a restart, prefilled from the link", async ({
+    page,
+  }) => {
     const data = new CustomApiDataSupport(page);
-    await data.open({ running: true, empty: true, connectionLink: "?name=FreeAPI&base_url=https%3A%2F%2Fapi.freeapi.so" });
+    await data.open({
+      running: true,
+      empty: true,
+      connectionLink: "?name=FreeAPI&base_url=https%3A%2F%2Fapi.freeapi.so",
+    });
     await expect(page.getByRole("heading", { name: "Add your FreeAPI key for Maya" })).toBeVisible();
     // Only the form: none of the dashboard's navigation.
     await expect(page.getByRole("navigation")).toHaveCount(0);
@@ -49,7 +55,11 @@ test.describe("Custom API connection link from chat", () => {
   test("fits a phone without sideways scrolling", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const data = new CustomApiDataSupport(page);
-    await data.open({ running: true, empty: true, connectionLink: "?name=FreeAPI&base_url=https%3A%2F%2Fapi.freeapi.so" });
+    await data.open({
+      running: true,
+      empty: true,
+      connectionLink: "?name=FreeAPI&base_url=https%3A%2F%2Fapi.freeapi.so",
+    });
     await expect(page.getByRole("heading", { name: "Add your FreeAPI key for Maya" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await page.screenshot({ path: test.info().outputPath("connection-link-narrow.png"), fullPage: true });
@@ -84,7 +94,9 @@ test.describe("Custom API connection link from chat", () => {
       actions: mockAgentAllowedActions.filter((action) => action !== "agent.secret.manage"),
       connectionLink: "?name=FreeAPI",
     });
-    await expect(page.getByRole("alert").filter({ hasText: "You don't have permission to add connections to Maya" })).toBeVisible();
+    await expect(
+      page.getByRole("alert").filter({ hasText: "You don't have permission to add connections to Maya" }),
+    ).toBeVisible();
     await expect(page.getByRole("link", { name: "Go to your dashboard" })).toHaveAttribute("href", "/dashboard");
     await page.screenshot({ path: test.info().outputPath("connection-link-no-access.png"), fullPage: true });
     await expect(page.getByLabel("API token")).toHaveCount(0);
@@ -99,11 +111,15 @@ test.describe("Custom API connection link from chat", () => {
       route.fulfill({ status: 404, json: { detail: "Agent not found" } }),
     );
     await page.goto(elsewhere);
-    await expect(page.getByRole("alert").filter({ hasText: "You don't have permission to add connections to this Agent" })).toBeVisible();
+    await expect(
+      page.getByRole("alert").filter({ hasText: "You don't have permission to add connections to this Agent" }),
+    ).toBeVisible();
     // The Organization fallback would redirect once the stores settle; give it the chance.
     await page.waitForLoadState("networkidle");
     expect(new URL(page.url()).pathname).toBe(new URL(elsewhere, page.url()).pathname);
-    await expect(page.getByRole("alert").filter({ hasText: "You don't have permission to add connections to this Agent" })).toBeVisible();
+    await expect(
+      page.getByRole("alert").filter({ hasText: "You don't have permission to add connections to this Agent" }),
+    ).toBeVisible();
     await expect(page.getByRole("link", { name: "Go to your dashboard" })).toHaveAttribute("href", "/dashboard");
     await page.screenshot({ path: test.info().outputPath("connection-link-not-a-member.png"), fullPage: true });
   });

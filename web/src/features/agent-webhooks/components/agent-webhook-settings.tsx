@@ -1,39 +1,17 @@
 import { useState } from "react";
-import {
-  ChevronRight,
-  CircleAlert,
-  Copy,
-  Plus,
-  Trash2,
-  Webhook as WebhookIcon,
-} from "lucide-react";
+import { ChevronRight, CircleAlert, Copy, Plus, Trash2, Webhook as WebhookIcon } from "lucide-react";
 import { parseAsString, useQueryState } from "nuqs";
 import { toast } from "sonner";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Agent } from "@/features/agents/schemas";
 import { AgentConfigurationSection } from "@/features/agents/components/agent-configuration-section";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 
-import {
-  useAgentWebhookActions,
-  useAgentWebhooks,
-  useWebhookDeliveryPlatforms,
-} from "../hooks/use-agent-webhooks";
-import type {
-  AgentWebhook,
-  WebhookAuthMode,
-  WebhookDeliveryPlatform,
-} from "../schemas";
+import { useAgentWebhookActions, useAgentWebhooks, useWebhookDeliveryPlatforms } from "../hooks/use-agent-webhooks";
+import type { AgentWebhook, WebhookAuthMode, WebhookDeliveryPlatform } from "../schemas";
 import {
   AUTH_MODE_LABEL,
   CREDENTIAL_LABEL,
@@ -95,20 +73,17 @@ export function PayloadHint({ authMode }: { authMode: WebhookAuthMode }) {
   if (authMode === "token")
     return (
       <p className="mt-2 text-xs text-[var(--ink-4)]">
-        Send <code>Authorization: Bearer &lt;token&gt;</code> and{" "}
-        <code>X-AgentBarn-Webhook-Version: 1</code>. The body needs{" "}
-        <code>prompt</code>, up to 5,000 characters, and a unique{" "}
-        <code>event_id</code>: it is required for this webhook, and a repeated{" "}
-        <code>event_id</code> returns the original invocation instead of
-        triggering the Agent again.
+        Send <code>Authorization: Bearer &lt;token&gt;</code> and <code>X-AgentBarn-Webhook-Version: 1</code>. The body
+        needs <code>prompt</code>, up to 5,000 characters, and a unique <code>event_id</code>: it is required for this
+        webhook, and a repeated <code>event_id</code> returns the original invocation instead of triggering the Agent
+        again.
       </p>
     );
   return (
     <p className="mt-2 text-xs text-[var(--ink-4)]">
-      Only <code>prompt</code> is required, up to 5,000 characters. Add an
-      optional <code>event_id</code> to make caller retries safe: a repeated{" "}
-      <code>event_id</code> returns the original invocation instead of
-      triggering the Agent again.
+      Only <code>prompt</code> is required, up to 5,000 characters. Add an optional <code>event_id</code> to make caller
+      retries safe: a repeated <code>event_id</code> returns the original invocation instead of triggering the Agent
+      again.
     </p>
   );
 }
@@ -142,16 +117,11 @@ export function AgentWebhookSettings({
   const [retiring, setRetiring] = useState<AgentWebhook | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
 
-  const selected = selectedId
-    ? (webhooks.data?.find((webhook) => webhook.id === selectedId) ?? null)
-    : null;
+  const selected = selectedId ? (webhooks.data?.find((webhook) => webhook.id === selectedId) ?? null) : null;
   // Default to the first eligible channel, or to No channel post when none is.
   // A failed lookup proves nothing, so it leaves the choice to the user.
   const selectedDelivery: DeliveryChoice | "" =
-    delivery ||
-    (platforms.isPending || platforms.isError
-      ? ""
-      : (platforms.data?.[0]?.key ?? NO_CHANNEL_POST));
+    delivery || (platforms.isPending || platforms.isError ? "" : (platforms.data?.[0]?.key ?? NO_CHANNEL_POST));
 
   async function addWebhook() {
     if (!selectedDelivery) return;
@@ -171,11 +141,7 @@ export function AgentWebhookSettings({
       if (secret) setReveal({ webhook: created, secret });
       else void setSelectedId(created.id);
     } catch (error) {
-      setFormError(
-        error instanceof Error
-          ? error.message
-          : "Could not create the webhook.",
-      );
+      setFormError(error instanceof Error ? error.message : "Could not create the webhook.");
     }
   }
 
@@ -188,11 +154,7 @@ export function AgentWebhookSettings({
         revision: retiring.revision,
       });
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Could not remove the webhook.",
-      );
+      toast.error(error instanceof Error ? error.message : "Could not remove the webhook.");
       return;
     }
     setRetiring(null);
@@ -227,11 +189,7 @@ export function AgentWebhookSettings({
           footer={
             canManageSecrets && !adding ? (
               tierAllowsWebhooks ? (
-                <button
-                  type="button"
-                  className="af-btn af-btn-primary"
-                  onClick={() => setAdding(true)}
-                >
+                <button type="button" className="af-btn af-btn-primary" onClick={() => setAdding(true)}>
                   <Plus size={14} /> Add webhook
                 </button>
               ) : (
@@ -241,42 +199,25 @@ export function AgentWebhookSettings({
           }
         >
           <div className="flex flex-col gap-3">
-            {webhooks.isPending && (
-              <p className="m-0 text-sm text-[var(--ink-3)]">
-                Loading webhooks…
-              </p>
-            )}
+            {webhooks.isPending && <p className="m-0 text-sm text-[var(--ink-3)]">Loading webhooks…</p>}
             {webhooks.error && (
-              <div
-                className="flex items-center gap-2 text-sm text-[var(--err)]"
-                role="alert"
-              >
+              <div className="flex items-center gap-2 text-sm text-[var(--err)]" role="alert">
                 <CircleAlert size={15} /> Could not load webhooks.
-                <button
-                  type="button"
-                  className="af-btn af-btn-sm"
-                  onClick={() => void webhooks.refetch()}
-                >
+                <button type="button" className="af-btn af-btn-sm" onClick={() => void webhooks.refetch()}>
                   Retry
                 </button>
               </div>
             )}
-            {!webhooks.isPending &&
-              !webhooks.error &&
-              webhooks.data?.length === 0 &&
-              !adding && (
-                <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-[var(--line-strong)] p-6 text-center">
-                  <WebhookIcon size={20} className="text-[var(--ink-4)]" />
-                  <p className="m-0 text-sm font-medium text-[var(--ink)]">
-                    No webhooks yet
-                  </p>
-                  <p className="m-0 max-w-md text-sm text-[var(--ink-3)]">
-                    Connect a CI job, Jira automation, or another machine. Each
-                    webhook gets its own URL and its own signing secret or
-                    token.
-                  </p>
-                </div>
-              )}
+            {!webhooks.isPending && !webhooks.error && webhooks.data?.length === 0 && !adding && (
+              <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-[var(--line-strong)] p-6 text-center">
+                <WebhookIcon size={20} className="text-[var(--ink-4)]" />
+                <p className="m-0 text-sm font-medium text-[var(--ink)]">No webhooks yet</p>
+                <p className="m-0 max-w-md text-sm text-[var(--ink-3)]">
+                  Connect a CI job, Jira automation, or another machine. Each webhook gets its own URL and its own
+                  signing secret or token.
+                </p>
+              </div>
+            )}
             {webhooks.data?.map((webhook) => (
               <button
                 key={webhook.id}
@@ -286,25 +227,15 @@ export function AgentWebhookSettings({
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <WebhookIcon
-                      size={14}
-                      className="text-[var(--accent-ink)]"
-                    />
-                    <span className="truncate font-medium text-[var(--ink)]">
-                      {webhook.displayName}
-                    </span>
+                    <WebhookIcon size={14} className="text-[var(--accent-ink)]" />
+                    <span className="truncate font-medium text-[var(--ink)]">{webhook.displayName}</span>
                     <span className="text-xs text-[var(--ink-4)]">
-                      {deliveryLabel(webhook.deliveryPlatform)} ·{" "}
-                      {AUTH_MODE_LABEL[webhook.authMode]}
+                      {deliveryLabel(webhook.deliveryPlatform)} · {AUTH_MODE_LABEL[webhook.authMode]}
                     </span>
                   </div>
-                  <div className="mt-1 truncate font-mono text-xs text-[var(--ink-4)]">
-                    {webhook.webhookUrl}
-                  </div>
+                  <div className="mt-1 truncate font-mono text-xs text-[var(--ink-4)]">{webhook.webhookUrl}</div>
                 </div>
-                <span className="text-xs text-[var(--ink-3)]">
-                  {webhook.enabled ? "Enabled" : "Disabled"}
-                </span>
+                <span className="text-xs text-[var(--ink-3)]">{webhook.enabled ? "Enabled" : "Disabled"}</span>
                 <ChevronRight size={16} className="text-[var(--ink-4)]" />
               </button>
             ))}
@@ -339,8 +270,7 @@ export function AgentWebhookSettings({
         title="Remove this webhook?"
         description={
           <>
-            Removing <strong>{retiring?.displayName}</strong> immediately
-            invalidates its URL.
+            Removing <strong>{retiring?.displayName}</strong> immediately invalidates its URL.
           </>
         }
         confirmLabel="Remove webhook"
@@ -387,10 +317,7 @@ function CreateWebhookForm({
 }) {
   return (
     <div className="rounded-xl border border-[var(--line)] bg-[var(--bg-soft)] p-4">
-      <label
-        htmlFor="webhook-name"
-        className="mb-1.5 block text-sm font-medium text-[var(--ink)]"
-      >
+      <label htmlFor="webhook-name" className="mb-1.5 block text-sm font-medium text-[var(--ink)]">
         Webhook name
       </label>
       <input
@@ -401,26 +328,17 @@ function CreateWebhookForm({
         placeholder="CI pipeline"
         autoFocus
       />
-      <label
-        htmlFor="webhook-auth-mode"
-        className="mb-1.5 mt-3 block text-sm font-medium text-[var(--ink)]"
-      >
+      <label htmlFor="webhook-auth-mode" className="mb-1.5 mt-3 block text-sm font-medium text-[var(--ink)]">
         Authentication
       </label>
-      <Select
-        value={authMode}
-        onValueChange={(value) => onAuthModeChange(value as WebhookAuthMode)}
-      >
+      <Select value={authMode} onValueChange={(value) => onAuthModeChange(value as WebhookAuthMode)}>
         <SelectTrigger id="webhook-auth-mode" className="w-full">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           <SelectGroup>
             <SelectItem value="signed">Signed (HMAC)</SelectItem>
-            <SelectItem value="token">
-              Bearer token (for tools that can&apos;t sign, e.g. Jira
-              Automation)
-            </SelectItem>
+            <SelectItem value="token">Bearer token (for tools that can&apos;t sign, e.g. Jira Automation)</SelectItem>
           </SelectGroup>
         </SelectContent>
       </Select>
@@ -430,10 +348,7 @@ function CreateWebhookForm({
           : "The caller signs each request with the secret and the current time; the secret never travels with the request."}{" "}
         This can&apos;t be changed later.
       </p>
-      <label
-        htmlFor="webhook-platform"
-        className="mb-1.5 mt-3 block text-sm font-medium text-[var(--ink)]"
-      >
+      <label htmlFor="webhook-platform" className="mb-1.5 mt-3 block text-sm font-medium text-[var(--ink)]">
         Deliver results to
       </label>
       <Select
@@ -442,11 +357,7 @@ function CreateWebhookForm({
         disabled={platformsLoading}
       >
         <SelectTrigger id="webhook-platform" className="w-full">
-          <SelectValue
-            placeholder={
-              platformsLoading ? "Loading channels…" : "Choose a channel"
-            }
-          />
+          <SelectValue placeholder={platformsLoading ? "Loading channels…" : "Choose a channel"} />
         </SelectTrigger>
         <SelectContent>
           <SelectGroup>
@@ -455,33 +366,21 @@ function CreateWebhookForm({
                 {deliveryPlatformOptionLabel(item)}
               </SelectItem>
             ))}
-            <SelectItem value={NO_CHANNEL_POST}>
-              {NO_CHANNEL_POST_OPTION_LABEL}
-            </SelectItem>
+            <SelectItem value={NO_CHANNEL_POST}>{NO_CHANNEL_POST_OPTION_LABEL}</SelectItem>
           </SelectGroup>
         </SelectContent>
       </Select>
       {platformsFailed && (
-        <div
-          className="mt-2 flex items-center gap-2 text-xs text-[var(--err)]"
-          role="alert"
-        >
-          <CircleAlert size={14} aria-hidden="true" /> Could not load this
-          Agent&apos;s channels.
-          <button
-            type="button"
-            className="af-btn af-btn-sm"
-            onClick={onRetryPlatforms}
-          >
+        <div className="mt-2 flex items-center gap-2 text-xs text-[var(--err)]" role="alert">
+          <CircleAlert size={14} aria-hidden="true" /> Could not load this Agent&apos;s channels.
+          <button type="button" className="af-btn af-btn-sm" onClick={onRetryPlatforms}>
             Retry
           </button>
         </div>
       )}
       <DeliveryNote
         delivery={delivery}
-        noEligibleChannel={
-          !platformsLoading && !platformsFailed && platforms.length === 0
-        }
+        noEligibleChannel={!platformsLoading && !platformsFailed && platforms.length === 0}
       />
       {error && (
         <p className="mt-2 text-xs text-[var(--err)]" role="alert">
@@ -518,44 +417,26 @@ export function DeliveryNote({
       <p className="mt-2 text-xs text-[var(--ink-4)]">
         {noEligibleChannel &&
           "No Slack, Discord, Telegram, or Teams Connection with a default channel is enabled for this Agent. "}
-        Nothing is posted to a chat channel; the Agent acts and replies through
-        its own tools, such as its Jira integration. The Agent must be up to
-        date before this works: if it shows an available update, update it
-        first.
+        Nothing is posted to a chat channel; the Agent acts and replies through its own tools, such as its Jira
+        integration. The Agent must be up to date before this works: if it shows an available update, update it first.
       </p>
     );
   return (
     <p className="mt-2 text-xs text-[var(--ink-4)]">
-      The native runtime posts the final result to this platform&apos;s
-      configured default channel.
+      The native runtime posts the final result to this platform&apos;s configured default channel.
     </p>
   );
 }
 
-function SecretReveal({
-  reveal,
-  onAcknowledge,
-}: {
-  reveal: Reveal;
-  onAcknowledge: () => void;
-}) {
+function SecretReveal({ reveal, onAcknowledge }: { reveal: Reveal; onAcknowledge: () => void }) {
   const url = reveal.webhook.webhookUrl ?? "";
   const authMode = reveal.webhook.authMode;
   const credentialLabel = CREDENTIAL_LABEL[authMode];
-  const example =
-    authMode === "token"
-      ? bearerCurlExample(url, reveal.secret)
-      : curlExample(url, reveal.secret);
+  const example = authMode === "token" ? bearerCurlExample(url, reveal.secret) : curlExample(url, reveal.secret);
   return (
-    <AgentConfigurationSection
-      title="Webhook secret"
-      description="Shown once — copy it now."
-      unstyled
-    >
+    <AgentConfigurationSection title="Webhook secret" description="Shown once — copy it now." unstyled>
       <div className="af-card p-6">
-        <h2 className="m-0 text-lg font-semibold text-[var(--ink)]">
-          {credentialLabel} ready
-        </h2>
+        <h2 className="m-0 text-lg font-semibold text-[var(--ink)]">{credentialLabel} ready</h2>
         <p className="mt-1 text-sm text-[var(--ink-3)]">
           {authMode === "token"
             ? "This token cannot be viewed again. Store it in the calling system, hidden if it offers that (in Jira Automation, tick Hidden on the header)."
@@ -566,10 +447,7 @@ function SecretReveal({
           ["webhook-reveal-secret", credentialLabel, reveal.secret],
         ].map(([id, label, value]) => (
           <div className="mt-4" key={id}>
-            <label
-              htmlFor={id}
-              className="mb-1.5 block text-sm font-medium text-[var(--ink)]"
-            >
+            <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-[var(--ink)]">
               {label}
             </label>
             <div className="flex gap-1.5">
@@ -593,14 +471,8 @@ function SecretReveal({
         </pre>
         <PayloadHint authMode={authMode} />
         <div className="mt-6 flex justify-end">
-          <button
-            type="button"
-            className="af-btn af-btn-primary"
-            onClick={onAcknowledge}
-          >
-            {authMode === "token"
-              ? "I've copied the token"
-              : "I've copied the secret"}
+          <button type="button" className="af-btn af-btn-primary" onClick={onAcknowledge}>
+            {authMode === "token" ? "I've copied the token" : "I've copied the secret"}
           </button>
         </div>
       </div>

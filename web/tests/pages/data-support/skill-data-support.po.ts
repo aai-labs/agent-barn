@@ -147,11 +147,9 @@ export class SkillDataSupport {
       await route.fulfill({
         status,
         contentType: "application/json",
-        body: JSON.stringify(status >= 400 ? { detail } : (body ?? [
-          mockPlatformSkill,
-          mockJiraSkill,
-          mockGoogleWorkspaceSkill,
-        ])),
+        body: JSON.stringify(
+          status >= 400 ? { detail } : (body ?? [mockPlatformSkill, mockJiraSkill, mockGoogleWorkspaceSkill]),
+        ),
       });
     });
   }
@@ -252,11 +250,11 @@ export class SkillDataSupport {
                 total: total ?? pages.flat().length,
                 items: pages[page - 1] ?? [],
               }
-          : body !== undefined
-            ? Array.isArray(body)
-              ? { page: 1, page_size: 15, total: body.length, items: body }
-              : body
-            : { page: 1, page_size: 15, total: items.length, items };
+            : body !== undefined
+              ? Array.isArray(body)
+                ? { page: 1, page_size: 15, total: body.length, items: body }
+                : body
+              : { page: 1, page_size: 15, total: items.length, items };
 
       await route.fulfill({
         status,
@@ -281,11 +279,12 @@ export class SkillDataSupport {
     scope?: "organization" | "platform" | "agent";
     agentId?: string;
   } = {}) {
-    const path = scope === "platform"
-      ? `**/api/v1/platform/skills/${skillId}/files`
-      : scope === "agent"
-        ? `**/api/v1/organizations/*/agents/${agentId}/skills/${skillId}/files`
-        : `**/api/v1/organizations/*/skills/${skillId}/files`;
+    const path =
+      scope === "platform"
+        ? `**/api/v1/platform/skills/${skillId}/files`
+        : scope === "agent"
+          ? `**/api/v1/organizations/*/agents/${agentId}/skills/${skillId}/files`
+          : `**/api/v1/organizations/*/skills/${skillId}/files`;
     await this.page.route(path, async (route) => {
       if (route.request().method() !== "GET") {
         await route.fallback();
@@ -476,9 +475,7 @@ export class SkillDataSupport {
   async interceptGetSkillVersionsRequest({
     skillId = MOCK_CUSTOM_SKILL_ID,
     status = 200,
-    versions = [
-      { version: 1, created_by: null, created_at: "2026-01-01T00:00:00Z", is_pinned_by_agent: false },
-    ],
+    versions = [{ version: 1, created_by: null, created_at: "2026-01-01T00:00:00Z", is_pinned_by_agent: false }],
     scope = "organization",
     agentId = MOCK_AGENT_ID,
   }: {
@@ -488,11 +485,12 @@ export class SkillDataSupport {
     scope?: "organization" | "platform" | "agent";
     agentId?: string;
   } = {}) {
-    const path = scope === "platform"
-      ? `**/api/v1/platform/skills/${skillId}/versions`
-      : scope === "agent"
-        ? `**/api/v1/organizations/*/agents/${agentId}/skills/${skillId}/versions`
-        : `**/api/v1/organizations/*/skills/${skillId}/versions`;
+    const path =
+      scope === "platform"
+        ? `**/api/v1/platform/skills/${skillId}/versions`
+        : scope === "agent"
+          ? `**/api/v1/organizations/*/agents/${agentId}/skills/${skillId}/versions`
+          : `**/api/v1/organizations/*/skills/${skillId}/versions`;
     await this.page.route(path, async (route) => {
       if (route.request().method() !== "GET") {
         await route.fallback();

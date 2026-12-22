@@ -18,20 +18,11 @@ export function CredentialErrorAlert({
         color: "var(--err)",
       }}
     >
-      <AlertCircleIcon
-        size={15}
-        style={{ color: "var(--err)", marginTop: 1 }}
-      />
-      <AlertTitle
-        className="text-[0.8125rem]"
-        style={{ color: "var(--err)" }}
-      >
+      <AlertCircleIcon size={15} style={{ color: "var(--err)", marginTop: 1 }} />
+      <AlertTitle className="text-[0.8125rem]" style={{ color: "var(--err)" }}>
         {title}
       </AlertTitle>
-      <AlertDescription
-        className="text-[0.75rem] leading-[1.4]"
-        style={{ color: "var(--err)" }}
-      >
+      <AlertDescription className="text-[0.75rem] leading-[1.4]" style={{ color: "var(--err)" }}>
         {message}
       </AlertDescription>
     </Alert>

@@ -141,8 +141,18 @@ function SkipLink({ onSkip, isSkipping }: { onSkip: () => void; isSkipping: bool
 
 /** Before the Agent runs: creating and starting it, or why that failed. */
 function AgentSetUp({
-  email, creditUsd, botUsername, agentName, setUpError, onRetrySetUp,
-  hasAgent, onLater, onSkip, isSkipping, isContinuing, finishError,
+  email,
+  creditUsd,
+  botUsername,
+  agentName,
+  setUpError,
+  onRetrySetUp,
+  hasAgent,
+  onLater,
+  onSkip,
+  isSkipping,
+  isContinuing,
+  finishError,
 }: TelegramStepProps) {
   const busy = isSkipping || isContinuing;
   return (
@@ -164,16 +174,18 @@ function AgentSetUp({
           </StateBox>
         )
       }
-      footerStart={setUpError ? (
-        <div className="flex flex-wrap items-center gap-3">
-          {onLater && (
-            <button type="button" className="af-btn af-btn-ghost" disabled={busy} onClick={onLater}>
-              I&apos;ll do this later
-            </button>
-          )}
-          {hasAgent && <SkipLink onSkip={onSkip} isSkipping={busy} />}
-        </div>
-      ) : undefined}
+      footerStart={
+        setUpError ? (
+          <div className="flex flex-wrap items-center gap-3">
+            {onLater && (
+              <button type="button" className="af-btn af-btn-ghost" disabled={busy} onClick={onLater}>
+                I&apos;ll do this later
+              </button>
+            )}
+            {hasAgent && <SkipLink onSkip={onSkip} isSkipping={busy} />}
+          </div>
+        ) : undefined
+      }
       footerEnd={
         setUpError ? (
           <button type="button" className="af-btn af-btn-primary af-btn-lg" disabled={busy} onClick={onRetrySetUp}>
@@ -212,17 +224,14 @@ function TelegramLinking({
   const [copied, setCopied] = useState(false);
   const { createLink } = useTelegramAccountLinkingActions(agent.id, agent.connectionId);
   const pending = createLink.data?.url ? { id: createLink.data.id, url: createLink.data.url } : null;
-  const { linkStatus } = useTelegramLinkStatus(
-    agent.id,
-    agent.connectionId,
-    pending?.id ?? null,
-  );
+  const { linkStatus } = useTelegramLinkStatus(agent.id, agent.connectionId, pending?.id ?? null);
   const { linkedAccounts, isLoadingLinkedAccounts } = useTelegramLinkedAccounts(agent.id, agent.connectionId, {
     whileLinking: !!pending && linkStatus?.status !== "linked",
     stopWhenLinked: true,
   });
 
-  const linkedUsername = linkStatus?.status === "linked" ? linkStatus.telegramUsername : linkedAccounts[0]?.telegramUsername;
+  const linkedUsername =
+    linkStatus?.status === "linked" ? linkStatus.telegramUsername : linkedAccounts[0]?.telegramUsername;
   const linked = linkStatus?.status === "linked" || linkedAccounts.length > 0;
 
   function newLink(onReady?: () => void) {
@@ -243,7 +252,9 @@ function TelegramLinking({
       requested.current = true;
       newLink();
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the step first knows it isn't linked
   }, [isLoadingLinkedAccounts, linkedAccounts.length]);
 
@@ -252,7 +263,9 @@ function TelegramLinking({
   useEffect(() => {
     if (!expiredTokenId || linked) return;
     queryClient.removeQueries({
-      queryKey: telegramLinkTokenKey.detail(`${selectedOrganization?.id ?? ""}:${agent.connectionId}:${expiredTokenId}`),
+      queryKey: telegramLinkTokenKey.detail(
+        `${selectedOrganization?.id ?? ""}:${agent.connectionId}:${expiredTokenId}`,
+      ),
     });
     newLink(() => {
       setPhase("idle");
@@ -360,7 +373,7 @@ function TelegramLinking({
       email={email}
       creditUsd={creditUsd}
       botUsername={botUsername}
-      link={linked ? null : pending?.url ?? null}
+      link={linked ? null : (pending?.url ?? null)}
       status={
         <>
           {status}

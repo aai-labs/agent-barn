@@ -7,13 +7,7 @@
  * self-describing needs a heading of its own, and this keeps every such heading in one
  * shape rather than each card inventing its own type scale.
  */
-export function SettingsSectionHeading({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
+export function SettingsSectionHeading({ title, description }: { title: string; description: string }) {
   return (
     <div className="min-w-0">
       <h3 className="m-0 text-[0.95rem] font-semibold" style={{ color: "var(--ink)" }}>

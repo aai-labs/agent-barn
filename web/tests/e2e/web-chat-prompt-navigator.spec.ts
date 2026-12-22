@@ -11,9 +11,10 @@ const QUESTIONS = [
   "What budget do we need for the trade fair?",
 ];
 const FILE_NAMES = ["pipeline.csv", "forecast.xlsx"];
-const LONG_REPLY = Array.from({ length: 10 }, (_, index) => `Point ${index + 1}: ${"Here is more detail. ".repeat(12)}`).join(
-  "\n\n",
-);
+const LONG_REPLY = Array.from(
+  { length: 10 },
+  (_, index) => `Point ${index + 1}: ${"Here is more detail. ".repeat(12)}`,
+).join("\n\n");
 
 function messageId(index: number) {
   return `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;

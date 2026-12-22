@@ -13,16 +13,9 @@ import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 import type { Artifact } from "../schemas";
 import { FileTypeIcon, getFileKind } from "./file-type-icon";
 
-type FileDisplay = Pick<Artifact, "filename" | "size"> &
-  Partial<Pick<Artifact, "contentType">>;
+type FileDisplay = Pick<Artifact, "filename" | "size"> & Partial<Pick<Artifact, "contentType">>;
 
-export function FileSummary({
-  file,
-  detail,
-}: {
-  file: FileDisplay;
-  detail?: string;
-}) {
+export function FileSummary({ file, detail }: { file: FileDisplay; detail?: string }) {
   const typedFile = {
     ...file,
     contentType: file.contentType ?? "application/octet-stream",
@@ -37,8 +30,7 @@ export function FileSummary({
           {file.filename}
         </AttachmentTitle>
         <AttachmentDescription className="mt-1 whitespace-normal break-words leading-relaxed text-[var(--ink-3)]">
-          {file.size.toLocaleString()} bytes ·{" "}
-          {getFileKind(typedFile)?.label ?? "File"}
+          {file.size.toLocaleString()} bytes · {getFileKind(typedFile)?.label ?? "File"}
           {detail && ` · ${detail}`}
         </AttachmentDescription>
       </AttachmentContent>
@@ -126,13 +118,8 @@ export function ArtifactCard({
           }}
         >
           <CircleAlert aria-hidden="true" className="size-4" />
-          <AlertTitle className="text-[0.8125rem]">
-            Download is unavailable
-          </AlertTitle>
-          <AlertDescription
-            className="text-[0.8125rem] leading-relaxed"
-            style={{ color: "var(--err)" }}
-          >
+          <AlertTitle className="text-[0.8125rem]">Download is unavailable</AlertTitle>
+          <AlertDescription className="text-[0.8125rem] leading-relaxed" style={{ color: "var(--err)" }}>
             {getErrorDisplay(error).description}
           </AlertDescription>
         </Alert>

@@ -11,10 +11,9 @@ export function useAgentTemplate(agentId: string, version: number) {
   const query = useQuery({
     queryKey: [...agentsKey.detail(agentId), "template", version],
     queryFn: async () => {
-      const response = await api.get<AgentTemplateRead>(
-        `${orgApiBase}/agents/${agentId}/template/${version}`,
-        { schema: AgentTemplateReadSchema },
-      );
+      const response = await api.get<AgentTemplateRead>(`${orgApiBase}/agents/${agentId}/template/${version}`, {
+        schema: AgentTemplateReadSchema,
+      });
       return response.data;
     },
     enabled: !!agentId && version > 0,

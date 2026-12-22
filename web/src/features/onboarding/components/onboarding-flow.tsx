@@ -64,7 +64,8 @@ export function OnboardingFlow() {
   const { tiers } = useOfferedTiers();
   const { subscribe } = useSubscriptionActions(trialOrganizationId ?? "", { returnTo: "onboarding" });
   const [tierChosen, setTierChosen] = useState(false);
-  const allows = (feature: string) => !organization?.entitlements || organization.entitlements.features.includes(feature);
+  const allows = (feature: string) =>
+    !organization?.entitlements || organization.entitlements.features.includes(feature);
   // The shared Telegram bot is the free trial's quick start; a paid organization chats on the web.
   const paid = organization ? !organization.isTrial : false;
 
@@ -236,7 +237,11 @@ export function OnboardingFlow() {
         step={1}
         choosingTier
         title="Choose your tier"
-        subtitle={onNone ? "Free has already been used with this address. Choose a tier to get started." : "Start free, or pick a tier with more agents and the full platform."}
+        subtitle={
+          onNone
+            ? "Free has already been used with this address. Choose a tier to get started."
+            : "Start free, or pick a tier with more agents and the full platform."
+        }
         footerStart={
           <button type="button" className="af-btn af-btn-ghost" onClick={() => finish(null, home)}>
             I&apos;ll do this later
@@ -271,20 +276,33 @@ export function OnboardingFlow() {
             I&apos;ll do this later
           </button>
         }
-        footerEnd={onboarding.agentId && !onboarding.connectionId ? (
-          <button
-            type="button"
-            className="af-btn af-btn-primary af-btn-lg"
-            onClick={() => { setPath("own"); finish(null, home); }}
-          >
-            Go to dashboard
-          </button>
-        ) : <ContinueButton onClick={choosePath} />}
+        footerEnd={
+          onboarding.agentId && !onboarding.connectionId ? (
+            <button
+              type="button"
+              className="af-btn af-btn-primary af-btn-lg"
+              onClick={() => {
+                setPath("own");
+                finish(null, home);
+              }}
+            >
+              Go to dashboard
+            </button>
+          ) : (
+            <ContinueButton onClick={choosePath} />
+          )
+        }
       >
         {onboarding.agentId ? (
           <p>You already have {agentName}. Continue with this agent to keep your trial slot.</p>
         ) : (
-          <ChooseStep path={path} onPathChange={setPath} agentLimit={organization?.trialAgentLimit ?? null} allowsCustom={!organization?.entitlements || organization.entitlements.features.includes("custom_agents")} sharedBot={!paid} />
+          <ChooseStep
+            path={path}
+            onPathChange={setPath}
+            agentLimit={organization?.trialAgentLimit ?? null}
+            allowsCustom={!organization?.entitlements || organization.entitlements.features.includes("custom_agents")}
+            sharedBot={!paid}
+          />
         )}
       </OnboardingShell>
     );

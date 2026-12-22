@@ -70,8 +70,8 @@ export function AgentSchedulesPanel({ agent }: { agent: Agent }) {
           Schedules
         </h2>
         <p className="m-0 max-w-[70ch] text-[12px] lg:mt-1" style={{ color: "var(--ink-4)" }}>
-          Jobs the agent runs on its own timer. A schedule that mostly produces nothing is flagged, with
-          the background wakes found at its run times over the past 7 days.
+          Jobs the agent runs on its own timer. A schedule that mostly produces nothing is flagged, with the background
+          wakes found at its run times over the past 7 days.
         </p>
       </div>
       <Freshness agent={agent} sources={sources} />
@@ -124,8 +124,8 @@ export function AgentSchedulesPanel({ agent }: { agent: Agent }) {
         title={`Remove ${removing?.name ?? "this schedule"}?`}
         description={
           <>
-            The job is deleted, and the agent won&rsquo;t create it again when it starts. To stop it for now
-            and keep it, pause it instead.
+            The job is deleted, and the agent won&rsquo;t create it again when it starts. To stop it for now and keep
+            it, pause it instead.
             {failed && (
               <span className="mt-2 block" style={{ color: "var(--err)" }}>
                 {failed}
@@ -210,7 +210,9 @@ function ScheduleRow({
               schedule.lastRunAt
                 ? `last ran ${formatRelativeTime(schedule.lastRunAt)}${schedule.lastStatus === "error" ? " (failed)" : ""}`
                 : "hasn't run yet",
-              current && schedule.state === "active" && schedule.nextRunAt ? `next ${formatRelativeTime(schedule.nextRunAt)}` : null,
+              current && schedule.state === "active" && schedule.nextRunAt
+                ? `next ${formatRelativeTime(schedule.nextRunAt)}`
+                : null,
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -369,7 +371,10 @@ function ScheduleEditForm({
     event.preventDefault();
     const changes: ScheduleEdit = {};
     if (repeat && JSON.stringify(repeat) !== JSON.stringify(original)) {
-      if ((repeat.kind === "minutes" || repeat.kind === "hours") && !(Number.isInteger(repeat.every) && repeat.every > 0)) {
+      if (
+        (repeat.kind === "minutes" || repeat.kind === "hours") &&
+        !(Number.isInteger(repeat.every) && repeat.every > 0)
+      ) {
         setProblem("Enter how often, as a whole number.");
         return;
       }
@@ -506,7 +511,9 @@ function ScheduleEditForm({
                     onClick={() =>
                       setRepeat({
                         ...repeat,
-                        days: on ? repeat.days.filter((item) => item !== day) : [...repeat.days, day].sort((a, b) => a - b),
+                        days: on
+                          ? repeat.days.filter((item) => item !== day)
+                          : [...repeat.days, day].sort((a, b) => a - b),
                       })
                     }
                   >
@@ -517,7 +524,9 @@ function ScheduleEditForm({
             </div>
           )}
           <p className="m-0 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
-            {repeat.kind === "weekly" && repeat.days.length === 0 ? "Pick at least one day." : `${describeRepeat(repeat)}.`}
+            {repeat.kind === "weekly" && repeat.days.length === 0
+              ? "Pick at least one day."
+              : `${describeRepeat(repeat)}.`}
             {moves && " The time moves by an hour when your clocks change."}
           </p>
         </div>
@@ -541,8 +550,12 @@ function ScheduleEditForm({
           )}
         </div>
       )}
-      {takesSkills && <SkillPicker agentId={schedule.agentId} id={id} skills={skills} busy={busy} onChange={setSkills} />}
-      {takesTools && <ToolLimitPicker agentId={schedule.agentId} id={id} limit={tools} busy={busy} onChange={setTools} />}
+      {takesSkills && (
+        <SkillPicker agentId={schedule.agentId} id={id} skills={skills} busy={busy} onChange={setSkills} />
+      )}
+      {takesTools && (
+        <ToolLimitPicker agentId={schedule.agentId} id={id} limit={tools} busy={busy} onChange={setTools} />
+      )}
       {problem && (
         <p className="m-0 text-[0.8rem]" role="alert" style={{ color: "var(--err)" }}>
           {problem}
@@ -719,14 +732,20 @@ function ToolLimitPicker({
   ]) {
     const own = OWN_TOOLS.get(tool.name);
     const heading = own ? OWN_HEADING : tool.group || "Other tools";
-    sections.set(heading, [...(sections.get(heading) ?? []), { name: tool.name, label: own?.label ?? tool.name, description: own?.description ?? tool.description }]);
+    sections.set(heading, [
+      ...(sections.get(heading) ?? []),
+      { name: tool.name, label: own?.label ?? tool.name, description: own?.description ?? tool.description },
+    ]);
   }
   if (sections.get(OWN_HEADING)?.length === 0) sections.delete(OWN_HEADING);
 
   function choose(mode: ToolLimit["mode"]) {
     // A job limited from scratch keeps the platform's own tools unless they are unticked.
     const fresh = mode === "only" && limit.mode === "all" && limit.tools.length === 0;
-    onChange({ mode, tools: fresh ? available.filter((tool) => OWN_TOOLS.has(tool.name)).map((tool) => tool.name) : limit.tools });
+    onChange({
+      mode,
+      tools: fresh ? available.filter((tool) => OWN_TOOLS.has(tool.name)).map((tool) => tool.name) : limit.tools,
+    });
   }
 
   function toggle(name: string, on: boolean) {
@@ -774,7 +793,10 @@ function ToolLimitPicker({
                 <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-1 p-0 text-[0.8rem] sm:grid-cols-2">
                   {tools.map((tool) => (
                     <li key={tool.name} className="flex min-w-0 items-center gap-1.5">
-                      <label className="inline-flex shrink-0 items-center gap-1.5 leading-5" style={{ color: "var(--ink-2)" }}>
+                      <label
+                        className="inline-flex shrink-0 items-center gap-1.5 leading-5"
+                        style={{ color: "var(--ink-2)" }}
+                      >
                         <input
                           type="checkbox"
                           checked={limit.tools.includes(tool.name)}
@@ -784,7 +806,11 @@ function ToolLimitPicker({
                         {tool.label}
                       </label>
                       {tool.description && (
-                        <span className="truncate text-[0.75rem] leading-5" style={{ color: "var(--ink-4)" }} title={tool.description}>
+                        <span
+                          className="truncate text-[0.75rem] leading-5"
+                          style={{ color: "var(--ink-4)" }}
+                          title={tool.description}
+                        >
                           {tool.description}
                         </span>
                       )}

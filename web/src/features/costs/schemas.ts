@@ -1,10 +1,6 @@
 import { z } from "zod";
 
-export const CostSortDirectionSchema = z.enum([
-  "newest_first",
-  "oldest_first",
-  "most_expensive",
-]);
+export const CostSortDirectionSchema = z.enum(["newest_first", "oldest_first", "most_expensive"]);
 
 export const GranularitySchema = z.enum(["minute", "hour", "day", "week"]);
 
@@ -183,9 +179,7 @@ export type Granularity = z.infer<typeof GranularitySchema>;
 export type CostRecord = z.infer<typeof CostRecordSchema>;
 export type PlatformCostRecord = z.infer<typeof PlatformCostRecordSchema>;
 export type PaginatedCostRecords = z.infer<typeof PaginatedCostRecordsSchema>;
-export type PaginatedPlatformCostRecords = z.infer<
-  typeof PaginatedPlatformCostRecordsSchema
->;
+export type PaginatedPlatformCostRecords = z.infer<typeof PaginatedPlatformCostRecordsSchema>;
 export type CostSeriesPoint = z.infer<typeof CostSeriesPointSchema>;
 export type AgentSpendSeriesPoint = z.infer<typeof AgentSpendSeriesPointSchema>;
 export type TokenSeriesPoint = z.infer<typeof TokenSeriesPointSchema>;

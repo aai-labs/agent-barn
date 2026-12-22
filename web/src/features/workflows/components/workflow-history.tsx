@@ -52,14 +52,10 @@ export function WorkflowHistory({
                 {version.number === currentNumber ? " · Current" : ""}
               </strong>
               <p className="text-sm">
-                {version.draft.name} ·{" "}
-                {new Date(version.createdAt).toLocaleString()}
+                {version.draft.name} · {new Date(version.createdAt).toLocaleString()}
               </p>
             </div>
-            <button
-              className="af-btn af-btn-sm"
-              onClick={() => onView(version)}
-            >
+            <button className="af-btn af-btn-sm" onClick={() => onView(version)}>
               View v{version.number}
             </button>
           </div>

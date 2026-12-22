@@ -31,9 +31,11 @@ function draftSchema(authoring: boolean) {
     goal: text,
     name,
     // Drafts opened before this field was removed can still contain an empty value.
-    completionCriteria: z.string().nullable().transform((value) =>
-      value?.trim() ? value : undefined,
-    ).optional(),
+    completionCriteria: z
+      .string()
+      .nullable()
+      .transform((value) => (value?.trim() ? value : undefined))
+      .optional(),
     // Only on versions saved before a step's output became part of its goal.
     artifactDescription: text.nullable().default(null),
     requiredCapabilities: z
@@ -48,9 +50,7 @@ function draftSchema(authoring: boolean) {
     description: text,
     label: name,
     // Derived from the label by inputKeyFromLabel; kept for saved snapshots.
-    key: authoring
-      ? z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/, "Edit the input description")
-      : z.string(),
+    key: authoring ? z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/, "Edit the input description") : z.string(),
     type: z.enum(["text", "number", "boolean", "file"]).default("text"),
     required: z.boolean().default(true),
   });
@@ -58,11 +58,12 @@ function draftSchema(authoring: boolean) {
     schemaVersion: z.literal(1).default(1),
     name,
     description: authoring
-      ? z.string().trim().refine((value) => [...value].length <= 4000, "Use 4000 characters or fewer")
+      ? z
+          .string()
+          .trim()
+          .refine((value) => [...value].length <= 4000, "Use 4000 characters or fewer")
       : z.string(),
-    steps: authoring
-      ? z.array(step).min(1, "Add at least one step before saving").max(50)
-      : z.array(step),
+    steps: authoring ? z.array(step).min(1, "Add at least one step before saving").max(50) : z.array(step),
     inputs: (authoring ? z.array(input).max(30) : z.array(input)).default([]),
     reviewDestination: z.literal("web").default("web"),
   });
@@ -195,4 +196,3 @@ export const WorkflowVersionListSchema = z.object({
 });
 export type WorkflowVersionList = z.infer<typeof WorkflowVersionListSchema>;
 export type WorkflowCapabilities = z.infer<typeof WorkflowCapabilitiesSchema>;
-

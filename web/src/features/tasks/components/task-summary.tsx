@@ -31,10 +31,7 @@ export function TaskSummaryMeta({ task, agentName }: { task: AgentTaskSummary; a
       </span>
       {/* Their own line, so cards of every width wrap the same way. */}
       {(task.fileCount > 0 || task.noteCount > 0) && (
-        <span
-          className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-[0.78rem]"
-          style={{ color: "var(--ink-3)" }}
-        >
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-[0.78rem]" style={{ color: "var(--ink-3)" }}>
           {task.fileCount > 0 && (
             <span className="inline-flex items-center gap-1">
               <Paperclip size={12} aria-hidden /> {plural(task.fileCount, "file")}

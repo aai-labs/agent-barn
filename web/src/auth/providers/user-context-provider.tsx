@@ -17,16 +17,13 @@ type UserContextType = {
   refetch: () => Promise<QueryObserverResult<ApiResult<CurrentUserContext>, Error>>;
 };
 
-const CurrentUserContextState = createContext<UserContextType | undefined>(
-  undefined,
-);
+const CurrentUserContextState = createContext<UserContextType | undefined>(undefined);
 
 // Not "your session is valid": during an outage the session was only kept, because no
 // server answered to say otherwise.
 const unreachableCopy = {
   title: "Can't reach Agent Barn",
-  description:
-    "The server isn't responding right now. You're still signed in. Try again in a moment.",
+  description: "The server isn't responding right now. You're still signed in. Try again in a moment.",
   retryLabel: "Try again",
 };
 
@@ -55,10 +52,7 @@ export function UserContextProvider({ children }: { children: ReactNode }) {
   }
 
   if (isError || !userContext) {
-    const copy =
-      error instanceof ApiError && isServerUnavailable(error.status)
-        ? unreachableCopy
-        : accountErrorCopy;
+    const copy = error instanceof ApiError && isServerUnavailable(error.status) ? unreachableCopy : accountErrorCopy;
     return (
       <AppErrorState
         error={error}

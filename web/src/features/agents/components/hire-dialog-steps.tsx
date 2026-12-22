@@ -52,10 +52,7 @@ function SkillCard({
       onClick={onClick}
     >
       <div className="flex items-center justify-between gap-2">
-        <div
-          className="font-semibold text-[0.844rem]"
-          style={{ color: "var(--ink)" }}
-        >
+        <div className="font-semibold text-[0.844rem]" style={{ color: "var(--ink)" }}>
           {skill.name}
         </div>
         <SkillSourceBadge source={skill.source} />
@@ -67,9 +64,7 @@ function SkillCard({
       )}
       {skill.requiredProviders.length > 0 && (
         <div className="text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
-          {skill.requiredProviders
-            .map((p) => SKILL_PROVIDER_LABELS[p] ?? p)
-            .join(", ")}
+          {skill.requiredProviders.map((p) => SKILL_PROVIDER_LABELS[p] ?? p).join(", ")}
         </div>
       )}
     </div>
@@ -101,8 +96,10 @@ export function SkillsStep({
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
 
-  const { switchToShared, switchToManual, handlePickShared } =
-    useSharedManualSwitch(skillCredentials, onSkillCredentialsChange);
+  const { switchToShared, switchToManual, handlePickShared } = useSharedManualSwitch(
+    skillCredentials,
+    onSkillCredentialsChange,
+  );
 
   const { skills, total, isLoading } = useSkills({
     scope: { kind: "organization" },
@@ -114,30 +111,24 @@ export function SkillsStep({
   const totalPages = Math.max(1, Math.ceil(total / HIRE_DIALOG_PAGE_SIZE));
 
   const requiredSkillIds = new Set(templateRequiredSkills.map((s) => s.id));
-  const groupMemberIds = new Set(
-    requiredGroups.flatMap((g) => g.members.map((m) => m.id)),
-  );
+  const groupMemberIds = new Set(requiredGroups.flatMap((g) => g.members.map((m) => m.id)));
   // Template-required skills render in their own section so the distinction
   // between required and optional skills is consistent across requirement types.
   // Optional skills remain paginated through the catalog response.
   const orderedSkills = skills.filter(
     (s) => !requiredSkillIds.has(s.id) && !groupMemberIds.has(s.id) && isOfferedSkill(s),
   );
-  const hasTemplateRequirements =
-    templateRequiredSkills.length > 0 || requiredGroups.length > 0;
+  const hasTemplateRequirements = templateRequiredSkills.length > 0 || requiredGroups.length > 0;
 
-  const chosenGroupSkills: TemplateRequiredSkill[] = requiredGroups.flatMap(
-    (g) =>
-      (groupChoices[g.key] ?? [])
-        .map((id) => g.members.find((m) => m.id === id))
-        .filter((s): s is TemplateRequiredSkill => !!s),
+  const chosenGroupSkills: TemplateRequiredSkill[] = requiredGroups.flatMap((g) =>
+    (groupChoices[g.key] ?? [])
+      .map((id) => g.members.find((m) => m.id === id))
+      .filter((s): s is TemplateRequiredSkill => !!s),
   );
 
   // Track full Skill objects for selected skills so we can compute requiredProviders
   // across pages. Users can only toggle visible skills, so this stays in sync.
-  const [selectedSkillObjects, setSelectedSkillObjects] = useState<
-    Array<Skill | TemplateRequiredSkill>
-  >([]);
+  const [selectedSkillObjects, setSelectedSkillObjects] = useState<Array<Skill | TemplateRequiredSkill>>([]);
   const requiredProviderIds: string[] = [
     ...new Set([
       ...templateRequiredSkills.flatMap((s) => s.requiredProviders),
@@ -157,16 +148,11 @@ export function SkillsStep({
   // dropping ones that no longer are (e.g. switching a group's choice from
   // GitHub to Bitbucket drops the stale GitHub draft).
   function syncCredentialDrafts(requiredProviders: Set<string>) {
-    const newCreds = skillCredentials.filter((c) =>
-      requiredProviders.has(c.provider),
-    );
+    const newCreds = skillCredentials.filter((c) => requiredProviders.has(c.provider));
     for (const p of requiredProviders) {
       // Auto-configured providers are derived from the agent's configuration and
       // must never appear in the secrets payload.
-      if (
-        !isAutoConfiguredProvider(p) &&
-        !newCreds.find((c) => c.provider === p)
-      ) {
+      if (!isAutoConfiguredProvider(p) && !newCreds.find((c) => c.provider === p)) {
         newCreds.push({ provider: p, content: {} });
       }
     }
@@ -175,9 +161,7 @@ export function SkillsStep({
 
   function toggleSkill(skill: Skill | TemplateRequiredSkill) {
     const isSelected = selectedSkillIds.includes(skill.id);
-    const newIds = isSelected
-      ? selectedSkillIds.filter((id) => id !== skill.id)
-      : [...selectedSkillIds, skill.id];
+    const newIds = isSelected ? selectedSkillIds.filter((id) => id !== skill.id) : [...selectedSkillIds, skill.id];
     const newObjects = isSelected
       ? selectedSkillObjects.filter((s) => s.id !== skill.id)
       : [...selectedSkillObjects, skill];
@@ -221,44 +205,26 @@ export function SkillsStep({
    * functional setState, so successive calls in the same tick all read the same stale
    * value and the last one wins. The OAuth flow writes refreshToken, clientId and
    * clientSecret together, which silently discarded the token. */
-  function setFields(
-    providerId: string,
-    patch: Record<string, string | string[]>,
-  ) {
+  function setFields(providerId: string, patch: Record<string, string | string[]>) {
     onSkillCredentialsChange(
-      skillCredentials.map((c) =>
-        c.provider === providerId
-          ? { ...c, content: { ...c.content, ...patch } }
-          : c,
-      ),
+      skillCredentials.map((c) => (c.provider === providerId ? { ...c, content: { ...c.content, ...patch } } : c)),
     );
   }
 
   function setRepos(providerId: string, key: string, repos: string[]) {
     onSkillCredentialsChange(
-      skillCredentials.map((c) =>
-        c.provider === providerId
-          ? { ...c, content: { ...c.content, [key]: repos } }
-          : c,
-      ),
+      skillCredentials.map((c) => (c.provider === providerId ? { ...c, content: { ...c.content, [key]: repos } } : c)),
     );
   }
 
   return (
     <div className="flex flex-col gap-5">
-      <p
-        className="text-[0.8125rem] leading-[1.5]"
-        style={{ color: "var(--ink-3)" }}
-      >
-        Choose skills to assign to this agent. Required credentials will appear
-        below as you select skills.
+      <p className="text-[0.8125rem] leading-[1.5]" style={{ color: "var(--ink-3)" }}>
+        Choose skills to assign to this agent. Required credentials will appear below as you select skills.
       </p>
 
       {hasTemplateRequirements && (
-        <section
-          aria-labelledby="hire-required-skills-heading"
-          className="flex flex-col gap-3"
-        >
+        <section aria-labelledby="hire-required-skills-heading" className="flex flex-col gap-3">
           <h4
             id="hire-required-skills-heading"
             className="m-0 text-[0.8125rem] font-medium"
@@ -270,29 +236,19 @@ export function SkillsStep({
           {templateRequiredSkills.length > 0 && (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               {templateRequiredSkills.map((skill) => (
-                <SkillCard
-                  key={skill.id}
-                  skill={skill}
-                  selected
-                  status="Included automatically"
-                />
+                <SkillCard key={skill.id} skill={skill} selected status="Included automatically" />
               ))}
             </div>
           )}
 
           {requiredGroups.map((group) => (
             <div key={group.key} className="flex flex-col gap-2">
-              <h5
-                className="m-0 text-[0.8125rem] font-medium"
-                style={{ color: "var(--ink)" }}
-              >
+              <h5 className="m-0 text-[0.8125rem] font-medium" style={{ color: "var(--ink)" }}>
                 Choose at least one
               </h5>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {group.members.map((member) => {
-                  const chosen = (groupChoices[group.key] ?? []).includes(
-                    member.id,
-                  );
+                  const chosen = (groupChoices[group.key] ?? []).includes(member.id);
                   return (
                     <SkillCard
                       key={member.id}
@@ -311,10 +267,7 @@ export function SkillsStep({
       )}
 
       {hasTemplateRequirements && (
-        <h4
-          className="m-0 text-[0.8125rem] font-medium"
-          style={{ color: "var(--ink)" }}
-        >
+        <h4 className="m-0 text-[0.8125rem] font-medium" style={{ color: "var(--ink)" }}>
           Additional skills
         </h4>
       )}
@@ -326,10 +279,7 @@ export function SkillsStep({
           background: "var(--bg-elev)",
         }}
       >
-        <SearchIcon
-          size={14}
-          style={{ color: "var(--ink-4)", flexShrink: 0 }}
-        />
+        <SearchIcon size={14} style={{ color: "var(--ink-4)", flexShrink: 0 }} />
         <input
           className="flex-1 text-[0.8125rem] outline-none bg-transparent"
           style={{ color: "var(--ink)" }}
@@ -341,10 +291,7 @@ export function SkillsStep({
 
       <div style={isLoading ? { minHeight: "22rem" } : undefined}>
         {isLoading && (
-          <div
-            className="text-[0.8125rem] py-8 text-center"
-            style={{ color: "var(--ink-3)" }}
-          >
+          <div className="text-[0.8125rem] py-8 text-center" style={{ color: "var(--ink-3)" }}>
             Loading skills…
           </div>
         )}
@@ -356,15 +303,11 @@ export function SkillsStep({
               color: "var(--ink-4)",
             }}
           >
-            No skills available. Create skills in{" "}
-            <strong>Settings → Skills</strong> first.
+            No skills available. Create skills in <strong>Settings → Skills</strong> first.
           </div>
         )}
         {!isLoading && total === 0 && search && templateRequiredSkills.length === 0 && (
-          <div
-            className="text-[0.8125rem] py-8 text-center"
-            style={{ color: "var(--ink-3)" }}
-          >
+          <div className="text-[0.8125rem] py-8 text-center" style={{ color: "var(--ink-3)" }}>
             No skills match.
           </div>
         )}
@@ -386,17 +329,12 @@ export function SkillsStep({
 
       {requiredProviderIds.length > 0 && (
         <div className="flex flex-col gap-3.5">
-          <div
-            className="font-medium text-[0.844rem]"
-            style={{ color: "var(--ink)" }}
-          >
+          <div className="font-medium text-[0.844rem]" style={{ color: "var(--ink)" }}>
             Required credentials
           </div>
           {requiredProviderIds.map((providerId) => {
             const providerSpec = getIntegrationProvider(providerId);
-            const draft = skillCredentials.find(
-              (c) => c.provider === providerId,
-            );
+            const draft = skillCredentials.find((c) => c.provider === providerId);
             if (!draft) return null;
 
             if (!providerSpec) {
@@ -421,12 +359,9 @@ export function SkillsStep({
               );
             }
 
-            const isSharedEligible =
-              !!SHARED_CREDENTIAL_PROVIDER_LABELS[providerId];
+            const isSharedEligible = !!SHARED_CREDENTIAL_PROVIDER_LABELS[providerId];
             const useShared = draft.sharedCredentialId !== undefined;
-            const showCredentialError = Boolean(
-              credentialError && providerId === firstCredentialProviderId,
-            );
+            const showCredentialError = Boolean(credentialError && providerId === firstCredentialProviderId);
 
             return (
               <div
@@ -437,10 +372,7 @@ export function SkillsStep({
                   background: "var(--bg-soft)",
                 }}
               >
-                <div
-                  className="font-semibold text-[0.844rem]"
-                  style={{ color: "var(--ink)" }}
-                >
+                <div className="font-semibold text-[0.844rem]" style={{ color: "var(--ink)" }}>
                   {providerSpec.label}
                   <span
                     className="ml-2 text-[0.6875rem] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full"
@@ -457,9 +389,7 @@ export function SkillsStep({
                     selectedId={draft.sharedCredentialId || undefined}
                     onSwitchToManual={() => switchToManual(providerId)}
                     onSwitchToShared={() => switchToShared(providerId)}
-                    onPickShared={(brief) =>
-                      handlePickShared(providerId, brief)
-                    }
+                    onPickShared={(brief) => handlePickShared(providerId, brief)}
                   />
                 )}
 
@@ -469,9 +399,9 @@ export function SkillsStep({
 
                 {providerSpec.authMethod === "microsoft_sign_in" && (
                   <p className="text-[0.75rem] leading-[1.5]" style={{ color: "var(--ink-3)" }}>
-                    {providerSpec.label} is connected by signing in on the agent&apos;s Microsoft Teams app,
-                    which needs the agent to exist first, so this template can&apos;t be hired yet. Choose a
-                    template without {providerSpec.label}, then add it from the agent&apos;s settings.
+                    {providerSpec.label} is connected by signing in on the agent&apos;s Microsoft Teams app, which needs
+                    the agent to exist first, so this template can&apos;t be hired yet. Choose a template without{" "}
+                    {providerSpec.label}, then add it from the agent&apos;s settings.
                   </p>
                 )}
 
@@ -481,19 +411,9 @@ export function SkillsStep({
                     draft={draft}
                     showScopeNote
                     credentialError={showCredentialError ? credentialError : undefined}
-                    onFieldChange={(key, value) =>
-                      setField(providerId, key, value)
-                    }
-                    onListChange={(key, values) =>
-                      setRepos(providerId, key, values)
-                    }
-                    onOAuthConnected={({
-                      refreshToken,
-                      clientId,
-                      clientSecret,
-                      email,
-                      scopes,
-                    }) => {
+                    onFieldChange={(key, value) => setField(providerId, key, value)}
+                    onListChange={(key, values) => setRepos(providerId, key, values)}
+                    onOAuthConnected={({ refreshToken, clientId, clientSecret, email, scopes }) => {
                       setFields(providerId, {
                         refreshToken,
                         clientId,
@@ -509,9 +429,7 @@ export function SkillsStep({
           })}
         </div>
       )}
-      {credentialError && requiredProviderIds.length === 0 && (
-        <CredentialErrorAlert message={credentialError} />
-      )}
+      {credentialError && requiredProviderIds.length === 0 && <CredentialErrorAlert message={credentialError} />}
     </div>
   );
 }
@@ -539,16 +457,13 @@ export function IntegrationsStep({
   renderIsolation?: (draft: IntegrationDraft) => ReactNode;
   canRemoveProvider?: (provider: string) => boolean;
 }) {
-  const { switchToShared, switchToManual, handlePickShared } =
-    useSharedManualSwitch(integrations, onChange);
+  const { switchToShared, switchToManual, handlePickShared } = useSharedManualSwitch(integrations, onChange);
   // Without integrations in the tier, existing ones stay editable but none can be added.
   const { tier, hasFeature } = useTierEntitlements();
   const canAdd = hasFeature("integrations");
 
   const usedProviders = new Set(integrations.filter((i) => !i.platformDefault).map((i) => i.provider));
-  const available = INTEGRATION_PROVIDERS.filter(
-    (p) => !usedProviders.has(p.id) && p.offered !== false,
-  );
+  const available = INTEGRATION_PROVIDERS.filter((p) => !usedProviders.has(p.id) && p.offered !== false);
   const firstCredentialProviderId = integrations[0]?.provider;
 
   function addProvider(id: string) {
@@ -563,44 +478,26 @@ export function IntegrationsStep({
   /** Apply several keys in ONE update — see the note on the sibling step: successive
    * single-key calls in the same tick overwrite each other, which dropped the OAuth
    * refresh token. */
-  function setFields(
-    providerId: string,
-    patch: Record<string, string | string[]>,
-  ) {
-    onChange(
-      integrations.map((i) =>
-        i.provider === providerId
-          ? { ...i, content: { ...i.content, ...patch } }
-          : i,
-      ),
-    );
+  function setFields(providerId: string, patch: Record<string, string | string[]>) {
+    onChange(integrations.map((i) => (i.provider === providerId ? { ...i, content: { ...i.content, ...patch } } : i)));
   }
   function setRepos(providerId: string, key: string, repos: string[]) {
     onChange(
-      integrations.map((i) =>
-        i.provider === providerId
-          ? { ...i, content: { ...i.content, [key]: repos } }
-          : i,
-      ),
+      integrations.map((i) => (i.provider === providerId ? { ...i, content: { ...i.content, [key]: repos } } : i)),
     );
   }
 
   return (
     <div className="flex flex-col gap-5">
-      <p
-        className="text-[0.8125rem] leading-[1.5]"
-        style={{ color: "var(--ink-3)" }}
-      >
-        Connect external tools your agent can use. Credentials are encrypted in
-        the key vault.
+      <p className="text-[0.8125rem] leading-[1.5]" style={{ color: "var(--ink-3)" }}>
+        Connect external tools your agent can use. Credentials are encrypted in the key vault.
         {!agentId && " This step is optional — you can hire without any."}
       </p>
 
       {integrations.map((draft) => {
         const provider = getIntegrationProvider(draft.provider);
         if (!provider) return null;
-        const isSharedEligible =
-          !!SHARED_CREDENTIAL_PROVIDER_LABELS[draft.provider];
+        const isSharedEligible = !!SHARED_CREDENTIAL_PROVIDER_LABELS[draft.provider];
         const useShared = draft.sharedCredentialId !== undefined;
         const showCredentialError = Boolean(
           credentialError && draft.provider === (credentialErrorProvider ?? firstCredentialProviderId),
@@ -609,7 +506,9 @@ export function IntegrationsStep({
         return (
           <details
             key={draft.provider}
-            ref={(element) => { if (showCredentialError && element) element.open = true; }}
+            ref={(element) => {
+              if (showCredentialError && element) element.open = true;
+            }}
             open={!draft.existing || showCredentialError}
             className="p-4 rounded-2xl"
             style={{
@@ -618,10 +517,7 @@ export function IntegrationsStep({
             }}
           >
             <summary className="flex cursor-pointer items-center justify-between">
-              <div
-                className="font-semibold text-[0.844rem]"
-                style={{ color: "var(--ink)" }}
-              >
+              <div className="font-semibold text-[0.844rem]" style={{ color: "var(--ink)" }}>
                 {provider.label}
               </div>
               <button
@@ -629,91 +525,111 @@ export function IntegrationsStep({
                 className="af-btn af-btn-ghost af-btn-icon"
                 hidden={draft.platformDefault}
                 disabled={canRemoveProvider?.(draft.provider) === false}
-                title={canRemoveProvider?.(draft.provider) === false ? "Remove all granted SharePoint sites first." : undefined}
-                onClick={(event) => { event.preventDefault(); removeProvider(draft.provider); }}
+                title={
+                  canRemoveProvider?.(draft.provider) === false
+                    ? "Remove all granted SharePoint sites first."
+                    : undefined
+                }
+                onClick={(event) => {
+                  event.preventDefault();
+                  removeProvider(draft.provider);
+                }}
                 aria-label={`Remove ${provider.label}`}
               >
                 <XIcon size={15} />
               </button>
             </summary>
             <div className="mt-3.5 flex flex-col gap-3.5">
-            {canRemoveProvider?.(draft.provider) === false && (
-              <p className="m-0 text-xs" style={{ color: "var(--ink-3)" }}>Remove all its sites first using SharePoint setup below. Site access must be verified before removing this integration.</p>
-            )}
-            {draft.existing && (
-              <div className="flex items-center justify-between gap-3">
-                <p className="m-0 text-xs" style={{ color: "var(--ink-3)" }}>{draft.platformDefault ? "Uses the operator's default Firecrawl credential." : "Credential configured · value hidden"}</p>
-                {!draft.platformDefault && <button type="button" className="af-btn af-btn-sm" onClick={() => onChange(integrations.map((item) => item.provider === draft.provider ? { ...item, existing: false } : item))}>Replace credential</button>}
-              </div>
-            )}
+              {canRemoveProvider?.(draft.provider) === false && (
+                <p className="m-0 text-xs" style={{ color: "var(--ink-3)" }}>
+                  Remove all its sites first using SharePoint setup below. Site access must be verified before removing
+                  this integration.
+                </p>
+              )}
+              {draft.existing && (
+                <div className="flex items-center justify-between gap-3">
+                  <p className="m-0 text-xs" style={{ color: "var(--ink-3)" }}>
+                    {draft.platformDefault
+                      ? "Uses the operator's default Firecrawl credential."
+                      : "Credential configured · value hidden"}
+                  </p>
+                  {!draft.platformDefault && (
+                    <button
+                      type="button"
+                      className="af-btn af-btn-sm"
+                      onClick={() =>
+                        onChange(
+                          integrations.map((item) =>
+                            item.provider === draft.provider ? { ...item, existing: false } : item,
+                          ),
+                        )
+                      }
+                    >
+                      Replace credential
+                    </button>
+                  )}
+                </div>
+              )}
 
-            {!draft.existing && isSharedEligible && (
-              <SharedManualToggle
-                provider={draft.provider}
-                useShared={useShared}
-                selectedId={draft.sharedCredentialId || undefined}
-                onSwitchToManual={() => switchToManual(draft.provider)}
-                onSwitchToShared={() => switchToShared(draft.provider)}
-                onPickShared={(brief) =>
-                  handlePickShared(draft.provider, brief)
-                }
-              />
-            )}
+              {!draft.existing && isSharedEligible && (
+                <SharedManualToggle
+                  provider={draft.provider}
+                  useShared={useShared}
+                  selectedId={draft.sharedCredentialId || undefined}
+                  onSwitchToManual={() => switchToManual(draft.provider)}
+                  onSwitchToShared={() => switchToShared(draft.provider)}
+                  onPickShared={(brief) => handlePickShared(draft.provider, brief)}
+                />
+              )}
 
-            {showCredentialError && useShared && credentialError && (
-              <CredentialErrorAlert
-                title="Could not save credentials"
-                message={credentialError}
-              />
-            )}
+              {showCredentialError && useShared && credentialError && (
+                <CredentialErrorAlert title="Could not save credentials" message={credentialError} />
+              )}
 
-            {provider.authMethod === "microsoft_sign_in" &&
-              (agentId ? (
-                <SharePointSignIn
-                  agentId={agentId}
+              {provider.authMethod === "microsoft_sign_in" &&
+                (agentId ? (
+                  <SharePointSignIn
+                    agentId={agentId}
+                    provider={provider}
+                    draft={draft}
+                    onFieldChange={(key, value) => setField(draft.provider, key, value)}
+                    onSignedIn={(patch) =>
+                      onChange(
+                        integrations.map((item) =>
+                          item.provider === draft.provider
+                            ? { ...item, existing: false, content: { ...item.content, ...patch } }
+                            : item,
+                        ),
+                      )
+                    }
+                  />
+                ) : (
+                  <p className="text-[0.75rem] leading-[1.5]" style={{ color: "var(--ink-3)" }}>
+                    {provider.label} is connected by signing in on the agent&apos;s Microsoft Teams app, which needs the
+                    agent to exist first. Add it from the agent&apos;s settings once it&apos;s hired.
+                  </p>
+                ))}
+
+              {!draft.existing && !useShared && provider.authMethod !== "microsoft_sign_in" && (
+                <IntegrationFields
                   provider={provider}
                   draft={draft}
+                  showScopeNote
+                  credentialError={showCredentialError ? credentialError : undefined}
                   onFieldChange={(key, value) => setField(draft.provider, key, value)}
-                  onSignedIn={(patch) => onChange(integrations.map((item) => item.provider === draft.provider
-                    ? { ...item, existing: false, content: { ...item.content, ...patch } } : item))}
+                  onListChange={(key, values) => setRepos(draft.provider, key, values)}
+                  onOAuthConnected={({ refreshToken, clientId, clientSecret, email, scopes }) => {
+                    setFields(draft.provider, {
+                      refreshToken,
+                      clientId,
+                      clientSecret,
+                      email,
+                      scopes,
+                    });
+                  }}
                 />
-              ) : (
-                <p className="text-[0.75rem] leading-[1.5]" style={{ color: "var(--ink-3)" }}>
-                  {provider.label} is connected by signing in on the agent&apos;s Microsoft Teams app, which
-                  needs the agent to exist first. Add it from the agent&apos;s settings once it&apos;s hired.
-                </p>
-              ))}
-
-            {!draft.existing && !useShared && provider.authMethod !== "microsoft_sign_in" && (
-              <IntegrationFields
-                provider={provider}
-                draft={draft}
-                showScopeNote
-                credentialError={showCredentialError ? credentialError : undefined}
-                onFieldChange={(key, value) =>
-                  setField(draft.provider, key, value)
-                }
-                onListChange={(key, values) =>
-                  setRepos(draft.provider, key, values)
-                }
-                onOAuthConnected={({
-                  refreshToken,
-                  clientId,
-                  clientSecret,
-                  email,
-                  scopes,
-                }) => {
-                  setFields(draft.provider, {
-                    refreshToken,
-                    clientId,
-                    clientSecret,
-                    email,
-                    scopes,
-                  });
-                }}
-              />
-            )}
-            {renderIsolation?.(draft)}
+              )}
+              {renderIsolation?.(draft)}
             </div>
           </details>
         );
@@ -722,23 +638,21 @@ export function IntegrationsStep({
       {extraIntegrations}
 
       {credentialError && integrations.length === 0 && (
-        <CredentialErrorAlert
-          title="Could not save credentials"
-          message={credentialError}
-        />
+        <CredentialErrorAlert title="Could not save credentials" message={credentialError} />
       )}
 
       {!canAdd && <TierLockedNote tierName={tier?.name} what="adding integrations" />}
       {canAdd && (available.length > 0 || onAddCustomApi) && (
         <div className="flex flex-col gap-2">
-          <div
-            className="font-medium text-[0.844rem]"
-            style={{ color: "var(--ink)" }}
-          >
+          <div className="font-medium text-[0.844rem]" style={{ color: "var(--ink)" }}>
             Add an integration
           </div>
           <div className="flex flex-wrap gap-2">
-            {onAddCustomApi && <button type="button" className="af-btn af-btn-sm flex items-center gap-1.5" onClick={onAddCustomApi}><PlusIcon size={14} /> Custom API</button>}
+            {onAddCustomApi && (
+              <button type="button" className="af-btn af-btn-sm flex items-center gap-1.5" onClick={onAddCustomApi}>
+                <PlusIcon size={14} /> Custom API
+              </button>
+            )}
             {available.map((p) => (
               <button
                 key={p.id}

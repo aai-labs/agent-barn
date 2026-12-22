@@ -5,33 +5,13 @@ import { toast } from "sonner";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { toastError } from "@/shared/toast";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-import type {
-  TemplateConflict,
-  TemplateLineageSummary,
-  TemplateRead as PublishedPlatformTemplate,
-} from "../schemas";
+import type { TemplateConflict, TemplateLineageSummary, TemplateRead as PublishedPlatformTemplate } from "../schemas";
 import { type TemplateScopeRef } from "../scope";
-import {
-  formFromDraft,
-  showQuote,
-  type TemplateFileKey,
-} from "../utils";
+import { formFromDraft, showQuote, type TemplateFileKey } from "../utils";
 import { useUpdateTemplateFromPlatform } from "../hooks/use-update-template-from-platform";
 import { DeleteTemplateDialog } from "./delete-template-dialog";
 import { PlatformTemplateArtifactTabs } from "./platform-template-artifact-tabs";
@@ -67,8 +47,7 @@ export function TemplatePublishedView({
   onStartEditing: () => void;
   onClose: () => void;
 }) {
-  const [selectedFile, setSelectedFile] =
-    useState<TemplateFileKey>("soulMd");
+  const [selectedFile, setSelectedFile] = useState<TemplateFileKey>("soulMd");
   const tabsRef = useRef<HTMLDivElement>(null);
   const checkAddress = useTemplateCheckAddress(scope, template?.templateKey ?? "", "published");
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -85,8 +64,7 @@ export function TemplatePublishedView({
         ? "This template is being used by an agent"
         : null;
   const templateForm = template ? formFromDraft(template) : null;
-  const currentVersion =
-    versions.find((version) => version.organizationId !== null) ?? versions[0];
+  const currentVersion = versions.find((version) => version.organizationId !== null) ?? versions[0];
   const isCurrentVersion = template?.id === currentVersion?.id;
   const isBuiltInRestore = isOrg && lineage?.isFork && template?.organizationId === null;
 
@@ -107,21 +85,15 @@ export function TemplatePublishedView({
 
       {isLoading && (
         <div className="af-card px-6 py-8 animate-pulse">
-          <div
-            className="h-6 w-56 rounded-md mb-3"
-            style={{ background: "var(--bg-soft)" }}
-          />
-          <div
-            className="h-3 w-72 rounded-md"
-            style={{ background: "var(--bg-soft)" }}
-          />
+          <div className="h-6 w-56 rounded-md mb-3" style={{ background: "var(--bg-soft)" }} />
+          <div className="h-3 w-72 rounded-md" style={{ background: "var(--bg-soft)" }} />
         </div>
       )}
 
       {!isLoading && Boolean(error) && (
         <AppErrorState
           error={error}
-          title="We couldn&apos;t load this template"
+          title="We couldn't load this template"
           description="The published template content is unavailable right now."
           onRetry={onRetry}
           retryLabel="Retry template"
@@ -152,14 +124,8 @@ export function TemplatePublishedView({
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <Select
-                value={selectedVersionId ?? undefined}
-                onValueChange={onVersionChange}
-              >
-                <SelectTrigger
-                  className="w-auto min-w-32"
-                  aria-label="Published version"
-                >
+              <Select value={selectedVersionId ?? undefined} onValueChange={onVersionChange}>
+                <SelectTrigger className="w-auto min-w-32" aria-label="Published version">
                   <SelectValue placeholder="Select version" />
                 </SelectTrigger>
                 <SelectContent>
@@ -202,19 +168,16 @@ export function TemplatePublishedView({
           </div>
 
           <div className="af-card overflow-hidden">
-            <div
-              className="border-b px-6 py-5"
-              style={{ borderColor: "var(--line)" }}
-            >
-              <p
-                className="text-[13px] leading-[1.5] m-0"
-                style={{ color: "var(--ink-3)" }}
-              >
-                This published version is read-only. Restore it as a new draft
-                to roll the lineage back without altering its immutable history.
+            <div className="border-b px-6 py-5" style={{ borderColor: "var(--line)" }}>
+              <p className="text-[13px] leading-[1.5] m-0" style={{ color: "var(--ink-3)" }}>
+                This published version is read-only. Restore it as a new draft to roll the lineage back without altering
+                its immutable history.
                 {isBuiltInRestore && (
-                  <> Publishing this draft creates a new Organization fork version;
-                    earlier edits and Agent pins are preserved.</>
+                  <>
+                    {" "}
+                    Publishing this draft creates a new Organization fork version; earlier edits and Agent pins are
+                    preserved.
+                  </>
                 )}
               </p>
             </div>
@@ -222,16 +185,10 @@ export function TemplatePublishedView({
             <div className="px-6 py-6 flex flex-col gap-6">
               {template.description && (
                 <section>
-                  <h2
-                    className="text-[14px] font-semibold m-0 mb-2"
-                    style={{ color: "var(--ink)" }}
-                  >
+                  <h2 className="text-[14px] font-semibold m-0 mb-2" style={{ color: "var(--ink)" }}>
                     Description
                   </h2>
-                  <p
-                    className="text-[13.5px] leading-[1.6] m-0"
-                    style={{ color: "var(--ink-2)" }}
-                  >
+                  <p className="text-[13.5px] leading-[1.6] m-0" style={{ color: "var(--ink-2)" }}>
                     {template.description}
                   </p>
                 </section>
@@ -239,26 +196,15 @@ export function TemplatePublishedView({
 
               <section className="flex flex-col gap-3">
                 <div>
-                  <h2
-                    className="text-[14px] font-semibold m-0"
-                    style={{ color: "var(--ink)" }}
-                  >
+                  <h2 className="text-[14px] font-semibold m-0" style={{ color: "var(--ink)" }}>
                     Prompt artifacts
                   </h2>
-                  <p
-                    className="text-[12.5px] mt-1"
-                    style={{ color: "var(--ink-3)" }}
-                  >
-                    Markdown files rendered into agents using this platform
-                    template.
+                  <p className="text-[12.5px] mt-1" style={{ color: "var(--ink-3)" }}>
+                    Markdown files rendered into agents using this platform template.
                   </p>
                 </div>
                 {canManage && isCurrentVersion && (!isOrg || template.organizationId !== null) && (
-                  <TemplateCheckPanel
-                    key={template.id}
-                    address={checkAddress}
-                    onOpenConflict={openConflict}
-                  />
+                  <TemplateCheckPanel key={template.id} address={checkAddress} onOpenConflict={openConflict} />
                 )}
                 <div ref={tabsRef}>
                   <PlatformTemplateArtifactTabs
@@ -277,17 +223,11 @@ export function TemplatePublishedView({
               </section>
 
               <section>
-                <h2
-                  className="text-[14px] font-semibold m-0 mb-2"
-                  style={{ color: "var(--ink)" }}
-                >
+                <h2 className="text-[14px] font-semibold m-0 mb-2" style={{ color: "var(--ink)" }}>
                   Required skills
                 </h2>
                 {template.requiredSkills.length === 0 ? (
-                  <p
-                    className="text-[13px] m-0"
-                    style={{ color: "var(--ink-4)" }}
-                  >
+                  <p className="text-[13px] m-0" style={{ color: "var(--ink-4)" }}>
                     No required skills.
                   </p>
                 ) : (
@@ -311,10 +251,7 @@ export function TemplatePublishedView({
               </section>
             </div>
 
-            <div
-              className="border-t px-6 py-4"
-              style={{ borderColor: "var(--line)" }}
-            >
+            <div className="border-t px-6 py-4" style={{ borderColor: "var(--line)" }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <button className="af-btn" onClick={onClose}>
@@ -334,9 +271,7 @@ export function TemplatePublishedView({
                             </button>
                           </span>
                         </TooltipTrigger>
-                        {deleteBlockedReason && (
-                          <TooltipContent>{deleteBlockedReason}</TooltipContent>
-                        )}
+                        {deleteBlockedReason && <TooltipContent>{deleteBlockedReason}</TooltipContent>}
                       </Tooltip>
                     </TooltipProvider>
                   )}
@@ -347,16 +282,8 @@ export function TemplatePublishedView({
                   )}
                 </div>
                 {canManage && (
-                  <button
-                    className="af-btn af-btn-primary"
-                    onClick={onStartEditing}
-                    disabled={isStartingDraft}
-                  >
-                    {isStartingDraft ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <Pencil size={14} />
-                    )}
+                  <button className="af-btn af-btn-primary" onClick={onStartEditing} disabled={isStartingDraft}>
+                    {isStartingDraft ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />}
                     {lineage?.hasDraft
                       ? "Continue editing draft"
                       : isBuiltInRestore

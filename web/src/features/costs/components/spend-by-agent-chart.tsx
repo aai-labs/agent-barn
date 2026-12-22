@@ -29,14 +29,7 @@ interface SpendByAgentChartProps {
 // at all — the name is `--accent-color` — so that line resolved to no stroke
 // and simply never drew, and `--ink-5` (#c4beb2) is a pale beige that all but
 // disappeared. The muted end of the ink ramp is deliberately not used here.
-const LINE_COLORS = [
-  "var(--ink-2)",
-  "var(--accent-color)",
-  "var(--ok)",
-  "var(--err)",
-  "var(--warn)",
-  "var(--ink-3)",
-];
+const LINE_COLORS = ["var(--ink-2)", "var(--accent-color)", "var(--ok)", "var(--err)", "var(--warn)", "var(--ink-3)"];
 
 /** Per-agent spend over time.
  *
@@ -111,23 +104,16 @@ export function SpendByAgentChart({ series, granularity }: SpendByAgentChartProp
         <ChartTooltip
           content={
             <ChartTooltipContent
-              labelFormatter={(value) =>
-                formatBucketLong(String(value), granularity)
-              }
+              labelFormatter={(value) => formatBucketLong(String(value), granularity)}
               // ChartTooltipContent hands the whole row to `formatter`, indicator and
               // name included — returning only the value would leave a column of
               // bare dollar amounts with no way to tell which agent each belongs to.
               // So the row is rebuilt here: swatch, agent name, then the amount.
               formatter={(value, name, item) => (
                 <>
-                  <div
-                    className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
-                    style={{ backgroundColor: item?.color }}
-                  />
+                  <div className="h-2.5 w-2.5 shrink-0 rounded-[2px]" style={{ backgroundColor: item?.color }} />
                   <div className="flex flex-1 items-center justify-between gap-3 leading-none">
-                    <span className="text-muted-foreground">
-                      {config[String(name)]?.label ?? String(name)}
-                    </span>
+                    <span className="text-muted-foreground">{config[String(name)]?.label ?? String(name)}</span>
                     <span className="font-mono font-medium text-foreground tabular-nums">
                       {formatSpendCompact(Number(value))}
                     </span>

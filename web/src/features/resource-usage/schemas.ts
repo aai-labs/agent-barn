@@ -6,20 +6,11 @@ export const ResourceUsageRangeSchema = z.enum(["1h", "6h", "24h", "7d", "14d"])
 export type ResourceUsageRange = z.infer<typeof ResourceUsageRangeSchema>;
 
 /** Whether the numbers could be fetched at all. About the source, not the Agent. */
-export const ResourceUsageAvailabilitySchema = z.enum([
-  "available",
-  "not_configured",
-  "unavailable",
-]);
+export const ResourceUsageAvailabilitySchema = z.enum(["available", "not_configured", "unavailable"]);
 export type ResourceUsageAvailability = z.infer<typeof ResourceUsageAvailabilitySchema>;
 
 /** What the source knows about one Agent. */
-export const ResourceUsageStateSchema = z.enum([
-  "reporting",
-  "restart_required",
-  "unsupported",
-  "no_data",
-]);
+export const ResourceUsageStateSchema = z.enum(["reporting", "restart_required", "unsupported", "no_data"]);
 export type ResourceUsageState = z.infer<typeof ResourceUsageStateSchema>;
 
 export const ResourceUsagePointSchema = z.object({

@@ -22,8 +22,7 @@ export function MobileTopBar() {
   const isPlatformView = usePlatformView();
   const [open, setOpen] = useState(false);
 
-  const barClass =
-    "sticky top-0 z-30 flex h-14 flex-shrink-0 items-center gap-1 px-2 lg:hidden";
+  const barClass = "sticky top-0 z-30 flex h-14 flex-shrink-0 items-center gap-1 px-2 lg:hidden";
   const barStyle = { background: "var(--bg)", borderBottom: "1px solid var(--line)" };
 
   if (!panel) {
@@ -31,9 +30,7 @@ export function MobileTopBar() {
       <header className={`${barClass} px-4`} style={barStyle}>
         <LogoMark size={26} />
         <span className="ml-2 truncate text-[15px] font-semibold" style={{ color: "var(--ink)" }}>
-          {isPlatformView
-            ? "Platform admin"
-            : (selectedOrganization?.name ?? "Agent Barn")}
+          {isPlatformView ? "Platform admin" : (selectedOrganization?.name ?? "Agent Barn")}
         </span>
       </header>
     );

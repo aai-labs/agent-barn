@@ -60,11 +60,7 @@ export function WorkflowList({
         </button>
       </div>
       {list.error && (
-        <AppErrorState
-          error={list.error}
-          title="We couldn’t load workflows"
-          onRetry={() => void list.refetch()}
-        />
+        <AppErrorState error={list.error} title="We couldn’t load workflows" onRetry={() => void list.refetch()} />
       )}
       {list.isPending && (
         <p className="af-card p-5" role="status">
@@ -77,16 +73,10 @@ export function WorkflowList({
             <Workflow aria-hidden="true" size={24} />
           </span>
           <h2 className="text-lg font-semibold">
-            {list.data.total
-              ? "No workflows on this page"
-              : filter === "all"
-                ? "No workflows yet"
-                : "Nothing here"}
+            {list.data.total ? "No workflows on this page" : filter === "all" ? "No workflows yet" : "Nothing here"}
           </h2>
           <p className="mt-2 max-w-sm text-sm text-[var(--ink-3)]">
-            {list.data.total
-              ? "Return to the first page to browse your workflows."
-              : EMPTY[filter]}
+            {list.data.total ? "Return to the first page to browse your workflows." : EMPTY[filter]}
           </p>
         </div>
       )}
@@ -108,12 +98,7 @@ export function WorkflowList({
         ))}
       </ul>
       {list.data && (
-        <WorkflowPager
-          page={page}
-          pageSize={list.data.pageSize}
-          total={list.data.total}
-          onChange={onPageChange}
-        />
+        <WorkflowPager page={page} pageSize={list.data.pageSize} total={list.data.total} onChange={onPageChange} />
       )}
     </section>
   );

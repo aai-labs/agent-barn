@@ -3,13 +3,7 @@ import { z } from "zod";
 import { WorkflowStoredDraftSchema } from "./schemas";
 
 /** A pending proposal past its 30 minutes reads as LAPSED. */
-export const PROPOSAL_STATES = [
-  "PENDING",
-  "CONFIRMED",
-  "CANCELLED",
-  "REPLACED",
-  "LAPSED",
-] as const;
+export const PROPOSAL_STATES = ["PENDING", "CONFIRMED", "CANCELLED", "REPLACED", "LAPSED"] as const;
 
 /**
  * A workflow to create or a run to start that an Agent proposed in chat for the viewer. Nothing

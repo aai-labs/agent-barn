@@ -7,12 +7,7 @@ import { cn } from "@/lib/utils";
 
 import { useRefreshEnvironmentHealth } from "../hooks/use-environment-health";
 
-import {
-  HealthSectionSchema,
-  type EnvironmentSource,
-  type SectionHead,
-  type SourceState,
-} from "../schemas";
+import { HealthSectionSchema, type EnvironmentSource, type SectionHead, type SourceState } from "../schemas";
 import {
   ENVIRONMENT_HEALTH_PATH,
   formatTime,
@@ -127,10 +122,7 @@ export function HealthFrame<T extends SectionHead>({
       ) : (
         health && (
           <>
-            {children(
-              health,
-              Object.fromEntries(health.sources.map((row) => [row.source, row.state])) as SourceStates,
-            )}
+            {children(health, Object.fromEntries(health.sources.map((row) => [row.source, row.state])) as SourceStates)}
           </>
         )
       )}
@@ -143,7 +135,11 @@ export function SourcesNotice({ sources }: { sources: SectionHead["sources"] }) 
   const missing = sources.filter((row) => row.state !== "available");
   if (missing.length === 0) return null;
   return (
-    <div className="mb-6 text-[12.5px] leading-relaxed" style={{ color: "var(--ink-4)" }} data-testid="environment-sources">
+    <div
+      className="mb-6 text-[12.5px] leading-relaxed"
+      style={{ color: "var(--ink-4)" }}
+      data-testid="environment-sources"
+    >
       Some parts aren&apos;t shown:{" "}
       {missing.map((row, index) => (
         <span key={row.source} data-testid={`source-${row.source}`} data-state={row.state}>

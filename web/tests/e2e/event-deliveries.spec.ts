@@ -48,9 +48,7 @@ test.describe("Event Delivery Monitor (platform_admin)", () => {
     await page.goto(MONITOR_URL);
 
     await expect(page.getByRole("heading", { name: "Event Delivery Monitor" })).toBeVisible();
-    await expect(
-      page.getByText("Inspect delivery pipeline health and diagnose handler failures."),
-    ).toBeVisible();
+    await expect(page.getByText("Inspect delivery pipeline health and diagnose handler failures.")).toBeVisible();
     await expect(page.getByRole("button", { name: /dead-lettered/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /organization\.role\.changed/i })).toBeVisible();
     await expect(page.getByText("AAI Labs")).toBeVisible();
@@ -106,10 +104,7 @@ test.describe("Event Delivery Monitor (platform_admin)", () => {
 
     const secondPageResponse = page.waitForResponse((response) => {
       const url = new URL(response.url());
-      return (
-        url.pathname.endsWith("/api/v1/platform/event-deliveries") &&
-        url.searchParams.get("page") === "2"
-      );
+      return url.pathname.endsWith("/api/v1/platform/event-deliveries") && url.searchParams.get("page") === "2";
     });
     await page.goto(MONITOR_URL);
     await expect(page.getByText("handler.0")).toBeVisible();

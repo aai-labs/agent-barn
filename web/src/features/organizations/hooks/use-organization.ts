@@ -11,10 +11,9 @@ export function organizationQuery(organizationId: string) {
     queryKey: organizationsKey.detail(organizationId),
     staleTime: WARM_STALE_MS,
     queryFn: async () => {
-      const response = await api.get<Organization>(
-        `/api/v1/organizations/${organizationId}`,
-        { schema: OrganizationSchema },
-      );
+      const response = await api.get<Organization>(`/api/v1/organizations/${organizationId}`, {
+        schema: OrganizationSchema,
+      });
       return response.data;
     },
   });
@@ -23,5 +22,11 @@ export function organizationQuery(organizationId: string) {
 export function useOrganization(organizationId: string) {
   const query = useQuery({ ...organizationQuery(organizationId), enabled: !!organizationId });
 
-  return { organization: query.data ?? null, isLoading: query.isPending, isFetching: query.isFetching, error: query.error, refetch: query.refetch };
+  return {
+    organization: query.data ?? null,
+    isLoading: query.isPending,
+    isFetching: query.isFetching,
+    error: query.error,
+    refetch: query.refetch,
+  };
 }

@@ -1,18 +1,10 @@
 import { useState } from "react";
-import {
-  ChevronDown,
-  ChevronRight,
-  CircleAlert,
-  RefreshCw,
-} from "lucide-react";
+import { ChevronDown, ChevronRight, CircleAlert, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { formatDate } from "@/shared/date";
 
-import {
-  useAgentWebhookActions,
-  useWebhookInvocations,
-} from "../hooks/use-agent-webhooks";
+import { useAgentWebhookActions, useWebhookInvocations } from "../hooks/use-agent-webhooks";
 import type { WebhookInvocation } from "../schemas";
 
 const STATUS_LABEL = {
@@ -27,10 +19,7 @@ const STALLED_DISPATCH_AFTER_MS = 2 * 60 * 1000;
 
 function isRetryable(invocation: WebhookInvocation): boolean {
   if (invocation.status === "DISPATCH_FAILED") return true;
-  return (
-    invocation.status === "RECEIVED" &&
-    Date.now() - Date.parse(invocation.updatedAt) > STALLED_DISPATCH_AFTER_MS
-  );
+  return invocation.status === "RECEIVED" && Date.now() - Date.parse(invocation.updatedAt) > STALLED_DISPATCH_AFTER_MS;
 }
 
 export function WebhookInvocationHistory({
@@ -50,42 +39,23 @@ export function WebhookInvocationHistory({
     try {
       await retryInvocation.mutateAsync({ agentId, webhookId, invocationId });
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Could not retry the submission.",
-      );
+      toast.error(error instanceof Error ? error.message : "Could not retry the submission.");
     }
   }
 
   return (
     <div className="af-card p-5">
       <h3 className="m-0 text-sm font-semibold text-[var(--ink)]">
-        Invocations{" "}
-        {query.total > 0 && (
-          <span className="font-normal text-[var(--ink-4)]">
-            ({query.total})
-          </span>
-        )}
+        Invocations {query.total > 0 && <span className="font-normal text-[var(--ink-4)]">({query.total})</span>}
       </h3>
       <p className="mb-4 mt-1 text-xs text-[var(--ink-4)]">
-        Submission history only. Execution and delivery history remain in the
-        selected native runtime.
+        Submission history only. Execution and delivery history remain in the selected native runtime.
       </p>
-      {query.isPending && (
-        <p className="m-0 text-sm text-[var(--ink-3)]">Loading invocations…</p>
-      )}
+      {query.isPending && <p className="m-0 text-sm text-[var(--ink-3)]">Loading invocations…</p>}
       {query.error && (
-        <div
-          className="flex items-center gap-2 text-sm text-[var(--err)]"
-          role="alert"
-        >
+        <div className="flex items-center gap-2 text-sm text-[var(--err)]" role="alert">
           <CircleAlert size={15} /> Could not load invocations.
-          <button
-            type="button"
-            className="af-btn af-btn-sm"
-            onClick={() => void query.refetch()}
-          >
+          <button type="button" className="af-btn af-btn-sm" onClick={() => void query.refetch()}>
             Retry
           </button>
         </div>
@@ -99,16 +69,9 @@ export function WebhookInvocationHistory({
             key={invocation.id}
             invocation={invocation}
             expanded={expandedId === invocation.id}
-            retrying={
-              retryInvocation.isPending &&
-              retryInvocation.variables?.invocationId === invocation.id
-            }
+            retrying={retryInvocation.isPending && retryInvocation.variables?.invocationId === invocation.id}
             canRetry={canRetry && isRetryable(invocation)}
-            onToggle={() =>
-              setExpandedId((current) =>
-                current === invocation.id ? null : invocation.id,
-              )
-            }
+            onToggle={() => setExpandedId((current) => (current === invocation.id ? null : invocation.id))}
             onRetry={() => void retry(invocation.id)}
           />
         ))}
@@ -164,9 +127,7 @@ function InvocationRow({
               </>
             )}
           </div>
-          <div className="mt-0.5 truncate text-sm text-[var(--ink)]">
-            {invocation.prompt}
-          </div>
+          <div className="mt-0.5 truncate text-sm text-[var(--ink)]">{invocation.prompt}</div>
         </div>
       </button>
       {expanded && (
@@ -190,22 +151,14 @@ function InvocationRow({
             <div className="flex items-start gap-2 rounded-lg bg-[var(--err-soft)] p-3 text-xs text-[var(--err)]">
               <CircleAlert size={14} className="mt-0.5" />
               <span>
-                {invocation.lastErrorCode && (
-                  <strong>{invocation.lastErrorCode}: </strong>
-                )}
+                {invocation.lastErrorCode && <strong>{invocation.lastErrorCode}: </strong>}
                 {invocation.lastErrorMessage}
               </span>
             </div>
           )}
           {canRetry && (
-            <button
-              type="button"
-              className="af-btn af-btn-sm w-fit"
-              disabled={retrying}
-              onClick={onRetry}
-            >
-              <RefreshCw size={13} />{" "}
-              {retrying ? "Retrying…" : "Retry submission"}
+            <button type="button" className="af-btn af-btn-sm w-fit" disabled={retrying} onClick={onRetry}>
+              <RefreshCw size={13} /> {retrying ? "Retrying…" : "Retry submission"}
             </button>
           )}
         </div>

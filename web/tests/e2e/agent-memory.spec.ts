@@ -4,11 +4,7 @@ import { ORG_A_ID, ORG_B_ID } from "../pages/data-support/organization-data-supp
 import { TEST_ORG_ID } from "../constants";
 import UserContext from "../fixtures/user-context.json";
 import { AgentMemoryPage } from "../pages/agent-memory-page.po";
-import {
-  MOCK_AGENT_ID,
-  mockAgent,
-  mockAgentAllowedActions,
-} from "../pages/data-support/agent-data-support.po";
+import { MOCK_AGENT_ID, mockAgent, mockAgentAllowedActions } from "../pages/data-support/agent-data-support.po";
 import {
   MOCK_READER_AGENT_ID,
   MOCK_SOURCE_AGENT_ID,
@@ -123,7 +119,11 @@ test.describe("Agent Memory setting", () => {
     await memory.toggleSetting();
     await memory.saveSetting("Save and Restart");
     await expect(memory.settingsSection()).toContainText("On");
-    expect(setting.requests.map((request) => request.url.pathname.split("/").pop())).toEqual(["stop", "memory", "start"]);
+    expect(setting.requests.map((request) => request.url.pathname.split("/").pop())).toEqual([
+      "stop",
+      "memory",
+      "start",
+    ]);
     expect(setting.requests[1].body).toEqual({ enabled: true });
   });
 
@@ -135,7 +135,11 @@ test.describe("Agent Memory setting", () => {
     await expect(memory.settingsSection().getByRole("alert")).toContainText("Unable to start Agent");
     await expect(memory.settingsSection().getByRole("checkbox")).toBeVisible();
     await expect(memory.settingsSection()).toContainText("On");
-    expect(setting.requests.map((request) => request.url.pathname.split("/").pop())).toEqual(["stop", "memory", "start"]);
+    expect(setting.requests.map((request) => request.url.pathname.split("/").pop())).toEqual([
+      "stop",
+      "memory",
+      "start",
+    ]);
   });
 
   test("saves without lifecycle requests when restart permission is absent", async ({ page }) => {
@@ -193,7 +197,9 @@ test.describe("Memory access settings", () => {
     await memory.chooseOrganizationPermission("Read and write");
     await expect(memory.grantButton()).toHaveText("Grant read and write access");
     await memory.grantButton().click();
-    await expect(memory.grantsSection()).toContainText("Billing can read and write Organization Memory (read and write)");
+    await expect(memory.grantsSection()).toContainText(
+      "Billing can read and write Organization Memory (read and write)",
+    );
     expect(grants.requests.filter((request) => request.method === "POST").map((request) => request.body)).toEqual([
       { agent_id: MOCK_READER_AGENT_ID, source_agent_id: null, access: "read_write" },
     ]);
@@ -252,7 +258,11 @@ test.describe("Memory access settings", () => {
     // The same pair again is stopped before it is sent, and the server's 409 is shown if raced.
     await memory.chooseReader("Billing");
     await memory.chooseSource("Organization Memory");
-    await expect(page.getByText("That Agent already has access to this memory. Revoke its current grant before changing the permission.")).toBeVisible();
+    await expect(
+      page.getByText(
+        "That Agent already has access to this memory. Revoke its current grant before changing the permission.",
+      ),
+    ).toBeVisible();
     await expect(memory.grantButton()).toBeDisabled();
 
     await memory.revoke("Billing can read Triage's private memories");
@@ -295,7 +305,9 @@ test.describe("Memory access settings", () => {
 
   test("explains when no Agent has memory enabled", async ({ page }) => {
     const data = await signIn(page);
-    await data.agentMemory.interceptAgentOptions({ agents: [{ ...mockAgent, id: MOCK_SOURCE_AGENT_ID, name: "Triage", memory_enabled: false }] });
+    await data.agentMemory.interceptAgentOptions({
+      agents: [{ ...mockAgent, id: MOCK_SOURCE_AGENT_ID, name: "Triage", memory_enabled: false }],
+    });
     await data.agentMemory.interceptMemoryGrants();
     const memory = new AgentMemoryPage(page);
     await memory.gotoMemoryAccess();
@@ -339,7 +351,9 @@ test.describe("Memory access settings", () => {
     const memory = new AgentMemoryPage(page);
     await memory.gotoMemoryAccess();
 
-    await expect(page.getByRole("complementary").getByRole("link", { name: "Memory access", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("complementary").getByRole("link", { name: "Memory access", exact: true })).toHaveCount(
+      0,
+    );
     await expect(page.getByText("can read Triage")).toHaveCount(0);
     expect(grants.requests).toHaveLength(0);
   });
@@ -354,8 +368,12 @@ test.describe("Memory access settings", () => {
     const memory = new AgentMemoryPage(page);
     await memory.gotoMemoryAccess();
 
-    await expect(page.getByRole("complementary").getByRole("link", { name: "Shared Credentials", exact: true })).toBeVisible();
-    await expect(page.getByRole("complementary").getByRole("link", { name: "Memory access", exact: true })).toHaveCount(0);
+    await expect(
+      page.getByRole("complementary").getByRole("link", { name: "Shared Credentials", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("complementary").getByRole("link", { name: "Memory access", exact: true })).toHaveCount(
+      0,
+    );
     expect(grants.requests).toHaveLength(0);
   });
 
@@ -586,7 +604,6 @@ test.describe("Agent memory viewer", () => {
   });
 });
 
-
 test.describe("Organization Memory viewer", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -606,7 +623,9 @@ test.describe("Organization Memory viewer", () => {
   });
 
   for (const userContext of [memberContext(), platformAdminMemberContext()]) {
-    test(`hides Organization Memory from ${userContext.is_platform_admin ? "platform admin Members" : "Members"}`, async ({ page }) => {
+    test(`hides Organization Memory from ${userContext.is_platform_admin ? "platform admin Members" : "Members"}`, async ({
+      page,
+    }) => {
       const data = await signIn(page, userContext);
       await data.organizations.interceptGetOrganization();
       await data.organizations.interceptAgentSettings();
@@ -614,14 +633,20 @@ test.describe("Organization Memory viewer", () => {
       const mock = await data.agentMemory.interceptMemoryItems({ organization: true });
       const memory = new AgentMemoryPage(page);
       await memory.gotoOrganizationMemory();
-      await expect(page.getByRole("complementary").getByRole("link", { name: "Organization Memory", exact: true })).toHaveCount(0);
+      await expect(
+        page.getByRole("complementary").getByRole("link", { name: "Organization Memory", exact: true }),
+      ).toHaveCount(0);
       expect(mock.requests).toHaveLength(0);
     });
   }
 
   test("paginates and recovers from unavailable storage", async ({ page }) => {
     const data = await signIn(page);
-    const items = Array.from({ length: 23 }, (_, index) => ({ ...mockMemoryItems[1], id: `shared-${index}`, text: `Shared convention ${index}` }));
+    const items = Array.from({ length: 23 }, (_, index) => ({
+      ...mockMemoryItems[1],
+      id: `shared-${index}`,
+      text: `Shared convention ${index}`,
+    }));
     const mock = await data.agentMemory.interceptMemoryItems({ organization: true, items });
     const memory = new AgentMemoryPage(page);
     await memory.gotoOrganizationMemory();

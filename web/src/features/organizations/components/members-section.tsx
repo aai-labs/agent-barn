@@ -1,14 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import {
-  Crown,
-  Loader2,
-  MoreHorizontal,
-  PlusIcon,
-  Send,
-  Shield,
-  Trash2,
-  UserRound,
-} from "lucide-react";
+import { Crown, Loader2, MoreHorizontal, PlusIcon, Send, Shield, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
@@ -62,8 +53,7 @@ function RoleBadge({ role }: { role: OrganizationRole }) {
   );
 }
 
-const MENU_ITEM =
-  "af-hover-bg w-full text-left flex items-center gap-2.5 px-3.5 py-2 text-[13.5px]";
+const MENU_ITEM = "af-hover-bg w-full text-left flex items-center gap-2.5 px-3.5 py-2 text-[13.5px]";
 
 function MemberActionsMenu({
   member,
@@ -102,11 +92,7 @@ function MemberActionsMenu({
 
   return (
     <div ref={ref} className="relative flex-shrink-0">
-      <button
-        className="af-btn af-btn-icon"
-        aria-label="Member actions"
-        onClick={() => setOpen((v) => !v)}
-      >
+      <button className="af-btn af-btn-icon" aria-label="Member actions" onClick={() => setOpen((v) => !v)}>
         <MoreHorizontal width={16} height={16} />
       </button>
       {open && (
@@ -123,8 +109,7 @@ function MemberActionsMenu({
               <Shield width={15} height={15} style={{ color: "var(--ink-4)" }} /> Make admin
             </button>
           )}
-          {member.role !== "MEMBER" &&
-            (member.role !== "ADMIN" || canManageOwnership) && (
+          {member.role !== "MEMBER" && (member.role !== "ADMIN" || canManageOwnership) && (
             <button className={MENU_ITEM} style={{ color: "var(--ink-2)" }} onClick={() => run(onMakeMember)}>
               <UserRound width={15} height={15} style={{ color: "var(--ink-4)" }} /> Make member
             </button>
@@ -169,10 +154,8 @@ export function MembersSection({
   organizationName?: string;
 }) {
   const { user, userContext } = useCurrentUser();
-  const { members, isLoading, error, refetch } =
-    useOrganizationMembers(organizationId);
-  const { changeRole, removeMember, transferOwnership, resendInvite } =
-    useMemberActions(organizationId);
+  const { members, isLoading, error, refetch } = useOrganizationMembers(organizationId);
+  const { changeRole, removeMember, transferOwnership, resendInvite } = useMemberActions(organizationId);
 
   const [addOpen, setAddOpen] = useState(false);
   const { tier, hasFeature } = useTierEntitlements();
@@ -182,16 +165,10 @@ export function MembersSection({
 
   const term = search.trim().toLowerCase();
   const filteredMembers = term
-    ? members.filter(
-        (m) =>
-          m.email.toLowerCase().includes(term) ||
-          (m.fullName ?? "").toLowerCase().includes(term),
-      )
+    ? members.filter((m) => m.email.toLowerCase().includes(term) || (m.fullName ?? "").toLowerCase().includes(term))
     : members;
 
-  const currentRole = userContext.organizationUsers?.find(
-    (m) => m.organizationId === organizationId,
-  )?.role;
+  const currentRole = userContext.organizationUsers?.find((m) => m.organizationId === organizationId)?.role;
   const canManageOwnership = user.isPlatformAdmin || currentRole === "OWNER";
 
   const onChangeRole = (member: OrganizationMember, role: OrganizationRole) => {
@@ -207,10 +184,7 @@ export function MembersSection({
     );
   };
 
-  const confirmRoleChange = (
-    member: OrganizationMember,
-    role: OrganizationRole,
-  ) =>
+  const confirmRoleChange = (member: OrganizationMember, role: OrganizationRole) =>
     setConfirm({
       title: role === "ADMIN" ? "Make admin" : "Make member",
       description:
@@ -278,10 +252,7 @@ export function MembersSection({
             className="flex-1 md:w-64 md:flex-none"
           />
           {canInvite ? (
-            <button
-              className="af-btn af-btn-primary flex-shrink-0"
-              onClick={() => setAddOpen(true)}
-            >
+            <button className="af-btn af-btn-primary flex-shrink-0" onClick={() => setAddOpen(true)}>
               <PlusIcon width={15} height={15} /> Add member
             </button>
           ) : (
@@ -290,11 +261,7 @@ export function MembersSection({
         </div>
       </div>
 
-      <AddMemberDialog
-        organizationId={organizationId}
-        open={addOpen}
-        onOpenChange={setAddOpen}
-      />
+      <AddMemberDialog organizationId={organizationId} open={addOpen} onOpenChange={setAddOpen} />
 
       {isLoading ? (
         <div className="flex items-center gap-2 py-10 text-[13.5px]" style={{ color: "var(--ink-3)" }}>
@@ -313,20 +280,11 @@ export function MembersSection({
         <div className="flex flex-col gap-2.5">
           {filteredMembers.map((member) => {
             const isOwner = member.role === "OWNER";
-            const canRemoveMember =
-              member.role !== "ADMIN" ||
-              canManageOwnership ||
-              member.userId === user.id;
+            const canRemoveMember = member.role !== "ADMIN" || canManageOwnership || member.userId === user.id;
             const hasMemberActions =
-              canManageOwnership ||
-              member.role !== "ADMIN" ||
-              member.isPending ||
-              canRemoveMember;
+              canManageOwnership || member.role !== "ADMIN" || member.isPending || canRemoveMember;
             return (
-              <div
-                key={member.userId}
-                className="af-card flex items-center gap-4 px-5 py-3.5"
-              >
+              <div key={member.userId} className="af-card flex items-center gap-4 px-5 py-3.5">
                 <div
                   className="w-9 h-9 rounded-full grid place-items-center text-[12px] font-semibold text-white flex-shrink-0"
                   style={{ background: "linear-gradient(135deg, #4338ca, #7c3aed)" }}
@@ -386,16 +344,8 @@ export function MembersSection({
             </button>
             <button
               className="af-btn af-btn-primary"
-              style={
-                confirm?.destructive
-                  ? { background: "var(--err)", borderColor: "var(--err)" }
-                  : undefined
-              }
-              disabled={
-                removeMember.isPending ||
-                transferOwnership.isPending ||
-                changeRole.isPending
-              }
+              style={confirm?.destructive ? { background: "var(--err)", borderColor: "var(--err)" } : undefined}
+              disabled={removeMember.isPending || transferOwnership.isPending || changeRole.isPending}
               onClick={() => confirm?.onConfirm()}
             >
               {confirm?.actionLabel}
@@ -403,7 +353,6 @@ export function MembersSection({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
     </section>
   );
 }

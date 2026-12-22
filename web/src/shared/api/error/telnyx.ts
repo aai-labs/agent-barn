@@ -4,11 +4,9 @@ import {
   isIntegrationServiceUnavailable,
 } from "./integration";
 
-export const TELNYX_SERVICE_UNAVAILABLE_CODE =
-  INTEGRATION_SERVICE_UNAVAILABLE_CODE.telnyx;
+export const TELNYX_SERVICE_UNAVAILABLE_CODE = INTEGRATION_SERVICE_UNAVAILABLE_CODE.telnyx;
 
-export const isTelnyxServiceUnavailable = (error: unknown): boolean =>
-  isIntegrationServiceUnavailable(error, "telnyx");
+export const isTelnyxServiceUnavailable = (error: unknown): boolean => isIntegrationServiceUnavailable(error, "telnyx");
 
 export const getTelnyxServiceUnavailableDetails = (
   errors: unknown[],

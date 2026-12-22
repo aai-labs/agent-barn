@@ -3,11 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/shared/api";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 
-import {
-  AgentAccessSettingsRead,
-  AgentAccessSettingsReadSchema,
-  AgentAccessSettingsUpdate,
-} from "../schemas";
+import { AgentAccessSettingsRead, AgentAccessSettingsReadSchema, AgentAccessSettingsUpdate } from "../schemas";
 import { agentsKey } from "../utils";
 
 export function useAgentShareSettings(agentId: string | undefined, enabled = true) {

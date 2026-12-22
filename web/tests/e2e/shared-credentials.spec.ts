@@ -160,9 +160,7 @@ test.describe("Settings — Shared credentials drawer", () => {
     await f.scoped.check();
 
     const [request] = await Promise.all([
-      page.waitForRequest(
-        (r) => r.method() === "POST" && r.url().includes("/shared-credentials"),
-      ),
+      page.waitForRequest((r) => r.method() === "POST" && r.url().includes("/shared-credentials")),
       page.getByRole("button", { name: "Create credential" }).click(),
     ]);
 
@@ -191,9 +189,7 @@ test.describe("Settings — Shared credentials drawer", () => {
     await expect(save).toBeEnabled();
 
     const [request] = await Promise.all([
-      page.waitForRequest(
-        (r) => r.method() === "PATCH" && r.url().includes("/shared-credentials/"),
-      ),
+      page.waitForRequest((r) => r.method() === "PATCH" && r.url().includes("/shared-credentials/")),
       save.click(),
     ]);
 

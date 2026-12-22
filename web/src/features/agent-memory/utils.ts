@@ -27,8 +27,7 @@ export const agentMemoryKey = {
   items: (orgApiBase: string, agentId: string, params: { search: string; page: number }) =>
     [...agentsKey.detail(agentId), "memory-items", orgApiBase, params] as const,
   itemsFor: (agentId: string) => [...agentsKey.detail(agentId), "memory-items"] as const,
-  agentOptions: (orgApiBase: string) =>
-    agentsKey.list({ scope: { orgApiBase, purpose: "memory-grant-options" } }),
+  agentOptions: (orgApiBase: string) => agentsKey.list({ scope: { orgApiBase, purpose: "memory-grant-options" } }),
 };
 
 export const MEMORY_TYPE_LABEL: Record<MemoryItemType, string> = {
@@ -51,7 +50,5 @@ export function builtInMemoryDescription(agentType: Agent["agentType"]): string 
 }
 
 export function grantSourceLabel(grant: Pick<MemoryGrant, "sourceAgentId" | "sourceAgentName">): string {
-  return grant.sourceAgentId === null
-    ? ORGANIZATION_MEMORY_LABEL
-    : (grant.sourceAgentName ?? "Unknown Agent");
+  return grant.sourceAgentId === null ? ORGANIZATION_MEMORY_LABEL : (grant.sourceAgentName ?? "Unknown Agent");
 }

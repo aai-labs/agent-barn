@@ -5,13 +5,13 @@ import { conflictCount, conflictPlace, type TemplateCheckAddress } from "../util
 
 export function TemplatePublishCheck({ address }: { address: TemplateCheckAddress }) {
   const { check, checkError } = useTemplateCheck(address);
-  if (checkError) return <Notice title="Couldn&apos;t load the conflict check." />;
+  if (checkError) return <Notice title="Couldn't load the conflict check." />;
   if (!check) return <Notice title="Loading the conflict check…" />;
   if (check.status === "QUEUED" || check.status === "RUNNING") {
-    return <Notice title="The check hasn&apos;t finished." />;
+    return <Notice title="The check hasn't finished." />;
   }
   if (check.status !== "SUCCEEDED") {
-    return <Notice title="This text hasn&apos;t been checked." />;
+    return <Notice title="This text hasn't been checked." />;
   }
   const open = check.conflicts.filter((conflict) => !conflict.dismissed);
   if (open.length === 0) return null;
@@ -29,15 +29,7 @@ export function TemplatePublishCheck({ address }: { address: TemplateCheckAddres
   );
 }
 
-function Notice({
-  title,
-  warning = false,
-  children,
-}: {
-  title: string;
-  warning?: boolean;
-  children?: ReactNode;
-}) {
+function Notice({ title, warning = false, children }: { title: string; warning?: boolean; children?: ReactNode }) {
   return (
     <section
       aria-label="Conflict check"

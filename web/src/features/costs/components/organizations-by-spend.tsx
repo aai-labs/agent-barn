@@ -1,10 +1,6 @@
 import { Fragment } from "react";
 
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { formatSpend } from "../format";
 import type { OrganizationSpend } from "../schemas";
@@ -24,21 +20,14 @@ interface OrganizationsBySpendProps {
  *
  *  The unattributed row is kept in the list rather than filtered out: without
  *  it, the rows here would not add up to the platform total shown above them. */
-export function OrganizationsBySpend({
-  organizations,
-  activeOrganizationId,
-  onSelect,
-}: OrganizationsBySpendProps) {
+export function OrganizationsBySpend({ organizations, activeOrganizationId, onSelect }: OrganizationsBySpendProps) {
   if (organizations.length === 0) return null;
 
   const top = organizations[0]?.spend ?? 0;
 
   return (
     <div className="af-card p-4 mb-6" data-testid="organizations-by-spend">
-      <h2
-        className="text-[14px] font-semibold m-0 mb-3"
-        style={{ color: "var(--ink)" }}
-      >
+      <h2 className="text-[14px] font-semibold m-0 mb-3" style={{ color: "var(--ink)" }}>
         Organizations by spend
       </h2>
       <div className="flex flex-col">
@@ -78,24 +67,16 @@ export function OrganizationsBySpend({
                   opacity: 0.12,
                 }}
               />
-              <span
-                className="relative truncate"
-                style={{ color: id ? "var(--ink)" : "var(--ink-4)" }}
-                title={name}
-              >
+              <span className="relative truncate" style={{ color: id ? "var(--ink)" : "var(--ink-4)" }} title={name}>
                 {name}
               </span>
               <span className="relative text-right" style={{ color: "var(--ink-4)" }}>
-                {organization.agents.toLocaleString()}{" "}
-                {organization.agents === 1 ? "agent" : "agents"}
+                {organization.agents.toLocaleString()} {organization.agents === 1 ? "agent" : "agents"}
               </span>
               <span className="relative text-right" style={{ color: "var(--ink-4)" }}>
                 {organization.calls.toLocaleString()}
               </span>
-              <span
-                className="relative text-right font-medium"
-                style={{ color: "var(--ink)" }}
-              >
+              <span className="relative text-right font-medium" style={{ color: "var(--ink)" }}>
                 {formatSpend(organization.spend)}
               </span>
             </button>
@@ -104,9 +85,7 @@ export function OrganizationsBySpend({
           return isUnattributed ? (
             <Tooltip key="unattributed">
               <TooltipTrigger asChild>{row}</TooltipTrigger>
-              <TooltipContent className="max-w-64 text-balance">
-                {UNATTRIBUTED_HINT}
-              </TooltipContent>
+              <TooltipContent className="max-w-64 text-balance">{UNATTRIBUTED_HINT}</TooltipContent>
             </Tooltip>
           ) : (
             <Fragment key={id}>{row}</Fragment>

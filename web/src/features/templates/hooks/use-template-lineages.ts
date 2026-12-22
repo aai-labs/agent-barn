@@ -2,10 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
 
-import {
-  TemplateLineageSummariesSchema,
-  type TemplateLineageSummary,
-} from "../schemas";
+import { TemplateLineageSummariesSchema, type TemplateLineageSummary } from "../schemas";
 import { useTemplatesBasePath, type TemplateScopeRef } from "../scope";
 import { templateLineagesKey } from "../utils";
 

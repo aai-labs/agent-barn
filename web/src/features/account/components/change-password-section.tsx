@@ -33,10 +33,14 @@ export function ChangePasswordSection() {
 
   const onSubmit = async (values: ChangePasswordData) => {
     try {
-      const response = await api.post<Token>("/api/v1/auth/me/change-password", {
-        old_password: values.oldPassword,
-        new_password: values.newPassword,
-      }, { schema: TokenSchema });
+      const response = await api.post<Token>(
+        "/api/v1/auth/me/change-password",
+        {
+          old_password: values.oldPassword,
+          new_password: values.newPassword,
+        },
+        { schema: TokenSchema },
+      );
       useAuthStore.getState().setToken(response.data);
       toast.success("Password changed successfully");
       reset();
@@ -53,7 +57,11 @@ export function ChangePasswordSection() {
 
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
         <div>
-          <label htmlFor="oldPassword" className="block font-medium text-[13.5px] mb-1.5" style={{ color: "var(--ink)" }}>
+          <label
+            htmlFor="oldPassword"
+            className="block font-medium text-[13.5px] mb-1.5"
+            style={{ color: "var(--ink)" }}
+          >
             Old password
           </label>
           <input
@@ -71,7 +79,11 @@ export function ChangePasswordSection() {
         </div>
 
         <div>
-          <label htmlFor="newPassword" className="block font-medium text-[13.5px] mb-1.5" style={{ color: "var(--ink)" }}>
+          <label
+            htmlFor="newPassword"
+            className="block font-medium text-[13.5px] mb-1.5"
+            style={{ color: "var(--ink)" }}
+          >
             New password
           </label>
           <input
@@ -89,7 +101,11 @@ export function ChangePasswordSection() {
         </div>
 
         <div>
-          <label htmlFor="confirmNewPassword" className="block font-medium text-[13.5px] mb-1.5" style={{ color: "var(--ink)" }}>
+          <label
+            htmlFor="confirmNewPassword"
+            className="block font-medium text-[13.5px] mb-1.5"
+            style={{ color: "var(--ink)" }}
+          >
             Confirm new password
           </label>
           <input
@@ -107,11 +123,7 @@ export function ChangePasswordSection() {
         </div>
 
         <div className="flex justify-end mt-1">
-          <button
-            type="submit"
-            className="af-btn af-btn-primary"
-            disabled={isSubmitting}
-          >
+          <button type="submit" className="af-btn af-btn-primary" disabled={isSubmitting}>
             {isSubmitting ? "Changing…" : "Change password"}
           </button>
         </div>

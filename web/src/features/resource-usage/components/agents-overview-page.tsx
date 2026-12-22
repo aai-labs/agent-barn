@@ -4,14 +4,7 @@ import { parseAsStringEnum, useQueryState } from "nuqs";
 import { RefreshCw } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatWindowLabel } from "@/features/costs/format";
 
@@ -46,10 +39,7 @@ export function AgentsOverviewPage() {
     <div data-testid="agents-overview-page">
       <div className="mb-7 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1
-            className="m-0 mb-1 text-[28px] font-semibold tracking-tight"
-            style={{ color: "var(--ink)" }}
-          >
+          <h1 className="m-0 mb-1 text-[28px] font-semibold tracking-tight" style={{ color: "var(--ink)" }}>
             Usage
           </h1>
           <p className="m-0 text-[14px]" style={{ color: "var(--ink-3)" }}>
@@ -152,8 +142,7 @@ export function AgentsOverviewPage() {
                 <>
                   <AgentsOverviewTable items={overview.items} period={period} orgId={orgId} />
                   <p className="m-0 mt-3 text-[12.5px]" style={{ color: "var(--ink-4)" }}>
-                    Spend covers the{" "}
-                    {formatWindowLabel(overview.period, overview.fromDate, overview.toDate)}. CPU and
+                    Spend covers the {formatWindowLabel(overview.period, overview.fromDate, overview.toDate)}. CPU and
                     memory are current readings, refreshed every minute.
                     {overview.total > overview.items.length &&
                       ` Showing ${overview.items.length} of ${overview.total} agents.`}

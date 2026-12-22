@@ -1,11 +1,6 @@
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart";
+import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { formatBucket, formatBucketLong } from "@/features/platform-stats/format";
 import { evenlySpacedTicks } from "@/features/platform-stats/ticks";
 
@@ -27,10 +22,7 @@ const CHART_CONFIG = {
  *  Worth its own chart next to spend: prompt tokens are the input side of the
  *  bill, so a cost line that climbs while this one is flat means prices or
  *  volume moved, and one that climbs with it means the prompts got bigger. */
-export function PromptTokensChart({
-  series,
-  granularity,
-}: PromptTokensChartProps) {
+export function PromptTokensChart({ series, granularity }: PromptTokensChartProps) {
   if (series.length === 0) {
     return <EmptyChart>No calls in this period.</EmptyChart>;
   }
@@ -60,9 +52,7 @@ export function PromptTokensChart({
         <ChartTooltip
           content={
             <ChartTooltipContent
-              labelFormatter={(value) =>
-                formatBucketLong(String(value), granularity)
-              }
+              labelFormatter={(value) => formatBucketLong(String(value), granularity)}
               formatter={(value) => formatTokens(Number(value))}
             />
           }

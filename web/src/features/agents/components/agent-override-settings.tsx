@@ -67,8 +67,7 @@ export function AgentOverrideSettings({
   const form = formOverride ?? (activeDraft ? draftToForm(activeDraft) : null);
   const activeOverride = configuration.active.pinType === "override";
   const isEditingDraft = editing && canEdit;
-  const hasUnsavedFiles =
-    isEditingDraft && TEMPLATE_FILES.some(({ key }) => form?.[key] !== activeDraft?.[key]);
+  const hasUnsavedFiles = isEditingDraft && TEMPLATE_FILES.some(({ key }) => form?.[key] !== activeDraft?.[key]);
 
   function createDraft() {
     startDraftMutation.mutate(agentId, {
@@ -156,7 +155,10 @@ export function AgentOverrideSettings({
     <>
       <div aria-label="Agent-owned override" className="flex flex-col gap-5">
         {!activeDraft && (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5" style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}>
+          <div
+            className="flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5"
+            style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}
+          >
             <div>
               <div className="flex items-center gap-2">
                 <FileText size={16} style={{ color: "var(--ink-3)" }} />
@@ -176,7 +178,12 @@ export function AgentOverrideSettings({
               )}
             </div>
             {canEdit && (
-              <button type="button" className="af-btn af-btn-primary" disabled={startDraftMutation.isPending} onClick={createDraft}>
+              <button
+                type="button"
+                className="af-btn af-btn-primary"
+                disabled={startDraftMutation.isPending}
+                onClick={createDraft}
+              >
                 {startDraftMutation.isPending && <Loader2 size={14} className="animate-spin" />}
                 {startDraftMutation.isPending ? "Creating…" : activeOverride ? "Create new draft" : "Create override"}
               </button>

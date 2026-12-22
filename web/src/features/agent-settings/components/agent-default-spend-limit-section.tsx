@@ -149,7 +149,10 @@ export function AgentDefaultSpendLimitSection({ editing, onEdit }: { editing: bo
           <Fact label="Limit">
             {formatUsd(settings.effectiveDefaultAgentLlmBudgetUsd)} {per}
             {organizationLimit != null && (
-              <span style={{ color: "var(--ink-3)" }}> · of your {formatUsd(organizationLimit)} organization limit</span>
+              <span style={{ color: "var(--ink-3)" }}>
+                {" "}
+                · of your {formatUsd(organizationLimit)} organization limit
+              </span>
             )}
           </Fact>
           <Fact label="Set by">{stored == null ? "Platform default" : "This organization"}</Fact>

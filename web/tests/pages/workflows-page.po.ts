@@ -99,7 +99,9 @@ export class WorkflowsPage {
     return this.page.getByRole("article", { name, exact: true });
   }
   async cardAction(name: string, action: string) {
-    await this.card(name).getByRole("button", { name: `Actions for ${name}` }).click();
+    await this.card(name)
+      .getByRole("button", { name: `Actions for ${name}` })
+      .click();
     await this.page.getByRole("menuitem", { name: action, exact: true }).click();
   }
   async open(name: string) {

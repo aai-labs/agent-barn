@@ -41,7 +41,12 @@ export function BotLimitCard({ organization }: { organization: PlatformOrganizat
             Bots
           </h2>
           <p className="mb-0 mt-1 text-[13.5px] leading-relaxed" style={{ color: "var(--ink-3)" }}>
-            {describe(organization.botLimitInForce)} · {own != null ? "Set for this organization" : organization.tier ? `The ${organization.tier.name} tier's` : "The default"}
+            {describe(organization.botLimitInForce)} ·{" "}
+            {own != null
+              ? "Set for this organization"
+              : organization.tier
+                ? `The ${organization.tier.name} tier's`
+                : "The default"}
           </p>
         </div>
         <button

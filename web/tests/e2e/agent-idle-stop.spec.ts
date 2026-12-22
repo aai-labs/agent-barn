@@ -61,7 +61,9 @@ test.describe("Agent page · idle autostop", () => {
 
   test("an Agent past its window is said to stop at the next daily check", async ({ page }) => {
     await data.agents.interceptGetAgentRequest();
-    await data.agents.interceptGetAgentIdleAutostopRequest({ stopsAfter: new Date(Date.now() - 3_600_000).toISOString() });
+    await data.agents.interceptGetAgentIdleAutostopRequest({
+      stopsAfter: new Date(Date.now() - 3_600_000).toISOString(),
+    });
 
     await agentPage.goto(MOCK_AGENT_ID);
 

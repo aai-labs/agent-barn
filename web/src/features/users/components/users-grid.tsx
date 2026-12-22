@@ -1,14 +1,6 @@
 import { useState } from "react";
 import { Link } from "@/shared/navigation";
-import {
-  Loader2,
-  MailPlusIcon,
-  Shield,
-  ShieldCheck,
-  ShieldOff,
-  UserPlusIcon,
-  UserRound,
-} from "lucide-react";
+import { Loader2, MailPlusIcon, Shield, ShieldCheck, ShieldOff, UserPlusIcon, UserRound } from "lucide-react";
 import { toast } from "sonner";
 
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
@@ -53,16 +45,9 @@ export function UsersGrid() {
   const { user: currentUser } = useCurrentUser();
   const resendInvite = useResendUserInvite();
 
-  const {
-    users,
-    total,
-    hasNextPage,
-    fetchNextPage,
-    error,
-    isFetchingNextPage,
-    isLoading,
-    refetch,
-  } = useInfiniteUsers({ search });
+  const { users, total, hasNextPage, fetchNextPage, error, isFetchingNextPage, isLoading, refetch } = useInfiniteUsers({
+    search,
+  });
   const loadMoreRef = useLoadMoreOnScroll({
     hasNextPage: Boolean(hasNextPage),
     isFetchingNextPage,
@@ -79,10 +64,7 @@ export function UsersGrid() {
         onSearch={setSearch}
         searchPlaceholder="Search by name or email"
         action={
-          <button
-            className="af-btn af-btn-primary flex-shrink-0"
-            onClick={() => setCreateOpen(true)}
-          >
+          <button className="af-btn af-btn-primary flex-shrink-0" onClick={() => setCreateOpen(true)}>
             <UserPlusIcon width={15} height={15} /> Create user
           </button>
         }
@@ -92,14 +74,18 @@ export function UsersGrid() {
 
       {isLoading ? (
         <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}>
-          {Array.from({ length: 6 }).map((_, i) => <LoadingCard key={i} />)}
+          {Array.from({ length: 6 }).map((_, i) => (
+            <LoadingCard key={i} />
+          ))}
         </div>
       ) : error ? (
         <AppErrorState
           error={error}
           title="We couldn't load users"
           description="The users list is unavailable right now."
-          onRetry={() => { void refetch(); }}
+          onRetry={() => {
+            void refetch();
+          }}
           retryLabel="Retry users"
           className="min-h-[240px] p-0"
         />
@@ -198,15 +184,21 @@ export function UsersGrid() {
           className="flex flex-col items-center justify-center text-center py-16 rounded-2xl"
           style={{ border: "1px dashed var(--line-strong)" }}
         >
-          <div className="font-medium text-[15px] mb-1" style={{ color: "var(--ink)" }}>No users found</div>
-          <div className="text-[13.5px]" style={{ color: "var(--ink-3)" }}>Try a different search term.</div>
+          <div className="font-medium text-[15px] mb-1" style={{ color: "var(--ink)" }}>
+            No users found
+          </div>
+          <div className="text-[13.5px]" style={{ color: "var(--ink-3)" }}>
+            Try a different search term.
+          </div>
         </div>
       )}
 
       <PlatformPrivilegeDialog
         user={privilegeTarget}
         open={privilegeTarget !== null}
-        onOpenChange={(v) => { if (!v) setPrivilegeTarget(null); }}
+        onOpenChange={(v) => {
+          if (!v) setPrivilegeTarget(null);
+        }}
       />
       <UserInviteLinkDialog
         email={resentInvite?.email ?? ""}

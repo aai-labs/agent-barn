@@ -44,7 +44,8 @@ export function AgentStorageSizesSettings() {
     return <AppErrorState error={sizesError} title="Could not load storage sizes" onRetry={() => void reloadSizes()} />;
   }
 
-  const open = (size: AgentStorageSize | null) => setEditing((current) => ({ size, opening: (current?.opening ?? 0) + 1 }));
+  const open = (size: AgentStorageSize | null) =>
+    setEditing((current) => ({ size, opening: (current?.opening ?? 0) + 1 }));
   const currentDefault = sizes.find((size) => size.isDefault);
   const toggleEnabled = (size: AgentStorageSize) => {
     if (size.enabled && size.agentCount > 0) {
@@ -129,7 +130,11 @@ export function AgentStorageSizesSettings() {
                 <td className="px-4 py-3 text-right">
                   <DropdownMenu modal={false}>
                     <DropdownMenuTrigger asChild>
-                      <button type="button" className="af-btn af-btn-ghost af-btn-icon" aria-label={`${size.name} actions`}>
+                      <button
+                        type="button"
+                        className="af-btn af-btn-ghost af-btn-icon"
+                        aria-label={`${size.name} actions`}
+                      >
                         <MoreHorizontal size={16} />
                       </button>
                     </DropdownMenuTrigger>
@@ -220,7 +225,11 @@ function agentsOn(size: AgentStorageSize): number {
   return size.agentCount + (size.isDefault ? size.followingAgentCount : 0);
 }
 
-function confirmationText(size: AgentStorageSize, change: "default" | "disable", currentDefault?: AgentStorageSize): string {
+function confirmationText(
+  size: AgentStorageSize,
+  change: "default" | "disable",
+  currentDefault?: AgentStorageSize,
+): string {
   if (change === "disable") {
     return `${agentCountLabel(size.agentCount)} on ${size.name} keep it until someone changes their storage. Disabling only stops it being chosen again.`;
   }

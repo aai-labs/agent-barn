@@ -5,13 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/features/costs/components/cost-summary-cards";
 import { formatSpend } from "@/features/costs/format";
 
-import {
-  NOT_ENOUGH_DATA,
-  formatHours,
-  formatRate,
-  formatValuePerDollar,
-  missingFigure,
-} from "../format";
+import { NOT_ENOUGH_DATA, formatHours, formatRate, formatValuePerDollar, missingFigure } from "../format";
 import type { OrganizationActivity, OrganizationValue } from "../schemas";
 import { CalculationHint } from "./calculation-hint";
 
@@ -49,7 +43,10 @@ export function KpiTiles({
         calculation={
           <>
             <p className="m-0">Successful actions × minutes saved per outcome ÷ 60.</p>
-            <p className="m-0">An estimate of human work saved. Only successful, classified aai-cli and gog write actions count. Adjust the minutes per outcome in Value settings.</p>
+            <p className="m-0">
+              An estimate of human work saved. Only successful, classified aai-cli and gog write actions count. Adjust
+              the minutes per outcome in Value settings.
+            </p>
           </>
         }
         figure={({ totals }) => ({
@@ -66,7 +63,10 @@ export function KpiTiles({
         calculation={
           <>
             <p className="m-0">Hours saved × hourly rate.</p>
-            <p className="m-0">Estimated human-work value in USD. Set the hourly rate in Value settings. Changing it recalculates past periods too.</p>
+            <p className="m-0">
+              Estimated human-work value in USD. Set the hourly rate in Value settings. Changing it recalculates past
+              periods too.
+            </p>
           </>
         }
         figure={({ totals }) =>
@@ -82,15 +82,16 @@ export function KpiTiles({
         source={value}
         label="LLM spend"
         testId="kpi-spend"
-        calculation={<p className="m-0">The sum of recorded LLM costs for this organization in the selected period. It includes all model usage, including work that produced no valued action.</p>}
+        calculation={
+          <p className="m-0">
+            The sum of recorded LLM costs for this organization in the selected period. It includes all model usage,
+            including work that produced no valued action.
+          </p>
+        }
         figure={({ totals }) => ({
           value: formatSpend(totals.spend),
           extra: (
-            <Link
-              href={spendHref}
-              className="text-[12px] underline"
-              style={{ color: "var(--ink-3)" }}
-            >
+            <Link href={spendHref} className="text-[12px] underline" style={{ color: "var(--ink-3)" }}>
               View in Costs
             </Link>
           ),
@@ -103,7 +104,10 @@ export function KpiTiles({
         calculation={
           <>
             <p className="m-0">Estimated value ÷ LLM spend.</p>
-            <p className="m-0">For example, $90 of value ÷ $10 of spend gives $9 per $1 spent. Requires an hourly rate and spend greater than zero.</p>
+            <p className="m-0">
+              For example, $90 of value ÷ $10 of spend gives $9 per $1 spent. Requires an hourly rate and spend greater
+              than zero.
+            </p>
           </>
         }
         figure={({ totals }) =>
@@ -116,14 +120,24 @@ export function KpiTiles({
         source={activity}
         label="Requests"
         testId="kpi-requests"
-        calculation={<p className="m-0">Inbound messages + accepted webhook invocations in the selected period. Requests from natively connected channels count too.</p>}
+        calculation={
+          <p className="m-0">
+            Inbound messages + accepted webhook invocations in the selected period. Requests from natively connected
+            channels count too.
+          </p>
+        }
         figure={({ totals }) => ({ value: totals.requests.toLocaleString("en-US") })}
       />
       <SourceTile
         source={activity}
         label="Handled without failure"
         testId="kpi-handled"
-        calculation={<p className="m-0">Successful deliveries ÷ (successful + failed deliveries) × 100. Covers only requests routed through Agent Barn that have a final delivery outcome. The count below shows that coverage.</p>}
+        calculation={
+          <p className="m-0">
+            Successful deliveries ÷ (successful + failed deliveries) × 100. Covers only requests routed through Agent
+            Barn that have a final delivery outcome. The count below shows that coverage.
+          </p>
+        }
         figure={({ totals }) => ({
           ...(totals.handledWithoutFailureRate === null
             ? { missing: NOT_ENOUGH_DATA }
@@ -187,12 +201,7 @@ function SourceTile<T>({
 
 export function RetryButton({ onRetry }: { onRetry: () => void }) {
   return (
-    <button
-      type="button"
-      className="text-[12px] underline"
-      style={{ color: "var(--ink-3)" }}
-      onClick={onRetry}
-    >
+    <button type="button" className="text-[12px] underline" style={{ color: "var(--ink-3)" }} onClick={onRetry}>
       Retry
     </button>
   );

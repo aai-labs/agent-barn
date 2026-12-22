@@ -190,7 +190,9 @@ export function ReviewActions({ anomaly, agentId }: { anomaly: Anomaly; agentId:
           <OutcomeField value={outcome} onChange={setOutcome} />
           <NoteField value={note} onChange={setNote} />
           {review.error && (
-            <AnomalyAlert title="This activity wasn't resolved">{errorMessage(review.error, "Try again.")}</AnomalyAlert>
+            <AnomalyAlert title="This activity wasn't resolved">
+              {errorMessage(review.error, "Try again.")}
+            </AnomalyAlert>
           )}
         </div>
       </ConfirmationDialog>

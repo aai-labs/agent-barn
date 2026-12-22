@@ -49,24 +49,14 @@ export function CostsPage() {
     [urlFilters],
   );
 
-  const hasActiveFilters = !!(
-    filters.search ||
-    filters.agentId ||
-    filters.model ||
-    filters.fromDate ||
-    filters.toDate
-  );
+  const hasActiveFilters = !!(filters.search || filters.agentId || filters.model || filters.fromDate || filters.toDate);
 
   // The table lists every agent, so it deliberately drops the agent dimension:
   // filtering it by the selected agent would collapse it to the row just clicked.
-  const agentTableFilters: CostFilters = useMemo(
-    () => ({ ...filters, agentId: undefined }),
-    [filters],
-  );
+  const agentTableFilters: CostFilters = useMemo(() => ({ ...filters, agentId: undefined }), [filters]);
   const { agents, isLoadingAgents } = useAgentSpend(agentTableFilters);
 
-  const { summary, isLoading: isLoadingSummary, refetch: refetchSummary } =
-    useCostSummary(filters);
+  const { summary, isLoading: isLoadingSummary, refetch: refetchSummary } = useCostSummary(filters);
   const { agentOptions, modelOptions } = useCostFilterOptions(filters);
   const monthly = useMonthlyCosts(filters);
   const { refetch: refetchMonthly } = monthly;
@@ -113,10 +103,7 @@ export function CostsPage() {
     <div>
       <div className="flex flex-wrap items-start justify-between gap-3 mb-7">
         <div>
-          <h1
-            className="text-[28px] font-semibold tracking-tight m-0 mb-1"
-            style={{ color: "var(--ink)" }}
-          >
+          <h1 className="text-[28px] font-semibold tracking-tight m-0 mb-1" style={{ color: "var(--ink)" }}>
             Costs
           </h1>
           <p className="text-[14px] m-0" style={{ color: "var(--ink-3)" }}>
@@ -179,16 +166,9 @@ export function CostsPage() {
       />
 
       {isFetchingNextPageError && (
-        <p
-          className="py-4 text-center text-[13px]"
-          style={{ color: "var(--err)" }}
-        >
+        <p className="py-4 text-center text-[13px]" style={{ color: "var(--err)" }}>
           Unable to load more calls.{" "}
-          <button
-            type="button"
-            className="underline"
-            onClick={() => void fetchNextPage()}
-          >
+          <button type="button" className="underline" onClick={() => void fetchNextPage()}>
             Try again
           </button>
         </p>

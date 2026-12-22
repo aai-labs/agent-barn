@@ -159,29 +159,29 @@ export function OrganizationLimitSection({ editing, onEdit }: { editing: boolean
               Your Agents can spend all of your organization&apos;s credit.
             </p>
           )}
-        <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-          <Fact label={onCredit ? "Credit" : "Limit in force"}>
-            {formatUsd(budget.limitUsd)} {per}
-          </Fact>
-          {!onCredit && (
-            <Fact label="Set by">{budget.ownLimitUsd == null ? "The platform" : "This organization"}</Fact>
-          )}
-          <Fact label={`Spent ${periodLabel(budget.window)}`}>
-            <span style={{ color: budget.state === "exhausted" ? "var(--err)" : undefined }}>
-              {budget.spendUsd == null
-                ? "Not available yet"
-                : `${formatUsage(budget.spendUsd, budget.limitUsd)}${budget.state === "exhausted" ? (onCredit ? " — credit used up" : " — limit reached") : ""}`}
-            </span>
-          </Fact>
-          {!onCredit && (
-            <>
-              <Fact label="Renews">{budget.renewsAt ? formatRenewal(budget.renewsAt) : "—"}</Fact>
-              <Fact label="Most you are allowed">
-                {formatUsd(budget.ceilingUsd)} {per}
-              </Fact>
-            </>
-          )}
-        </dl>
+          <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+            <Fact label={onCredit ? "Credit" : "Limit in force"}>
+              {formatUsd(budget.limitUsd)} {per}
+            </Fact>
+            {!onCredit && (
+              <Fact label="Set by">{budget.ownLimitUsd == null ? "The platform" : "This organization"}</Fact>
+            )}
+            <Fact label={`Spent ${periodLabel(budget.window)}`}>
+              <span style={{ color: budget.state === "exhausted" ? "var(--err)" : undefined }}>
+                {budget.spendUsd == null
+                  ? "Not available yet"
+                  : `${formatUsage(budget.spendUsd, budget.limitUsd)}${budget.state === "exhausted" ? (onCredit ? " — credit used up" : " — limit reached") : ""}`}
+              </span>
+            </Fact>
+            {!onCredit && (
+              <>
+                <Fact label="Renews">{budget.renewsAt ? formatRenewal(budget.renewsAt) : "—"}</Fact>
+                <Fact label="Most you are allowed">
+                  {formatUsd(budget.ceilingUsd)} {per}
+                </Fact>
+              </>
+            )}
+          </dl>
         </div>
       )}
     </SettingsSection>

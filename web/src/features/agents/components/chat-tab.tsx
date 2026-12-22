@@ -47,10 +47,7 @@ import {
   ConnectionLinkChatCardRenderer,
 } from "@/features/custom-api/components/connection-link-chat-card";
 import { workflowLinksIn } from "@/features/workflows/chat-links";
-import {
-  WORKFLOW_LINK_DATA_PART,
-  WorkflowChatCardRenderer,
-} from "@/features/workflows/components/workflow-chat-cards";
+import { WORKFLOW_LINK_DATA_PART, WorkflowChatCardRenderer } from "@/features/workflows/components/workflow-chat-cards";
 
 import type { Agent, WebChatAttachment, WebChatMessage } from "../schemas";
 import { useTypedText } from "../hooks/use-typed-text";
@@ -59,11 +56,7 @@ import { useArchivedWebChatThreads, useWebChatThread, useWebChatThreads } from "
 import { canAgent } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { APPROVAL_DATA_PART, WebChatApprovalRenderer } from "./web-chat-approval";
-import {
-  useWebChatAttachments,
-  WebChatComposerAttachment,
-  WebChatMessageAttachments,
-} from "./web-chat-attachments";
+import { useWebChatAttachments, WebChatComposerAttachment, WebChatMessageAttachments } from "./web-chat-attachments";
 import { type WebChatPrompt, WebChatPromptNavigator } from "./web-chat-prompt-navigator";
 
 interface ChatTabProps {
@@ -107,9 +100,7 @@ function convertMessage(
       { type: "text", text: withoutConnectionLinkLines(message.content, connectionLinks) },
       ...cards.map((link) => ({ type: "data" as const, name: WORKFLOW_LINK_DATA_PART, data: link })),
       ...connectionLinks.map((link) => ({ type: "data" as const, name: CONNECTION_LINK_DATA_PART, data: link })),
-      ...(message.approval
-        ? [{ type: "data" as const, name: APPROVAL_DATA_PART, data: message.approval }]
-        : []),
+      ...(message.approval ? [{ type: "data" as const, name: APPROVAL_DATA_PART, data: message.approval }] : []),
     ],
     createdAt: new Date(message.occurredAt),
     metadata: {
@@ -124,9 +115,7 @@ function convertMessage(
 function liveTurn(messages: WebChatMessage[]): WebChatMessage | undefined {
   return messages.findLast(
     (message) =>
-      message.direction === "INBOUND"
-      && message.deliveryStatus === "PROCESSING"
-      && !message.cancelRequestedAt,
+      message.direction === "INBOUND" && message.deliveryStatus === "PROCESSING" && !message.cancelRequestedAt,
   );
 }
 
@@ -150,8 +139,9 @@ function withLiveReply(messages: WebChatMessage[]): WebChatMessage[] {
 }
 
 function promptPreview(message: WebChatMessage) {
-  const text = message.content.split(/\s+/).filter(Boolean).join(" ")
-    || message.attachments.map((file) => file.filename).join(", ");
+  const text =
+    message.content.split(/\s+/).filter(Boolean).join(" ") ||
+    message.attachments.map((file) => file.filename).join(", ");
   return text.length > PROMPT_PREVIEW_LENGTH ? `${text.slice(0, PROMPT_PREVIEW_LENGTH).trimEnd()}…` : text;
 }
 
@@ -171,19 +161,23 @@ const WebChatUserMessage = () => {
     (state) => state.message.metadata.custom?.webChatAttachments as WebChatAttachment[] | undefined,
   );
 
-  return <UserMessage afterParts={(
-    <>
-      {attachments?.length ? <WebChatMessageAttachments agentId={agentId} attachments={attachments} /> : null}
-      {errorMessage ? (
-        <div
-          role="alert"
-          className="border-destructive/30 bg-destructive/10 text-destructive mt-2 rounded-lg border px-3 py-2 text-left text-xs leading-relaxed"
-        >
-          {WEB_CHAT_FAILURE_PREFIX} {errorMessage}
-        </div>
-      ) : null}
-    </>
-  )} />;
+  return (
+    <UserMessage
+      afterParts={
+        <>
+          {attachments?.length ? <WebChatMessageAttachments agentId={agentId} attachments={attachments} /> : null}
+          {errorMessage ? (
+            <div
+              role="alert"
+              className="border-destructive/30 bg-destructive/10 text-destructive mt-2 rounded-lg border px-3 py-2 text-left text-xs leading-relaxed"
+            >
+              {WEB_CHAT_FAILURE_PREFIX} {errorMessage}
+            </div>
+          ) : null}
+        </>
+      }
+    />
+  );
 };
 
 interface ChatThreadProps {
@@ -251,11 +245,7 @@ function ChatThread({
   return (
     <WebChatAgentIdContext.Provider value={agentId}>
       <AssistantRuntimeProvider runtime={runtime}>
-        <WebChatApprovalRenderer
-          canAnswer={canAnswerApprovals}
-          disabled={!isAgentWorking}
-          onAnswer={answerApproval}
-        />
+        <WebChatApprovalRenderer canAnswer={canAnswerApprovals} disabled={!isAgentWorking} onAnswer={answerApproval} />
         <WorkflowChatCardRenderer organizationId={organizationId} />
         <ConnectionLinkChatCardRenderer agentId={agentId} />
         <div ref={threadRef} className="@container relative h-full">
@@ -393,8 +383,8 @@ function ThreadListItem({ thread, active, onSelect, onRename, onArchive }: Threa
           <AlertDialogHeader>
             <AlertDialogTitle>Archive &ldquo;{thread.title}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
-              It&rsquo;ll move to Archived at the bottom of this list. The conversation is
-              kept, and you can restore it from there.
+              It&rsquo;ll move to Archived at the bottom of this list. The conversation is kept, and you can restore it
+              from there.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -487,10 +477,7 @@ function ArchivedThreadList({ agentId, openThreadId, onSelect }: ArchivedThreadL
  * step wherever each is mounted.
  */
 function useOpenChatThread(agentId: string) {
-  const [threadParam, setThreadId] = useQueryState(
-    "thread",
-    parseAsString.withOptions({ history: "replace" }),
-  );
+  const [threadParam, setThreadId] = useQueryState("thread", parseAsString.withOptions({ history: "replace" }));
   const archived = useArchivedWebChatThreads(agentId, true);
   const main = useWebChatThread(agentId, MAIN_THREAD_ID);
   const open = useWebChatThread(agentId, threadParam ?? MAIN_THREAD_ID);
@@ -510,14 +497,8 @@ function useOpenChatThread(agentId: string) {
 /** The Agent's Web Chat threads with a New chat button; `onOpenThread` runs after a chat is opened or started. */
 export function ChatThreadList({ agentId, onOpenThread }: { agentId: string; onOpenThread?: () => void }) {
   const { threadId, setThreadId, isArchived, isMainKnown, isMainArchived } = useOpenChatThread(agentId);
-  const {
-    threads,
-    renameThread,
-    deleteThread,
-    hasMoreThreads,
-    isLoadingMoreThreads,
-    loadMoreThreads,
-  } = useWebChatThreads(agentId, true);
+  const { threads, renameThread, deleteThread, hasMoreThreads, isLoadingMoreThreads, loadMoreThreads } =
+    useWebChatThreads(agentId, true);
   const [showArchived, setShowArchived] = useState(false);
 
   function openThread(id: string) {
@@ -564,10 +545,7 @@ export function ChatThreadList({ agentId, onOpenThread }: { agentId: string; onO
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="p-2.5">
-        <button
-          className="af-btn af-btn-sm w-full flex items-center justify-center gap-1.5"
-          onClick={startNewChat}
-        >
+        <button className="af-btn af-btn-sm w-full flex items-center justify-center gap-1.5" onClick={startNewChat}>
           <Plus size={14} /> New chat
         </button>
       </div>
@@ -608,13 +586,7 @@ export function ChatThreadList({ agentId, onOpenThread }: { agentId: string; onO
           {showArchived ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           Archived
         </button>
-        {showArchived && (
-          <ArchivedThreadList
-            agentId={agentId}
-            openThreadId={threadId}
-            onSelect={openThread}
-          />
-        )}
+        {showArchived && <ArchivedThreadList agentId={agentId} openThreadId={threadId} onSelect={openThread} />}
       </div>
     </div>
   );
@@ -666,156 +638,153 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
   const canShare = agent.allowedActions.includes("agent.update") && messages.length > 0;
 
   return (
+    <div
+      className={cn(
+        "flex overflow-hidden",
+        // Below the breakpoint a framed panel with its own thread list; on desktop the
+        // page's whole height, with the threads in the navigation panel beside it.
+        isMaximized ? "fixed inset-4 z-50 rounded-2xl shadow-2xl" : "h-[min(760px,80vh)] rounded-2xl border",
+        "lg:static lg:inset-auto lg:z-auto lg:h-full lg:rounded-none lg:border-0 lg:shadow-none",
+      )}
+      style={{ borderColor: "var(--line)", background: "var(--bg)" }}
+    >
       <div
-        className={cn(
-          "flex overflow-hidden",
-          // Below the breakpoint a framed panel with its own thread list; on desktop the
-          // page's whole height, with the threads in the navigation panel beside it.
-          isMaximized
-            ? "fixed inset-4 z-50 rounded-2xl shadow-2xl"
-            : "h-[min(760px,80vh)] rounded-2xl border",
-          "lg:static lg:inset-auto lg:z-auto lg:h-full lg:rounded-none lg:border-0 lg:shadow-none",
-        )}
-        style={{ borderColor: "var(--line)", background: "var(--bg)" }}
+        className="hidden w-56 flex-shrink-0 flex-col sm:flex lg:hidden"
+        style={{ borderRight: "1px solid var(--line)" }}
       >
-        <div
-          className="hidden w-56 flex-shrink-0 flex-col sm:flex lg:hidden"
-          style={{ borderRight: "1px solid var(--line)" }}
-        >
-          <ChatThreadList agentId={agent.id} />
-        </div>
+        <ChatThreadList agentId={agent.id} />
+      </div>
 
-        <div className="flex flex-1 flex-col overflow-hidden">
-          <div
-            className="flex items-center justify-between gap-2 px-3 py-3 flex-shrink-0 sm:px-4"
-            style={{ borderBottom: "1px solid var(--line)" }}
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="sm:hidden">
-                <Sheet open={isThreadSheetOpen} onOpenChange={setIsThreadSheetOpen}>
-                  <SheetTrigger asChild>
-                    <button type="button" className="af-btn af-btn-ghost af-btn-icon" aria-label="Chats">
-                      <MessagesSquare size={16} />
-                    </button>
-                  </SheetTrigger>
-                  <SheetContent side="bottom" className="flex max-h-[85vh] flex-col gap-0 rounded-t-[20px] px-1 pb-4 pt-5">
-                    <SheetHeader className="px-3.5 pt-0 pb-1">
-                      <SheetTitle>Chats</SheetTitle>
-                    </SheetHeader>
-                    <ChatThreadList agentId={agent.id} onOpenThread={() => setIsThreadSheetOpen(false)} />
-                  </SheetContent>
-                </Sheet>
-              </span>
-              <span className="max-sm:hidden">
-                <AgentAvatar agent={agent} size="sm" />
-              </span>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 leading-tight max-sm:flex-col max-sm:items-start max-sm:gap-1">
-                  <span className="max-w-full truncate text-[0.875rem] font-medium" style={{ color: "var(--ink)" }}>
-                    Chat with {agent.name}
-                  </span>
-                </div>
-                <div className="text-[0.75rem] max-sm:hidden" style={{ color: "var(--ink-3)" }}>
-                  Try the agent here before connecting a messaging platform.
-                </div>
+      <div className="flex flex-1 flex-col overflow-hidden">
+        <div
+          className="flex items-center justify-between gap-2 px-3 py-3 flex-shrink-0 sm:px-4"
+          style={{ borderBottom: "1px solid var(--line)" }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="sm:hidden">
+              <Sheet open={isThreadSheetOpen} onOpenChange={setIsThreadSheetOpen}>
+                <SheetTrigger asChild>
+                  <button type="button" className="af-btn af-btn-ghost af-btn-icon" aria-label="Chats">
+                    <MessagesSquare size={16} />
+                  </button>
+                </SheetTrigger>
+                <SheetContent
+                  side="bottom"
+                  className="flex max-h-[85vh] flex-col gap-0 rounded-t-[20px] px-1 pb-4 pt-5"
+                >
+                  <SheetHeader className="px-3.5 pt-0 pb-1">
+                    <SheetTitle>Chats</SheetTitle>
+                  </SheetHeader>
+                  <ChatThreadList agentId={agent.id} onOpenThread={() => setIsThreadSheetOpen(false)} />
+                </SheetContent>
+              </Sheet>
+            </span>
+            <span className="max-sm:hidden">
+              <AgentAvatar agent={agent} size="sm" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 leading-tight max-sm:flex-col max-sm:items-start max-sm:gap-1">
+                <span className="max-w-full truncate text-[0.875rem] font-medium" style={{ color: "var(--ink)" }}>
+                  Chat with {agent.name}
+                </span>
+              </div>
+              <div className="text-[0.75rem] max-sm:hidden" style={{ color: "var(--ink-3)" }}>
+                Try the agent here before connecting a messaging platform.
               </div>
             </div>
-            <div className="flex items-center gap-2 flex-shrink-0">
-              <span
-                className="flex items-center gap-1.5 text-[0.75rem] font-medium"
-                style={{ color: isLive ? "var(--ok, #16a34a)" : "var(--ink-3)" }}
-                title="Whether this panel is receiving new messages in real time — independent of whether the Agent itself is running or reachable."
-              >
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ background: isLive ? "var(--ok, #16a34a)" : "var(--ink-3)" }}
-                />
-                <span className="max-sm:sr-only">
-                  {isLive
-                    ? "Live updates"
-                    : streamStatus === "connecting"
-                      ? "Connecting…"
-                      : "Updates paused"}
-                </span>
-              </span>
-              {canShare && (
-                <button
-                  type="button"
-                  className="af-btn af-btn-ghost af-btn-sm flex items-center gap-1.5"
-                  onClick={() => setIsShareOpen(true)}
-                >
-                  <Share2 size={14} /> <span className="max-sm:sr-only">Share chat</span>
-                </button>
-              )}
-              {/* Wrapped: .af-btn sets its own display, which would win over lg:hidden. */}
-              <span className="lg:hidden">
-                <button
-                  type="button"
-                  className="af-btn af-btn-ghost af-btn-icon"
-                  onClick={() => setIsMaximized((v) => !v)}
-                  aria-label={isMaximized ? "Restore" : "Maximize"}
-                >
-                  {isMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-                </button>
-              </span>
-            </div>
           </div>
-
-          {!canSend && (
-            <div className="px-4 py-2" style={{ borderBottom: "1px solid var(--line)" }}>
-              <TierLockedNote tierName={tier?.name} what="Web Chat" />
-            </div>
-          )}
-          {threadId !== null && isArchived && (
-            <div
-              className="flex items-center justify-between gap-3 px-4 py-2"
-              style={{ borderBottom: "1px solid var(--line)" }}
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span
+              className="flex items-center gap-1.5 text-[0.75rem] font-medium"
+              style={{ color: isLive ? "var(--ok, #16a34a)" : "var(--ink-3)" }}
+              title="Whether this panel is receiving new messages in real time — independent of whether the Agent itself is running or reachable."
             >
-              <span className="text-[0.8125rem]" style={{ color: "var(--ink-3)" }}>
-                This chat is archived. Restore it to keep chatting.
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ background: isLive ? "var(--ok, #16a34a)" : "var(--ink-3)" }}
+              />
+              <span className="max-sm:sr-only">
+                {isLive ? "Live updates" : streamStatus === "connecting" ? "Connecting…" : "Updates paused"}
               </span>
+            </span>
+            {canShare && (
               <button
                 type="button"
-                className="af-btn af-btn-sm flex-shrink-0"
-                disabled={archived.restoringThreadId === threadId}
-                onClick={() => void archived.restoreThread(threadId)}
+                className="af-btn af-btn-ghost af-btn-sm flex items-center gap-1.5"
+                onClick={() => setIsShareOpen(true)}
               >
-                Restore chat
+                <Share2 size={14} /> <span className="max-sm:sr-only">Share chat</span>
               </button>
-            </div>
-          )}
-          <div className="flex-1 overflow-hidden">
-            {threadId !== null && (
-              <ChatThread
-                key={threadId}
-                agentId={agent.id}
-                agentName={agent.name}
-                organizationId={agent.organizationId}
-                messages={shownMessages}
-                liveStatus={liveStatus}
-                isAgentWorking={isAgentWorking}
-                isAwaitingReply={isAwaitingReply}
-                canAnswerApprovals={agent.allowedActions.includes("agent.update") && isOpenKnown && !isArchived}
-                canSend={canSend && isOpenKnown && !isArchived}
-                sendMessage={sendMessage}
-                stopGeneration={stopGeneration}
-                hasEarlierMessages={hasEarlierMessages}
-                isLoadingEarlierMessages={isLoadingEarlierMessages}
-                loadEarlierMessages={loadEarlierMessages}
-              />
             )}
+            {/* Wrapped: .af-btn sets its own display, which would win over lg:hidden. */}
+            <span className="lg:hidden">
+              <button
+                type="button"
+                className="af-btn af-btn-ghost af-btn-icon"
+                onClick={() => setIsMaximized((v) => !v)}
+                aria-label={isMaximized ? "Restore" : "Maximize"}
+              >
+                {isMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
+            </span>
           </div>
         </div>
-        {threadId !== null && (
-          <ShareThreadDialog
-            agentId={agent.id}
-            agentName={agent.name}
-            source={{ kind: "WEB_CHAT_THREAD", threadId }}
-            seesAgentShares={canAgent(agent, "agent.conversation.share")}
-            open={isShareOpen}
-            onOpenChange={setIsShareOpen}
-          />
+
+        {!canSend && (
+          <div className="px-4 py-2" style={{ borderBottom: "1px solid var(--line)" }}>
+            <TierLockedNote tierName={tier?.name} what="Web Chat" />
+          </div>
         )}
+        {threadId !== null && isArchived && (
+          <div
+            className="flex items-center justify-between gap-3 px-4 py-2"
+            style={{ borderBottom: "1px solid var(--line)" }}
+          >
+            <span className="text-[0.8125rem]" style={{ color: "var(--ink-3)" }}>
+              This chat is archived. Restore it to keep chatting.
+            </span>
+            <button
+              type="button"
+              className="af-btn af-btn-sm flex-shrink-0"
+              disabled={archived.restoringThreadId === threadId}
+              onClick={() => void archived.restoreThread(threadId)}
+            >
+              Restore chat
+            </button>
+          </div>
+        )}
+        <div className="flex-1 overflow-hidden">
+          {threadId !== null && (
+            <ChatThread
+              key={threadId}
+              agentId={agent.id}
+              agentName={agent.name}
+              organizationId={agent.organizationId}
+              messages={shownMessages}
+              liveStatus={liveStatus}
+              isAgentWorking={isAgentWorking}
+              isAwaitingReply={isAwaitingReply}
+              canAnswerApprovals={agent.allowedActions.includes("agent.update") && isOpenKnown && !isArchived}
+              canSend={canSend && isOpenKnown && !isArchived}
+              sendMessage={sendMessage}
+              stopGeneration={stopGeneration}
+              hasEarlierMessages={hasEarlierMessages}
+              isLoadingEarlierMessages={isLoadingEarlierMessages}
+              loadEarlierMessages={loadEarlierMessages}
+            />
+          )}
+        </div>
       </div>
+      {threadId !== null && (
+        <ShareThreadDialog
+          agentId={agent.id}
+          agentName={agent.name}
+          source={{ kind: "WEB_CHAT_THREAD", threadId }}
+          seesAgentShares={canAgent(agent, "agent.conversation.share")}
+          open={isShareOpen}
+          onOpenChange={setIsShareOpen}
+        />
+      )}
+    </div>
   );
 }

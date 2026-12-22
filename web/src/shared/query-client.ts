@@ -1,4 +1,9 @@
-import { QueryClient, type FetchInfiniteQueryOptions, type FetchQueryOptions, type QueryKey } from "@tanstack/react-query";
+import {
+  QueryClient,
+  type FetchInfiniteQueryOptions,
+  type FetchQueryOptions,
+  type QueryKey,
+} from "@tanstack/react-query";
 
 /** The app's one query cache: read by components through the provider, and by route loaders. */
 export const queryClient = new QueryClient({

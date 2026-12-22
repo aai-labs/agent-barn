@@ -14,12 +14,7 @@ interface DeleteTemplateDialogProps {
   onDeleted?: () => void;
 }
 
-export function DeleteTemplateDialog({
-  template,
-  open,
-  onOpenChange,
-  onDeleted,
-}: DeleteTemplateDialogProps) {
+export function DeleteTemplateDialog({ template, open, onOpenChange, onDeleted }: DeleteTemplateDialogProps) {
   const deleteTemplate = useDeleteTemplate();
 
   const handleDelete = () => {
@@ -43,8 +38,8 @@ export function DeleteTemplateDialog({
       title="Delete template?"
       description={
         <>
-          This permanently deletes every version of{" "}
-          <strong>{template?.templateName}</strong>. This action cannot be undone.
+          This permanently deletes every version of <strong>{template?.templateName}</strong>. This action cannot be
+          undone.
         </>
       }
       confirmLabel="Delete template"

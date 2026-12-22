@@ -7,11 +7,7 @@ export const WorkflowFileSchema = z.object({
   size: z.number(),
 });
 export type WorkflowFile = z.infer<typeof WorkflowFileSchema>;
-export type WorkflowInputValue =
-  | string
-  | number
-  | boolean
-  | Pick<WorkflowFile, "artifactId" | "checksum">;
+export type WorkflowInputValue = string | number | boolean | Pick<WorkflowFile, "artifactId" | "checksum">;
 
 /** One exact command a step's Agent asked a person to allow. */
 export const WorkflowApprovalSchema = z.object({
@@ -54,10 +50,7 @@ export const WorkflowRunSchema = z.object({
   /** The Agent was deleted: the run stays readable, with nothing left to do on it. */
   agentArchived: z.boolean(),
   initiatingUserId: z.uuid().nullable(),
-  inputs: z.record(
-    z.string(),
-    z.union([z.string(), z.number(), z.boolean(), WorkflowFileSchema]),
-  ),
+  inputs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), WorkflowFileSchema])),
   state: z.enum([
     "QUEUED",
     "RUNNING",
@@ -168,20 +161,15 @@ export const runStateLabel = (state: WorkflowRun["state"]) =>
     REJECTED: "Rejected",
   })[state];
 export type WorkflowRunList = z.infer<typeof WorkflowRunListSchema>;
-export const isRunTerminal = (state: string) =>
-  ["SUCCEEDED", "FAILED", "CANCELLED", "REJECTED"].includes(state);
-export const isRunProgressing = (state: string) =>
-  ["QUEUED", "RUNNING", "CANCELLING"].includes(state);
+export const isRunTerminal = (state: string) => ["SUCCEEDED", "FAILED", "CANCELLED", "REJECTED"].includes(state);
+export const isRunProgressing = (state: string) => ["QUEUED", "RUNNING", "CANCELLING"].includes(state);
 
 /** What a run is called in lists: its own title, else its workflow's name. */
-export const runTitle = (run: Pick<WorkflowRun, "title" | "name">) =>
-  run.title?.trim() || run.name;
+export const runTitle = (run: Pick<WorkflowRun, "title" | "name">) => run.title?.trim() || run.name;
 
 /** The request a person can still decide: live while the session holds it, parked once it stopped. */
 export const pendingApproval = (run: WorkflowRun) =>
-  run.approval && ["LIVE", "PARKED"].includes(run.approval.state)
-    ? run.approval
-    : null;
+  run.approval && ["LIVE", "PARKED"].includes(run.approval.state) ? run.approval : null;
 
 /** The Approval step round awaiting a person's decision, if the run waits at one. */
 export const waitingStepApproval = (run: WorkflowRun) =>

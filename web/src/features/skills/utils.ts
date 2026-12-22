@@ -33,9 +33,7 @@ export const SKILL_PROVIDER_LABELS: Record<string, string> = {
   merkys: "Merkys",
 };
 
-export const ALL_PROVIDERS = Object.entries(SKILL_PROVIDER_LABELS).map(
-  ([value, label]) => ({ value, label }),
-);
+export const ALL_PROVIDERS = Object.entries(SKILL_PROVIDER_LABELS).map(([value, label]) => ({ value, label }));
 
 /** Entry-point file every custom skill must contain. */
 export const DEFAULT_ENTRY_PATH = "SKILL.md";

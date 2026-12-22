@@ -31,7 +31,10 @@ test.describe("Shared Transcript page", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fixing the greeting <b>bug</b>");
     await expect(page.getByText("with Support Bot", { exact: true })).toBeVisible();
     await expect(page.getByText("Web Chat", { exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Agent Barn" }).first()).toHaveAttribute("href", "https://agentbarn.dev");
+    await expect(page.getByRole("link", { name: "Agent Barn" }).first()).toHaveAttribute(
+      "href",
+      "https://agentbarn.dev",
+    );
 
     const participant = page.locator(".message.participant");
     await expect(participant.getByText("User 1")).toBeVisible();
@@ -87,7 +90,9 @@ test.describe("Shared Transcript page", () => {
     // The item's text starts on its own first line, and its bullets follow straight after it.
     expect(leadBox!.y - itemBox!.y).toBeLessThan(2);
     expect(nestedBox!.y - (leadBox!.y + leadBox!.height)).toBeLessThan(line / 2);
-    const bullets = await nested.locator("> li").evaluateAll((items) => items.map((li) => li.getBoundingClientRect().y));
+    const bullets = await nested
+      .locator("> li")
+      .evaluateAll((items) => items.map((li) => li.getBoundingClientRect().y));
     expect(bullets[1] - bullets[0]).toBeLessThan(line * 1.5);
     // A single line break inside an item still breaks the line.
     const soft = reply.getByText(/Kept on/);
@@ -126,9 +131,7 @@ test.describe("Shared Transcript page", () => {
     }
   });
 
-  test("reads as a chat: people on the right, the Agent on the left, each thread in its own card", async ({
-    page,
-  }) => {
+  test("reads as a chat: people on the right, the Agent on the left, each thread in its own card", async ({ page }) => {
     await page.goto(`/s/${SHARE_TOKENS.threads}`);
 
     // Messages outside any thread share a card with no header; each thread is a card of its own.
@@ -248,9 +251,7 @@ test.describe("Shared Transcript page", () => {
     expect(await animation()).toBe("none");
   });
 
-  test("the server sends each message as written; the reader's browser renders the markdown", async ({
-    browser,
-  }) => {
+  test("the server sends each message as written; the reader's browser renders the markdown", async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false, storageState: { cookies: [], origins: [] } });
     const page = await context.newPage();
     await page.goto(`/s/${SHARE_TOKENS.hostile}`);
@@ -292,7 +293,10 @@ test.describe("Shared Transcript page", () => {
     ]);
     const band = page.getByRole("region", { name: "Agent Barn" });
     await expect(band.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "https://agentbarn.dev");
-    await expect(page.getByRole("link", { name: "Agent Barn", exact: true })).toHaveAttribute("href", "https://agentbarn.dev");
+    await expect(page.getByRole("link", { name: "Agent Barn", exact: true })).toHaveAttribute(
+      "href",
+      "https://agentbarn.dev",
+    );
   });
 
   test("tells readers to come back when the link is busy", async ({ page }) => {
@@ -329,4 +333,3 @@ test.describe("Shared Transcript page", () => {
     expect(response.headers()["content-type"]).toBe("image/png");
   });
 });
-

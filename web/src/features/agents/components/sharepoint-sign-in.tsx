@@ -135,8 +135,7 @@ function TeamsAppSetupGuide({
           Set up the agent&apos;s Microsoft Teams app (once)
         </span>
         <Note>
-          Someone who can manage this app in Microsoft Entra does these steps once; they all happen on the
-          app itself.
+          Someone who can manage this app in Microsoft Entra does these steps once; they all happen on the app itself.
         </Note>
       </div>
 
@@ -153,9 +152,9 @@ function TeamsAppSetupGuide({
         <Step n={2} title="Add this redirect URI">
           <Note>
             Under <strong>Authentication</strong>, select <strong>Add a platform</strong> (or{" "}
-            <strong>Add redirect URI</strong>) → <strong>Mobile and desktop applications</strong>, paste it as a
-            custom redirect URI and select <strong>Configure</strong>. It must be under Mobile and desktop
-            applications, not Web.
+            <strong>Add redirect URI</strong>) → <strong>Mobile and desktop applications</strong>, paste it as a custom
+            redirect URI and select <strong>Configure</strong>. It must be under Mobile and desktop applications, not
+            Web.
           </Note>
           <div className="flex items-start gap-2">
             <code
@@ -195,8 +194,8 @@ function TeamsAppSetupGuide({
             <Note>
               Then add a second one: <strong>Add a permission</strong> → <strong>Microsoft Graph</strong> →{" "}
               <strong>Delegated permissions</strong>, tick <code>{SITE_GRANT_PERMISSION}</code> and select{" "}
-              <strong>Add permissions</strong>. Only the administrator&apos;s sign-in uses it, to grant the sites;
-              the agent never gets it.
+              <strong>Add permissions</strong>. Only the administrator&apos;s sign-in uses it, to grant the sites; the
+              agent never gets it.
             </Note>
           )}
           <Links>
@@ -214,8 +213,8 @@ function TeamsAppSetupGuide({
             {selectedSites
               ? "A Microsoft 365 administrator must approve both: they select "
               : "If your organization only lets administrators approve apps, a Microsoft 365 administrator selects "}
-            <strong>Grant admin consent</strong> on the API permissions page, or opens this approval link. Send it
-            to them, or approve here if you are one.
+            <strong>Grant admin consent</strong> on the API permissions page, or opens this approval link. Send it to
+            them, or approve here if you are one.
           </Note>
           <div className="flex flex-wrap items-center gap-2">
             <CopyButton value={approvalUrl} label="Copy approval link" />
@@ -243,9 +242,9 @@ function TeamsAppSetupGuide({
         {selectedSites && (
           <Step n={6} title="Keep the app limited">
             <Note>
-              The agent can use the app&apos;s own permissions, so give the app only these permissions and
-              nothing else. Block device code sign-in for the app with a Conditional Access policy, so the
-              agent can&apos;t get an administrator&apos;s access by asking someone to sign in on its behalf.
+              The agent can use the app&apos;s own permissions, so give the app only these permissions and nothing else.
+              Block device code sign-in for the app with a Conditional Access policy, so the agent can&apos;t get an
+              administrator&apos;s access by asking someone to sign in on its behalf.
             </Note>
             <Links>
               <ExternalLink href={MICROSOFT_GUIDES.blockDeviceCode}>Microsoft&apos;s guide</ExternalLink>
@@ -520,22 +519,20 @@ export function SharePointSignIn({
         ))}
         {selectedSites && (
           <Note>
-            A Microsoft 365 administrator signs in to grant the agent each site below, and again whenever the
-            list changes. Editing Excel workbooks in place isn&apos;t available this way; the agent can still
-            download and upload them.
+            A Microsoft 365 administrator signs in to grant the agent each site below, and again whenever the list
+            changes. Editing Excel workbooks in place isn&apos;t available this way; the agent can still download and
+            upload them.
           </Note>
         )}
         {holdsSites && (
           <Note>
-            To switch to a person&apos;s sign-in or remove SharePoint, remove all sites first, so none stay
-            granted to the agent&apos;s Microsoft Teams app.
+            To switch to a person&apos;s sign-in or remove SharePoint, remove all sites first, so none stay granted to
+            the agent&apos;s Microsoft Teams app.
           </Note>
         )}
       </fieldset>
 
-      {showGuide && setup.data && (
-        <TeamsAppSetupGuide setup={setup.data} readOnly={readOnly === "true"} mode={mode} />
-      )}
+      {showGuide && setup.data && <TeamsAppSetupGuide setup={setup.data} readOnly={readOnly === "true"} mode={mode} />}
       {showGuide && setup.error && (
         <CredentialErrorAlert
           title="Couldn't load the Teams app details"
@@ -562,9 +559,8 @@ export function SharePointSignIn({
       )}
 
       <Note>
-        Signing in saves SharePoint access for this agent straight away, even if you don&apos;t apply
-        your other changes. It takes effect when the agent restarts, which Apply does for you. To take
-        it away later,{" "}
+        Signing in saves SharePoint access for this agent straight away, even if you don&apos;t apply your other
+        changes. It takes effect when the agent restarts, which Apply does for you. To take it away later,{" "}
         {selectedSites ? "remove all sites." : <>remove SharePoint from the agent&apos;s Integrations.</>}
       </Note>
 

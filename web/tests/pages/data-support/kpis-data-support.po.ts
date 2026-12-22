@@ -251,11 +251,7 @@ export class KpisDataSupport {
     return bodies;
   }
 
-  private async interceptRead(
-    path: RegExp,
-    fallbackBody: unknown,
-    initial: ReadOptions,
-  ): Promise<ReadMock> {
+  private async interceptRead(path: RegExp, fallbackBody: unknown, initial: ReadOptions): Promise<ReadMock> {
     let current: ReadOptions = initial;
     const requests: URL[] = [];
     let release = () => {};
@@ -274,9 +270,7 @@ export class KpisDataSupport {
         await route.fulfill({
           status,
           contentType: "application/json",
-          body: JSON.stringify(
-            status >= 400 ? { detail: "Unable to load" } : (current.body ?? fallbackBody),
-          ),
+          body: JSON.stringify(status >= 400 ? { detail: "Unable to load" } : (current.body ?? fallbackBody)),
         });
       },
     );

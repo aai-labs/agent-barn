@@ -44,10 +44,34 @@ function assigned(version: number) {
 }
 
 const AGENTS = [
-  { ...mockAgent, id: "aaaaaaaa-0000-4000-8000-000000000001", name: "Ada", skills: [], allowed_actions: mockAgentAllowedActions },
-  { ...mockAgent, id: "aaaaaaaa-0000-4000-8000-000000000002", name: "Ben", skills: [assigned(1)], allowed_actions: mockAgentAllowedActions },
-  { ...mockAgent, id: "aaaaaaaa-0000-4000-8000-000000000003", name: "Cy", skills: [assigned(VERSION)], allowed_actions: mockAgentAllowedActions },
-  { ...mockAgent, id: "aaaaaaaa-0000-4000-8000-000000000004", name: "Dee", skills: [], allowed_actions: ["agent.read"] },
+  {
+    ...mockAgent,
+    id: "aaaaaaaa-0000-4000-8000-000000000001",
+    name: "Ada",
+    skills: [],
+    allowed_actions: mockAgentAllowedActions,
+  },
+  {
+    ...mockAgent,
+    id: "aaaaaaaa-0000-4000-8000-000000000002",
+    name: "Ben",
+    skills: [assigned(1)],
+    allowed_actions: mockAgentAllowedActions,
+  },
+  {
+    ...mockAgent,
+    id: "aaaaaaaa-0000-4000-8000-000000000003",
+    name: "Cy",
+    skills: [assigned(VERSION)],
+    allowed_actions: mockAgentAllowedActions,
+  },
+  {
+    ...mockAgent,
+    id: "aaaaaaaa-0000-4000-8000-000000000004",
+    name: "Dee",
+    skills: [],
+    allowed_actions: ["agent.read"],
+  },
 ];
 
 async function openPublishedPlaybook(page: Page, { version = VERSION }: { version?: number | null } = {}) {
@@ -83,7 +107,10 @@ test("a published playbook is added to chosen Agents, moving older pins forward"
       });
     }
     const agent = AGENTS.find((item) => item.id === agentId)!;
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...agent, skills: [assigned(VERSION)] }) });
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ...agent, skills: [assigned(VERSION)] }),
+    });
   });
 
   await page.getByRole("button", { name: "Add to Agents" }).click();

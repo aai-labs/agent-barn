@@ -23,16 +23,8 @@ function LoadingCard() {
 
 export function OrganizationsGrid() {
   const [search, setSearch] = useState("");
-  const {
-    organizations,
-    total,
-    hasNextPage,
-    fetchNextPage,
-    error,
-    isFetchingNextPage,
-    isLoading,
-    refetch,
-  } = useInfiniteOrganizations({ search });
+  const { organizations, total, hasNextPage, fetchNextPage, error, isFetchingNextPage, isLoading, refetch } =
+    useInfiniteOrganizations({ search });
   const loadMoreRef = useLoadMoreOnScroll({
     hasNextPage: Boolean(hasNextPage),
     isFetchingNextPage,
@@ -52,14 +44,18 @@ export function OrganizationsGrid() {
 
       {isLoading ? (
         <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}>
-          {Array.from({ length: 6 }).map((_, i) => <LoadingCard key={i} />)}
+          {Array.from({ length: 6 }).map((_, i) => (
+            <LoadingCard key={i} />
+          ))}
         </div>
       ) : error ? (
         <AppErrorState
           error={error}
           title="We couldn't load organizations"
           description="The organizations list is unavailable right now."
-          onRetry={() => { void refetch(); }}
+          onRetry={() => {
+            void refetch();
+          }}
           retryLabel="Retry organizations"
           className="min-h-[240px] p-0"
         />
@@ -118,11 +114,14 @@ export function OrganizationsGrid() {
           className="flex flex-col items-center justify-center text-center py-16 rounded-2xl"
           style={{ border: "1px dashed var(--line-strong)" }}
         >
-          <div className="font-medium text-[15px] mb-1" style={{ color: "var(--ink)" }}>No organizations found</div>
-          <div className="text-[13.5px]" style={{ color: "var(--ink-3)" }}>Try a different search term.</div>
+          <div className="font-medium text-[15px] mb-1" style={{ color: "var(--ink)" }}>
+            No organizations found
+          </div>
+          <div className="text-[13.5px]" style={{ color: "var(--ink-3)" }}>
+            Try a different search term.
+          </div>
         </div>
       )}
-
     </div>
   );
 }

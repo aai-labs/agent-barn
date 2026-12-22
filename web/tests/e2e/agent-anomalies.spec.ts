@@ -167,7 +167,11 @@ test.describe("Agent · Unusual activity", () => {
           ended_at: "2026-11-16T09:15:00Z",
           classification_state: "CLASSIFIED",
           classification: { category: "RISKY_ACTION", severity: "CRITICAL", unusual_probability: 0.97 },
-          activity: { kind: "TOOL_CALL", id: "bbbbbbbb-0000-4000-8000-000000000001", excerpt: 'exec {"command": "rm -rf /data"}' },
+          activity: {
+            kind: "TOOL_CALL",
+            id: "bbbbbbbb-0000-4000-8000-000000000001",
+            excerpt: 'exec {"command": "rm -rf /data"}',
+          },
         }),
       ],
     });
@@ -211,7 +215,11 @@ test.describe("Agent · Unusual activity", () => {
       ended_at: "2026-11-16T09:15:00Z",
       classification_state: "CLASSIFIED",
       classification: { category: "RISKY_ACTION", severity: "HIGH", unusual_probability: 0.9 },
-      activity: { kind: "TOOL_CALL", id: "bbbbbbbb-0000-4000-8000-0000000000d1", excerpt: 'exec {"command": "rm -rf /da' },
+      activity: {
+        kind: "TOOL_CALL",
+        id: "bbbbbbbb-0000-4000-8000-0000000000d1",
+        excerpt: 'exec {"command": "rm -rf /da',
+      },
     });
     const { anomaliesPage } = await openTab(page, {
       anomalies: [flagged],
@@ -356,7 +364,9 @@ test.describe("Agent · Unusual activity", () => {
 
     await expect(anomaliesPage.anomalies()).toHaveCount(1);
     await expect(anomaliesPage.anomalies().first()).toContainText("open.example");
-    const listed = mock.requests.find((request) => request.method === "GET" && request.url.pathname.endsWith("/anomalies"));
+    const listed = mock.requests.find(
+      (request) => request.method === "GET" && request.url.pathname.endsWith("/anomalies"),
+    );
     expect(listed?.url.searchParams.getAll("status")).toEqual(["NEW", "ACKNOWLEDGED"]);
 
     await anomaliesPage.chooseStatus("Resolved");
@@ -561,7 +571,10 @@ test.describe("Agent · Unusual activity · Quarantine", () => {
       refuseRelease: "Resolve the critical activity before releasing this agent.",
     });
 
-    await page.getByRole("region", { name: "Stopped for unusual activity" }).getByRole("button", { name: "Release" }).click();
+    await page
+      .getByRole("region", { name: "Stopped for unusual activity" })
+      .getByRole("button", { name: "Release" })
+      .click();
     await page.getByRole("dialog").getByRole("button", { name: "Release" }).click();
 
     await expect(page.getByRole("dialog")).toContainText("Resolve the critical activity before releasing this agent.");
@@ -646,7 +659,9 @@ test.describe("Settings · Unusual activity", () => {
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     await expect(toggle).toBeDisabled();
     // Nothing is checked, so nothing is emailed: the emails are not shown as on.
-    await expect(setting.getByRole("switch", { name: "Email Owners and Admins about unusual activity" })).toHaveCount(0);
+    await expect(setting.getByRole("switch", { name: "Email Owners and Admins about unusual activity" })).toHaveCount(
+      0,
+    );
   });
 
   test("the setting is not listed while the checks are off for the platform", async ({ page }) => {

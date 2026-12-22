@@ -52,8 +52,7 @@ export function WorkflowOutline({
               onClick={() => onSelect(step.id)}
               className="relative flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-[var(--bg-soft)]"
               style={{
-                background:
-                  selected === step.id ? "var(--accent-soft)" : undefined,
+                background: selected === step.id ? "var(--accent-soft)" : undefined,
               }}
             >
               <span
@@ -61,16 +60,13 @@ export function WorkflowOutline({
                 style={{
                   background: selected === step.id ? "var(--ink)" : "var(--bg)",
                   color: selected === step.id ? "var(--bg)" : "var(--ink-3)",
-                  borderColor:
-                    selected === step.id ? "var(--ink)" : "var(--line)",
+                  borderColor: selected === step.id ? "var(--ink)" : "var(--line)",
                 }}
               >
                 {index + 1}
               </span>
               <span className="min-w-0 pt-0.5">
-                <span className="block max-w-48 break-words text-sm font-medium">
-                  {step.name || "Untitled step"}
-                </span>
+                <span className="block max-w-48 break-words text-sm font-medium">{step.name || "Untitled step"}</span>
                 <span className="mt-1 hidden text-xs text-[var(--ink-3)] lg:block">
                   {step.type === "approval" ? "Approval step" : "Workflow step"}
                 </span>

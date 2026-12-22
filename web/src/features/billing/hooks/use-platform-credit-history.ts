@@ -3,11 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "@/shared/api";
 import { createQueryKeyStructure } from "@/shared/query-keys";
 
-import {
-  PaginatedPlatformCreditRecordsSchema,
-  type CreditKind,
-  type PaginatedPlatformCreditRecords,
-} from "../schemas";
+import { PaginatedPlatformCreditRecordsSchema, type CreditKind, type PaginatedPlatformCreditRecords } from "../schemas";
 
 export const platformCreditHistoryKey = createQueryKeyStructure("platform-credit-history");
 

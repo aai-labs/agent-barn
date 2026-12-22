@@ -8,10 +8,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { CostRecord, PlatformCostRecord } from "../schemas";
 import { CostRow } from "./cost-row";
 
-const ORG_GRID =
-  "grid-cols-[150px_minmax(140px,1.2fr)_minmax(120px,1fr)_90px_90px_90px]";
-const PLATFORM_GRID =
-  "grid-cols-[150px_minmax(140px,1fr)_minmax(120px,1fr)_minmax(120px,1fr)_90px_90px_90px]";
+const ORG_GRID = "grid-cols-[150px_minmax(140px,1.2fr)_minmax(120px,1fr)_90px_90px_90px]";
+const PLATFORM_GRID = "grid-cols-[150px_minmax(140px,1fr)_minmax(120px,1fr)_minmax(120px,1fr)_90px_90px_90px]";
 // One Agent's paged calls table: the agent column would repeat the page's own
 // subject.
 export const AGENT_GRID = "grid-cols-[150px_minmax(140px,1fr)_90px_90px_90px]";
@@ -65,14 +63,7 @@ export function CostList({
     ) {
       fetchNextPage();
     }
-  }, [
-    records.length,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isFetchingNextPageError,
-    virtualRows,
-  ]);
+  }, [records.length, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchingNextPageError, virtualRows]);
 
   if (error) {
     return (
@@ -134,9 +125,7 @@ export function CostList({
       data-testid="cost-list"
     >
       <ListHeader grid={grid} showOrganization={showOrganization} />
-      <div
-        style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}
-      >
+      <div style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}>
         {virtualRows.map((virtualRow) => {
           const record = records[virtualRow.index];
           return (

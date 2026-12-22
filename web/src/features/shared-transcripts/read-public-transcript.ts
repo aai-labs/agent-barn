@@ -3,10 +3,7 @@ import { PublicSharedTranscriptSchema, type PublicSharedTranscript } from "./sch
 const READ_TIMEOUT_MS = 10_000;
 
 export type PublicTranscriptResult =
-  | { kind: "found"; transcript: PublicSharedTranscript }
-  | { kind: "not-found" }
-  | { kind: "busy" }
-  | { kind: "down" };
+  { kind: "found"; transcript: PublicSharedTranscript } | { kind: "not-found" } | { kind: "busy" } | { kind: "down" };
 
 /**
  * Reads a Shared Transcript as an anonymous visitor would: with no cookie or token, so

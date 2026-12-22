@@ -1,12 +1,6 @@
 import { z } from "zod";
 
-export const EventDeliveryStatusSchema = z.enum([
-  "PENDING",
-  "ENQUEUED",
-  "PROCESSING",
-  "SUCCEEDED",
-  "DEAD_LETTERED",
-]);
+export const EventDeliveryStatusSchema = z.enum(["PENDING", "ENQUEUED", "PROCESSING", "SUCCEEDED", "DEAD_LETTERED"]);
 
 export const EventDeliveryDeadLetterReasonSchema = z.enum([
   "RETRY_EXHAUSTED",
@@ -16,10 +10,7 @@ export const EventDeliveryDeadLetterReasonSchema = z.enum([
   "INVALID_DELIVERY",
 ]);
 
-export const EventDeliverySortDirectionSchema = z.enum([
-  "NEWEST_FIRST",
-  "OLDEST_FIRST",
-]);
+export const EventDeliverySortDirectionSchema = z.enum(["NEWEST_FIRST", "OLDEST_FIRST"]);
 
 export const EventDeliverySchema = z.object({
   id: z.string().uuid(),
@@ -81,15 +72,9 @@ export const SupportedEventTypeSchema = z.object({
 export const SupportedEventTypesSchema = z.array(SupportedEventTypeSchema);
 
 export type EventDeliveryStatus = z.infer<typeof EventDeliveryStatusSchema>;
-export type EventDeliverySortDirection = z.infer<
-  typeof EventDeliverySortDirectionSchema
->;
+export type EventDeliverySortDirection = z.infer<typeof EventDeliverySortDirectionSchema>;
 export type EventDelivery = z.infer<typeof EventDeliverySchema>;
-export type PaginatedEventDeliveries = z.infer<
-  typeof PaginatedEventDeliveriesSchema
->;
-export type EventDeliveryActiveStateStats = z.infer<
-  typeof EventDeliveryActiveStateStatsSchema
->;
+export type PaginatedEventDeliveries = z.infer<typeof PaginatedEventDeliveriesSchema>;
+export type EventDeliveryActiveStateStats = z.infer<typeof EventDeliveryActiveStateStatsSchema>;
 export type EventDeliverySummary = z.infer<typeof EventDeliverySummarySchema>;
 export type SupportedEventType = z.infer<typeof SupportedEventTypeSchema>;

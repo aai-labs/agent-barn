@@ -53,34 +53,21 @@ function KpiDashboard() {
     onRetry: () => void refetchActivity(),
   };
   const echoed = value ?? activity;
-  const isEmpty =
-    value !== null &&
-    activity !== null &&
-    value.agents.length === 0 &&
-    activity.agents.length === 0;
+  const isEmpty = value !== null && activity !== null && value.agents.length === 0 && activity.agents.length === 0;
   const orgBase = `/dashboard/${selectedOrganization?.id ?? ""}`;
 
   return (
     <div>
       <div className="flex flex-wrap items-start justify-between gap-3 mb-7">
         <div>
-          <h1
-            className="text-[28px] font-semibold tracking-tight m-0 mb-1"
-            style={{ color: "var(--ink)" }}
-          >
+          <h1 className="text-[28px] font-semibold tracking-tight m-0 mb-1" style={{ color: "var(--ink)" }}>
             KPIs
           </h1>
           <p className="text-[14px] m-0" style={{ color: "var(--ink-3)" }}>
             The value your agents produce against what they cost, and how reliably they work.
           </p>
-          <p
-            className="text-[13px] m-0 mt-1"
-            style={{ color: "var(--ink-4)" }}
-            data-testid="kpi-window"
-          >
-            {echoed
-              ? formatWindowLabel(echoed.period, echoed.fromDate, echoed.toDate)
-              : " "}
+          <p className="text-[13px] m-0 mt-1" style={{ color: "var(--ink-4)" }} data-testid="kpi-window">
+            {echoed ? formatWindowLabel(echoed.period, echoed.fromDate, echoed.toDate) : " "}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -124,8 +111,8 @@ function KpiEmptyState() {
         No agent work in this period
       </h2>
       <p className="m-0 mx-auto max-w-[36rem] text-[13.5px]" style={{ color: "var(--ink-3)" }}>
-        Value comes from successful aai-cli and gog write actions, and activity comes from
-        messages and webhook invocations. Figures appear here once your agents do either.
+        Value comes from successful aai-cli and gog write actions, and activity comes from messages and webhook
+        invocations. Figures appear here once your agents do either.
       </p>
     </div>
   );

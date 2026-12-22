@@ -3,14 +3,7 @@ import { RefreshCw } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { OrganizationCombobox } from "@/components/organization-combobox";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChartCard } from "@/features/costs/components/cost-charts-panel";
 
@@ -53,8 +46,10 @@ export function PlatformResourceUsagePage({ agentsOnly = false }: { agentsOnly?:
   );
   const [orgId, setOrgId] = useQueryState("orgId", parseAsString.withOptions({ history: "replace" }));
   const [orgName, setOrgName] = useQueryState("orgName", parseAsString.withOptions({ history: "replace" }));
-  const { usage, isLoadingUsage, isShowingPrevious, isFetching, updatedAt, error, refetch } =
-    usePlatformResourceUsage(range, orgId);
+  const { usage, isLoadingUsage, isShowingPrevious, isFetching, updatedAt, error, refetch } = usePlatformResourceUsage(
+    range,
+    orgId,
+  );
 
   // From the data, not the URL: while a new range loads, the last answer stays on screen.
   const shownRange = usage?.range ?? range;
@@ -78,11 +73,7 @@ export function PlatformResourceUsagePage({ agentsOnly = false }: { agentsOnly?:
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <OrganizationCombobox
-            organizationId={orgId}
-            organizationName={orgName}
-            onChange={selectOrganization}
-          />
+          <OrganizationCombobox organizationId={orgId} organizationName={orgName} onChange={selectOrganization} />
           <Select value={range} onValueChange={(value) => void setRange(value as ResourceUsageRange)}>
             <SelectTrigger
               className="af-input !h-auto"
@@ -227,9 +218,7 @@ function UsageStats({ usage }: { usage: PlatformResourceUsage }) {
   const nearMemoryLimit = agents.filter(
     (agent) => (usageRatio(agent.memoryWorkingSetBytes, agent.memoryLimitBytes) ?? 0) >= METER_CRITICAL_RATIO,
   ).length;
-  const heldBack = agents.filter(
-    (agent) => (agent.cpuThrottledRatio ?? 0) >= THROTTLING_WARN_RATIO,
-  ).length;
+  const heldBack = agents.filter((agent) => (agent.cpuThrottledRatio ?? 0) >= THROTTLING_WARN_RATIO).length;
 
   const unknown = "—";
   return (
@@ -237,9 +226,7 @@ function UsageStats({ usage }: { usage: PlatformResourceUsage }) {
       <UsageStatCard
         label="Memory in use"
         value={totals.memoryWorkingSetBytes !== null ? formatBytes(totals.memoryWorkingSetBytes) : unknown}
-        hint={
-          totals.memoryLimitBytes !== null ? `of ${formatBytes(totals.memoryLimitBytes)} in limits` : undefined
-        }
+        hint={totals.memoryLimitBytes !== null ? `of ${formatBytes(totals.memoryLimitBytes)} in limits` : undefined}
         testId="platform-usage-memory"
       />
       <UsageStatCard

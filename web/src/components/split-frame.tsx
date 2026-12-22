@@ -24,7 +24,10 @@ export function SplitFrame({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-svh flex-col md:items-center md:justify-center md:p-8" style={{ background: "var(--bg)" }}>
+    <div
+      className="flex min-h-svh flex-col md:items-center md:justify-center md:p-8"
+      style={{ background: "var(--bg)" }}
+    >
       <div
         className={`flex w-full flex-1 flex-col md:grid md:min-h-[620px] md:flex-none md:grid-cols-[280px_1fr] md:overflow-hidden md:rounded-[20px] md:border md:[box-shadow:var(--shadow)] ${centered ? "md:max-w-[920px]" : "md:max-w-[980px]"}`}
         style={{ background: "var(--bg-elev)", borderColor: "var(--line)" }}
@@ -44,7 +47,9 @@ export function SplitFrame({
           {railFooter && <div className="mt-auto hidden flex-col gap-2.5 md:flex">{railFooter}</div>}
         </aside>
         <section className="flex min-w-0 flex-1 flex-col">
-          <div className={`flex-1 px-6 py-7 md:px-12 ${centered ? "flex items-center justify-center md:py-12" : "md:pb-8 md:pt-11"}`}>
+          <div
+            className={`flex-1 px-6 py-7 md:px-12 ${centered ? "flex items-center justify-center md:py-12" : "md:pb-8 md:pt-11"}`}
+          >
             {centered ? <div className="w-full max-w-[400px]">{children}</div> : children}
           </div>
           <footer

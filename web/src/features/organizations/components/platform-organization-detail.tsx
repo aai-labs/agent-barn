@@ -1,13 +1,6 @@
 import { useState } from "react";
 import { Link } from "@/shared/navigation";
-import {
-  Building,
-  CalendarDays,
-  ChevronLeft,
-  Loader2,
-  UserRound,
-  Users,
-} from "lucide-react";
+import { Building, CalendarDays, ChevronLeft, Loader2, UserRound, Users } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { OrganizationAgentSizesCard } from "@/features/agent-sizes/components/organization-agent-sizes-card";
@@ -57,10 +50,7 @@ export function PlatformOrganizationDetail({ organizationId }: { organizationId:
   if (isLoading) {
     return (
       <div>
-        <div
-          className="flex items-center gap-2 py-10 text-[13.5px]"
-          style={{ color: "var(--ink-3)" }}
-        >
+        <div className="flex items-center gap-2 py-10 text-[13.5px]" style={{ color: "var(--ink-3)" }}>
           <Loader2 width={15} height={15} className="animate-spin" /> Loading organization…
         </div>
       </div>
@@ -74,7 +64,9 @@ export function PlatformOrganizationDetail({ organizationId }: { organizationId:
           error={error}
           title="We couldn't load this organization"
           description="The organization detail is unavailable right now."
-          onRetry={() => { void refetch(); }}
+          onRetry={() => {
+            void refetch();
+          }}
           retryLabel="Retry"
           className="min-h-[240px] p-0"
         />
@@ -112,10 +104,7 @@ export function PlatformOrganizationDetail({ organizationId }: { organizationId:
         </div>
 
         <div className="min-w-0 flex-1 pt-0.5">
-          <h1
-            className="m-0 truncate text-[26px] font-semibold tracking-tight"
-            style={{ color: "var(--ink)" }}
-          >
+          <h1 className="m-0 truncate text-[26px] font-semibold tracking-tight" style={{ color: "var(--ink)" }}>
             {organization.name}
           </h1>
           <p className="m-0 mt-1 text-[14px]" style={{ color: "var(--ink-3)" }}>
@@ -187,7 +176,9 @@ export function PlatformOrganizationDetail({ organizationId }: { organizationId:
             error={membersError}
             title="We couldn't load members"
             description="The members list is unavailable right now."
-            onRetry={() => { void refetchMembers(); }}
+            onRetry={() => {
+              void refetchMembers();
+            }}
             retryLabel="Retry members"
             className="min-h-[240px] p-0"
           />
@@ -201,10 +192,7 @@ export function PlatformOrganizationDetail({ organizationId }: { organizationId:
         ) : (
           <div className="flex flex-col gap-2.5">
             {members.map((member) => (
-              <div
-                key={member.userId}
-                className="af-card flex items-center gap-4 px-5 py-3.5"
-              >
+              <div key={member.userId} className="af-card flex items-center gap-4 px-5 py-3.5">
                 <div
                   className="w-9 h-9 rounded-full grid place-items-center text-[12px] font-semibold text-white flex-shrink-0"
                   style={{ background: "linear-gradient(135deg, #4338ca, #7c3aed)" }}
@@ -245,9 +233,13 @@ export function PlatformOrganizationDetail({ organizationId }: { organizationId:
         {hasNextPage && (
           <div className="flex justify-center mt-6">
             <button className="af-btn" onClick={() => fetchNextPage()} disabled={isFetchingNextPage}>
-              {isFetchingNextPage
-                ? <><Loader2 width={14} height={14} className="animate-spin" /> Loading more</>
-                : "Load more members"}
+              {isFetchingNextPage ? (
+                <>
+                  <Loader2 width={14} height={14} className="animate-spin" /> Loading more
+                </>
+              ) : (
+                "Load more members"
+              )}
             </button>
           </div>
         )}

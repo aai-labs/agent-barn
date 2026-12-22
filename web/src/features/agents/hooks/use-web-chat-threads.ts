@@ -32,16 +32,13 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
   const query = useInfiniteQuery({
     queryKey,
     queryFn: async ({ pageParam }) => {
-      const response = await api.get<WebChatThread[]>(
-        `${orgApiBase}/agents/${agentId}/web-chat/threads`,
-        {
-          params: {
-            limit: WEB_CHAT_THREAD_PAGE_SIZE,
-            ...(pageParam ? { before_message_id: pageParam } : {}),
-          },
-          schema: ThreadsListSchema,
+      const response = await api.get<WebChatThread[]>(`${orgApiBase}/agents/${agentId}/web-chat/threads`, {
+        params: {
+          limit: WEB_CHAT_THREAD_PAGE_SIZE,
+          ...(pageParam ? { before_message_id: pageParam } : {}),
         },
-      );
+        schema: ThreadsListSchema,
+      });
       return response.data;
     },
     initialPageParam: null as string | null,
@@ -76,9 +73,7 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
         void queryClient.invalidateQueries({ queryKey, exact: true });
         return;
       }
-      const renamedEmpty = (current?.pages[0] ?? []).filter(
-        (t) => !t.lastMessageId && !streamedIds.has(t.threadId),
-      );
+      const renamedEmpty = (current?.pages[0] ?? []).filter((t) => !t.lastMessageId && !streamedIds.has(t.threadId));
       queryClient.setQueryData<ThreadPages>(queryKey, {
         pages: [[...renamedEmpty, ...streamed]],
         pageParams: [null],
@@ -110,9 +105,7 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
         if (known) {
           return {
             ...current,
-            pages: current.pages.map((page) =>
-              page.map((t) => (t.threadId === thread.threadId ? thread : t)),
-            ),
+            pages: current.pages.map((page) => page.map((t) => (t.threadId === thread.threadId ? thread : t))),
           };
         }
         const [first = [], ...rest] = current.pages;
@@ -123,9 +116,7 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
 
   const deleteThread = useMutation({
     mutationFn: async (threadId: string) => {
-      await api.delete(
-        `${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}`,
-      );
+      await api.delete(`${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}`);
       return threadId;
     },
     onSuccess: (threadId) => {
@@ -146,8 +137,7 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
     hasMoreThreads: query.hasNextPage,
     isLoadingMoreThreads: query.isFetchingNextPage,
     loadMoreThreads: () => query.fetchNextPage(),
-    renameThread: (threadId: string, title: string) =>
-      renameThread.mutateAsync({ threadId, title }),
+    renameThread: (threadId: string, title: string) => renameThread.mutateAsync({ threadId, title }),
     deleteThread: (threadId: string) => deleteThread.mutateAsync(threadId),
   };
 }
@@ -192,22 +182,18 @@ export function useArchivedWebChatThreads(agentId: string, enabled: boolean) {
   const query = useInfiniteQuery({
     queryKey,
     queryFn: async ({ pageParam }) => {
-      const response = await api.get<WebChatThread[]>(
-        `${orgApiBase}/agents/${agentId}/web-chat/threads`,
-        {
-          params: {
-            archived: true,
-            limit: WEB_CHAT_THREAD_PAGE_SIZE,
-            ...(pageParam ? { before_thread_id: pageParam } : {}),
-          },
-          schema: ThreadsListSchema,
+      const response = await api.get<WebChatThread[]>(`${orgApiBase}/agents/${agentId}/web-chat/threads`, {
+        params: {
+          archived: true,
+          limit: WEB_CHAT_THREAD_PAGE_SIZE,
+          ...(pageParam ? { before_thread_id: pageParam } : {}),
         },
-      );
+        schema: ThreadsListSchema,
+      });
       return response.data;
     },
     initialPageParam: null as string | null,
-    getNextPageParam: (page) =>
-      page.length < WEB_CHAT_THREAD_PAGE_SIZE ? undefined : page.at(-1)?.threadId,
+    getNextPageParam: (page) => (page.length < WEB_CHAT_THREAD_PAGE_SIZE ? undefined : page.at(-1)?.threadId),
     enabled: enabled && !!agentId,
   });
 
@@ -215,9 +201,7 @@ export function useArchivedWebChatThreads(agentId: string, enabled: boolean) {
 
   const restoreThread = useMutation({
     mutationFn: async (threadId: string) => {
-      await api.post(
-        `${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}/restore`,
-      );
+      await api.post(`${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}/restore`);
     },
     onSuccess: async () => {
       await Promise.all([

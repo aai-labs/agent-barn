@@ -20,12 +20,7 @@ function safeDecamelizeKeys(obj: any) {
 
 export const createRequestInterceptor = (transformKeys: boolean) => ({
   onFulfilled: (config: InternalAxiosRequestConfig) => {
-    if (
-      transformKeys &&
-      config.data &&
-      !(config.data instanceof FormData) &&
-      !(config.data instanceof Blob)
-    ) {
+    if (transformKeys && config.data && !(config.data instanceof FormData) && !(config.data instanceof Blob)) {
       config.data = safeDecamelizeKeys(config.data);
     }
     return config;

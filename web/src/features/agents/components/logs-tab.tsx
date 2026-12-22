@@ -48,9 +48,7 @@ export function LogsTab({ agent }: LogsTabProps) {
   const handleNewLine = useCallback((line: string) => {
     setLines((prev) => {
       const next = [...prev, line];
-      return next.length > MAX_BUFFER_LINES
-        ? next.slice(next.length - MAX_BUFFER_LINES)
-        : next;
+      return next.length > MAX_BUFFER_LINES ? next.slice(next.length - MAX_BUFFER_LINES) : next;
     });
   }, []);
 
@@ -98,8 +96,8 @@ export function LogsTab({ agent }: LogsTabProps) {
     const sentinel = sentinelRef.current;
     if (!container || !sentinel) return;
 
-    const showHistory = logs?.hasSnapshots && hasMore && !isLoadingHistory
-      && (isRunning ? logs?.source === "live" : true);
+    const showHistory =
+      logs?.hasSnapshots && hasMore && !isLoadingHistory && (isRunning ? logs?.source === "live" : true);
     if (!showHistory) return;
 
     const observer = new IntersectionObserver(
@@ -133,7 +131,9 @@ export function LogsTab({ agent }: LogsTabProps) {
         error={error}
         title="We couldn't load logs"
         description="The log data is unavailable right now."
-        onRetry={() => { void refetch(); }}
+        onRetry={() => {
+          void refetch();
+        }}
         retryLabel="Retry"
         className="min-h-[15rem] p-0"
       />
@@ -154,10 +154,7 @@ export function LogsTab({ agent }: LogsTabProps) {
         </span>
         {isRunning && streamStatus === "streaming" && (
           <span className="flex items-center gap-1.5 text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
-            <span
-              className="w-1.5 h-1.5 rounded-full"
-              style={{ background: "var(--ok)" }}
-            />
+            <span className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--ok)" }} />
             Streaming
           </span>
         )}

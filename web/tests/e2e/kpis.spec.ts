@@ -159,9 +159,7 @@ test.describe("Organization KPIs — headline tiles", () => {
     await expect(kpis.tile("kpi-value-per-dollar")).toContainText("$12.10 per $1");
     await expect(kpis.tile("kpi-requests")).toContainText("480");
     await expect(kpis.tile("kpi-handled")).toContainText("75%");
-    await expect(kpis.tile("kpi-handled")).toContainText(
-      "based on 120 of 480 requests routed through Agent Barn",
-    );
+    await expect(kpis.tile("kpi-handled")).toContainText("based on 120 of 480 requests routed through Agent Barn");
   });
 
   test("never names channels the coverage may not match", async ({ page }) => {
@@ -284,13 +282,9 @@ test.describe("Organization KPIs — headline tiles", () => {
     await expect(page).toHaveURL(/from=/);
     await expect(page).toHaveURL(/to=/);
     const url = new URL(page.url());
-    await expect
-      .poll(() => value.requests.at(-1)?.searchParams.get("from_date"))
-      .toBe(url.searchParams.get("from"));
+    await expect.poll(() => value.requests.at(-1)?.searchParams.get("from_date")).toBe(url.searchParams.get("from"));
     expect(value.requests.at(-1)?.searchParams.get("to_date")).toBe(url.searchParams.get("to"));
-    await expect
-      .poll(() => activity.requests.at(-1)?.searchParams.get("from_date"))
-      .toBe(url.searchParams.get("from"));
+    await expect.poll(() => activity.requests.at(-1)?.searchParams.get("from_date")).toBe(url.searchParams.get("from"));
     expect(activity.requests.at(-1)?.searchParams.get("to_date")).toBe(url.searchParams.get("to"));
   });
 
@@ -548,13 +542,7 @@ test.describe("Organization KPIs — agents table and footnotes", () => {
     await kpis.goto();
     await expect(kpis.agentTable()).toBeVisible();
 
-    expect(await kpis.agentNames()).toEqual([
-      "Aria",
-      "Meti",
-      "Deleted agent",
-      "Unattributed",
-      "Ora",
-    ]);
+    expect(await kpis.agentNames()).toEqual(["Aria", "Meti", "Deleted agent", "Unattributed", "Ora"]);
     await expect(kpis.columnHeader("Hours saved")).toHaveAttribute("aria-sort", "descending");
   });
 
@@ -595,9 +583,7 @@ test.describe("Organization KPIs — agents table and footnotes", () => {
 
     await kpis.goto();
 
-    await expect(kpis.agentRow("Unattributed").locator("[data-agent-name]")).toHaveText(
-      "Unattributed",
-    );
+    await expect(kpis.agentRow("Unattributed").locator("[data-agent-name]")).toHaveText("Unattributed");
     await expect(kpis.agentRow("Unattributed")).not.toContainText("Deleted");
     await expect(kpis.agentRow("Deleted agent")).toContainText("Deleted");
     await expect(kpis.agentCell("Deleted agent", "spend")).toHaveText("$0.20");
@@ -750,12 +736,8 @@ test.describe("Organization KPIs — empty and loading states", () => {
 
     await kpis.goto();
 
-    await expect(kpis.emptyState()).toContainText(
-      "Value comes from successful aai-cli and gog write actions",
-    );
-    await expect(kpis.emptyState()).toContainText(
-      "activity comes from messages and webhook invocations",
-    );
+    await expect(kpis.emptyState()).toContainText("Value comes from successful aai-cli and gog write actions");
+    await expect(kpis.emptyState()).toContainText("activity comes from messages and webhook invocations");
     await expect(kpis.trend()).toHaveCount(0);
     await expect(kpis.agentTable()).toHaveCount(0);
     await expect(kpis.tile("kpi-requests")).toContainText("0");
@@ -822,18 +804,14 @@ test.describe("Organization KPIs — value settings", () => {
     await kpis.openValueSettings();
 
     await kpis.rateInput().fill("12.345");
-    await expect(kpis.settingsDialog()).toContainText(
-      "Enter an amount from 0 to 10,000 with at most two decimals.",
-    );
+    await expect(kpis.settingsDialog()).toContainText("Enter an amount from 0 to 10,000 with at most two decimals.");
     await expect(kpis.saveSettingsButton()).toBeDisabled();
 
     await kpis.rateInput().fill("75.50");
     await expect(kpis.saveSettingsButton()).toBeEnabled();
 
     await kpis.minutesInput("Pull request opened").fill("0");
-    await expect(kpis.outcomeRow("Pull request opened")).toContainText(
-      "Enter whole minutes from 1 to 1,440.",
-    );
+    await expect(kpis.outcomeRow("Pull request opened")).toContainText("Enter whole minutes from 1 to 1,440.");
     await expect(kpis.saveSettingsButton()).toBeDisabled();
   });
 

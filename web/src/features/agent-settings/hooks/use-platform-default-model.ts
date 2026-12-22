@@ -17,8 +17,7 @@ export function usePlatformDefaultModel() {
   const client = useQueryClient();
   const setting = useQuery({
     queryKey: agentSettingsKey.platformDefaultModel(),
-    queryFn: async () =>
-      (await api.get<PlatformDefaultModel>(BASE, { schema: PlatformDefaultModelSchema })).data,
+    queryFn: async () => (await api.get<PlatformDefaultModel>(BASE, { schema: PlatformDefaultModelSchema })).data,
   });
   const models = useQuery({
     queryKey: agentSettingsKey.platformModels(),

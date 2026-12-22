@@ -1,22 +1,8 @@
 import { Search, X } from "lucide-react";
 import { useId, useState } from "react";
 
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "@/components/ui/field";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { CommunicationDirectoryEntry } from "../schemas";
 import { DirectoryPickerDialog } from "./directory-picker-dialog";
 
@@ -47,8 +33,7 @@ function SingleTargetInput({
     if (trimmed) onChange(trimmed);
     setDraft("");
   };
-  const displayName =
-    browse?.entries.find((entry) => entry.id === value)?.label ?? value;
+  const displayName = browse?.entries.find((entry) => entry.id === value)?.label ?? value;
 
   return (
     <div
@@ -150,14 +135,10 @@ export function DefaultDeliveryTargetInput({
   users?: BrowseSource;
 }) {
   const id = useId();
-  const target =
-    value && typeof value === "object"
-      ? (value as Record<string, unknown>)
-      : null;
+  const target = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
   const kind = String(target?.kind ?? "channel");
   const browse = kind === "user" ? users : channels;
-  const update = (next: Record<string, unknown>) =>
-    onChange({ ...target, ...next });
+  const update = (next: Record<string, unknown>) => onChange({ ...target, ...next });
   return (
     <FieldSet>
       <FieldLegend>Default delivery target</FieldLegend>
@@ -166,28 +147,18 @@ export function DefaultDeliveryTargetInput({
           id={`${id}-enabled`}
           type="checkbox"
           checked={target !== null}
-          onChange={(event) =>
-            onChange(
-              event.target.checked ? { kind: "channel", recipient: "" } : null,
-            )
-          }
+          onChange={(event) => onChange(event.target.checked ? { kind: "channel", recipient: "" } : null)}
         />
-        <FieldLabel htmlFor={`${id}-enabled`}>
-          Send scheduled results through this Connection
-        </FieldLabel>
+        <FieldLabel htmlFor={`${id}-enabled`}>Send scheduled results through this Connection</FieldLabel>
       </Field>
       <FieldDescription>
-        Only one Connection per Agent may have a default. A disabled Connection
-        cannot deliver scheduled results.
+        Only one Connection per Agent may have a default. A disabled Connection cannot deliver scheduled results.
       </FieldDescription>
       {target && (
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor={`${id}-kind`}>Destination type</FieldLabel>
-            <Select
-              value={kind}
-              onValueChange={(next) => update({ kind: next, recipient: "" })}
-            >
+            <Select value={kind} onValueChange={(next) => update({ kind: next, recipient: "" })}>
               <SelectTrigger id={`${id}-kind`}>
                 <SelectValue />
               </SelectTrigger>

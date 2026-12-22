@@ -160,7 +160,11 @@ test.describe("Agent configuration page", () => {
         return;
       }
       configuration = { ...configuration, draft: null, override_versions: [mockAgentOverrideVersion] };
-      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(mockAgentOverrideVersion) });
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify(mockAgentOverrideVersion),
+      });
     });
     await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/configuration/select`, async (route) => {
       if (route.request().method() !== "POST") {
@@ -201,7 +205,9 @@ test.describe("Agent configuration page", () => {
     await expect(configurationPage.publishConfirmButton()).toBeVisible();
     await configurationPage.publishConfirmButton().click();
     await expect(page.getByRole("heading", { name: "Published override history" })).toBeVisible();
-    await expect(page.getByText("A private Agent-owned configuration based on the source template below.")).toBeVisible();
+    await expect(
+      page.getByText("A private Agent-owned configuration based on the source template below."),
+    ).toBeVisible();
     await expect(page.getByText("Published by")).toBeVisible();
     await expect(page.getByText("Template key").last()).toBeVisible();
     await configurationPage.sectionLink("Template selection").click();
@@ -246,7 +252,11 @@ test.describe("Agent configuration page", () => {
         return;
       }
       const body = route.request().postDataJSON() as Record<string, unknown>;
-      draft = { ...draft, soul_md: (body.soul_md as string | undefined) ?? draft.soul_md, updated_at: "2026-05-14T09:16:00Z" };
+      draft = {
+        ...draft,
+        soul_md: (body.soul_md as string | undefined) ?? draft.soul_md,
+        updated_at: "2026-05-14T09:16:00Z",
+      };
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(draft) });
     });
 
@@ -273,7 +283,9 @@ test.describe("Agent configuration page", () => {
     { ...mockTemplateConflict, id: "conflict-soul", file: "SOUL.md", quote: "Be loud.", first_line: 1, last_line: 1 },
   ];
 
-  test("shows an Agent draft's conflicts, fixes one, dismisses one and names the rest before publishing", async ({ page }) => {
+  test("shows an Agent draft's conflicts, fixes one, dismisses one and names the rest before publishing", async ({
+    page,
+  }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
     const draft = { ...mockAgentOverrideDraft, soul_md: "Be loud.", heartbeat_md: mockTemplateConflict.quote };
@@ -387,7 +399,12 @@ test.describe("Agent configuration page", () => {
     await configurationPage.sectionLink("Agent-owned override").click();
     const check = page.getByRole("region", { name: "Conflict check" });
     const box = configurationPage.artifact("HEARTBEAT.md").last();
-    for (const [mode, width] of [["viewing", 1920], ["viewing", 800], ["editing", 800], ["editing", 1920]] as const) {
+    for (const [mode, width] of [
+      ["viewing", 1920],
+      ["viewing", 800],
+      ["editing", 800],
+      ["editing", 1920],
+    ] as const) {
       await page.setViewportSize({ width, height: 900 });
       const edit = page.getByRole("button", { name: "Edit", exact: true });
       if (mode === "editing" && (await edit.isVisible())) await edit.click();
@@ -563,7 +580,11 @@ test.describe("Agent configuration page", () => {
         await route.fallback();
         return;
       }
-      await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ detail: "Selection conflict" }) });
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Selection conflict" }),
+      });
     });
 
     await configurationPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
@@ -731,10 +752,7 @@ test.describe("Agent configuration page", () => {
     const skillRequests: string[] = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
-      if (
-        request.method() === "GET" &&
-        url.pathname.endsWith(`/agents/${MOCK_AGENT_ID}/skills`)
-      ) {
+      if (request.method() === "GET" && url.pathname.endsWith(`/agents/${MOCK_AGENT_ID}/skills`)) {
         skillRequests.push(url.toString());
       }
     });
@@ -783,20 +801,23 @@ test.describe("Agent configuration page", () => {
     await dataSupport.agents.interceptGetAgentConfigurationRequest();
     await dataSupport.skills.interceptGetSkillsRequest();
     await dataSupport.skills.interceptGetAgentSkillsRequest();
-    await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/skills/${MOCK_CUSTOM_SKILL_ID}/versions`, async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify([
-          { version: 2, created_by: null, created_at: "2026-01-02T00:00:00Z", is_pinned_by_agent: false },
-          { version: 1, created_by: null, created_at: "2026-01-01T00:00:00Z", is_pinned_by_agent: false },
-        ]),
-      });
-    });
+    await page.route(
+      `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/skills/${MOCK_CUSTOM_SKILL_ID}/versions`,
+      async (route) => {
+        if (route.request().method() !== "GET") {
+          await route.fallback();
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            { version: 2, created_by: null, created_at: "2026-01-02T00:00:00Z", is_pinned_by_agent: false },
+            { version: 1, created_by: null, created_at: "2026-01-01T00:00:00Z", is_pinned_by_agent: false },
+          ]),
+        });
+      },
+    );
     let sentBody: Record<string, unknown> | undefined;
     await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}`, async (route) => {
       if (route.request().method() !== "PATCH") {
@@ -874,10 +895,7 @@ test.describe("Agent configuration page", () => {
     },
   ];
 
-  async function setUpTemplateSelection(
-    page: Page,
-    { skills, versions }: { skills: unknown[]; versions: unknown[] },
-  ) {
+  async function setUpTemplateSelection(page: Page, { skills, versions }: { skills: unknown[]; versions: unknown[] }) {
     const dataSupport = new DataSupport(page);
     await dataSupport.auth.interceptRefreshRequest();
     await dataSupport.users.interceptGetUserContextRequest();
@@ -891,25 +909,20 @@ test.describe("Agent configuration page", () => {
       body: { page: 1, page_size: 50, total: 1, items: [mockAgentTemplate] },
     });
     await dataSupport.agents.interceptGetTemplateVersionsRequest({ body: versions });
-    await page.route(
-      `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/configuration/select`,
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ ...mockAgent, status: "STOPPED", skills }),
-        });
-      },
-    );
+    await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/configuration/select`, async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ...mockAgent, status: "STOPPED", skills }),
+      });
+    });
   }
 
-  test("carries the required skill pin when the selected template version bumps it", async ({
-    page,
-  }) => {
+  test("carries the required skill pin when the selected template version bumps it", async ({ page }) => {
     const configurationPage = new AgentConfigurationPage(page);
     const skill = { id: MOCK_CUSTOM_SKILL_ID, name: "my-tool" };
 
@@ -933,8 +946,7 @@ test.describe("Agent configuration page", () => {
     await expect(dialog).toContainText("v1 → v2");
 
     const selectRequest = page.waitForRequest(
-      (request) =>
-        request.url().includes("/configuration/select") && request.method() === "POST",
+      (request) => request.url().includes("/configuration/select") && request.method() === "POST",
     );
     await configurationPage.applyConfirmationButton().click();
     const body = (await selectRequest).postDataJSON() as Record<string, unknown>;
@@ -953,10 +965,7 @@ test.describe("Agent configuration page", () => {
     ];
 
     await setUpTemplateSelection(page, {
-      skills: [
-        agentSkill({ ...chosen, version: 1 }),
-        agentSkill({ ...alternative, version: 2 }),
-      ],
+      skills: [agentSkill({ ...chosen, version: 1 }), agentSkill({ ...alternative, version: 2 })],
       versions: templateVersionsWith(group, group),
     });
 
@@ -969,8 +978,7 @@ test.describe("Agent configuration page", () => {
     await expect(page.getByRole("dialog")).not.toContainText("also update the skills");
 
     const selectRequest = page.waitForRequest(
-      (request) =>
-        request.url().includes("/configuration/select") && request.method() === "POST",
+      (request) => request.url().includes("/configuration/select") && request.method() === "POST",
     );
     await configurationPage.applyConfirmationButton().click();
     const body = (await selectRequest).postDataJSON() as Record<string, unknown>;
@@ -1002,8 +1010,7 @@ test.describe("Agent configuration page", () => {
     await expect(page.getByRole("dialog")).toContainText("added at v3");
 
     const selectRequest = page.waitForRequest(
-      (request) =>
-        request.url().includes("/configuration/select") && request.method() === "POST",
+      (request) => request.url().includes("/configuration/select") && request.method() === "POST",
     );
     await configurationPage.applyConfirmationButton().click();
     const body = (await selectRequest).postDataJSON() as Record<string, unknown>;
@@ -1037,8 +1044,7 @@ test.describe("Agent configuration page", () => {
 
     await configurationPage.applyButton().click();
     const selectRequest = page.waitForRequest(
-      (request) =>
-        request.url().includes("/configuration/select") && request.method() === "POST",
+      (request) => request.url().includes("/configuration/select") && request.method() === "POST",
     );
     await configurationPage.applyConfirmationButton().click();
     const body = (await selectRequest).postDataJSON() as Record<string, unknown>;
@@ -1047,9 +1053,7 @@ test.describe("Agent configuration page", () => {
     expect(body.skill_versions).toEqual([{ skill_id: MOCK_JIRA_SKILL_ID, version: 2 }]);
   });
 
-  test("blocks Apply when a required skill needs an unconfigured credential", async ({
-    page,
-  }) => {
+  test("blocks Apply when a required skill needs an unconfigured credential", async ({ page }) => {
     const configurationPage = new AgentConfigurationPage(page);
     const held = { id: MOCK_CUSTOM_SKILL_ID, name: "my-tool" };
     const gated = {
@@ -1070,15 +1074,11 @@ test.describe("Agent configuration page", () => {
     await configurationPage.versionSelect().click();
     await page.getByRole("option", { name: /v2/ }).click();
 
-    await expect(page.getByText("need credentials that are not configured")).toContainText(
-      "jira",
-    );
+    await expect(page.getByText("need credentials that are not configured")).toContainText("jira");
     await expect(configurationPage.applyButton()).toBeDisabled();
   });
 
-  test("blocks Apply when a version move needs an unconfigured credential", async ({
-    page,
-  }) => {
+  test("blocks Apply when a version move needs an unconfigured credential", async ({ page }) => {
     const configurationPage = new AgentConfigurationPage(page);
     const bumped = { id: MOCK_CUSTOM_SKILL_ID, name: "my-tool" };
 
@@ -1100,15 +1100,11 @@ test.describe("Agent configuration page", () => {
     await configurationPage.versionSelect().click();
     await page.getByRole("option", { name: /v2/ }).click();
 
-    await expect(page.getByText("need credentials that are not configured")).toContainText(
-      "jira",
-    );
+    await expect(page.getByText("need credentials that are not configured")).toContainText("jira");
     await expect(configurationPage.applyButton()).toBeDisabled();
   });
 
-  test("keeps a template-required skill version locked in the Skills section", async ({
-    page,
-  }) => {
+  test("keeps a template-required skill version locked in the Skills section", async ({ page }) => {
     const configurationPage = new AgentConfigurationPage(page);
     const skill = { id: MOCK_CUSTOM_SKILL_ID, name: "my-tool" };
 
@@ -1365,8 +1361,14 @@ test.describe("Agent configuration page", () => {
 
   test.describe("Gmail (app password)", () => {
     const savedIsolation = {
-      desired: true, applied: null, last_verified: null, reconnect_required: false, generation: null, pending: true,
-      switch_available: false, supported_modes: ["isolated"],
+      desired: true,
+      applied: null,
+      last_verified: null,
+      reconnect_required: false,
+      generation: null,
+      pending: true,
+      switch_available: false,
+      supported_modes: ["isolated"],
       direct_description: "An app password cannot be limited to reading, so it is never given to this Agent.",
       isolated_description: "The app password stays outside this Agent; Agent Barn reads the inbox for it, read-only.",
     };
@@ -1383,14 +1385,28 @@ test.describe("Agent configuration page", () => {
       await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}`, async (route) => {
         if (route.request().method() !== "PATCH") return route.fallback();
         sent.patchBody = route.request().postDataJSON() as Record<string, unknown>;
-        await route.fulfill({ json: { ...mockAgent, status: "STOPPED", secrets: [
-          { provider: "gmail_app_password", secret_name: "Gmail app password", source: "agent_secret", isolation: savedIsolation },
-        ] } });
+        await route.fulfill({
+          json: {
+            ...mockAgent,
+            status: "STOPPED",
+            secrets: [
+              {
+                provider: "gmail_app_password",
+                secret_name: "Gmail app password",
+                source: "agent_secret",
+                isolation: savedIsolation,
+              },
+            ],
+          },
+        });
       });
-      await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/gmail_app_password/isolation`, async (route) => {
-        sent.isolation.push(route.request().postDataJSON());
-        await route.fulfill({ json: { ...mockAgent, status: "STOPPED" } });
-      });
+      await page.route(
+        `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/gmail_app_password/isolation`,
+        async (route) => {
+          sent.isolation.push(route.request().postDataJSON());
+          await route.fulfill({ json: { ...mockAgent, status: "STOPPED" } });
+        },
+      );
       await configurationPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
       await configurationPage.sectionLink("Integrations").click();
       const section = page.locator('section[aria-label="Integrations"]');
@@ -1415,7 +1431,10 @@ test.describe("Agent configuration page", () => {
 
       await expect.poll(() => sent.patchBody).toBeDefined();
       expect(sent.patchBody?.secrets).toEqual([
-        { provider: "gmail_app_password", content: { email: "someone@gmail.com", app_password: "abcd efgh ijkl mnop" } },
+        {
+          provider: "gmail_app_password",
+          content: { email: "someone@gmail.com", app_password: "abcd efgh ijkl mnop" },
+        },
       ]);
       expect(sent.patchBody?.policies).toEqual([{ provider: "gmail_app_password", isolated: true }]);
       expect(sent.isolation).toEqual([]);
@@ -1423,7 +1442,12 @@ test.describe("Agent configuration page", () => {
 
     test("a saved app password stays isolated with nothing to apply", async ({ page }) => {
       const { section, sent } = await openIntegrations(page, [
-        { provider: "gmail_app_password", secret_name: "Gmail app password", source: "agent_secret", isolation: savedIsolation },
+        {
+          provider: "gmail_app_password",
+          secret_name: "Gmail app password",
+          source: "agent_secret",
+          isolation: savedIsolation,
+        },
       ]);
       await page.locator("summary").filter({ hasText: "Gmail (app password)" }).click();
 
@@ -1466,14 +1490,21 @@ test.describe("Agent configuration page", () => {
       await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/connections`, async (route) => {
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(connections) });
       });
-      await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/sharepoint/setup*`, async (route) => {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(setup) });
-      });
+      await page.route(
+        `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/sharepoint/setup*`,
+        async (route) => {
+          await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(setup) });
+        },
+      );
       await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/sharepoint`, async (route) => {
         await route.fulfill(
           access
             ? { status: 200, contentType: "application/json", body: JSON.stringify(access) }
-            : { status: 404, contentType: "application/json", body: JSON.stringify({ detail: "SharePoint isn't connected." }) },
+            : {
+                status: 404,
+                contentType: "application/json",
+                body: JSON.stringify({ detail: "SharePoint isn't connected." }),
+              },
         );
       });
     }
@@ -1589,10 +1620,11 @@ test.describe("Agent configuration page", () => {
         skills: [],
         secrets: [{ provider: "sharepoint", secret_name: "SharePoint credential", shared_credential_id: null }],
       };
-      const section = await openSkillsWithSharePoint(page, [teamsConnection], [
-        { ...mockAgent, status: "STOPPED", skills: [] },
-        signedInAgent,
-      ]);
+      const section = await openSkillsWithSharePoint(
+        page,
+        [teamsConnection],
+        [{ ...mockAgent, status: "STOPPED", skills: [] }, signedInAgent],
+      );
 
       let authorizeQuery: URLSearchParams | undefined;
       await page.route(
@@ -1618,14 +1650,17 @@ test.describe("Agent configuration page", () => {
         });
       });
       let signInBody: Record<string, unknown> | undefined;
-      await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/sharepoint/sign-in`, async (route) => {
-        signInBody = route.request().postDataJSON() as Record<string, unknown>;
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ email: "someone@contoso.com", read_only: true }),
-        });
-      });
+      await page.route(
+        `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/sharepoint/sign-in`,
+        async (route) => {
+          signInBody = route.request().postDataJSON() as Record<string, unknown>;
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ email: "someone@contoso.com", read_only: true }),
+          });
+        },
+      );
       let patchBody: Record<string, unknown> | undefined;
       await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}`, async (route) => {
         if (route.request().method() !== "PATCH") {
@@ -1729,10 +1764,11 @@ test.describe("Agent configuration page", () => {
         skills: [],
         secrets: [{ provider: "sharepoint", secret_name: "SharePoint credential", shared_credential_id: null }],
       };
-      const section = await openSkillsWithSharePoint(page, [teamsConnection], [
-        { ...mockAgent, status: "STOPPED", skills: [] },
-        signedInAgent,
-      ]);
+      const section = await openSkillsWithSharePoint(
+        page,
+        [teamsConnection],
+        [{ ...mockAgent, status: "STOPPED", skills: [] }, signedInAgent],
+      );
       let authorizeQuery: URLSearchParams | undefined;
       await page.route(
         `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/sharepoint/authorize-url*`,
@@ -1755,18 +1791,21 @@ test.describe("Agent configuration page", () => {
           body: `<script>window.opener.postMessage({type: "microsoft-oauth", code: "the-code", state: "the-state"}, window.location.origin); window.close();</script>`,
         });
       });
-      await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/sharepoint/sign-in`, async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            email: "admin@contoso.com",
-            read_only: false,
-            mode: "selected_sites",
-            sites: [FINANCE, LEGAL],
-          }),
-        });
-      });
+      await page.route(
+        `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/sharepoint/sign-in`,
+        async (route) => {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              email: "admin@contoso.com",
+              read_only: false,
+              mode: "selected_sites",
+              sites: [FINANCE, LEGAL],
+            }),
+          });
+        },
+      );
 
       await section.getByLabel("Only sites you choose").check();
       await section.getByLabel("Read and write", { exact: true }).check();
@@ -1799,7 +1838,9 @@ test.describe("Agent configuration page", () => {
       );
 
       await expect(section.getByLabel("Everything the person signing in can open")).toBeDisabled();
-      await expect(section.getByText("To switch to a person's sign-in or remove SharePoint", { exact: false })).toBeVisible();
+      await expect(
+        section.getByText("To switch to a person's sign-in or remove SharePoint", { exact: false }),
+      ).toBeVisible();
       await expect(section.getByRole("button", { name: "Remove all sites" })).toBeVisible();
     });
 
@@ -1832,9 +1873,12 @@ test.describe("Agent configuration page", () => {
           body: `<script>window.opener.postMessage({type: "microsoft-oauth", code: "the-code", state: "the-state"}, window.location.origin); window.close();</script>`,
         });
       });
-      await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/sharepoint/sign-in`, async (route) => {
-        await route.fulfill({ status: 200, contentType: "application/json", body: "null" });
-      });
+      await page.route(
+        `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/sharepoint/sign-in`,
+        async (route) => {
+          await route.fulfill({ status: 200, contentType: "application/json", body: "null" });
+        },
+      );
 
       await section.getByRole("button", { name: "Remove all sites" }).click();
 

@@ -51,10 +51,7 @@ export function SkillCard({
                 {skill.name}
               </span>
             </div>
-            <div
-              className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px]"
-              style={{ color: "var(--ink-4)" }}
-            >
+            <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px]" style={{ color: "var(--ink-4)" }}>
               <span className="shrink-0">v{skill.version ?? "—"}</span>
               {skill.rootDir && (
                 <>
@@ -73,10 +70,7 @@ export function SkillCard({
         </div>
 
         {skill.description && (
-          <p
-            className="text-[12.5px] leading-[1.5] m-0 mb-3 line-clamp-2"
-            style={{ color: "var(--ink-3)" }}
-          >
+          <p className="text-[12.5px] leading-[1.5] m-0 mb-3 line-clamp-2" style={{ color: "var(--ink-3)" }}>
             {skill.description}
           </p>
         )}
@@ -94,7 +88,6 @@ export function SkillCard({
             ))}
           </div>
         )}
-
       </Link>
 
       {details ? (
@@ -104,10 +97,7 @@ export function SkillCard({
       ) : null}
 
       {footer ? (
-        <div
-          className="border-t bg-[var(--bg-soft)] px-4 py-2.5"
-          style={{ borderColor: "var(--line)" }}
-        >
+        <div className="border-t bg-[var(--bg-soft)] px-4 py-2.5" style={{ borderColor: "var(--line)" }}>
           {footer}
         </div>
       ) : onAdd ? (
@@ -115,12 +105,7 @@ export function SkillCard({
           className="flex justify-end border-t bg-[var(--bg-soft)] px-4 py-2.5"
           style={{ borderColor: "var(--line)" }}
         >
-          <button
-            type="button"
-            className="af-btn af-btn-sm af-btn-primary"
-            disabled={addDisabled}
-            onClick={onAdd}
-          >
+          <button type="button" className="af-btn af-btn-sm af-btn-primary" disabled={addDisabled} onClick={onAdd}>
             <Plus size={13} />
             Add
           </button>

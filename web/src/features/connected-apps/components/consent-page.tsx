@@ -38,7 +38,11 @@ function hostOf(clientId: string) {
 
 /** Where a person approves or denies an AI app's request to act for them in one Organization. */
 export function ConsentPage({ requestId }: { requestId: string | null }) {
-  const { data: request, error, isPending } = useQuery({
+  const {
+    data: request,
+    error,
+    isPending,
+  } = useQuery({
     queryKey: connectedAppRequestsKey.detail(requestId ?? ""),
     queryFn: async () =>
       (await api.get<AuthorizationRequest>(`${url}/${requestId}`, { schema: AuthorizationRequestSchema })).data,
@@ -106,8 +110,8 @@ function ConsentForm({ request }: { request: AuthorizationRequest }) {
     <>
       <h1 className="mb-1 text-[17px] font-semibold">Connect {appName} to Agent Barn</h1>
       <p className="mb-4 text-[13.5px]" style={{ color: "var(--ink-3)" }}>
-        {appName} wants to act as you in <strong>{request.organizationName}</strong>, with your own permissions
-        on its Agents.
+        {appName} wants to act as you in <strong>{request.organizationName}</strong>, with your own permissions on its
+        Agents.
       </p>
 
       <dl className="mb-4 grid gap-1 text-[13px]" style={{ color: "var(--ink-2)" }}>

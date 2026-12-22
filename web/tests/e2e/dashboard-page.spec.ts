@@ -2,7 +2,12 @@ import { expect, test } from "@playwright/test";
 
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { DashboardPage } from "../pages/dashboard-page.po";
-import { agentListForFilters, agentListWithMetadata, agentListWithoutMetadata, agentListWithPollingStates } from "../fixtures/agent-list";
+import {
+  agentListForFilters,
+  agentListWithMetadata,
+  agentListWithoutMetadata,
+  agentListWithPollingStates,
+} from "../fixtures/agent-list";
 import { MOCK_AGENT_ID, mockAgent } from "../pages/data-support/agent-data-support.po";
 import { TEST_ORG_ID } from "../constants";
 import userContext from "../fixtures/user-context.json";
@@ -26,18 +31,25 @@ test.describe("Dashboard Page", () => {
   });
 
   for (const endedTrial of [false, true]) {
-    test(`a ${endedTrial ? "former trial" : "non-trial"} organization opens custom hiring directly`, async ({ page }) => {
-      await dataSupportPage.users.interceptGetUserContextRequest({ userContext: {
-        ...userContext,
-        ...(endedTrial ? {
-          signed_up_at: "2026-10-01T12:00:00Z",
-          onboarding_completed_at: "2026-10-01T12:05:00Z",
-          trial_ended_at: "2026-10-14T12:00:00Z",
-        } : {}),
-        organization_users: userContext.organization_users.map((membership) => ({
-          ...membership, organization: { ...membership.organization, is_trial: false },
-        })),
-      } });
+    test(`a ${endedTrial ? "former trial" : "non-trial"} organization opens custom hiring directly`, async ({
+      page,
+    }) => {
+      await dataSupportPage.users.interceptGetUserContextRequest({
+        userContext: {
+          ...userContext,
+          ...(endedTrial
+            ? {
+                signed_up_at: "2026-10-01T12:00:00Z",
+                onboarding_completed_at: "2026-10-01T12:05:00Z",
+                trial_ended_at: "2026-10-14T12:00:00Z",
+              }
+            : {}),
+          organization_users: userContext.organization_users.map((membership) => ({
+            ...membership,
+            organization: { ...membership.organization, is_trial: false },
+          })),
+        },
+      });
       await dataSupportPage.agents.interceptGetTemplatesRequest();
       await dataSupportPage.agents.interceptGetModelsRequest();
       await dataSupportPage.agents.interceptNameSuggestionRequest();
@@ -45,7 +57,11 @@ test.describe("Dashboard Page", () => {
       await dashboardPage.goto();
       // Both ways to hire on the team page: the "Your team" header's button and the card.
       for (const header of [false, true]) {
-        await (header ? page.getByRole("main").getByRole("button", { name: "Hire agent", exact: true }) : dashboardPage.hireCard()).click();
+        await (
+          header
+            ? page.getByRole("main").getByRole("button", { name: "Hire agent", exact: true })
+            : dashboardPage.hireCard()
+        ).click();
         await expect(page.getByRole("heading", { name: "Build your own agent", exact: true })).toBeVisible();
         await expect(page.getByRole("heading", { name: "How would you like to start?" })).toHaveCount(0);
         await expect(page.getByRole("radio", { name: /Ready-made assistant/ })).toHaveCount(0);
@@ -80,12 +96,16 @@ test.describe("Dashboard Page", () => {
     await expect(page.getByText(/working now/)).toBeVisible();
   });
 
-  test("reads the team's health in one request every 30 seconds, skipping restricted or stopped cards", async ({ page }) => {
+  test("reads the team's health in one request every 30 seconds, skipping restricted or stopped cards", async ({
+    page,
+  }) => {
     await page.clock.install();
     await dataSupportPage.agents.interceptGetAgentsRequest({ body: agentListWithPollingStates });
-    const perCard = await Promise.all(agentListWithPollingStates.items.map((agent) =>
-      dataSupportPage.agents.interceptGetAgentHealthRequest({ agentId: agent.id }),
-    ));
+    const perCard = await Promise.all(
+      agentListWithPollingStates.items.map((agent) =>
+        dataSupportPage.agents.interceptGetAgentHealthRequest({ agentId: agent.id }),
+      ),
+    );
     const batches = dataSupportPage.agents.batchHealthRequests;
     const [permitted] = agentListWithPollingStates.items;
     await dashboardPage.goto();
@@ -382,9 +402,7 @@ test.describe("Dashboard Page", () => {
     await expect(page.getByText("Agents service unavailable")).toBeVisible();
   });
 
-  test("shows the server as unreachable when user context answers 500", async ({
-    page,
-  }) => {
+  test("shows the server as unreachable when user context answers 500", async ({ page }) => {
     await dataSupportPage.users.interceptGetUserContextRequest({
       status: 500,
       detail: "Account service unavailable",
@@ -393,14 +411,10 @@ test.describe("Dashboard Page", () => {
     await dashboardPage.goto();
 
     await expect(page.getByText("Can't reach Agent Barn")).toBeVisible();
-    await expect(
-      page.getByText("Account service unavailable"),
-    ).toBeVisible();
+    await expect(page.getByText("Account service unavailable")).toBeVisible();
   });
 
-  test("shows an inline error state when a later users search fails", async ({
-    page,
-  }) => {
+  test("shows an inline error state when a later users search fails", async ({ page }) => {
     await dataSupportPage.users.interceptGetUsersRequest({
       status: 500,
       detail: "Users service unavailable",
@@ -410,15 +424,11 @@ test.describe("Dashboard Page", () => {
     await dashboardPage.gotoUsers();
     await dashboardPage.searchInput("Search users").fill("ada");
 
-    await expect(
-      page.getByText("We couldn't load users"),
-    ).toBeVisible();
+    await expect(page.getByText("We couldn't load users")).toBeVisible();
     await expect(page.getByText("Users service unavailable")).toBeVisible();
   });
 
-  test("shows an inline error state when a later organizations search fails", async ({
-    page,
-  }) => {
+  test("shows an inline error state when a later organizations search fails", async ({ page }) => {
     await dataSupportPage.users.interceptGetOrganizationsRequest({
       status: 500,
       detail: "Organizations service unavailable",
@@ -428,11 +438,7 @@ test.describe("Dashboard Page", () => {
     await dashboardPage.gotoOrganizations();
     await dashboardPage.searchInput("Search organizations").fill("aai");
 
-    await expect(
-      page.getByText("We couldn't load organizations"),
-    ).toBeVisible();
-    await expect(
-      page.getByText("Organizations service unavailable"),
-    ).toBeVisible();
+    await expect(page.getByText("We couldn't load organizations")).toBeVisible();
+    await expect(page.getByText("Organizations service unavailable")).toBeVisible();
   });
 });

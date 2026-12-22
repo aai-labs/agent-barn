@@ -9,8 +9,7 @@ interface FileEntry {
 }
 
 type TreeNode =
-  | { kind: "folder"; name: string; path: string; children: TreeNode[] }
-  | { kind: "file"; name: string; path: string };
+  { kind: "folder"; name: string; path: string; children: TreeNode[] } | { kind: "file"; name: string; path: string };
 
 function buildTree(paths: string[]): TreeNode[] {
   const root: TreeNode & { kind: "folder" } = { kind: "folder", name: "", path: "", children: [] };
@@ -75,7 +74,11 @@ function TreeRow({
           <ChevronRight
             size={13}
             className="flex-shrink-0"
-            style={{ color: "var(--ink-4)", transform: isOpen ? "rotate(90deg)" : "none", transition: "transform .12s" }}
+            style={{
+              color: "var(--ink-4)",
+              transform: isOpen ? "rotate(90deg)" : "none",
+              transition: "transform .12s",
+            }}
           />
           <Folder size={13} style={{ color: "var(--ink-4)", flexShrink: 0 }} />
           <span className="text-[12.5px] font-medium truncate" style={{ color: "var(--ink-2)" }}>

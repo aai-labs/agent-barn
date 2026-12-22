@@ -1,16 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { TEST_ORG_ID } from "../constants";
 import { DataSupport } from "../pages/data-support/data-support.po";
-import {
-  MOCK_AGENT_ID,
-  mockAgent,
-} from "../pages/data-support/agent-data-support.po";
+import { MOCK_AGENT_ID, mockAgent } from "../pages/data-support/agent-data-support.po";
 import { WorkflowDataSupport } from "../pages/data-support/workflow-data-support.po";
-import {
-  RERUN_ID,
-  RUN_ID,
-  WorkflowRunDataSupport,
-} from "../pages/data-support/workflow-run-data-support.po";
+import { RERUN_ID, RUN_ID, WorkflowRunDataSupport } from "../pages/data-support/workflow-run-data-support.po";
 import { WorkflowRunsPage } from "../pages/workflow-runs-page.po";
 import { WorkflowsPage } from "../pages/workflows-page.po";
 import { artifactFixture } from "../fixtures/artifacts";
@@ -64,7 +57,9 @@ test.describe("WF02 run progress and text results", () => {
     await expect(page.getByLabel("Run detail")).toBeVisible();
     expect(support.starts).toHaveLength(2);
     expect(support.starts[1]).toEqual(support.starts[0]);
-    expect(support.starts[0]).toMatchObject({ inputs: { period: { artifact_id: artifactFixture.id, checksum: artifactFixture.checksum } } });
+    expect(support.starts[0]).toMatchObject({
+      inputs: { period: { artifact_id: artifactFixture.id, checksum: artifactFixture.checksum } },
+    });
     await expect(page.getByLabel("Run input files")).toContainText("pipeline.csv");
   });
 
@@ -95,7 +90,9 @@ test.describe("WF02 run progress and text results", () => {
     await runs.openInputReview();
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "Upload file", exact: true }).click();
-    await (await chooser).setFiles({ name: "uploaded.csv", mimeType: "text/csv", buffer: Buffer.from("product,quantity\napples,3\n") });
+    await (
+      await chooser
+    ).setFiles({ name: "uploaded.csv", mimeType: "text/csv", buffer: Buffer.from("product,quantity\napples,3\n") });
     await expect(page.getByRole("button", { name: "Remove uploaded.csv", exact: true })).toBeVisible();
     const attachment = await page.locator('[data-slot="attachment"]').boundingBox();
     expect(attachment!.x + attachment!.width).toBeLessThanOrEqual(390);
@@ -115,7 +112,9 @@ test.describe("WF02 run progress and text results", () => {
     expect(support.uploadedBytes).toEqual(bytes);
     await runs.start();
     await expect(page.getByLabel("Run detail")).toBeVisible();
-    expect(support.starts[0]).toMatchObject({ inputs: { period: { artifact_id: artifactFixture.id, checksum: support.uploaded.checksum } } });
+    expect(support.starts[0]).toMatchObject({
+      inputs: { period: { artifact_id: artifactFixture.id, checksum: support.uploaded.checksum } },
+    });
   });
 
   test("failed upload preserves the prior selection", async ({ page }) => {
@@ -138,7 +137,9 @@ test.describe("WF02 run progress and text results", () => {
     const runs = new WorkflowRunsPage(page);
     await runs.goto(MOCK_AGENT_ID, true);
     await expect(page.getByLabel("Final outputs", { exact: true })).toContainText("pipeline.csv");
-    await expect(page.getByLabel("Final outputs", { exact: true }).getByRole("img", { name: "Spreadsheet file" })).toBeVisible();
+    await expect(
+      page.getByLabel("Final outputs", { exact: true }).getByRole("img", { name: "Spreadsheet file" }),
+    ).toBeVisible();
     await expect(page.getByLabel("Run artifacts", { exact: true })).toHaveCount(0);
     await expect(page.getByText("SHA-256:", { exact: false })).toHaveCount(0);
     await runs.selectStep("Step 2: Prepare summary");
@@ -153,7 +154,10 @@ test.describe("WF02 run progress and text results", () => {
     expect(navigation!.y).toBeGreaterThan(rail!.y + rail!.height);
     await runs.showArtifacts();
     await expect(all).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("button", { name: "Result ready", exact: true })).not.toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("button", { name: "Result ready", exact: true })).not.toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await expect(page.getByLabel("Run artifacts", { exact: true })).toContainText("pipeline.csv");
     await expect(page.getByLabel("Step outputs")).toHaveCount(0);
     await runs.showSummary();
@@ -161,7 +165,9 @@ test.describe("WF02 run progress and text results", () => {
   });
 
   for (const fileInputs of [false, true]) {
-    test(`selected-view connector meets the grouped panel with ${fileInputs ? "files" : "empty file sections and a long rail"}`, async ({ page }) => {
+    test(`selected-view connector meets the grouped panel with ${fileInputs ? "files" : "empty file sections and a long rail"}`, async ({
+      page,
+    }) => {
       support.fileInputs = fileInputs;
       support.state = "SUCCEEDED";
       if (!fileInputs) support.stepStates = Array(5).fill("COMPLETED");
@@ -171,7 +177,8 @@ test.describe("WF02 run progress and text results", () => {
       await expect(panel).toHaveCSS("border-left-width", "1px");
       for (const view of ["summary", "step", "artifacts"]) {
         if (view === "summary") await runs.showSummary();
-        else if (view === "step") await runs.selectStep(fileInputs ? "Step 2: Prepare summary" : "Step 5: Post summary");
+        else if (view === "step")
+          await runs.selectStep(fileInputs ? "Step 2: Prepare summary" : "Step 5: Post summary");
         else await runs.showArtifacts();
         const geometry = await runs.selectedViewGeometry();
         expect(geometry.panel).not.toBeNull();
@@ -189,17 +196,13 @@ test.describe("WF02 run progress and text results", () => {
     });
   }
 
-  test("explicit inputs start the pinned version and show actual run progress", async ({
-    page,
-  }) => {
+  test("explicit inputs start the pinned version and show actual run progress", async ({ page }) => {
     const runs = new WorkflowRunsPage(page);
     await runs.goto(MOCK_AGENT_ID);
     await runs.reviewInputs("This week");
     expect(support.starts).toHaveLength(0);
     await runs.start();
-    await expect(
-      page.getByRole("region", { name: "Run detail" }),
-    ).toBeVisible();
+    await expect(page.getByRole("region", { name: "Run detail" })).toBeVisible();
     expect(support.starts[0]).toMatchObject({
       workflow_id: WORKFLOW_ID,
       agent_id: MOCK_AGENT_ID,
@@ -279,9 +282,7 @@ test.describe("WF02 run progress and text results", () => {
     await runs.gotoLanding();
     await runs.runs("Active").getByRole("button", { name: "Next runs" }).click();
     await expect(page).toHaveURL(/workflowActivePage=2/);
-    await expect
-      .poll(() => support.listQueries.some((query) => /page=2&status=active/.test(query)))
-      .toBe(true);
+    await expect.poll(() => support.listQueries.some((query) => /page=2&status=active/.test(query))).toBe(true);
     // The badge counts within one page, so it asks for the largest the API serves.
     expect(support.awaitingQueries.at(-1)).toContain("page_size=100");
   });
@@ -351,8 +352,20 @@ test.describe("WF02 run progress and text results", () => {
 
   test("decided commands stay on their step with who decided and the guidance", async ({ page }) => {
     support.approvals = [
-      { ...approvalRequest("LIVE"), id: "00000000-0000-4000-8000-0000000000c2", command: "mkdir -p /tmp/af390", state: "RELEASED", decided_by_user_id: null, decided_at: "2026-10-17T10:01:30Z" },
-      { ...approvalRequest("LIVE"), state: "DECLINED", decided_at: "2026-10-17T10:02:00Z", guidance: "List the folder instead" },
+      {
+        ...approvalRequest("LIVE"),
+        id: "00000000-0000-4000-8000-0000000000c2",
+        command: "mkdir -p /tmp/af390",
+        state: "RELEASED",
+        decided_by_user_id: null,
+        decided_at: "2026-10-17T10:01:30Z",
+      },
+      {
+        ...approvalRequest("LIVE"),
+        state: "DECLINED",
+        decided_at: "2026-10-17T10:02:00Z",
+        guidance: "List the folder instead",
+      },
     ];
     const runs = new WorkflowRunsPage(page);
     support.stepStates = ["RUNNING", "PENDING"];
@@ -380,20 +393,14 @@ test.describe("WF02 run progress and text results", () => {
     await expect(page.getByLabel("Approval required")).toBeVisible();
   });
 
-  test("an approval the viewer cannot decide is listed without counting as waiting on them", async ({
-    page,
-  }) => {
+  test("an approval the viewer cannot decide is listed without counting as waiting on them", async ({ page }) => {
     support.viewer = true;
     support.state = "AWAITING_APPROVAL";
     support.approval = approvalRequest("PARKED");
     const runs = new WorkflowRunsPage(page);
     await runs.gotoLanding();
-    await expect(
-      page.getByLabel("Waiting on approval").getByText("rm -rf ./out && ./deploy.sh --prod"),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: /Workflows/ }).getByLabel(/waiting on you/),
-    ).toHaveCount(0);
+    await expect(page.getByLabel("Waiting on approval").getByText("rm -rf ./out && ./deploy.sh --prod")).toBeVisible();
+    await expect(page.getByRole("link", { name: /Workflows/ }).getByLabel(/waiting on you/)).toHaveCount(0);
   });
 
   test("the Organization's Workflows page lists approvals across Agents with their Agent", async ({ page }) => {
@@ -404,16 +411,12 @@ test.describe("WF02 run progress and text results", () => {
     const inbox = page.getByLabel("Waiting on your approval");
     await expect(inbox.getByText("rm -rf ./out && ./deploy.sh --prod")).toBeVisible();
     await expect(inbox).toContainText("Maya");
-    await expect(
-      page.getByRole("link", { name: /Workflows/ }).getByLabel("1 waiting on you"),
-    ).toBeVisible();
+    await expect(page.getByRole("link", { name: /Workflows/ }).getByLabel("1 waiting on you")).toBeVisible();
     await inbox.getByRole("button", { name: "Review →" }).click();
     await expect(page.getByLabel("Approval required")).toBeVisible();
   });
 
-  test("a run waiting at an approval step shows what to check and the result, and approves it", async ({
-    page,
-  }) => {
+  test("a run waiting at an approval step shows what to check and the result, and approves it", async ({ page }) => {
     support.approvalStep = true;
     support.state = "AWAITING_APPROVAL";
     await new WorkflowRunsPage(page).goto(MOCK_AGENT_ID, true);
@@ -423,9 +426,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(panel.getByText("Step 1: Draft the report", { exact: true })).toBeVisible();
     await expect(panel.getByText("Check the numbers and the tone")).toBeVisible();
     await expect(panel.getByText("Q3 pipeline")).toBeVisible();
-    await expect(
-      page.getByLabel("Step progress").getByText("Waiting for approval"),
-    ).toBeVisible();
+    await expect(page.getByLabel("Step progress").getByText("Waiting for approval")).toBeVisible();
     // Notes are needed only to request changes.
     await expect(panel.getByRole("button", { name: "Request changes" })).toBeDisabled();
     await panel.getByRole("button", { name: "Approve" }).click();
@@ -443,9 +444,7 @@ test.describe("WF02 run progress and text results", () => {
     await panel.getByRole("textbox").fill("Use last quarter's numbers");
     await panel.getByRole("button", { name: "Request changes" }).click();
     await expect(panel).toHaveCount(0);
-    expect(support.stepDecisions).toEqual([
-      { decision: "request_changes", note: "Use last quarter's numbers" },
-    ]);
+    expect(support.stepDecisions).toEqual([{ decision: "request_changes", note: "Use last quarter's numbers" }]);
     await expect(page.getByLabel("Run summary").getByRole("heading")).toHaveText("Waiting to start");
 
     // The step ran again and the run waits for round 2.
@@ -460,9 +459,7 @@ test.describe("WF02 run progress and text results", () => {
     support.state = "AWAITING_APPROVAL";
     await page.reload();
     await expect(page.getByLabel("Approval step", { exact: true })).toContainText("round 2");
-    await expect(page.getByLabel("Approval step", { exact: true })).toContainText(
-      "“Use last quarter's numbers”",
-    );
+    await expect(page.getByLabel("Approval step", { exact: true })).toContainText("“Use last quarter's numbers”");
     await runs.selectStep("Step 1: Draft the report");
     const detail = page.getByLabel("Step detail");
     await expect(detail.getByText("Round 2: revised after changes were requested.")).toBeVisible();
@@ -501,9 +498,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(panel.getByText("Notes for Maya (optional)")).toBeVisible();
   });
 
-  test("the approval decision sits in the approval step's pane, which the run opens on", async ({
-    page,
-  }) => {
+  test("the approval decision sits in the approval step's pane, which the run opens on", async ({ page }) => {
     support.approvalStep = true;
     support.state = "AWAITING_APPROVAL";
     const runs = new WorkflowRunsPage(page);
@@ -542,9 +537,7 @@ test.describe("WF02 run progress and text results", () => {
     const inbox = page.getByLabel("Waiting on your approval");
     await expect(inbox.getByText("Approval step 2 · Review the draft")).toBeVisible();
     await expect(inbox.getByText(/^Waiting · /)).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: /Workflows/ }).getByLabel("1 waiting on you"),
-    ).toBeVisible();
+    await expect(page.getByRole("link", { name: /Workflows/ }).getByLabel("1 waiting on you")).toBeVisible();
     await inbox.getByRole("button", { name: "Review →" }).click();
     await expect(page.getByLabel("Approval step", { exact: true })).toBeVisible();
   });
@@ -576,9 +569,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(page.getByLabel("Run summary").getByRole("heading")).toHaveText("Run completed");
   });
 
-  test("workflow tabs persist in the URL, reload and browser history", async ({
-    page,
-  }) => {
+  test("workflow tabs persist in the URL, reload and browser history", async ({ page }) => {
     const runs = new WorkflowRunsPage(page);
     await runs.goto(MOCK_AGENT_ID);
     for (const [label, value] of [
@@ -588,23 +579,18 @@ test.describe("WF02 run progress and text results", () => {
       await runs.selectView(label);
       await expect(page).toHaveURL(new RegExp(`workflowView=${value}`));
       await page.reload();
-      await expect(
-        page.getByRole("tab", { name: label, exact: true }),
-      ).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("tab", { name: label, exact: true })).toHaveAttribute("aria-selected", "true");
     }
     await page.goBack();
-    await expect(
-      page.getByRole("tab", { name: "Version history", exact: true }),
-    ).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Version history", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await page.goForward();
-    await expect(
-      page.getByRole("tab", { name: "Overview", exact: true }),
-    ).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute("aria-selected", "true");
   });
 
-  test("opening a run from Recent runs and returning keeps the Runs tab", async ({
-    page,
-  }) => {
+  test("opening a run from Recent runs and returning keeps the Runs tab", async ({ page }) => {
     const runs = new WorkflowRunsPage(page);
     await runs.gotoLanding();
     await runs.openFirstRun("Active");
@@ -617,14 +603,10 @@ test.describe("WF02 run progress and text results", () => {
 
   test("an invalid workflow view falls back to Overview", async ({ page }) => {
     await new WorkflowRunsPage(page).gotoView("unknown");
-    await expect(
-      page.getByRole("tab", { name: "Overview", exact: true }),
-    ).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute("aria-selected", "true");
   });
 
-  test("run timing replaces activity with real step and total durations", async ({
-    page,
-  }) => {
+  test("run timing replaces activity with real step and total durations", async ({ page }) => {
     support.state = "SUCCEEDED";
     const runs = new WorkflowRunsPage(page);
     await runs.goto(MOCK_AGENT_ID, true);
@@ -633,14 +615,10 @@ test.describe("WF02 run progress and text results", () => {
     await expect(timing.locator("dd")).toHaveText(["1m 54s", "24s"]);
     await expect(page.getByLabel("Run history")).toHaveCount(0);
     await runs.selectStep("Step 1: Read pipeline");
-    await expect(page.getByLabel("Step detail")).toContainText(
-      "Completed in 1m 54s",
-    );
+    await expect(page.getByLabel("Step detail")).toContainText("Completed in 1m 54s");
   });
 
-  test("a running step shows its attempt and activity", async ({
-    page,
-  }) => {
+  test("a running step shows its attempt and activity", async ({ page }) => {
     support.runReason = "Pipedrive is not connected";
     support.attempt = {
       number: 2,
@@ -654,30 +632,21 @@ test.describe("WF02 run progress and text results", () => {
     await expect(summary).toContainText("Attempt 2");
     await expect(summary).toContainText("Pipedrive is not connected");
     const activity = page.getByLabel("Run activity");
-    await expect(activity.locator("li")).toHaveText([
-      /Pipedrive is not connected/,
-      /Run started using version 1/,
-    ]);
+    await expect(activity.locator("li")).toHaveText([/Pipedrive is not connected/, /Run started using version 1/]);
   });
 
-  test("activity picks up the final transition after the run settles", async ({
-    page,
-  }) => {
+  test("activity picks up the final transition after the run settles", async ({ page }) => {
     await page.clock.install();
     await new WorkflowRunsPage(page).goto(MOCK_AGENT_ID, true);
     const activity = page.getByLabel("Run activity");
     await expect(activity).not.toContainText("Step completed");
     support.state = "SUCCEEDED";
     await page.clock.runFor(3_100);
-    await expect(activity.locator("li").first()).toHaveText(
-      /^\d\d:\d\dStep completed/,
-    );
+    await expect(activity.locator("li").first()).toHaveText(/^\d\d:\d\dStep completed/);
     await expect(activity).not.toContainText("## Final step");
   });
 
-  test("an activity load failure is shown inline and can be retried", async ({
-    page,
-  }) => {
+  test("an activity load failure is shown inline and can be retried", async ({ page }) => {
     support.failHistory = true;
     await new WorkflowRunsPage(page).goto(MOCK_AGENT_ID, true);
     await expect(page.getByText("Couldn’t load run activity")).toBeVisible();
@@ -690,9 +659,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(page.getByLabel("Run activity")).toBeVisible();
   });
 
-  test("an Agent that has not accepted the step is called out", async ({
-    page,
-  }) => {
+  test("an Agent that has not accepted the step is called out", async ({ page }) => {
     support.attempt = {
       number: 1,
       started_at: "2026-10-17T10:00:00Z",
@@ -708,9 +675,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(summary).toContainText("Pipedrive is not connected");
   });
 
-  test("attempt times follow the API's clock, not the browser's", async ({
-    page,
-  }) => {
+  test("attempt times follow the API's clock, not the browser's", async ({ page }) => {
     support.attempt = {
       number: 1,
       started_at: "2026-10-17T10:00:00Z",
@@ -719,26 +684,16 @@ test.describe("WF02 run progress and text results", () => {
       agent_unresponsive: false,
     };
     await new WorkflowRunsPage(page).goto(MOCK_AGENT_ID, true);
-    await expect(page.getByLabel("Run summary")).toContainText(
-      /running 5m \d+s · times out in (10m 0s|9m \d+s)/,
-    );
+    await expect(page.getByLabel("Run summary")).toContainText(/running 5m \d+s · times out in (10m 0s|9m \d+s)/);
   });
 
-  test("unfinished steps show their status instead of fabricated durations", async ({
-    page,
-  }) => {
+  test("unfinished steps show their status instead of fabricated durations", async ({ page }) => {
     support.stepStates = ["COMPLETED", "RUNNING", "PENDING"];
     await new WorkflowRunsPage(page).goto(MOCK_AGENT_ID, true);
-    await expect(page.getByLabel("Run timing").locator("dd")).toHaveText([
-      "1m 54s",
-      "In progress",
-      "Not started",
-    ]);
+    await expect(page.getByLabel("Run timing").locator("dd")).toHaveText(["1m 54s", "In progress", "Not started"]);
   });
 
-  test("step connector joins the centers and edges of adjacent markers", async ({
-    page,
-  }) => {
+  test("step connector joins the centers and edges of adjacent markers", async ({ page }) => {
     support.state = "SUCCEEDED";
     const runs = new WorkflowRunsPage(page);
     await runs.goto(MOCK_AGENT_ID, true);
@@ -747,58 +702,34 @@ test.describe("WF02 run progress and text results", () => {
     expect(first).not.toBeNull();
     expect(second).not.toBeNull();
     expect(connector).not.toBeNull();
-    expect(
-      Math.abs(
-        connector!.x + connector!.width / 2 - (first!.x + first!.width / 2),
-      ),
-    ).toBeLessThan(1);
-    expect(
-      Math.abs(
-        connector!.x + connector!.width / 2 - (second!.x + second!.width / 2),
-      ),
-    ).toBeLessThan(1);
+    expect(Math.abs(connector!.x + connector!.width / 2 - (first!.x + first!.width / 2))).toBeLessThan(1);
+    expect(Math.abs(connector!.x + connector!.width / 2 - (second!.x + second!.width / 2))).toBeLessThan(1);
     expect(Math.abs(connector!.y - (first!.y + first!.height))).toBeLessThan(1);
-    expect(Math.abs(connector!.y + connector!.height - second!.y)).toBeLessThan(
-      1,
-    );
+    expect(Math.abs(connector!.y + connector!.height - second!.y)).toBeLessThan(1);
   });
 
-  test("cancel is explicit and preserves completed step summaries", async ({
-    page,
-  }) => {
+  test("cancel is explicit and preserves completed step summaries", async ({ page }) => {
     const runs = new WorkflowRunsPage(page);
     support.stepStates = ["COMPLETED", "RUNNING"];
     await runs.goto(MOCK_AGENT_ID, true);
     await runs.cancel();
     await expect(page.getByLabel("Run detail")).toContainText("Cancelled");
     await runs.selectStep("Step 1: Read pipeline");
-    await expect(page.getByLabel("Step detail")).toContainText(
-      "Finished read pipeline.",
-    );
+    await expect(page.getByLabel("Step detail")).toContainText("Finished read pipeline.");
   });
 
-  test("completed run shows the model's final summary and no redundant back button", async ({
-    page,
-  }) => {
+  test("completed run shows the model's final summary and no redundant back button", async ({ page }) => {
     support.state = "SUCCEEDED";
     await new WorkflowRunsPage(page).goto(MOCK_AGENT_ID, true);
     const summary = page.getByLabel("Run summary");
     await expect(summary.getByRole("heading")).toHaveText("Run completed");
     await expect(summary).toContainText(`Summary from ${mockAgent.name}`);
-    await expect(summary.locator("strong")).toHaveText(
-      "weekly pipeline report",
-    );
+    await expect(summary.locator("strong")).toHaveText("weekly pipeline report");
     await expect(page.getByLabel("Output files")).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Download", exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Back to workflow" }),
-    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Download", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Back to workflow" })).toHaveCount(0);
   });
-  test("selecting a step replaces the panel and can return to the run overview", async ({
-    page,
-  }) => {
+  test("selecting a step replaces the panel and can return to the run overview", async ({ page }) => {
     support.stepStates = ["COMPLETED", "COMPLETED", "RUNNING", "PENDING"];
     const runs = new WorkflowRunsPage(page);
     await runs.goto(MOCK_AGENT_ID, true);
@@ -808,9 +739,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(panel).toContainText("Finished read pipeline.");
     await expect(page.getByLabel("Run summary")).toHaveCount(0);
     await expect(
-      page
-        .getByLabel("Step progress")
-        .getByRole("button", { name: "Step 1: Read pipeline", exact: true }),
+      page.getByLabel("Step progress").getByRole("button", { name: "Step 1: Read pipeline", exact: true }),
     ).toHaveAttribute("aria-current", "step");
     await runs.selectStep("Step 2: Score and segment");
     await expect(panel).toContainText("Finished score and segment.");
@@ -824,9 +753,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(panel).toHaveCount(0);
   });
 
-  test("Result ready card opens the final summary after inspecting any completed step", async ({
-    page,
-  }) => {
+  test("Result ready card opens the final summary after inspecting any completed step", async ({ page }) => {
     support.state = "SUCCEEDED";
     const runs = new WorkflowRunsPage(page);
     await runs.goto(MOCK_AGENT_ID, true);
@@ -836,56 +763,37 @@ test.describe("WF02 run progress and text results", () => {
     });
     await expect(result).toHaveAttribute("aria-current", "page");
     await expect(result).toContainText("View final summary");
-    await expect(page.getByLabel("Run summary")).toContainText(
-      "weekly pipeline report",
-    );
+    await expect(page.getByLabel("Run summary")).toContainText("weekly pipeline report");
     await runs.selectStep("Step 1: Read pipeline");
     await expect(result).not.toHaveAttribute("aria-current", "page");
-    await expect(page.getByLabel("Step detail")).toContainText(
-      "Finished read pipeline.",
-    );
+    await expect(page.getByLabel("Step detail")).toContainText("Finished read pipeline.");
     await runs.selectStep("Step 2: Prepare summary");
-    await expect(page.getByLabel("Step detail")).toContainText(
-      "Finished prepare summary.",
-    );
+    await expect(page.getByLabel("Step detail")).toContainText("Finished prepare summary.");
     await runs.showSummary();
     await expect(result).toHaveAttribute("aria-current", "page");
-    await expect(page.getByLabel("Run summary").locator("strong")).toHaveText(
-      "weekly pipeline report",
-    );
+    await expect(page.getByLabel("Run summary").locator("strong")).toHaveText("weekly pipeline report");
     await expect(page.getByLabel("Step detail")).toHaveCount(0);
   });
 
-  test("failed start retains inputs and reuses its request identity", async ({
-    page,
-  }) => {
+  test("failed start retains inputs and reuses its request identity", async ({ page }) => {
     support.failStart = true;
     const runs = new WorkflowRunsPage(page);
     await runs.goto(MOCK_AGENT_ID);
     await runs.reviewInputs("This week");
     await runs.start();
     await expect(
-      page.getByText(
-        "The run could not be started. Your inputs are retained.",
-        { exact: true },
-      ),
+      page.getByText("The run could not be started. Your inputs are retained.", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByLabel("Reporting period (required)")).toHaveValue(
-      "This week",
-    );
+    await expect(page.getByLabel("Reporting period (required)")).toHaveValue("This week");
     await runs.start();
     await expect(page.getByLabel("Run detail")).toBeVisible();
-    expect(support.starts[0].client_request_id).toBe(
-      support.starts[1].client_request_id,
-    );
+    expect(support.starts[0].client_request_id).toBe(support.starts[1].client_request_id);
   });
   for (const state of ["FAILED", "CANCELLED", "SUCCEEDED"]) {
     test(`${state} runs offer Run again`, async ({ page }) => {
       support.state = state;
       await new WorkflowRunsPage(page).goto(MOCK_AGENT_ID, true);
-      await expect(
-        page.getByRole("button", { name: "Run again", exact: true }),
-      ).toBeVisible();
+      await expect(page.getByRole("button", { name: "Run again", exact: true })).toBeVisible();
     });
   }
   for (const state of ["QUEUED", "RUNNING", "PAUSED", "BLOCKED"]) {
@@ -893,41 +801,29 @@ test.describe("WF02 run progress and text results", () => {
       support.state = state;
       await new WorkflowRunsPage(page).goto(MOCK_AGENT_ID, true);
       await expect(page.getByLabel("Run detail")).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Run again", exact: true }),
-      ).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Run again", exact: true })).toHaveCount(0);
     });
   }
-  test("Run again asks first, then starts a marked re-run that sends no inputs", async ({
-    page,
-  }) => {
+  test("Run again asks first, then starts a marked re-run that sends no inputs", async ({ page }) => {
     support.state = "FAILED";
     const runs = new WorkflowRunsPage(page);
     await runs.goto(MOCK_AGENT_ID, true);
     await runs.runAgain();
-    await expect(page.getByRole("dialog")).toContainText(
-      "same inputs as this one",
-    );
+    await expect(page.getByRole("dialog")).toContainText("same inputs as this one");
     expect(support.reruns).toHaveLength(0);
     await runs.confirmRunAgain();
     await expect(page).toHaveURL(new RegExp(`workflowRun=${RERUN_ID}`));
     await expect(page.getByLabel("Run detail")).toContainText("Re-run of");
-    await expect(page.getByLabel("Run activity").locator("li")).toHaveText([
-      /Re-run of run 12345678 using version 1/,
-    ]);
+    await expect(page.getByLabel("Run activity").locator("li")).toHaveText([/Re-run of run 12345678 using version 1/]);
     expect(Object.keys(support.reruns[0])).toEqual(["client_request_id"]);
     expect(support.starts).toHaveLength(0);
     await page.getByRole("button", { name: /^run 12345678$/ }).click();
     await expect(page).toHaveURL(new RegExp(`workflowRun=${RUN_ID}`));
     await expect(page.getByLabel("Run summary")).toContainText("Run failed");
     await runs.backToRuns();
-    await expect(
-      page.getByLabel("Recent runs", { exact: true }),
-    ).toContainText("· Re-run");
+    await expect(page.getByLabel("Recent runs", { exact: true })).toContainText("· Re-run");
   });
-  test("a re-run can be declined and a dropped request retries with the same identity", async ({
-    page,
-  }) => {
+  test("a re-run can be declined and a dropped request retries with the same identity", async ({ page }) => {
     support.state = "SUCCEEDED";
     const runs = new WorkflowRunsPage(page);
     await runs.goto(MOCK_AGENT_ID, true);
@@ -939,20 +835,14 @@ test.describe("WF02 run progress and text results", () => {
     await runs.runAgain();
     expect(support.reruns).toHaveLength(0);
     await runs.confirmRunAgain();
-    await expect(
-      page.getByText("This run could not be run again"),
-    ).toBeVisible();
+    await expect(page.getByText("This run could not be run again")).toBeVisible();
     await expect(page.locator('[data-slot="dialog-content"]')).toHaveCount(0);
     await runs.runAgain();
     await runs.confirmRunAgain();
     await expect(page).toHaveURL(new RegExp(`workflowRun=${RERUN_ID}`));
-    expect(support.reruns[0].client_request_id).toBe(
-      support.reruns[1].client_request_id,
-    );
+    expect(support.reruns[0].client_request_id).toBe(support.reruns[1].client_request_id);
   });
-  test("losing access during a re-run replaces the protected run content", async ({
-    page,
-  }) => {
+  test("losing access during a re-run replaces the protected run content", async ({ page }) => {
     support.state = "SUCCEEDED";
     const runs = new WorkflowRunsPage(page);
     await runs.goto(MOCK_AGENT_ID, true);
@@ -960,9 +850,7 @@ test.describe("WF02 run progress and text results", () => {
     await runs.runAgain();
     support.failRead = true;
     await runs.confirmRunAgain();
-    await expect(
-      page.getByText("This run is unavailable", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText("This run is unavailable", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Run summary")).toHaveCount(0);
   });
   test("a Tier without workflows does not offer Run again", async ({ page }) => {
@@ -986,14 +874,10 @@ test.describe("WF02 run progress and text results", () => {
     });
     await new WorkflowRunsPage(page).goto(MOCK_AGENT_ID, true);
     await expect(page.getByLabel("Run detail")).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Run again", exact: true }),
-    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Run again", exact: true })).toHaveCount(0);
   });
 
-  test("Viewer inspects text results without start or cancel authority", async ({
-    page,
-  }) => {
+  test("Viewer inspects text results without start or cancel authority", async ({ page }) => {
     support.viewer = true;
     support.state = "SUCCEEDED";
     const viewerAgent = { ...mockAgent, allowed_actions: ["agent.read"] };
@@ -1009,16 +893,10 @@ test.describe("WF02 run progress and text results", () => {
     await expect(runs.dialog()).toContainText("Running a workflow needs edit access to an agent");
     await expect(runs.dialog()).not.toContainText("Start an agent");
     await expect(runs.runAs("Maya")).toHaveCount(0);
-    await expect(
-      runs.dialog().getByRole("button", { name: "Start run", exact: true }),
-    ).toBeDisabled();
+    await expect(runs.dialog().getByRole("button", { name: "Start run", exact: true })).toBeDisabled();
     await runs.goto(MOCK_AGENT_ID, true);
-    await expect(page.getByLabel("Run summary")).toContainText(
-      "weekly pipeline report",
-    );
-    await expect(
-      page.getByRole("button", { name: "Cancel run", exact: true }),
-    ).toHaveCount(0);
+    await expect(page.getByLabel("Run summary")).toContainText("weekly pipeline report");
+    await expect(page.getByRole("button", { name: "Cancel run", exact: true })).toHaveCount(0);
   });
   test("with every updatable Agent stopped, the Run dialog asks to start one", async ({ page }) => {
     const stopped = { ...mockAgent, status: "STOPPED" };
@@ -1036,9 +914,7 @@ test.describe("WF02 run progress and text results", () => {
   test("revoked access conceals the run and text results", async ({ page }) => {
     support.failRead = true;
     await new WorkflowRunsPage(page).goto(MOCK_AGENT_ID, true, TEST_ORG_ID);
-    await expect(
-      page.getByText("This run is unavailable", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText("This run is unavailable", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Run summary")).toHaveCount(0);
   });
 
@@ -1050,9 +926,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(refusal).toContainText("agent.update");
     await expect(page.getByRole("button", { name: /Approve/ })).toHaveCount(0);
   });
-  test("Organization switching cannot reuse cached text results", async ({
-    page,
-  }) => {
+  test("Organization switching cannot reuse cached text results", async ({ page }) => {
     const otherId = "99999999-9999-4999-8999-999999999999";
     await new WorkflowDataSupport(page).enableOrganizationSwitch(otherId);
     const runs = new WorkflowRunsPage(page);
@@ -1062,9 +936,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(page).toHaveURL(new RegExp(otherId));
     await expect(page.getByLabel("Step detail")).toHaveCount(0);
     await runs.goto(MOCK_AGENT_ID, true, otherId);
-    await expect(
-      page.getByText("This run is unavailable", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText("This run is unavailable", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Run summary")).toHaveCount(0);
     await expect(page.getByLabel("Run history")).toHaveCount(0);
   });
@@ -1079,9 +951,7 @@ test.describe("WF02 run progress and text results", () => {
       },
     });
 
-  test("the Run dialog preselects the workflow's default Agent and runs as the one chosen", async ({
-    page,
-  }) => {
+  test("the Run dialog preselects the workflow's default Agent and runs as the one chosen", async ({ page }) => {
     await twoAgents(page);
     support.defaultAgentId = OTHER_AGENT_ID;
     await support.intercept(MOCK_AGENT_ID);
@@ -1102,9 +972,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(page.getByRole("heading", { name: "Week 42 report" })).toBeVisible();
   });
 
-  test("Run as shows four Agents and the default, with the rest behind a search", async ({
-    page,
-  }) => {
+  test("Run as shows four Agents and the default, with the rest behind a search", async ({ page }) => {
     const team = Array.from({ length: 8 }, (_, i) => ({
       ...mockAgent,
       id: i === 0 ? MOCK_AGENT_ID : `00000000-0000-4000-8000-0000000001${String(i + 10)}`,
@@ -1164,9 +1032,7 @@ test.describe("WF02 run progress and text results", () => {
       },
     });
 
-  test("a link from a Bot's page preselects the Bot, named and placed after its Parent Agent", async ({
-    page,
-  }) => {
+  test("a link from a Bot's page preselects the Bot, named and placed after its Parent Agent", async ({ page }) => {
     await withBot(page);
     support.defaultAgentId = OTHER_AGENT_ID;
     await support.intercept(MOCK_AGENT_ID);
@@ -1191,9 +1057,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(runs.runAs("Scout · Maya")).toBeChecked();
   });
 
-  test("with no default the dialog waits for an Agent, and files follow the Agent chosen", async ({
-    page,
-  }) => {
+  test("with no default the dialog waits for an Agent, and files follow the Agent chosen", async ({ page }) => {
     await twoAgents(page);
     support.fileInputs = true;
     await support.intercept(OTHER_AGENT_ID);
@@ -1201,17 +1065,15 @@ test.describe("WF02 run progress and text results", () => {
     await runs.goto(MOCK_AGENT_ID);
     await runs.openRunDialog();
     await expect(runs.dialog()).toContainText("Choose an agent under “Run as”");
-    await expect(
-      runs.dialog().getByRole("button", { name: "Start run", exact: true }),
-    ).toBeDisabled();
+    await expect(runs.dialog().getByRole("button", { name: "Start run", exact: true })).toBeDisabled();
     await runs.chooseAgent("Maya");
     await runs.selectFile("Reporting period", "pipeline.csv");
     await expect(runs.dialog()).toContainText("pipeline.csv");
     // Another Agent has other files, so the earlier pick is dropped.
     await runs.chooseAgent("Rex");
-    await expect(
-      page.getByRole("combobox", { name: "Select file for Reporting period" }),
-    ).not.toContainText("pipeline.csv");
+    await expect(page.getByRole("combobox", { name: "Select file for Reporting period" })).not.toContainText(
+      "pipeline.csv",
+    );
     // The dropped file is gone from the run too, not only from the picker.
     await runs.start();
     await expect(runs.dialog().getByRole("alert")).toContainText("Reporting period is required");
@@ -1235,9 +1097,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(runs.runAs("Rex")).toBeEnabled();
   });
 
-  test("a workflow's runs open on their first page, whatever page the landing list was on", async ({
-    page,
-  }) => {
+  test("a workflow's runs open on their first page, whatever page the landing list was on", async ({ page }) => {
     const runs = new WorkflowRunsPage(page);
     await runs.gotoLanding("?workflowsTab=workflows&workflowRunPage=3");
     await new WorkflowsPage(page).open("Weekly pipeline report");
@@ -1245,9 +1105,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(page).not.toHaveURL(/workflowRunPage/);
   });
 
-  test("the Organization lists runs across Agents; an Agent's tab lists only its own", async ({
-    page,
-  }) => {
+  test("the Organization lists runs across Agents; an Agent's tab lists only its own", async ({ page }) => {
     support.state = "SUCCEEDED";
     support.otherAgentRun = { agent_id: OTHER_AGENT_ID, agent_name: "Rex" };
     const runs = new WorkflowRunsPage(page);
@@ -1277,9 +1135,7 @@ test.describe("WF02 run progress and text results", () => {
     await expect(detail.getByRole("button", { name: "Run again" })).toHaveCount(0);
   });
 
-  test("a run on a deleted Agent names its files without offering or failing on them", async ({
-    page,
-  }) => {
+  test("a run on a deleted Agent names its files without offering or failing on them", async ({ page }) => {
     support.state = "SUCCEEDED";
     support.agentArchived = true;
     support.fileInputs = true;

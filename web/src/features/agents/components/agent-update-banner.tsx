@@ -20,7 +20,9 @@ function UpdateExplanation({ agent }: { agent: Agent }) {
   return (
     <>
       {requiresUpdate(agent) ? (
-        <strong className="block" style={{ color: "var(--warn)" }}>Update required</strong>
+        <strong className="block" style={{ color: "var(--warn)" }}>
+          Update required
+        </strong>
       ) : (
         <>A new version of {agent.name} is available. </>
       )}
@@ -30,9 +32,8 @@ function UpdateExplanation({ agent }: { agent: Agent }) {
           {change.summary}
         </span>
       ))}
-      Updating stops the Agent, saves a restore point of
-      its current state, then starts the new version. If the new version does not come up healthy,
-      it is rolled back automatically.
+      Updating stops the Agent, saves a restore point of its current state, then starts the new version. If the new
+      version does not come up healthy, it is rolled back automatically.
     </>
   );
 }
@@ -167,13 +168,7 @@ export function AgentUpdateNotice({ agent }: { agent: Agent }) {
  * How the last managed update ended, while the Agent is still in the state it
  * left. Success needs no note: the banner going away says it.
  */
-export function AgentUpdateOutcomeNote({
-  agent,
-  restorePointsHref,
-}: {
-  agent: Agent;
-  restorePointsHref: string;
-}) {
+export function AgentUpdateOutcomeNote({ agent, restorePointsHref }: { agent: Agent; restorePointsHref: string }) {
   const managedUpdate = useManagedUpdate();
   const last = agent.lastManagedUpdate;
   if (!last || agent.updateInProgress) {
@@ -184,8 +179,8 @@ export function AgentUpdateOutcomeNote({
   if (last.outcome === "ROLLED_BACK" && agent.status === "RUNNING") {
     message = (
       <>
-        The last update did not come up healthy, so {agent.name} was rolled back to the version and
-        files it had before. It is running as before.
+        The last update did not come up healthy, so {agent.name} was rolled back to the version and files it had before.
+        It is running as before.
       </>
     );
   } else if (last.outcome === "BACKUP_FAILED") {
@@ -195,18 +190,16 @@ export function AgentUpdateOutcomeNote({
         {last.failureReason ? `: ${last.failureReason}` : "."}{" "}
         {agent.status === "STOPPED" && (
           <>
-            {agent.name} was stopped but not changed. Start it to keep using the current version,
-            or update without a backup. If the new version does not come up healthy there is
-            nothing to roll back to, and {agent.name} stays stopped.
+            {agent.name} was stopped but not changed. Start it to keep using the current version, or update without a
+            backup. If the new version does not come up healthy there is nothing to roll back to, and {agent.name} stays
+            stopped.
             <span className="mt-3 block">
               <button
                 className="af-btn af-btn-primary af-btn-sm"
                 data-testid="agent-update-skip-backup-button"
                 disabled={managedUpdate.isPending}
                 onClick={() =>
-                  void managedUpdate
-                    .mutateAsync({ agentId: agent.id, skipBackup: true })
-                    .catch(toastError)
+                  void managedUpdate.mutateAsync({ agentId: agent.id, skipBackup: true }).catch(toastError)
                 }
               >
                 <RotateCcw size={14} /> Update without backup snapshot
@@ -219,17 +212,16 @@ export function AgentUpdateOutcomeNote({
   } else if (last.outcome === "UPDATE_FAILED" && agent.status === "STOPPED") {
     message = (
       <>
-        The update, run without a backup, did not come up healthy. There was nothing to roll back
-        to, so {agent.name} was stopped. Start it to go back to the version it ran before the
-        update.
+        The update, run without a backup, did not come up healthy. There was nothing to roll back to, so {agent.name}{" "}
+        was stopped. Start it to go back to the version it ran before the update.
       </>
     );
   } else if (last.outcome === "ROLLBACK_FAILED" && agent.status !== "RUNNING") {
     message = (
       <>
-        The update failed and the automatic rollback did not finish. {agent.name}&apos;s files from
-        before the update are safe in the restore point &ldquo;Automatic backup before managed
-        update&rdquo;. Restore it, then start the Agent.{" "}
+        The update failed and the automatic rollback did not finish. {agent.name}&apos;s files from before the update
+        are safe in the restore point &ldquo;Automatic backup before managed update&rdquo;. Restore it, then start the
+        Agent.{" "}
         <Link href={restorePointsHref} className="font-medium underline underline-offset-3">
           Go to restore points
         </Link>

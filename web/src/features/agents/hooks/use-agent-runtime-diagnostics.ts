@@ -10,10 +10,12 @@ export function useAgentRuntimeDiagnostics(agentId: string) {
   const orgApiBase = useOrganizationApiBase();
   return useQuery({
     queryKey: agentsKey.diagnostics(orgApiBase, agentId),
-    queryFn: async () => (await api.get<AgentRuntimeDiagnostics>(
-      `${orgApiBase}/agents/${agentId}/diagnostics`,
-      { schema: AgentRuntimeDiagnosticsSchema },
-    )).data,
+    queryFn: async () =>
+      (
+        await api.get<AgentRuntimeDiagnostics>(`${orgApiBase}/agents/${agentId}/diagnostics`, {
+          schema: AgentRuntimeDiagnosticsSchema,
+        })
+      ).data,
     enabled: !!agentId,
     retry: false,
     refetchOnWindowFocus: false,

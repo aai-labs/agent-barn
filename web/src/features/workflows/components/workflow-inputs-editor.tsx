@@ -3,11 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 
 import { type WorkflowDraft } from "../schemas";
-import {
-  inputKeyFromLabel,
-  inputLabelFromDescription,
-  onRadioGroupKeyDown,
-} from "../utils";
+import { inputKeyFromLabel, inputLabelFromDescription, onRadioGroupKeyDown } from "../utils";
 import { inputField } from "../validation";
 
 type WorkflowInput = WorkflowDraft["inputs"][number];
@@ -34,17 +30,12 @@ export function WorkflowInputsEditor({
   onTouch: (field: string) => void;
 }) {
   const update = (index: number, patch: Partial<WorkflowInput>) =>
-    onChange(
-      inputs.map((input, i) => (i === index ? { ...input, ...patch } : input)),
-    );
+    onChange(inputs.map((input, i) => (i === index ? { ...input, ...patch } : input)));
   return (
     <section aria-label="Inputs">
       <div className="mb-2 flex items-baseline justify-between">
         <h3 className="text-sm font-semibold">
-          Inputs{" "}
-          <span className="font-normal text-[var(--ink-3)]">
-            (asked when a run starts)
-          </span>
+          Inputs <span className="font-normal text-[var(--ink-3)]">(asked when a run starts)</span>
         </h3>
         <span className="text-xs text-[var(--ink-3)]">
           {inputs.length} {inputs.length === 1 ? "input" : "inputs"}
@@ -107,9 +98,7 @@ export function WorkflowInputsEditor({
               <label className="ml-auto flex items-center gap-2 text-sm text-[var(--ink-2)]">
                 <Checkbox
                   checked={item.required}
-                  onCheckedChange={(checked) =>
-                    update(index, { required: checked === true })
-                  }
+                  onCheckedChange={(checked) => update(index, { required: checked === true })}
                   aria-label={`Input ${index + 1} required`}
                 />
                 Required
@@ -130,12 +119,7 @@ export function WorkflowInputsEditor({
         type="button"
         className="af-btn af-btn-sm mt-3"
         disabled={disabled || inputs.length >= 30}
-        onClick={() =>
-          onChange([
-            ...inputs,
-            { key: "", label: "", description: "", type: "text", required: true },
-          ])
-        }
+        onClick={() => onChange([...inputs, { key: "", label: "", description: "", type: "text", required: true }])}
       >
         <Plus size={14} /> Add input
       </button>

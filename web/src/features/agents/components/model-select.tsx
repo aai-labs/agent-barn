@@ -19,12 +19,7 @@ interface ModelSelectProps {
   "aria-label"?: string;
 }
 
-export function ModelSelect({
-  value,
-  onChange,
-  disabled,
-  "aria-label": ariaLabel = "Model",
-}: ModelSelectProps) {
+export function ModelSelect({ value, onChange, disabled, "aria-label": ariaLabel = "Model" }: ModelSelectProps) {
   const { models } = useModels();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -33,15 +28,11 @@ export function ModelSelect({
   // Keep the current value selectable even if it falls outside the allowlist
   // (e.g. an existing agent on a model that's no longer offered).
   const allOptions: ModelOption[] = useMemo(
-    () =>
-      value && !models.some((m) => m.value === value)
-        ? [{ value, label: value }, ...models]
-        : models,
+    () => (value && !models.some((m) => m.value === value) ? [{ value, label: value }, ...models] : models),
     [models, value],
   );
 
-  const selectedLabel =
-    allOptions.find((m) => m.value === value)?.label ?? value ?? "Select a model…";
+  const selectedLabel = allOptions.find((m) => m.value === value)?.label ?? value ?? "Select a model…";
 
   // Case-insensitive substring search across label + value so "gpt" matches
   // "GPT-5 mini" and ".../gpt-5-mini", across every connection. Options without a
@@ -49,16 +40,9 @@ export function ModelSelect({
   // OpenRouter first and the rest by name, each sorted alphabetically by label.
   const { ungrouped, groups } = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const filtered = (q
-      ? allOptions.filter(
-          (m) =>
-            m.label.toLowerCase().includes(q) ||
-            m.value.toLowerCase().includes(q),
-        )
-      : allOptions
-    ).sort((a, b) =>
-      a.label.localeCompare(b.label, undefined, { sensitivity: "base" }),
-    );
+    const filtered = (
+      q ? allOptions.filter((m) => m.label.toLowerCase().includes(q) || m.value.toLowerCase().includes(q)) : allOptions
+    ).sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
     const byConnection = new Map<string, ModelOption[]>();
     for (const option of filtered) {
       if (!option.connection) continue;
@@ -118,10 +102,7 @@ export function ModelSelect({
           inputRef.current?.focus();
         }}
       >
-        <div
-          className="flex items-center gap-2 px-3 py-2"
-          style={{ borderBottom: "1px solid var(--line)" }}
-        >
+        <div className="flex items-center gap-2 px-3 py-2" style={{ borderBottom: "1px solid var(--line)" }}>
           <SearchIcon size={14} style={{ color: "var(--ink-4)", flexShrink: 0 }} />
           <input
             ref={inputRef}
@@ -186,9 +167,7 @@ function ModelOptionButton({
       }}
       onClick={() => onChoose(option.value)}
     >
-      <span className="w-4 flex-shrink-0">
-        {selected && <CheckIcon size={14} style={{ color: "var(--ok)" }} />}
-      </span>
+      <span className="w-4 flex-shrink-0">{selected && <CheckIcon size={14} style={{ color: "var(--ok)" }} />}</span>
       <span className="truncate">{option.label}</span>
     </button>
   );

@@ -1,14 +1,7 @@
 import { useMemo, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Agent } from "@/features/agents/schemas";
 import { formatModelLabel, formatTokens } from "@/features/costs/format";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
@@ -58,10 +51,10 @@ export function PlaybookExtractionForm({ agent, hasActiveRun }: { agent: Agent; 
   const blockedReason = !hasFeature("templates_and_skills")
     ? `Your organization's tier${tier?.name ? `, ${tier.name},` : ""} doesn't include playbooks.`
     : hasActiveRun
-    ? "A playbook extraction is already running for this Agent."
-    : preview?.sessionCount === 0
-      ? "There are no conversations in this period."
-      : null;
+      ? "A playbook extraction is already running for this Agent."
+      : preview?.sessionCount === 0
+        ? "There are no conversations in this period."
+        : null;
 
   async function submit() {
     try {
@@ -222,9 +215,8 @@ export function PlaybookExtractionForm({ agent, hasActiveRun }: { agent: Agent; 
               {preview.toolCallCount} tool calls).
             </div>
             <div className="mt-1" style={{ color: "var(--ink-3)" }}>
-              About {formatTokens(preview.estimatedInputTokens)} input and{" "}
-              {formatTokens(preview.estimatedOutputTokens)} output tokens with {formatModelLabel(preview.model)},
-              billed to this Agent.
+              About {formatTokens(preview.estimatedInputTokens)} input and {formatTokens(preview.estimatedOutputTokens)}{" "}
+              output tokens with {formatModelLabel(preview.model)}, billed to this Agent.
             </div>
           </>
         ) : null}

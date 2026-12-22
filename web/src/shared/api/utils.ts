@@ -2,10 +2,7 @@ import type { ZodType } from "zod";
 import { ZodError } from "zod";
 import { ApiError } from "./error/errors";
 
-export const validateResponse = async <T>(
-  data: any,
-  schema: ZodType<T, any, any>,
-): Promise<T> => {
+export const validateResponse = async <T>(data: any, schema: ZodType<T, any, any>): Promise<T> => {
   try {
     return schema.parse(data);
   } catch (error) {

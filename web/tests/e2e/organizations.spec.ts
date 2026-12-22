@@ -2,10 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { OrganizationDetailPage } from "../pages/organization-detail-page.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
-import {
-  ORG_A_ID,
-  ORG_B_ID,
-} from "../pages/data-support/organization-data-support.po";
+import { ORG_A_ID, ORG_B_ID } from "../pages/data-support/organization-data-support.po";
 
 const ORGS_URL = "/dashboard/platform/organizations";
 const DETAIL_URL = `/dashboard/${ORG_A_ID}/members`;
@@ -74,16 +71,8 @@ function userWithOrgMemberships({
     is_platform_admin: isPlatformAdmin,
     email_verified_at: "2024-01-01T00:00:00Z",
     organization_users: [
-      membership(
-        orgA,
-        roles[0] ?? "OWNER",
-        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-      ),
-      membership(
-        orgB,
-        roles[1] ?? "OWNER",
-        "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-      ),
+      membership(orgA, roles[0] ?? "OWNER", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+      membership(orgB, roles[1] ?? "OWNER", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
     ],
   };
 }
@@ -104,9 +93,7 @@ test.describe("Organizations — list", () => {
 
   test("renders the organizations list", async ({ page }) => {
     await page.goto(ORGS_URL);
-    await expect(
-      page.getByRole("heading", { name: /organizations/i }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: /organizations/i })).toBeVisible();
     await expect(page.getByText("AAI Labs").first()).toBeVisible();
   });
 
@@ -171,23 +158,17 @@ test.describe("Organization creation for ordinary users", () => {
     await data.agents.interceptGetAgentsRequest();
   });
 
-  test("organization switcher exposes self-service creation", async ({
-    page,
-  }) => {
+  test("organization switcher exposes self-service creation", async ({ page }) => {
     await page.goto(`/dashboard/${ORG_A_ID}`);
     await page.getByRole("button", { name: /^Switch organization/ }).click();
     await page.getByRole("menuitem", { name: /create organization/i }).click();
-    await expect(
-      page.getByRole("heading", { name: /^create organization$/i }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^create organization$/i })).toBeVisible();
 
     await page.getByLabel("Name", { exact: true }).fill("Member Created Org");
     await expect(page.getByLabel(/owner email/i)).not.toBeVisible();
     await page.getByRole("button", { name: /^create$/i }).click();
 
-    await expect(
-      page.getByText(/Member Created Org created. You are its owner/i),
-    ).toBeVisible();
+    await expect(page.getByText(/Member Created Org created. You are its owner/i)).toBeVisible();
     await expect(page.getByRole("dialog")).not.toBeVisible();
   });
 
@@ -228,9 +209,7 @@ test.describe("Organization detail — delete", () => {
     await expect(page.getByText("ada@example.com")).toBeVisible();
   });
 
-  test("delete requires typing the org name, then confirms", async ({
-    page,
-  }) => {
+  test("delete requires typing the org name, then confirms", async ({ page }) => {
     await page.goto(DETAIL_URL);
 
     await page.getByRole("button", { name: /delete organization/i }).click();
@@ -249,9 +228,7 @@ test.describe("Organization detail — delete", () => {
     await expect(page).toHaveURL(new RegExp(`${ORGS_URL}$`));
   });
 
-  test("drops the deleted organization from the switcher without a reload", async ({
-    page,
-  }) => {
+  test("drops the deleted organization from the switcher without a reload", async ({ page }) => {
     // The switcher lists the user's memberships from current-user-context, not from
     // the organizations queries, so it only refreshes if the delete invalidates that
     // too. Serve both orgs until the delete lands, then only Globex.
@@ -286,9 +263,7 @@ test.describe("Organization detail — delete", () => {
 
     const switcher = page.getByRole("button", { name: /^Switch organization/ });
     await switcher.click();
-    await expect(
-      page.getByRole("menuitem", { name: /aai labs/i }),
-    ).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /aai labs/i })).toBeVisible();
     await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: /delete organization/i }).click();
@@ -300,12 +275,8 @@ test.describe("Organization detail — delete", () => {
 
     await switcher.click();
     const switcherMenu = page.getByRole("menu");
-    await expect(
-      switcherMenu.getByRole("menuitem", { name: /globex/i }),
-    ).toBeVisible();
-    await expect(
-      switcherMenu.getByRole("menuitem", { name: /aai labs/i }),
-    ).toHaveCount(0);
+    await expect(switcherMenu.getByRole("menuitem", { name: /globex/i })).toBeVisible();
+    await expect(switcherMenu.getByRole("menuitem", { name: /aai labs/i })).toHaveCount(0);
   });
 });
 
@@ -335,20 +306,21 @@ test.describe("Organization detail — members", () => {
       .getByRole("button", { name: /add member/i })
       .click();
 
-    await expect(
-      page.getByRole("heading", { name: /member invited/i }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: /member invited/i })).toBeVisible();
     await expect(page.getByText(/get an email with a link to set their password/i)).toBeVisible();
-    await expect(
-      page.getByRole("dialog").locator("input[readonly]"),
-    ).toHaveCount(0);
+    await expect(page.getByRole("dialog").locator("input[readonly]")).toHaveCount(0);
   });
 
   test("resending an invitation emails it and shows no link", async ({ page }) => {
     await data.organizations.interceptGetMembers({
       members: [
-        { user_id: "77777777-7777-4777-8777-777777777777", email: "still-pending@example.com",
-          full_name: null, role: "MEMBER", is_pending: true },
+        {
+          user_id: "77777777-7777-4777-8777-777777777777",
+          email: "still-pending@example.com",
+          full_name: null,
+          role: "MEMBER",
+          is_pending: true,
+        },
       ],
     });
     const resent: string[] = [];
@@ -390,20 +362,12 @@ test.describe("Organization detail — members", () => {
       .getByRole("button", { name: /add member/i })
       .click();
 
-    await expect(
-      page.getByRole("heading", { name: /member added/i }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(/can sign in right away/i),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("dialog").locator("input[readonly]"),
-    ).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: /member added/i })).toBeVisible();
+    await expect(page.getByText(/can sign in right away/i)).toBeVisible();
+    await expect(page.getByRole("dialog").locator("input[readonly]")).toHaveCount(0);
   });
 
-  test("adding an existing pending user points the admin to Resend invite", async ({
-    page,
-  }) => {
+  test("adding an existing pending user points the admin to Resend invite", async ({ page }) => {
     // AF-244 review: a pending user (never set a password) also gets no link, but the
     // copy must say so distinctly from an active user — they can't sign in yet, and the
     // admin needs the hint that Resend invite exists for them.
@@ -428,16 +392,10 @@ test.describe("Organization detail — members", () => {
       .getByRole("button", { name: /add member/i })
       .click();
 
-    await expect(
-      page.getByRole("heading", { name: /member invited/i }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(/earlier invitation still works/i),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: /member invited/i })).toBeVisible();
+    await expect(page.getByText(/earlier invitation still works/i)).toBeVisible();
     await expect(page.getByText(/resend invite/i)).toBeVisible();
-    await expect(
-      page.getByRole("dialog").locator("input[readonly]"),
-    ).toHaveCount(0);
+    await expect(page.getByRole("dialog").locator("input[readonly]")).toHaveCount(0);
   });
 
   test("promotes a member to admin via the actions menu", async ({ page }) => {
@@ -484,15 +442,12 @@ test.describe("Org switcher on the detail page", () => {
     await data.organizations.interceptGetMembers();
   });
 
-  test("switching org navigates to the selected org's page", async ({
-    page,
-  }) => {
+  test("switching org navigates to the selected org's page", async ({ page }) => {
     await page.goto(DETAIL_URL);
 
     const switcher = page.getByRole("button", { name: /^Switch organization/ });
     await switcher.click();
-    await page.getByRole("menuitem", { name: /globex/i })
-      .click();
+    await page.getByRole("menuitem", { name: /globex/i }).click();
 
     await expect(page).toHaveURL(new RegExp(ORG_B_ID));
   });
@@ -524,14 +479,11 @@ test.describe("Org switcher — manage page for a member-only org", () => {
     page,
   }) => {
     await page.goto(DETAIL_URL); // org A manage page (I'm the owner)
-    await expect(
-      page.getByRole("heading", { name: /AAI Labs/i }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: /AAI Labs/i })).toBeVisible();
 
     const switcher = page.getByRole("button", { name: /^Switch organization/ });
     await switcher.click();
-    await page.getByRole("menuitem", { name: /globex/i })
-      .click();
+    await page.getByRole("menuitem", { name: /globex/i }).click();
 
     // The guard redirects to org B's home instead of /members (which would 403).
     await expect(page).toHaveURL(new RegExp(`/dashboard/${ORG_B_ID}$`));
@@ -561,9 +513,7 @@ test.describe("Org switcher (platform_admin)", () => {
     });
   });
 
-  test("lists only memberships and switches the active one", async ({
-    page,
-  }) => {
+  test("lists only memberships and switches the active one", async ({ page }) => {
     await page.goto(ORGS_URL);
 
     const switcher = page.getByRole("button", { name: /^Switch organization/ });
@@ -571,15 +521,9 @@ test.describe("Org switcher (platform_admin)", () => {
 
     await switcher.click();
     const switcherMenu = page.getByRole("menu");
-    await expect(
-      switcherMenu.getByRole("menuitem", { name: /aai labs/i }),
-    ).toBeVisible();
-    await expect(
-      switcherMenu.getByRole("menuitem", { name: /globex/i }),
-    ).toBeVisible();
-    await expect(
-      switcherMenu.getByRole("menuitem", { name: /umbrella/i }),
-    ).toHaveCount(0);
+    await expect(switcherMenu.getByRole("menuitem", { name: /aai labs/i })).toBeVisible();
+    await expect(switcherMenu.getByRole("menuitem", { name: /globex/i })).toBeVisible();
+    await expect(switcherMenu.getByRole("menuitem", { name: /umbrella/i })).toHaveCount(0);
 
     await switcherMenu.getByRole("menuitem", { name: /globex/i }).click();
     await expect(page).toHaveURL(new RegExp(`/dashboard/${ORG_B_ID}$`));
@@ -616,11 +560,7 @@ test.describe("Set password (accept invite)", () => {
     // the redirect — rather than the success toast, which is created in the same tick as
     // router.push("/login") and can be dropped on a slow (CI) renderer mid-navigation.
     await Promise.all([
-      page.waitForResponse(
-        (r) =>
-          r.url().includes("/api/v1/auth/set-password") &&
-          r.request().method() === "POST",
-      ),
+      page.waitForResponse((r) => r.url().includes("/api/v1/auth/set-password") && r.request().method() === "POST"),
       page.getByRole("button", { name: /^set password$/i }).click(),
     ]);
 
@@ -643,9 +583,7 @@ test.describe("Forgot / reset password", () => {
     await data.auth.interceptResetPasswordRequest();
   });
 
-  test("forgot password shows a check-your-email confirmation", async ({
-    page,
-  }) => {
+  test("forgot password shows a check-your-email confirmation", async ({ page }) => {
     await page.goto("/forgot-password");
 
     await page.getByLabel(/email/i).fill("someone@example.com");
@@ -671,7 +609,6 @@ test.describe("Forgot / reset password", () => {
     await expect(page).toHaveURL(/\/login/);
   });
 });
-
 
 test.describe("Organization rename", () => {
   test.use({ storageState: { cookies: [], origins: [] } });

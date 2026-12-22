@@ -40,8 +40,8 @@ export function AgentStorageMoveNotice({ agent }: { agent: Agent }) {
   } else if (move.outcome === "SUCCEEDED" && move.failureReason && agent.status !== "RUNNING") {
     message = (
       <>
-        {agent.name}&apos;s files moved to its new storage, but it didn&apos;t start again. Start it to keep using it.
-        A backup from before the move is kept in its restore points.
+        {agent.name}&apos;s files moved to its new storage, but it didn&apos;t start again. Start it to keep using it. A
+        backup from before the move is kept in its restore points.
       </>
     );
   }

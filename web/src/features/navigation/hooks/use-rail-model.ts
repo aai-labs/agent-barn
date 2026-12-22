@@ -98,8 +98,7 @@ export function useRailModel(): RailModel {
       icon: Workflow,
       active: pathname.startsWith(`${orgBase}/workflows`),
       // Only approvals this viewer may decide are waiting on them.
-      badge:
-        awaiting.data?.items.filter(waitsOnViewer).length || undefined,
+      badge: awaiting.data?.items.filter(waitsOnViewer).length || undefined,
     },
     // Costs and KPIs are owner/admin-only (their endpoints are gated too); hide them from members.
     ...(canManage

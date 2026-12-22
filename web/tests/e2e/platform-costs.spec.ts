@@ -47,9 +47,7 @@ test.describe("Platform costs (platform_admin)", () => {
     await expect(page.getByTestId("cost-unattributed")).toContainText("49 calls");
   });
 
-  test("shows monthly spend across the platform, narrowed by the organization", async ({
-    page,
-  }) => {
+  test("shows monthly spend across the platform, narrowed by the organization", async ({ page }) => {
     await data.costs.interceptPlatformSummary();
     await data.costs.interceptPlatformList({ items: [platformCostRecord()], total: 1 });
     const monthlyRequests: URLSearchParams[] = [];
@@ -106,9 +104,7 @@ test.describe("Platform costs (platform_admin)", () => {
     await page.goto(PLATFORM_COSTS_URL);
 
     await expect(page.getByTestId("cost-credits")).toContainText("Unavailable");
-    await expect(page.getByTestId("cost-credits-warning")).toContainText(
-      "could not be read",
-    );
+    await expect(page.getByTestId("cost-credits-warning")).toContainText("could not be read");
   });
 
   test("a low balance warns before the credits run out", async ({ page }) => {
@@ -152,9 +148,7 @@ test.describe("Platform costs (platform_admin)", () => {
     );
   });
 
-  test("organizations are ranked, and the unattributed row is kept in the list", async ({
-    page,
-  }) => {
+  test("organizations are ranked, and the unattributed row is kept in the list", async ({ page }) => {
     await data.costs.interceptPlatformSummary();
     await data.costs.interceptPlatformList({ items: [platformCostRecord()], total: 1 });
 
@@ -168,9 +162,7 @@ test.describe("Platform costs (platform_admin)", () => {
     await expect(rows.last()).toContainText("Unattributed");
   });
 
-  test("choosing an organization scopes the agent filter to that organization", async ({
-    page,
-  }) => {
+  test("choosing an organization scopes the agent filter to that organization", async ({ page }) => {
     await data.costs.interceptPlatformFilterOptions({
       agentsByOrganization: {
         [ORG_A_ID]: [{ value: AGENT_A_ID, label: "Aria in AAI Labs" }],
@@ -196,9 +188,7 @@ test.describe("Platform costs (platform_admin)", () => {
     await expect(page.getByRole("option", { name: "Meti in Globex" })).toHaveCount(0);
   });
 
-  test("agent options name their organization, so two Arias are distinguishable", async ({
-    page,
-  }) => {
+  test("agent options name their organization, so two Arias are distinguishable", async ({ page }) => {
     await data.costs.interceptPlatformSummary();
     await data.costs.interceptPlatformList({ items: [platformCostRecord()], total: 1 });
 
@@ -245,9 +235,7 @@ test.describe("Platform costs auto-refresh", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(
-          platformCostSummary({ credits_remaining: calls === 1 ? 250 : 3 }),
-        ),
+        body: JSON.stringify(platformCostSummary({ credits_remaining: calls === 1 ? 250 : 3 })),
       });
     });
 

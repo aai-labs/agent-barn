@@ -30,11 +30,9 @@ export function useMemberActions(organizationId: string) {
 
   const addMember = useMutation({
     mutationFn: async (data: AddMemberFormData) => {
-      const response = await api.post<MemberInviteResult>(
-        `${base}/members`,
-        data,
-        { schema: MemberInviteResultSchema },
-      );
+      const response = await api.post<MemberInviteResult>(`${base}/members`, data, {
+        schema: MemberInviteResultSchema,
+      });
       return response.data;
     },
     onSuccess: invalidateMembers,
@@ -58,8 +56,7 @@ export function useMemberActions(organizationId: string) {
   });
 
   const transferOwnership = useMutation({
-    mutationFn: (userId: string) =>
-      api.post(`${base}/transfer-ownership`, { userId }),
+    mutationFn: (userId: string) => api.post(`${base}/transfer-ownership`, { userId }),
     onSuccess: () => {
       invalidateMembers();
       invalidateAuthorization();
@@ -68,11 +65,9 @@ export function useMemberActions(organizationId: string) {
 
   const resendInvite = useMutation({
     mutationFn: async (userId: string) => {
-      const response = await api.post<InviteLinkResult>(
-        `${base}/members/${userId}/resend-invite`,
-        undefined,
-        { schema: InviteLinkResultSchema },
-      );
+      const response = await api.post<InviteLinkResult>(`${base}/members/${userId}/resend-invite`, undefined, {
+        schema: InviteLinkResultSchema,
+      });
       return response.data;
     },
   });

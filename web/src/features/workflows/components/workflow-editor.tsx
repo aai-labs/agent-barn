@@ -3,18 +3,8 @@ import { useId, useMemo, useState } from "react";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 
-
-import {
-  STEP_DECISIONS,
-  type StepDecision,
-  type WorkflowDraft,
-  type WorkflowStep,
-} from "../schemas";
-import {
-  stepField,
-  workflowFieldErrors,
-  type WorkflowProblem,
-} from "../validation";
+import { STEP_DECISIONS, type StepDecision, type WorkflowDraft, type WorkflowStep } from "../schemas";
+import { stepField, workflowFieldErrors, type WorkflowProblem } from "../validation";
 import { stepNameFromGoal } from "../utils";
 import { AgentPillPicker, type AgentChoice } from "./agent-pill-picker";
 import { WorkflowInputsEditor } from "./workflow-inputs-editor";
@@ -45,8 +35,7 @@ export function emptyDraft(description: string): WorkflowDraft {
 const reorderButton =
   "grid size-6 place-items-center rounded-md text-[var(--ink-3)] transition-colors hover:bg-[var(--bg-soft)] hover:text-[var(--ink)] active:bg-[var(--line-strong)] active:text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-color)] disabled:pointer-events-none disabled:opacity-30";
 
-const count = (value: number, noun: string) =>
-  `${value} ${value === 1 ? noun : `${noun}s`}`;
+const count = (value: number, noun: string) => `${value} ${value === 1 ? noun : `${noun}s`}`;
 
 /** A labelled text control of the editor; its validation message shows once revealed. */
 function Control({
@@ -80,9 +69,7 @@ function Control({
     className: `af-input block w-full${area ? " min-h-20" : ""}${large ? " text-base" : ""}`,
     value,
     placeholder,
-    onChange: (
-      event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-    ) => onChange(event.target.value),
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(event.target.value),
     onBlur,
     "aria-label": hideLabel ? label : undefined,
     "aria-invalid": error ? true : undefined,
@@ -127,11 +114,7 @@ function AllowedDecisions({
       <span aria-hidden="true" className="text-xs text-[var(--ink-3)]">
         Allowed decisions
       </span>
-      <div
-        role="group"
-        aria-label={`Step ${stepNumber} allowed decisions`}
-        className="flex flex-wrap gap-1.5"
-      >
+      <div role="group" aria-label={`Step ${stepNumber} allowed decisions`} className="flex flex-wrap gap-1.5">
         {STEP_DECISIONS.map((decision) => {
           const on = value.includes(decision);
           const locked = decision === "approve";
@@ -144,11 +127,7 @@ function AllowedDecisions({
               disabled={locked}
               title={locked ? "Approve is always allowed" : undefined}
               onClick={() =>
-                onChange(
-                  STEP_DECISIONS.filter((item) =>
-                    item === decision ? !on : value.includes(item),
-                  ),
-                )
+                onChange(STEP_DECISIONS.filter((item) => (item === decision ? !on : value.includes(item))))
               }
               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-color)] disabled:cursor-default ${on ? "bg-[var(--ink)] text-[var(--bg)]" : "border border-[var(--line-strong)] bg-[var(--bg-elev)] text-[var(--ink-3)] hover:text-[var(--ink)]"}`}
             >
@@ -196,29 +175,21 @@ export function WorkflowEditor({
   const fieldErrors = useMemo(() => workflowFieldErrors(draft), [draft]);
   const errorFor = (field: string) =>
     touched.has(field) || revealed
-      ? (fieldErrors.get(field) ??
-        problems.find((problem) => problem.field === field)?.message)
+      ? (fieldErrors.get(field) ?? problems.find((problem) => problem.field === field)?.message)
       : undefined;
   const touch = (field: string) =>
-    setTouched((current) =>
-      current.has(field) ? current : new Set(current).add(field),
-    );
+    setTouched((current) => (current.has(field) ? current : new Set(current).add(field)));
   const field = (id: string) => ({
     onBlur: () => touch(id),
     error: errorFor(id),
   });
   // A step with a prompt is removed only after confirmation; an empty one goes at once.
-  const [removing, setRemoving] = useState<{ step: WorkflowStep; index: number } | null>(
-    null,
-  );
-  const removeStep = (id: string) =>
-    onChange({ ...draft, steps: draft.steps.filter((item) => item.id !== id) });
+  const [removing, setRemoving] = useState<{ step: WorkflowStep; index: number } | null>(null);
+  const removeStep = (id: string) => onChange({ ...draft, steps: draft.steps.filter((item) => item.id !== id) });
   const updateStep = (id: string, patch: Partial<WorkflowStep>) =>
     onChange({
       ...draft,
-      steps: draft.steps.map((step) =>
-        step.id === id ? { ...step, ...patch } : step,
-      ),
+      steps: draft.steps.map((step) => (step.id === id ? { ...step, ...patch } : step)),
     });
   const move = (index: number, delta: number) => {
     const steps = [...draft.steps];
@@ -246,8 +217,7 @@ export function WorkflowEditor({
         />
         <div>
           <p id="workflow-default-agent" className="mb-1.5 text-sm font-semibold">
-            Default agent{" "}
-            <span className="font-normal text-[var(--ink-3)]">(optional)</span>
+            Default agent <span className="font-normal text-[var(--ink-3)]">(optional)</span>
           </p>
           <AgentPillPicker
             labelledBy="workflow-default-agent"
@@ -265,9 +235,7 @@ export function WorkflowEditor({
       <div>
         <div className="mb-2 flex items-baseline justify-between">
           <h3 className="text-sm font-semibold">Steps</h3>
-          <span className="text-xs text-[var(--ink-3)]">
-            {count(draft.steps.length, "step")}
-          </span>
+          <span className="text-xs text-[var(--ink-3)]">{count(draft.steps.length, "step")}</span>
         </div>
         {draft.steps.length === 0 && (
           <p className="rounded-xl border border-dashed border-[var(--line-strong)] p-5 text-center text-sm text-[var(--ink-3)]">
@@ -315,16 +283,11 @@ export function WorkflowEditor({
                         className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold"
                         style={{ color: "var(--warn)" }}
                       >
-                        <UserCheck size={14} aria-hidden="true" /> Approval step · a person
-                        decides on the step before
+                        <UserCheck size={14} aria-hidden="true" /> Approval step · a person decides on the step before
                       </p>
                     )}
                     <Control
-                      label={
-                        approval
-                          ? `Step ${index + 1} approval instructions`
-                          : `Step ${index + 1} instructions`
-                      }
+                      label={approval ? `Step ${index + 1} approval instructions` : `Step ${index + 1} instructions`}
                       hideLabel
                       area
                       placeholder={
@@ -334,18 +297,14 @@ export function WorkflowEditor({
                       }
                       value={step.goal}
                       // The step's name, shown in run lists and the timeline, follows its prompt.
-                      onChange={(goal) =>
-                        updateStep(step.id, { goal, name: stepNameFromGoal(goal) })
-                      }
+                      onChange={(goal) => updateStep(step.id, { goal, name: stepNameFromGoal(goal) })}
                       {...field(stepField(step.id, "goal"))}
                     />
                     {approval && (
                       <AllowedDecisions
                         stepNumber={index + 1}
                         value={step.allowedDecisions ?? [...STEP_DECISIONS]}
-                        onChange={(allowedDecisions) =>
-                          updateStep(step.id, { allowedDecisions })
-                        }
+                        onChange={(allowedDecisions) => updateStep(step.id, { allowedDecisions })}
                       />
                     )}
                   </div>
@@ -353,11 +312,7 @@ export function WorkflowEditor({
                     type="button"
                     className="af-btn af-btn-icon af-btn-sm mt-0.5 shrink-0"
                     aria-label={`Remove step ${index + 1}`}
-                    onClick={() =>
-                      step.goal.trim()
-                        ? setRemoving({ step, index })
-                        : removeStep(step.id)
-                    }
+                    onClick={() => (step.goal.trim() ? setRemoving({ step, index }) : removeStep(step.id))}
                   >
                     <Trash2 size={15} />
                   </button>
@@ -367,10 +322,9 @@ export function WorkflowEditor({
           })}
         </ol>
         <p className="mt-2 text-xs text-[var(--ink-3)]">
-          Each step runs with the skills and tools of the agent chosen for the run. An
-          approval step pauses the run until someone who can edit that agent approves the
-          step before it, asks for changes (that step runs again with their notes) or
-          rejects the run.
+          Each step runs with the skills and tools of the agent chosen for the run. An approval step pauses the run
+          until someone who can edit that agent approves the step before it, asks for changes (that step runs again with
+          their notes) or rejects the run.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-sm text-[var(--ink-3)]">Add step:</span>
@@ -379,9 +333,7 @@ export function WorkflowEditor({
             className="af-btn af-btn-sm"
             aria-label="Add agent step"
             disabled={disabled || draft.steps.length >= 50}
-            onClick={() =>
-              onChange({ ...draft, steps: [...draft.steps, emptyStep()] })
-            }
+            onClick={() => onChange({ ...draft, steps: [...draft.steps, emptyStep()] })}
           >
             <Plus size={14} /> Agent
           </button>
@@ -390,14 +342,8 @@ export function WorkflowEditor({
             className="af-btn af-btn-sm"
             aria-label="Add approval step"
             // An approval step reviews the agent step before it.
-            disabled={
-              disabled ||
-              draft.steps.length >= 50 ||
-              draft.steps.at(-1)?.type !== "agent"
-            }
-            onClick={() =>
-              onChange({ ...draft, steps: [...draft.steps, emptyStep("approval")] })
-            }
+            disabled={disabled || draft.steps.length >= 50 || draft.steps.at(-1)?.type !== "agent"}
+            onClick={() => onChange({ ...draft, steps: [...draft.steps, emptyStep("approval")] })}
           >
             <UserCheck size={14} /> Approval
           </button>
@@ -424,10 +370,7 @@ export function WorkflowEditor({
           onChange={(inputs) => {
             // Input feedback is keyed by position, which removal shifts.
             if (inputs.length < draft.inputs.length)
-              setTouched(
-                (current) =>
-                  new Set([...current].filter((id) => !id.startsWith("input:"))),
-              );
+              setTouched((current) => new Set([...current].filter((id) => !id.startsWith("input:"))));
             onChange({ ...draft, inputs });
           }}
           disabled={disabled}

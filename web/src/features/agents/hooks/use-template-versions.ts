@@ -11,10 +11,9 @@ export function useTemplateVersions(templateKey: string | null | undefined) {
   const query = useQuery({
     queryKey: [...templatesKey.detail(templateKey ?? ""), "versions"],
     queryFn: async () => {
-      const response = await api.get<AgentTemplateRead[]>(
-        `${orgApiBase}/templates/${templateKey}/versions`,
-        { schema: TemplateVersionsSchema },
-      );
+      const response = await api.get<AgentTemplateRead[]>(`${orgApiBase}/templates/${templateKey}/versions`, {
+        schema: TemplateVersionsSchema,
+      });
       return response.data;
     },
     enabled: !!templateKey,

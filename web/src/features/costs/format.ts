@@ -93,18 +93,12 @@ const PERIOD_LABELS: Record<string, string> = {
  *  Cost figures are a rolling range ending now; a spend allowance runs to its own
  *  renewal date. The two rarely line up, so both have to say which period they mean
  *  or they read as a contradiction. */
-export function formatWindowLabel(
-  period: string | null,
-  fromDate: string,
-  toDate: string,
-): string {
+export function formatWindowLabel(period: string | null, fromDate: string, toDate: string): string {
   const named = period ? PERIOD_LABELS[period] : undefined;
   if (named) return named;
   const short = (iso: string) => {
     const date = new Date(iso);
-    return Number.isNaN(date.getTime())
-      ? iso
-      : date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
   };
   return `${short(fromDate)} – ${short(toDate)}`;
 }

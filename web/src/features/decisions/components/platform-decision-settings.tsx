@@ -45,8 +45,8 @@ export function PlatformDecisionSettings() {
               </>
             ) : (
               <>
-                Decisions are not running. {settings.model}&apos;s provider has no key, has platform features off, or
-                no longer offers it. Choose another model.
+                Decisions are not running. {settings.model}&apos;s provider has no key, has platform features off, or no
+                longer offers it. Choose another model.
               </>
             )}
           </AlertDescription>

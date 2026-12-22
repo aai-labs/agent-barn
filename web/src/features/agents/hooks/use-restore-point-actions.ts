@@ -6,10 +6,7 @@ import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organ
 import { RestorePoint, RestorePointSchema } from "../schemas";
 import { agentsKey } from "../utils";
 
-function invalidateRestorePoints(
-  queryClient: ReturnType<typeof useQueryClient>,
-  agentId: string,
-) {
+function invalidateRestorePoints(queryClient: ReturnType<typeof useQueryClient>, agentId: string) {
   void queryClient.invalidateQueries({ queryKey: agentsKey.restorePoints(agentId) });
   void queryClient.invalidateQueries({ queryKey: agentsKey.detail(agentId) });
   // A replay rewrites the pinned configuration, so the configuration read goes too.
@@ -79,10 +76,7 @@ export function useApplyRecordedConfiguration(agentId: string) {
 
   return useMutation({
     mutationFn: async (restorePointId: string) => {
-      await api.post(
-        `${orgApiBase}/agents/${agentId}/restore-points/${restorePointId}/configuration`,
-        undefined,
-      );
+      await api.post(`${orgApiBase}/agents/${agentId}/restore-points/${restorePointId}/configuration`, undefined);
     },
     onSuccess: () => invalidateRestorePoints(queryClient, agentId),
   });

@@ -54,7 +54,10 @@ test("turned off, it is left to each organization", async ({ page }) => {
   await card(page).getByRole("button", { name: "Edit" }).click();
   await card(page).getByRole("checkbox", { name: "Stop Agents nobody is using, in every organization" }).click();
   await card(page).getByRole("button", { name: "Save" }).click();
-  await page.getByRole("dialog", { name: "Let organizations keep idle Agents running?" }).getByRole("button", { name: "Save" }).click();
+  await page
+    .getByRole("dialog", { name: "Let organizations keep idle Agents running?" })
+    .getByRole("button", { name: "Save" })
+    .click();
 
   await expect(card(page).getByText("Stopped only where an organization turns it on")).toBeVisible();
   expect(mock.requests).toEqual([{ enabled: false, max_idle_days: 7 }]);

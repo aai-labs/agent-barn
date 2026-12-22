@@ -13,7 +13,10 @@ type PlatformAgent = {
   organization_id: string;
   organization_name: string;
   agent_size_id: string | null;
-  agent_size: Omit<Size, "enabled" | "sort_order" | "created_at" | "updated_at" | "agent_count" | "following_agent_count">;
+  agent_size: Omit<
+    Size,
+    "enabled" | "sort_order" | "created_at" | "updated_at" | "agent_count" | "following_agent_count"
+  >;
   agent_size_set_by_platform: boolean;
   pending_size: boolean;
   agent_storage_size_id?: string | null;
@@ -33,7 +36,15 @@ function option({
   memory_limit_bytes,
   is_default,
 }: Size) {
-  return { id, name, cpu_request_millicores, cpu_limit_millicores, memory_request_bytes, memory_limit_bytes, is_default };
+  return {
+    id,
+    name,
+    cpu_request_millicores,
+    cpu_limit_millicores,
+    memory_request_bytes,
+    memory_limit_bytes,
+    is_default,
+  };
 }
 
 export function mockPlatformAgent(overrides: Partial<PlatformAgent> = {}): PlatformAgent {

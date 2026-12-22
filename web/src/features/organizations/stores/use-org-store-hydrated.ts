@@ -3,9 +3,7 @@ import { useEffect, useState } from "react";
 import { useOrgStore } from "./org-store";
 
 export function useOrgStoreHydrated() {
-  const [hasHydrated, setHasHydrated] = useState(() =>
-    useOrgStore.persist.hasHydrated(),
-  );
+  const [hasHydrated, setHasHydrated] = useState(() => useOrgStore.persist.hasHydrated());
 
   useEffect(() => {
     const unsubscribeHydrate = useOrgStore.persist.onHydrate(() => {

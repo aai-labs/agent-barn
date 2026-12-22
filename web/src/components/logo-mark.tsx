@@ -14,11 +14,7 @@ export function LogoMark({ size = 26 }: LogoMarkProps) {
       height={size}
       style={{ display: "block", flexShrink: 0 }}
     >
-      <path
-        fill="#f45a17"
-        shapeRendering="crispEdges"
-        d="M2 0h3v1h1v1h1v5H6V6H2v1H0V2h1V1h1V0Zm0 4v1h4V4H2Z"
-      />
+      <path fill="#f45a17" shapeRendering="crispEdges" d="M2 0h3v1h1v1h1v5H6V6H2v1H0V2h1V1h1V0Zm0 4v1h4V4H2Z" />
     </svg>
   );
 }

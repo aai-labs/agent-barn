@@ -46,20 +46,9 @@ function StatusPill({ restorePoint }: { restorePoint: RestorePoint }) {
   );
 }
 
-function RestoreAction({
-  reason,
-  onClick,
-}: {
-  reason: string | null;
-  onClick: () => void;
-}) {
+function RestoreAction({ reason, onClick }: { reason: string | null; onClick: () => void }) {
   const button = (
-    <button
-      type="button"
-      className="af-btn af-btn-sm"
-      disabled={reason !== null}
-      onClick={onClick}
-    >
+    <button type="button" className="af-btn af-btn-sm" disabled={reason !== null} onClick={onClick}>
       <RotateCcw size={14} /> Restore
     </button>
   );
@@ -309,7 +298,8 @@ export function AgentRestorePointsSettings({
         {restorePoint.configurationError && (
           <div className="mt-2 text-[0.78rem]" role="alert">
             <p className="mb-0" style={{ color: "var(--err)" }}>
-              The recorded configuration was not re-applied: {nameSkillsInMessage(restorePoint.configurationError, restorePoint.configManifest.skills)}
+              The recorded configuration was not re-applied:{" "}
+              {nameSkillsInMessage(restorePoint.configurationError, restorePoint.configManifest.skills)}
             </p>
             {canManage && canEditConfiguration && (
               <button
@@ -326,28 +316,17 @@ export function AgentRestorePointsSettings({
           </div>
         )}
 
-        {restorePoint.failureReason &&
-          (restorePoint.status === "FAILED" || restorePoint.status === "READY") && (
-            <p
-              className="mb-0 mt-2 text-[0.78rem]"
-              style={{ color: "var(--err)" }}
-              role="alert"
-            >
-              {/* A READY row keeps a reason only when a restore from it, run without a
+        {restorePoint.failureReason && (restorePoint.status === "FAILED" || restorePoint.status === "READY") && (
+          <p className="mb-0 mt-2 text-[0.78rem]" style={{ color: "var(--err)" }} role="alert">
+            {/* A READY row keeps a reason only when a restore from it, run without a
                   backup, failed: the Agent's files may not be what this point holds. */}
-              {restorePoint.status === "READY"
-                ? `The last restore from this point did not finish: ${restorePoint.failureReason}`
-                : restorePoint.failureReason}
-            </p>
-          )}
-
-        {isExpanded && (
-          <RestorePointConfigDiff
-            manifest={restorePoint.configManifest}
-            agent={agent}
-            active={active}
-          />
+            {restorePoint.status === "READY"
+              ? `The last restore from this point did not finish: ${restorePoint.failureReason}`
+              : restorePoint.failureReason}
+          </p>
         )}
+
+        {isExpanded && <RestorePointConfigDiff manifest={restorePoint.configManifest} agent={agent} active={active} />}
       </div>
     );
   }
@@ -407,9 +386,8 @@ export function AgentRestorePointsSettings({
             >
               {manualCount} of {cap} captures used.{" "}
               <span style={{ color: "var(--ink-4)" }}>
-                Backups taken before an update or a restore do not count here. Once they and your
-                captures pass {cap}, the oldest backup is removed, but never the newest one. Your
-                own captures are never removed.
+                Backups taken before an update or a restore do not count here. Once they and your captures pass {cap},
+                the oldest backup is removed, but never the newest one. Your own captures are never removed.
               </span>
             </p>
           </>
@@ -478,9 +456,7 @@ export function AgentRestorePointsSettings({
           </div>
         )}
 
-        {isLoading && (
-          <div className="h-24 animate-pulse rounded-xl" style={{ background: "var(--bg-soft)" }} />
-        )}
+        {isLoading && <div className="h-24 animate-pulse rounded-xl" style={{ background: "var(--bg-soft)" }} />}
 
         {error && (
           <AppErrorState
@@ -499,17 +475,10 @@ export function AgentRestorePointsSettings({
           </p>
         )}
 
-        <div className="flex flex-col gap-2">
-          {otherRestorePoints.map(renderRow)}
-        </div>
+        <div className="flex flex-col gap-2">{otherRestorePoints.map(renderRow)}</div>
 
         {hasMore && (
-          <button
-            type="button"
-            className="af-btn af-btn-sm mt-3"
-            disabled={isLoadingMore}
-            onClick={loadMore}
-          >
+          <button type="button" className="af-btn af-btn-sm mt-3" disabled={isLoadingMore} onClick={loadMore}>
             {isLoadingMore ? "Loading…" : "Load more"}
           </button>
         )}

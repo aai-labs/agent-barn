@@ -39,10 +39,7 @@ export const PlatformUserOrganizationMembershipSchema = z.object({
 });
 
 export const PlatformUserReadSchema = UserReadSchema.extend({
-  organizationUsers: z
-    .array(PlatformUserOrganizationMembershipSchema)
-    .nullable()
-    .optional(),
+  organizationUsers: z.array(PlatformUserOrganizationMembershipSchema).nullable().optional(),
 });
 
 export const PaginatedUsersSchema = z.object({
@@ -78,13 +75,7 @@ export const PlatformUserInviteResultSchema = z.object({
 
 export type UserRead = z.infer<typeof UserReadSchema>;
 export type PlatformUserRead = z.infer<typeof PlatformUserReadSchema>;
-export type UserOrganizationMembership = z.infer<
-  typeof UserOrganizationMembershipSchema
->;
+export type UserOrganizationMembership = z.infer<typeof UserOrganizationMembershipSchema>;
 export type PaginatedUsers = z.infer<typeof PaginatedUsersSchema>;
-export type PlatformUserCreateForm = z.infer<
-  typeof PlatformUserCreateFormSchema
->;
-export type PlatformUserCreateResult = z.infer<
-  typeof PlatformUserCreateResultSchema
->;
+export type PlatformUserCreateForm = z.infer<typeof PlatformUserCreateFormSchema>;
+export type PlatformUserCreateResult = z.infer<typeof PlatformUserCreateResultSchema>;

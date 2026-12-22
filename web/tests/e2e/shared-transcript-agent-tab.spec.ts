@@ -94,7 +94,9 @@ test.describe("An Agent's Shared chats", () => {
     await expect(row).not.toContainText(mockAgent.name);
     await expect(row).toContainText("3 Dec, 10:00");
     await expect(row).toContainText("by admin@example.com");
-    expect(sent.lists[0].pathname).toBe(`/api/v1/organizations/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/shared-transcripts`);
+    expect(sent.lists[0].pathname).toBe(
+      `/api/v1/organizations/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/shared-transcripts`,
+    );
 
     await page.getByRole("tab", { name: "Revoked 1" }).click();
     await expect(table.getByRole("row", { name: /Old onboarding chat/ })).toContainText("by you");

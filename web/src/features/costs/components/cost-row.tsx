@@ -1,9 +1,4 @@
-import {
-  formatCallSpend,
-  formatDuration,
-  formatModelLabel,
-  formatTokens,
-} from "../format";
+import { formatCallSpend, formatDuration, formatModelLabel, formatTokens } from "../format";
 import type { CostRecord, PlatformCostRecord } from "../schemas";
 
 interface CostRowProps {
@@ -13,14 +8,8 @@ interface CostRowProps {
   showAgent?: boolean;
 }
 
-export function CostRow({
-  record,
-  grid,
-  showOrganization,
-  showAgent = true,
-}: CostRowProps) {
-  const organizationName =
-    "organizationName" in record ? record.organizationName : null;
+export function CostRow({ record, grid, showOrganization, showAgent = true }: CostRowProps) {
+  const organizationName = "organizationName" in record ? record.organizationName : null;
   const failed = record.status !== "success";
 
   return (
@@ -74,10 +63,7 @@ export function CostRow({
           afterwards — is our plumbing, not something a reader can act on, so the
           row shows the amount and nothing else. The `healed` flag is still on the
           record for support and debugging. */}
-      <span
-        className="text-right font-medium"
-        style={{ color: failed ? "var(--ink-4)" : "var(--ink)" }}
-      >
+      <span className="text-right font-medium" style={{ color: failed ? "var(--ink-4)" : "var(--ink)" }}>
         {failed ? "—" : formatCallSpend(record.spend)}
       </span>
     </div>

@@ -506,7 +506,8 @@ test.describe("Home with bots", () => {
     const { data } = await setUp(page, agent, bots);
     await data.organizations.interceptGetOrganizationLlmBudget();
     const everyone = [agent, ...bots];
-    const listsBots = (url: URL) => url.pathname.endsWith("/agents/summaries") && url.searchParams.get("include_bots") === "true";
+    const listsBots = (url: URL) =>
+      url.pathname.endsWith("/agents/summaries") && url.searchParams.get("include_bots") === "true";
     await page.route(listsBots, async (route) => {
       await route.fulfill({ json: { items: everyone, page: 1, page_size: 100, total: everyone.length } });
     });
@@ -573,7 +574,8 @@ test.describe("Home with bots", () => {
     await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List", exact: true }).click();
   };
   const botsOf = (page: Page) => page.getByRole("list", { name: "Front Desk's bots" });
-  const toggle = (page: Page, action: "Show" | "Hide") => page.getByRole("button", { name: `${action} Front Desk's bots` });
+  const toggle = (page: Page, action: "Show" | "Hide") =>
+    page.getByRole("button", { name: `${action} Front Desk's bots` });
 
   test("the list opens a parent to show its bots as rows, and keeps them open across a reload", async ({ page }) => {
     await openHome(page, [sales, { ...lawyer, status: "ERROR" }]);
@@ -585,7 +587,10 @@ test.describe("Home with bots", () => {
     await expect(toggle(page, "Hide")).toHaveAttribute("aria-expanded", "true");
     const rows = botsOf(page).getByRole("listitem");
     await expect(rows).toHaveCount(2);
-    await expect(botsOf(page).getByRole("link", { name: "View Sales" })).toHaveAttribute("href", `/dashboard/${TEST_ORG_ID}/agents/${SALES_ID}`);
+    await expect(botsOf(page).getByRole("link", { name: "View Sales" })).toHaveAttribute(
+      "href",
+      `/dashboard/${TEST_ORG_ID}/agents/${SALES_ID}`,
+    );
     await expect(botsOf(page).getByRole("link", { name: "View Lawyer" })).toContainText("Needs attention");
     await expect(page).toHaveURL(new RegExp(`[?&]bots=${MOCK_AGENT_ID}`));
 
@@ -637,7 +642,12 @@ test.describe("Home with bots", () => {
       const url = new URL(request.url());
       if (url.pathname.endsWith("/agents/health")) healthRequests.push(url);
     });
-    await openHome(page, [{ ...sales, status: "RUNNING" }, lawyer], { ...parent, status: "RUNNING" }, `?bots=${MOCK_AGENT_ID}`);
+    await openHome(
+      page,
+      [{ ...sales, status: "RUNNING" }, lawyer],
+      { ...parent, status: "RUNNING" },
+      `?bots=${MOCK_AGENT_ID}`,
+    );
     await switchToList(page);
 
     await expect(botsOf(page).getByRole("link", { name: "View Sales" })).toContainText("Working");

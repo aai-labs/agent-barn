@@ -23,9 +23,7 @@ function modeOf(agent: Agent): Mode {
   const tools = agent.listenInAllowedTools;
   if (tools === null) return "all";
   const preset = SEARCH_ONLY[agent.agentType];
-  const same =
-    tools.length === preset.length &&
-    preset.every((tool) => tools.includes(tool));
+  const same = tools.length === preset.length && preset.every((tool) => tools.includes(tool));
   return same ? "search" : "custom";
 }
 
@@ -55,9 +53,7 @@ function summary(agent: Agent, mode: Mode): string {
   if (mode === "all") return "All tools";
   if (mode === "search") return "Post and web search only";
   const count = agent.listenInAllowedTools?.length ?? 0;
-  return count === 0
-    ? "Post only"
-    : `Post and ${count} listed tool${count === 1 ? "" : "s"}`;
+  return count === 0 ? "Post only" : `Post and ${count} listed tool${count === 1 ? "" : "s"}`;
 }
 
 /**
@@ -103,8 +99,7 @@ export function AgentListenInToolsTile({ agent }: { agent: Agent }) {
       return;
     }
     setEditing(false);
-    if (next !== mode)
-      save(next === "all" ? null : SEARCH_ONLY[agent.agentType]);
+    if (next !== mode) save(next === "all" ? null : SEARCH_ONLY[agent.agentType]);
   };
 
   const selected: Mode = editing ? "custom" : mode;
@@ -115,10 +110,7 @@ export function AgentListenInToolsTile({ agent }: { agent: Agent }) {
       data-testid="agent-listen-in-tools-tile"
       style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}
     >
-      <div
-        className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]"
-        style={{ color: "var(--ink-4)" }}
-      >
+      <div className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
         Listen-in tools
       </div>
       {canManage ? (
@@ -144,9 +136,8 @@ export function AgentListenInToolsTile({ agent }: { agent: Agent }) {
         </div>
       )}
       <p className="mb-0 mt-1 text-[0.72rem]" style={{ color: "var(--ink-4)" }}>
-        What the agent may use on messages that don&apos;t mention it in
-        listen-in channels. It is told to check facts but never change anything
-        there. Posting always works.
+        What the agent may use on messages that don&apos;t mention it in listen-in channels. It is told to check facts
+        but never change anything there. Posting always works.
       </p>
       {mode === "custom" && !editing && agent.listenInAllowedTools && (
         <p
@@ -187,11 +178,7 @@ export function AgentListenInToolsTile({ agent }: { agent: Agent }) {
             >
               {setTools.isPending ? "Saving…" : "Save"}
             </button>
-            <button
-              type="button"
-              className="af-btn af-btn-sm"
-              onClick={() => setEditing(false)}
-            >
+            <button type="button" className="af-btn af-btn-sm" onClick={() => setEditing(false)}>
               Cancel
             </button>
           </div>
@@ -212,12 +199,9 @@ export function AgentListenInToolsTile({ agent }: { agent: Agent }) {
               className="af-btn af-btn-sm"
               data-testid="agent-pending-listen-in-tools-restart"
               disabled={restartAgent.isPending || volumeHeld(agent)}
-              onClick={() =>
-                void restartAgent.restart(agent.id).catch(toastError)
-              }
+              onClick={() => void restartAgent.restart(agent.id).catch(toastError)}
             >
-              <RotateCcw size={13} />{" "}
-              {restartAgent.isPending ? "Restarting…" : "Restart to apply"}
+              <RotateCcw size={13} /> {restartAgent.isPending ? "Restarting…" : "Restart to apply"}
             </button>
           )}
         </div>

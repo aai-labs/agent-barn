@@ -30,9 +30,7 @@ const SENSITIVE_PHRASE: Record<string, string> = {
 };
 
 export function sensitiveWarningText(role: Pick<AgentAccessRoleRead, "permissions">) {
-  const phrases = SENSITIVE_PERMISSIONS.filter((p) => role.permissions.includes(p)).map(
-    (p) => SENSITIVE_PHRASE[p],
-  );
+  const phrases = SENSITIVE_PERMISSIONS.filter((p) => role.permissions.includes(p)).map((p) => SENSITIVE_PHRASE[p]);
   if (phrases.length === 0) return null;
   const last = phrases.pop();
   return `Can ${phrases.length > 0 ? `${phrases.join(", ")} and ${last}` : last}.`;
@@ -41,13 +39,8 @@ export function sensitiveWarningText(role: Pick<AgentAccessRoleRead, "permission
 // Picks the least-privileged role as the default selection when granting new access —
 // prefers a role with no sensitive permissions, falling back to the smallest grant.
 export function defaultRoleId(roles: AgentAccessRoleRead[]): string | undefined {
-  const byPermissionCount = [...roles].sort(
-    (a, b) => a.permissions.length - b.permissions.length,
-  );
-  return (
-    byPermissionCount.find((role) => !sensitiveWarningText(role))?.id ??
-    byPermissionCount[0]?.id
-  );
+  const byPermissionCount = [...roles].sort((a, b) => a.permissions.length - b.permissions.length);
+  return byPermissionCount.find((role) => !sensitiveWarningText(role))?.id ?? byPermissionCount[0]?.id;
 }
 
 export function summarizeRolePermissions(permissions: AgentPermissionKey[]): string {

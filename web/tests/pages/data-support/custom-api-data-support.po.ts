@@ -2,11 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { TEST_ORG_ID } from "../../constants";
 import { mockCustomApiConnection } from "../../fixtures/custom-api";
-import {
-  MOCK_AGENT_ID,
-  mockAgent,
-  mockAgentAllowedActions,
-} from "./agent-data-support.po";
+import { MOCK_AGENT_ID, mockAgent, mockAgentAllowedActions } from "./agent-data-support.po";
 import { DataSupport } from "./data-support.po";
 
 export class CustomApiDataSupport {
@@ -42,7 +38,9 @@ export class CustomApiDataSupport {
   ) {
     const data = new DataSupport(this.page);
     if (options.signedOut) {
-      await this.page.route("**/api/v1/auth/refresh", (route) => route.fulfill({ status: 401, json: { detail: "Expired" } }));
+      await this.page.route("**/api/v1/auth/refresh", (route) =>
+        route.fulfill({ status: 401, json: { detail: "Expired" } }),
+      );
       await data.auth.interceptLogoutRequest();
       await data.auth.interceptLoginRequest();
     } else {
@@ -60,11 +58,22 @@ export class CustomApiDataSupport {
       status: options.failed ? "ERROR" : options.running ? "RUNNING" : "STOPPED",
       allowed_actions: options.actions ?? mockAgentAllowedActions,
       update_in_progress: options.updating ?? false,
-      secrets: options.withGithub ? [{ provider: "github", secret_name: "GitHub credential", isolation: {
-        desired: false, applied: false, switch_available: true, supported_modes: ["direct", "isolated"],
-        direct_description: "The Agent receives the GitHub credential.",
-        isolated_description: "The GitHub credential stays outside the Agent.",
-      } }] : [],
+      secrets: options.withGithub
+        ? [
+            {
+              provider: "github",
+              secret_name: "GitHub credential",
+              isolation: {
+                desired: false,
+                applied: false,
+                switch_available: true,
+                supported_modes: ["direct", "isolated"],
+                direct_description: "The Agent receives the GitHub credential.",
+                isolated_description: "The GitHub credential stays outside the Agent.",
+              },
+            },
+          ]
+        : [],
     };
     await data.agents.interceptGetAgentRequest({ body: agent });
     for (const operation of ["stop", "start"]) {
@@ -79,28 +88,42 @@ export class CustomApiDataSupport {
       this.requests.push({ method: route.request().method(), body, url: route.request().url() });
       if (options.failStartOnce && this.requests.length === 1) {
         agent.status = "ERROR";
-        agent.secrets = agent.secrets.map((secret) => ({ ...secret, isolation: { ...secret.isolation,
-          desired: body.policies.find((policy: { provider: string }) => policy.provider === secret.provider)?.isolated ?? secret.isolation.desired,
-        } }));
-        connections = body.custom_api.creates.map((data: Record<string, unknown>) => ({ ...mockCustomApiConnection, ...data }));
+        agent.secrets = agent.secrets.map((secret) => ({
+          ...secret,
+          isolation: {
+            ...secret.isolation,
+            desired:
+              body.policies.find((policy: { provider: string }) => policy.provider === secret.provider)?.isolated ??
+              secret.isolation.desired,
+          },
+        }));
+        connections = body.custom_api.creates.map((data: Record<string, unknown>) => ({
+          ...mockCustomApiConnection,
+          ...data,
+        }));
         return route.fulfill({ status: 503, json: { detail: "The runtime could not start" } });
       }
-      return route.fulfill(options.fail
-        ? { status: 422, json: { detail: "Invalid Custom API configuration" } }
-        : { json: { ...mockAgent, status: options.running ? "RUNNING" : "STOPPED" } });
+      return route.fulfill(
+        options.fail
+          ? { status: 422, json: { detail: "Invalid Custom API configuration" } }
+          : { json: { ...mockAgent, status: options.running ? "RUNNING" : "STOPPED" } },
+      );
     });
     let connections: Record<string, unknown>[] = options.empty
       ? []
-      : [{ ...mockCustomApiConnection, ...(options.isolatedConnection ? { isolated: true, applied_isolated: true } : {}) }];
+      : [
+          {
+            ...mockCustomApiConnection,
+            ...(options.isolatedConnection ? { isolated: true, applied_isolated: true } : {}),
+          },
+        ];
     await this.page.route(
       `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/custom-api-connections**`,
       async (route) => {
         const request = route.request();
         if (request.method() === "GET") {
           return route.fulfill(
-            options.loadError
-              ? { status: 503, json: { detail: "Connections unavailable" } }
-              : { json: connections },
+            options.loadError ? { status: 503, json: { detail: "Connections unavailable" } } : { json: connections },
           );
         }
         const body = request.postData() ? request.postDataJSON() : null;
@@ -120,18 +143,31 @@ export class CustomApiDataSupport {
           const writes = [
             ...body.updates,
             ...body.creates.map((data: Record<string, unknown>, index: number) => ({
-              id: `55555555-5555-4555-8555-${String(index + this.requests.length).padStart(12, "0")}`, data,
+              id: `55555555-5555-4555-8555-${String(index + this.requests.length).padStart(12, "0")}`,
+              data,
             })),
           ];
           for (const { id, data } of writes) {
             const previous = connections.find((connection) => connection.id === id);
             const connection = {
-              ...mockCustomApiConnection, ...previous, ...data, id,
-              slug: previous?.slug ?? data.name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|[-_]+$/g, ""),
-              auth_type: data.auth.type, auth_header_name: data.auth.header_name ?? null, auth_token_url: data.auth.token_url ?? null, auth_scope: data.auth.scope ?? null,
+              ...mockCustomApiConnection,
+              ...previous,
+              ...data,
+              id,
+              slug:
+                previous?.slug ??
+                data.name
+                  .toLowerCase()
+                  .replace(/[^a-z0-9_-]+/g, "-")
+                  .replace(/^[-_]+|[-_]+$/g, ""),
+              auth_type: data.auth.type,
+              auth_header_name: data.auth.header_name ?? null,
+              auth_token_url: data.auth.token_url ?? null,
+              auth_scope: data.auth.scope ?? null,
               pending_apply: !body.restart,
               headers: data.headers.map((header: { secret: boolean; value?: string }) => ({
-                ...header, value: header.secret ? null : (header.value ?? ""),
+                ...header,
+                value: header.secret ? null : (header.value ?? ""),
               })),
             };
             connections = [...connections.filter((saved) => saved.id !== id), connection];
@@ -145,26 +181,23 @@ export class CustomApiDataSupport {
         const connection = {
           ...mockCustomApiConnection,
           ...body,
-          id: request.url().endsWith("custom-api-connections") ? `55555555-5555-4555-8555-${String(this.requests.length).padStart(12, "0")}` : mockCustomApiConnection.id,
+          id: request.url().endsWith("custom-api-connections")
+            ? `55555555-5555-4555-8555-${String(this.requests.length).padStart(12, "0")}`
+            : mockCustomApiConnection.id,
           slug: body.name.toLowerCase().replace(/\s+/g, "-"),
           auth_type: body.auth.type,
           auth_header_name: body.auth.header_name ?? null,
           auth_token_url: body.auth.token_url ?? null,
           auth_scope: body.auth.scope ?? null,
           pending_apply: !body.restart,
-          headers: body.headers.map(
-            (header: { secret: boolean; value?: string }) => ({
-              ...header,
-              value: header.secret ? null : (header.value ?? ""),
-            }),
-          ),
+          headers: body.headers.map((header: { secret: boolean; value?: string }) => ({
+            ...header,
+            value: header.secret ? null : (header.value ?? ""),
+          })),
         };
         connections = [...connections.filter((saved) => saved.id !== connection.id), connection];
         return route.fulfill({
-          status:
-            request.method() === "POST" && !request.url().endsWith("/apply")
-              ? 201
-              : 200,
+          status: request.method() === "POST" && !request.url().endsWith("/apply") ? 201 : 200,
           json: connection,
         });
       },

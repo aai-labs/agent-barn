@@ -24,11 +24,9 @@ export function useCreateSharedCredential() {
 
   return useMutation({
     mutationFn: async ({ ...body }: SharedCredentialCreatePayload) => {
-      const response = await api.post<SharedCredentialRead>(
-        `${orgApiBase}/shared-credentials`,
-        body,
-        { schema: SharedCredentialReadSchema },
-      );
+      const response = await api.post<SharedCredentialRead>(`${orgApiBase}/shared-credentials`, body, {
+        schema: SharedCredentialReadSchema,
+      });
       return response.data;
     },
     onSuccess: () => {
@@ -45,11 +43,9 @@ export function useUpdateSharedCredential() {
 
   return useMutation({
     mutationFn: async ({ credentialId, ...body }: SharedCredentialUpdatePayload) => {
-      const response = await api.patch<SharedCredentialRead>(
-        `${orgApiBase}/shared-credentials/${credentialId}`,
-        body,
-        { schema: SharedCredentialReadSchema },
-      );
+      const response = await api.patch<SharedCredentialRead>(`${orgApiBase}/shared-credentials/${credentialId}`, body, {
+        schema: SharedCredentialReadSchema,
+      });
       return response.data;
     },
     onSuccess: () => {
@@ -81,10 +77,7 @@ export function useValidateSharedCredential() {
 
   return useMutation({
     mutationFn: async (credentialId: string) => {
-      const response = await api.post(
-        `${orgApiBase}/shared-credentials/${credentialId}/validate`,
-        {},
-      );
+      const response = await api.post(`${orgApiBase}/shared-credentials/${credentialId}/validate`, {});
       return response.data;
     },
   });

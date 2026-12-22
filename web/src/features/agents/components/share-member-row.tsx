@@ -25,14 +25,7 @@ interface ShareMemberRowProps {
   disabled: boolean;
 }
 
-export function ShareMemberRow({
-  member,
-  roleId,
-  roles,
-  onChangeRole,
-  onRemove,
-  disabled,
-}: ShareMemberRowProps) {
+export function ShareMemberRow({ member, roleId, roles, onChangeRole, onRemove, disabled }: ShareMemberRowProps) {
   return (
     <div className="flex items-center gap-3 py-2.5">
       <div
@@ -42,16 +35,10 @@ export function ShareMemberRow({
         {initialsOf(member)}
       </div>
       <div className="min-w-0 flex-1">
-        <div
-          className="font-medium text-[13.5px] truncate"
-          style={{ color: "var(--ink)" }}
-        >
+        <div className="font-medium text-[13.5px] truncate" style={{ color: "var(--ink)" }}>
           {member.fullName || member.email}
           {member.isCreator && (
-            <span
-              className="ml-1.5 text-[11.5px] font-normal"
-              style={{ color: "var(--ink-4)" }}
-            >
+            <span className="ml-1.5 text-[11.5px] font-normal" style={{ color: "var(--ink-4)" }}>
               (creator)
             </span>
           )}

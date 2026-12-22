@@ -33,10 +33,9 @@ export function usePlatformCostSummary(filters: CostFilters) {
   const query = useQuery({
     queryKey: platformCostKey.list({ scope: { view: "summary" }, filters }),
     queryFn: async () => {
-      const response = await api.get<PlatformCostSummary>(
-        `${BASE}/summary?${costFilterParams(filters).toString()}`,
-        { schema: PlatformCostSummarySchema },
-      );
+      const response = await api.get<PlatformCostSummary>(`${BASE}/summary?${costFilterParams(filters).toString()}`, {
+        schema: PlatformCostSummarySchema,
+      });
       return response.data;
     },
     ...costsPollingOptions,
@@ -57,18 +56,15 @@ export function usePlatformCosts(filters: CostFilters) {
       const params = costFilterParams(filters);
       params.set("page", String(pageParam));
       params.set("page_size", String(COSTS_PAGE_SIZE));
-      const response = await api.get<PaginatedPlatformCostRecords>(
-        `${BASE}?${params.toString()}`,
-        { schema: PaginatedPlatformCostRecordsSchema },
-      );
+      const response = await api.get<PaginatedPlatformCostRecords>(`${BASE}?${params.toString()}`, {
+        schema: PaginatedPlatformCostRecordsSchema,
+      });
       return response.data;
     },
     initialPageParam: 1,
     getNextPageParam: (lastPage) => {
       const nextPage = lastPage.page + 1;
-      return nextPage <= Math.ceil(lastPage.total / lastPage.pageSize)
-        ? nextPage
-        : undefined;
+      return nextPage <= Math.ceil(lastPage.total / lastPage.pageSize) ? nextPage : undefined;
     },
     ...costsPollingOptions,
   });
@@ -161,10 +157,9 @@ export function usePlatformMonthlyCosts(filters: CostFilters) {
       filters: { params: params.toString() },
     }),
     queryFn: async () => {
-      const response = await api.get<MonthlyCost[]>(
-        `${BASE}/monthly?${params.toString()}`,
-        { schema: MonthlyCostListSchema },
-      );
+      const response = await api.get<MonthlyCost[]>(`${BASE}/monthly?${params.toString()}`, {
+        schema: MonthlyCostListSchema,
+      });
       return response.data;
     },
     ...costsPollingOptions,

@@ -23,14 +23,11 @@ const fieldLabels: Record<string, string> = {
   type: "Type",
   required: "Required",
 };
-const camel = (field: string) =>
-  field.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+const camel = (field: string) => field.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
 
 /** Identifies an editor field; steps use their identity so reordering keeps feedback. */
-export const stepField = (stepId: string, field: string) =>
-  `step:${stepId}:${field}`;
-export const inputField = (index: number, field: string) =>
-  `input:${index}:${field}`;
+export const stepField = (stepId: string, field: string) => `step:${stepId}:${field}`;
+export const inputField = (index: number, field: string) => `input:${index}:${field}`;
 
 function problem({ path, message }: ValidationIssue, draft: WorkflowDraft) {
   const start = path.findIndex((part) => part !== "body" && part !== "draft");
@@ -48,9 +45,7 @@ function problem({ path, message }: ValidationIssue, draft: WorkflowDraft) {
   if (scope === "steps" && typeof index === "number") {
     const step = draft.steps[index];
     const fieldLabel =
-      step?.type === "approval" && field === "goal"
-        ? "What should the person deciding check?"
-        : fieldLabels[field];
+      step?.type === "approval" && field === "goal" ? "What should the person deciding check?" : fieldLabels[field];
     return {
       section: step?.id ?? "details",
       label: `Step ${index + 1}${field ? ` · ${fieldLabel ?? "Step details"}` : ""}`,
@@ -85,10 +80,7 @@ function problem({ path, message }: ValidationIssue, draft: WorkflowDraft) {
 }
 
 /** Maps issues to sections and visible labels, keeping one problem per field. */
-export function workflowProblems(
-  issues: ValidationIssue[],
-  draft: WorkflowDraft,
-): WorkflowProblem[] {
+export function workflowProblems(issues: ValidationIssue[], draft: WorkflowDraft): WorkflowProblem[] {
   const seen = new Set<string>();
   return issues
     .map((issue) => problem(issue, draft))
@@ -105,19 +97,15 @@ export function workflowFieldErrors(draft: WorkflowDraft): Map<string, string> {
   const result = WorkflowDraftSchema.safeParse(draft);
   if (result.success) return new Map();
   return new Map(
-    workflowProblems(result.error.issues, draft).flatMap(
-      ({ field, message }) =>
-        field ? [[field, message] as [string, string]] : [],
+    workflowProblems(result.error.issues, draft).flatMap(({ field, message }) =>
+      field ? [[field, message] as [string, string]] : [],
     ),
   );
 }
 
 const duplicateInputs = /Inputs (\d+) and (\d+) share the key/;
 
-export function workflowApiProblems(
-  error: unknown,
-  draft: WorkflowDraft,
-): WorkflowProblem[] {
+export function workflowApiProblems(error: unknown, draft: WorkflowDraft): WorkflowProblem[] {
   if (!(error instanceof ApiError) || error.status !== 422) return [];
   const details: unknown = error.details?.detail;
   if (!Array.isArray(details)) return [];
@@ -126,14 +114,11 @@ export function workflowApiProblems(
     if (
       !item ||
       !Array.isArray(item.loc) ||
-      !item.loc.every(
-        (part: unknown) => typeof part === "string" || typeof part === "number",
-      ) ||
+      !item.loc.every((part: unknown) => typeof part === "string" || typeof part === "number") ||
       typeof item.msg !== "string"
     )
       continue;
-    const duplicate =
-      item.loc.at(-1) === "inputs" && item.msg.match(duplicateInputs);
+    const duplicate = item.loc.at(-1) === "inputs" && item.msg.match(duplicateInputs);
     if (duplicate) {
       issues.push({
         path: ["inputs", Number(duplicate[2]) - 1, "description"],
@@ -143,10 +128,7 @@ export function workflowApiProblems(
     }
     issues.push({
       path: item.loc,
-      message:
-        item.loc.includes("inputs") && item.loc.at(-1) === "key"
-          ? "Edit the input description"
-          : item.msg,
+      message: item.loc.includes("inputs") && item.loc.at(-1) === "key" ? "Edit the input description" : item.msg,
     });
   }
   return workflowProblems(issues, draft);

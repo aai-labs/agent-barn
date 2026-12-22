@@ -16,8 +16,7 @@ export function getErrorDisplay(
     if (error.status === 0) {
       return {
         title: "Network error",
-        description:
-          "We couldn't reach the server. Check your connection and try again.",
+        description: "We couldn't reach the server. Check your connection and try again.",
       };
     }
 
@@ -45,8 +44,7 @@ export function getErrorDisplay(
     if (error.status >= 500) {
       return {
         title: "Server error",
-        description:
-          error.message || "The server hit a problem while loading this page.",
+        description: error.message || "The server hit a problem while loading this page.",
       };
     }
 

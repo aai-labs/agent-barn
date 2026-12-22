@@ -3,10 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { api } from "@/shared/api";
 
-import {
-  PaginatedCostRecordsSchema,
-  type PaginatedCostRecords,
-} from "../schemas";
+import { PaginatedCostRecordsSchema, type PaginatedCostRecords } from "../schemas";
 import {
   COSTS_PAGE_SIZE,
   costFilterParams,
@@ -24,18 +21,15 @@ export function useCosts(filters: CostFilters) {
       const params = costFilterParams(filters);
       params.set("page", String(pageParam));
       params.set("page_size", String(COSTS_PAGE_SIZE));
-      const response = await api.get<PaginatedCostRecords>(
-        `${orgApiBase}/costs?${params.toString()}`,
-        { schema: PaginatedCostRecordsSchema },
-      );
+      const response = await api.get<PaginatedCostRecords>(`${orgApiBase}/costs?${params.toString()}`, {
+        schema: PaginatedCostRecordsSchema,
+      });
       return response.data;
     },
     initialPageParam: 1,
     getNextPageParam: (lastPage) => {
       const nextPage = lastPage.page + 1;
-      return nextPage <= Math.ceil(lastPage.total / lastPage.pageSize)
-        ? nextPage
-        : undefined;
+      return nextPage <= Math.ceil(lastPage.total / lastPage.pageSize) ? nextPage : undefined;
     },
     ...costsPollingOptions,
   });

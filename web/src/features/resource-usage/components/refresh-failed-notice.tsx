@@ -29,12 +29,7 @@ export function RefreshFailedNotice({
           Couldn&apos;t refresh. These figures are from {time}.
         </p>
       </div>
-      <button
-        type="button"
-        className="af-btn af-btn-sm flex-shrink-0"
-        onClick={onRetry}
-        disabled={isRetrying}
-      >
+      <button type="button" className="af-btn af-btn-sm flex-shrink-0" onClick={onRetry} disabled={isRetrying}>
         <RefreshCw size={14} /> Retry
       </button>
     </div>

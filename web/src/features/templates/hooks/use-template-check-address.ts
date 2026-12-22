@@ -1,10 +1,5 @@
 import { useTemplatesBasePath, type TemplateScopeRef } from "../scope";
-import {
-  templateCheckKey,
-  templateChecksKey,
-  type TemplateCheckAddress,
-  type TemplateCheckSource,
-} from "../utils";
+import { templateCheckKey, templateChecksKey, type TemplateCheckAddress, type TemplateCheckSource } from "../utils";
 
 export function useTemplateCheckAddress(
   scope: TemplateScopeRef,

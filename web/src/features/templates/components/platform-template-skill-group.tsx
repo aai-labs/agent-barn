@@ -30,9 +30,7 @@ export function PlatformTemplateSkillGroup({
   const groupSkills = group.skillIds
     .map((id) => skillMap.get(id))
     .filter((skill): skill is TemplateSkill => Boolean(skill));
-  const visibleGroupSkills = skills.filter((skill) =>
-    group.skillIds.includes(skill.id),
-  );
+  const visibleGroupSkills = skills.filter((skill) => group.skillIds.includes(skill.id));
   const missingSkillCount = group.skillIds.length - groupSkills.length;
 
   return (
@@ -45,16 +43,10 @@ export function PlatformTemplateSkillGroup({
     >
       <div className="flex items-center justify-between gap-3">
         <div>
-          <div
-            className="text-[12px] uppercase tracking-[0.07em] font-semibold"
-            style={{ color: "var(--ink-3)" }}
-          >
+          <div className="text-[12px] uppercase tracking-[0.07em] font-semibold" style={{ color: "var(--ink-3)" }}>
             At least one of
           </div>
-          <div
-            className="font-mono text-[12px] mt-0.5"
-            style={{ color: "var(--ink-2)" }}
-          >
+          <div className="font-mono text-[12px] mt-0.5" style={{ color: "var(--ink-2)" }}>
             {group.groupKey}
           </div>
         </div>
@@ -78,8 +70,7 @@ export function PlatformTemplateSkillGroup({
       {missingSkillCount > 0 && (
         <div className="text-[11.5px]" style={{ color: "var(--warn)" }}>
           {missingSkillCount} required skill
-          {missingSkillCount === 1 ? " is" : "s are"} not in the current
-          catalog.
+          {missingSkillCount === 1 ? " is" : "s are"} not in the current catalog.
         </div>
       )}
       {groupSkills.length === 1 && (

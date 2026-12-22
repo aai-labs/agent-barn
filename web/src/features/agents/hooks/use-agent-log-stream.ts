@@ -10,11 +10,7 @@ interface UseAgentLogStreamOptions {
   onLine: (line: string) => void;
 }
 
-export function useAgentLogStream({
-  agentId,
-  enabled,
-  onLine,
-}: UseAgentLogStreamOptions) {
+export function useAgentLogStream({ agentId, enabled, onLine }: UseAgentLogStreamOptions) {
   const orgApiBase = useOrganizationApiBase();
 
   return useSseStream({

@@ -20,9 +20,7 @@ export function ShareRoleLegend({ roles }: { roles: AgentAccessRoleRead[] }) {
             </span>
             {" — "}
             {summarizeRolePermissions(role.permissions)}
-            {warning && (
-              <span style={{ color: "var(--warn)" }}> ({warning})</span>
-            )}
+            {warning && <span style={{ color: "var(--warn)" }}> ({warning})</span>}
           </div>
         );
       })}

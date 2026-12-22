@@ -49,9 +49,12 @@ test.describe("Agent Detail Page — Activity tab", () => {
   });
 
   test("shows crash evidence separately from historical spend", async ({ page }) => {
-    await dataSupportPage.agents.interceptGetAgentActivityRequest({ body: {
-      ...mockAgentActivitySummary, last_call_at: "2026-09-17T11:29:00Z",
-    } });
+    await dataSupportPage.agents.interceptGetAgentActivityRequest({
+      body: {
+        ...mockAgentActivitySummary,
+        last_call_at: "2026-09-17T11:29:00Z",
+      },
+    });
     await openActivity(page);
     const diagnostics = agentDetailPage.runtimeDiagnostics();
     await expect(diagnostics).toContainText("CrashLoopBackOff");
@@ -81,9 +84,12 @@ test.describe("Agent Detail Page — Activity tab", () => {
   });
 
   test("distinguishes unavailable previous logs from an empty log", async ({ page }) => {
-    await dataSupportPage.agents.interceptGetAgentDiagnosticsRequest({ body: {
-      previous_logs: [], previous_logs_available: false,
-    } });
+    await dataSupportPage.agents.interceptGetAgentDiagnosticsRequest({
+      body: {
+        previous_logs: [],
+        previous_logs_available: false,
+      },
+    });
     await openActivity(page);
     await expect(agentDetailPage.runtimeDiagnostics()).toContainText("Logs unavailable for this container instance");
     await expect(agentDetailPage.runtimeDiagnostics()).toContainText("Starting gateway");
@@ -160,9 +166,7 @@ test.describe("Agent Detail Page — Activity tab", () => {
     await expect(wakes).toContainText("116.9k–117.1k");
   });
 
-  test("pressing a period's call count narrows the calls to that period", async ({
-    page,
-  }) => {
+  test("pressing a period's call count narrows the calls to that period", async ({ page }) => {
     const requested: URLSearchParams[] = [];
     await dataSupportPage.agents.interceptGetAgentActivityCallsRequest({
       onRequest: (url) => requested.push(url.searchParams),
@@ -176,15 +180,11 @@ test.describe("Agent Detail Page — Activity tab", () => {
       .click();
 
     await expect(page.getByTestId("agent-activity-calls")).toContainText("Narrowed to");
-    await expect
-      .poll(() => requested.at(-1)?.get("from_date"))
-      .toBe("2026-09-12T00:00:00.000Z");
+    await expect.poll(() => requested.at(-1)?.get("from_date")).toBe("2026-09-12T00:00:00.000Z");
     expect(requested.at(-1)?.get("to_date")).toBe("2026-09-13T00:00:00.000Z");
   });
 
-  test("pressing a wake's call count narrows the calls to that burst", async ({
-    page,
-  }) => {
+  test("pressing a wake's call count narrows the calls to that burst", async ({ page }) => {
     const requested: URLSearchParams[] = [];
     await dataSupportPage.agents.interceptGetAgentActivityCallsRequest({
       onRequest: (url) => requested.push(url.searchParams),
@@ -196,9 +196,7 @@ test.describe("Agent Detail Page — Activity tab", () => {
       .getByRole("button", { name: /^Show the 4 calls in the wake at / })
       .click();
 
-    await expect
-      .poll(() => requested.at(-1)?.get("from_date"))
-      .toBe("2026-09-12T11:29:00.000Z");
+    await expect.poll(() => requested.at(-1)?.get("from_date")).toBe("2026-09-12T11:29:00.000Z");
     // The window is half-open, so the burst's last call needs room inside it.
     expect(requested.at(-1)?.get("to_date")).toBe("2026-09-12T11:29:43.000Z");
   });
@@ -221,15 +219,11 @@ test.describe("Agent Detail Page — Activity tab", () => {
     const byPeriod = page.getByTestId("agent-activity-by-period");
 
     await byPeriod.getByRole("button", { name: /^Show the 12 calls from .*Sep 10/ }).click();
-    await expect
-      .poll(() => requested.at(-1)?.get("from_date"))
-      .toBe("2026-09-10T06:00:00.000Z");
+    await expect.poll(() => requested.at(-1)?.get("from_date")).toBe("2026-09-10T06:00:00.000Z");
     expect(requested.at(-1)?.get("to_date")).toBe("2026-09-11T00:00:00.000Z");
 
     await byPeriod.getByRole("button", { name: /^Show the 20 calls from .*Sep 12/ }).click();
-    await expect
-      .poll(() => requested.at(-1)?.get("from_date"))
-      .toBe("2026-09-12T00:00:00.000Z");
+    await expect.poll(() => requested.at(-1)?.get("from_date")).toBe("2026-09-12T00:00:00.000Z");
     expect(requested.at(-1)?.get("to_date")).toBe("2026-09-12T18:00:00.000Z");
   });
 
@@ -242,11 +236,10 @@ test.describe("Agent Detail Page — Activity tab", () => {
       onRequest: (url) => requested.push(url.searchParams),
     });
     await openActivity(page);
-    await expect(page.getByTestId("agent-activity-wakes").locator("tbody")).toContainText(
-      "Nearby message",
-    );
+    await expect(page.getByTestId("agent-activity-wakes").locator("tbody")).toContainText("Nearby message");
 
-    await page.getByTestId("agent-activity-background-callout")
+    await page
+      .getByTestId("agent-activity-background-callout")
       .getByRole("button", { name: "Show only this work" })
       .click();
 
@@ -282,15 +275,11 @@ test.describe("Agent Detail Page — Activity tab", () => {
     await expect(page.getByTestId("agent-activity-calls")).toContainText("Narrowed to");
   });
 
-  test("says so when the reader has no access to this agent's activity", async ({
-    page,
-  }) => {
+  test("says so when the reader has no access to this agent's activity", async ({ page }) => {
     await dataSupportPage.agents.interceptGetAgentActivityRequest({ status: 403 });
     await openActivity(page);
 
-    await expect(
-      page.getByText("You don't have access to this agent's activity."),
-    ).toBeVisible();
+    await expect(page.getByText("You don't have access to this agent's activity.")).toBeVisible();
   });
 
   test("gives a reader who cannot see spend the runtime evidence alone", async ({ page }) => {
@@ -337,9 +326,7 @@ test.describe("Agent Detail Page — Activity tab", () => {
     await dataSupportPage.agents.interceptGetAgentWakesRequest();
     await wakes.getByRole("button", { name: "Retry wakes" }).click();
 
-    await expect(
-      wakes.getByRole("button", { name: /^Show the 4 calls in the wake at / }),
-    ).toBeVisible();
+    await expect(wakes.getByRole("button", { name: /^Show the 4 calls in the wake at / })).toBeVisible();
   });
 
   test("offers a retry when calls fail to load", async ({ page }) => {

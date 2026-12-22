@@ -15,10 +15,9 @@ export function useOrganizationValue(range: KpiWindow) {
   const query = useQuery({
     queryKey: organizationValueKey.list({ scope: { organizationId }, filters: range }),
     queryFn: async () => {
-      const response = await api.get<OrganizationValue>(
-        `${orgApiBase}/value${windowQuery(range)}`,
-        { schema: OrganizationValueSchema },
-      );
+      const response = await api.get<OrganizationValue>(`${orgApiBase}/value${windowQuery(range)}`, {
+        schema: OrganizationValueSchema,
+      });
       return response.data;
     },
     enabled: Boolean(organizationId),

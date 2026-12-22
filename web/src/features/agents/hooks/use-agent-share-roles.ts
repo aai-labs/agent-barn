@@ -12,10 +12,9 @@ export function useAgentShareRoles(enabled = true) {
   const query = useQuery({
     queryKey: agentsKey.shareRoles(),
     queryFn: async () => {
-      const response = await api.get<AgentAccessRoleRead[]>(
-        `${orgApiBase}/agents/share-roles`,
-        { schema: z.array(AgentAccessRoleReadSchema) },
-      );
+      const response = await api.get<AgentAccessRoleRead[]>(`${orgApiBase}/agents/share-roles`, {
+        schema: z.array(AgentAccessRoleReadSchema),
+      });
       return response.data;
     },
     enabled,

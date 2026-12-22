@@ -11,14 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmStorageMoveDialog } from "@/features/agent-storage-sizes/components/confirm-storage-move-dialog";
 import { useAgentStorageSizes } from "@/features/agent-storage-sizes/hooks/use-agent-storage-sizes";
 import {
@@ -54,9 +47,10 @@ export function OverrideAgentStorageDialog({
   const enabled = sizes.filter((size) => size.enabled);
   const current = agent.agentStorageSize;
   const [selected, setSelected] = useState<string>(current?.id ?? "");
-  const [confirming, setConfirming] = useState<{ agentStorageSizeId: string | null; required: StorageMoveRequired } | null>(
-    null,
-  );
+  const [confirming, setConfirming] = useState<{
+    agentStorageSizeId: string | null;
+    required: StorageMoveRequired;
+  } | null>(null);
   const failure = setStorage.error instanceof Error && !confirming ? setStorage.error.message : null;
   const unchanged = agent.agentStorageSizeSetByPlatform && agent.agentStorageSizeId === selected;
   const moving = Boolean(agent.storageMove?.inProgress || agent.storageMove?.interrupted);
@@ -112,17 +106,13 @@ export function OverrideAgentStorageDialog({
         <DialogHeader>
           <DialogTitle>Storage for {agent.name}</DialogTitle>
           <DialogDescription>
-            {agent.organizationName}{" "}can&apos;t change storage set here until you clear it. More storage applies the
+            {agent.organizationName} can&apos;t change storage set here until you clear it. More storage applies the
             next time the Agent starts. Less moves its files, which stops it while they move; you confirm that first.
           </DialogDescription>
         </DialogHeader>
 
         {sizesError && (
-          <AppErrorState
-            error={sizesError}
-            title="Could not load storage sizes"
-            onRetry={() => void reloadSizes()}
-          />
+          <AppErrorState error={sizesError} title="Could not load storage sizes" onRetry={() => void reloadSizes()} />
         )}
         <form
           className="flex flex-col gap-4"

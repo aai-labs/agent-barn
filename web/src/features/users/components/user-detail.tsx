@@ -47,10 +47,7 @@ export function UserDetail({ userId }: { userId: string }) {
   if (isLoading) {
     return (
       <div>
-        <div
-          className="flex items-center gap-2 py-10 text-[13.5px]"
-          style={{ color: "var(--ink-3)" }}
-        >
+        <div className="flex items-center gap-2 py-10 text-[13.5px]" style={{ color: "var(--ink-3)" }}>
           <Loader2 width={15} height={15} className="animate-spin" /> Loading user…
         </div>
       </div>
@@ -64,7 +61,9 @@ export function UserDetail({ userId }: { userId: string }) {
           error={error}
           title="We couldn't load this user"
           description="The user detail is unavailable right now."
-          onRetry={() => { void refetch(); }}
+          onRetry={() => {
+            void refetch();
+          }}
           retryLabel="Retry"
           className="min-h-[240px] p-0"
         />
@@ -75,7 +74,9 @@ export function UserDetail({ userId }: { userId: string }) {
   if (!user) {
     return (
       <div>
-        <div className="text-[14px]" style={{ color: "var(--ink-3)" }}>User not found.</div>
+        <div className="text-[14px]" style={{ color: "var(--ink-3)" }}>
+          User not found.
+        </div>
       </div>
     );
   }
@@ -103,10 +104,7 @@ export function UserDetail({ userId }: { userId: string }) {
         </div>
 
         <div className="min-w-0 flex-1 pt-0.5">
-          <h1
-            className="m-0 truncate text-[26px] font-semibold tracking-tight"
-            style={{ color: "var(--ink)" }}
-          >
+          <h1 className="m-0 truncate text-[26px] font-semibold tracking-tight" style={{ color: "var(--ink)" }}>
             {user.fullName || (user.isPlatformAdmin ? "Super User" : "Unnamed user")}
           </h1>
           <p className="m-0 mt-1 text-[14px]" style={{ color: "var(--ink-3)" }}>
@@ -145,11 +143,7 @@ export function UserDetail({ userId }: { userId: string }) {
               variant={user.isPlatformAdmin ? "outline" : "default"}
               onClick={() => setPrivilegeOpen(true)}
             >
-              {user.isPlatformAdmin ? (
-                <ShieldOff data-icon="inline-start" />
-              ) : (
-                <ShieldCheck data-icon="inline-start" />
-              )}
+              {user.isPlatformAdmin ? <ShieldOff data-icon="inline-start" /> : <ShieldCheck data-icon="inline-start" />}
               {user.isPlatformAdmin ? "Revoke Platform Admin" : "Grant Platform Admin"}
             </Button>
           </div>
@@ -219,11 +213,7 @@ export function UserDetail({ userId }: { userId: string }) {
         )}
       </div>
 
-      <PlatformPrivilegeDialog
-        user={user}
-        open={privilegeOpen}
-        onOpenChange={setPrivilegeOpen}
-      />
+      <PlatformPrivilegeDialog user={user} open={privilegeOpen} onOpenChange={setPrivilegeOpen} />
       <UserInviteLinkDialog
         email={resentInvite?.email ?? ""}
         inviteLink={resentInvite?.inviteLink ?? ""}

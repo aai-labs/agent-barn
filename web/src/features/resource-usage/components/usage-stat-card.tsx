@@ -28,11 +28,7 @@ export function UsageStatCard({
       <p className="m-0 mb-1 text-[12px]" style={{ color: "var(--ink-4)" }}>
         {label}
       </p>
-      <p
-        className="m-0 truncate text-[20px] font-semibold"
-        style={{ color: TONE_COLOR[tone] }}
-        title={value}
-      >
+      <p className="m-0 truncate text-[20px] font-semibold" style={{ color: TONE_COLOR[tone] }} title={value}>
         {value}
       </p>
       {hint && (

@@ -1,7 +1,6 @@
 import { BaseInterceptor } from "./base-intercepter.po";
 
-export const ONEDRIVE_FOLDER_URL =
-  "https://contoso.sharepoint.com/sites/AgentBarnTest/Shared%20Documents/Agent%20Barn";
+export const ONEDRIVE_FOLDER_URL = "https://contoso.sharepoint.com/sites/AgentBarnTest/Shared%20Documents/Agent%20Barn";
 
 export const ONEDRIVE_APPROVAL_URL =
   "https://login.microsoftonline.com/organizations/v2.0/adminconsent?client_id=app&scope=https%3A%2F%2Fgraph.microsoft.com%2F.default";
@@ -165,7 +164,9 @@ export class SyncProviderDataSupport extends BaseInterceptor {
       const url = new URL(route.request().url());
       record.authorizeQuery = url.searchParams;
       await route.fulfill(
-        json({ authorize_url: `${url.origin}/api/v1/integrations/sync-provider/${providerKey}/callback?from=provider` }),
+        json({
+          authorize_url: `${url.origin}/api/v1/integrations/sync-provider/${providerKey}/callback?from=provider`,
+        }),
       );
     });
     // Stands in for the provider redirecting the popup back to our callback page.
@@ -189,7 +190,11 @@ export class SyncProviderDataSupport extends BaseInterceptor {
     await this.page.route(`${base}/location`, async (route) => {
       record.locationBody = route.request().postDataJSON() as Record<string, unknown>;
       if (chooseStatus >= 400) {
-        await route.fulfill({ status: chooseStatus, contentType: "application/json", body: JSON.stringify({ detail: chooseDetail }) });
+        await route.fulfill({
+          status: chooseStatus,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: chooseDetail }),
+        });
         return;
       }
       await route.fulfill(json(update(activeConnection)));

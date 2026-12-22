@@ -205,7 +205,9 @@ test.describe("Agent schedules", () => {
 
   test("instructions longer than the agent takes are kept until they are shortened", async ({ page }) => {
     const long = "Check every open ticket. ".repeat(240).trim();
-    const { changes } = await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, prompt: long })] });
+    const { changes } = await openSchedules(page, {
+      schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, prompt: long })],
+    });
 
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
     const form = editForm(page);
@@ -328,7 +330,10 @@ test.describe("Agent schedules", () => {
       schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, skills: ["github-auth"] })],
     });
     await page.route(`**/api/v1/organizations/*/agents/*/schedules/skills`, (route) =>
-      route.fulfill({ status: 409, json: { detail: "Restart the agent to choose skills or tools for its schedules." } }),
+      route.fulfill({
+        status: 409,
+        json: { detail: "Restart the agent to choose skills or tools for its schedules." },
+      }),
     );
 
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
@@ -374,7 +379,9 @@ test.describe("Agent schedules", () => {
     ]);
   });
 
-  test("a job is limited only once the agent's tools have loaded, so its Tasks and Workflows stay ticked", async ({ page }) => {
+  test("a job is limited only once the agent's tools have loaded, so its Tasks and Workflows stay ticked", async ({
+    page,
+  }) => {
     await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })] });
     let release = () => {};
     const loaded = new Promise<void>((resolve) => (release = resolve));
@@ -425,7 +432,9 @@ test.describe("Agent schedules", () => {
   });
 
   test("a job allowed no tools says so and keeps it unless changed", async ({ page }) => {
-    const { changes } = await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, tools: [] })] });
+    const { changes } = await openSchedules(page, {
+      schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, tools: [] })],
+    });
 
     await expect(row(page, "blocker-scan")).toContainText("Tools: none");
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
@@ -550,7 +559,10 @@ test.describe("Agent schedules where clocks change", () => {
   test.use({ timezoneId: "Europe/Berlin" });
 
   test("an agent that keeps no timezone per job warns the time moves when clocks change", async ({ page }) => {
-    await openSchedules(page, { agent: { agent_type: "hermes" }, schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })] });
+    await openSchedules(page, {
+      agent: { agent_type: "hermes" },
+      schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })],
+    });
 
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
     await expect(editForm(page)).toContainText("The time moves by an hour when your clocks change.");

@@ -1,11 +1,6 @@
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart";
+import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { formatBucket, formatBucketLong } from "@/features/platform-stats/format";
 import { evenlySpacedTicks } from "@/features/platform-stats/ticks";
 
@@ -26,10 +21,7 @@ const CHART_CONFIG = {
  *  Its own chart rather than a second axis on the spend one: calls and dollars
  *  are different scales, and a spend line that climbs while this one is flat
  *  says each call got dearer rather than that there were more of them. */
-export function CallsOverTimeChart({
-  series,
-  granularity,
-}: CallsOverTimeChartProps) {
+export function CallsOverTimeChart({ series, granularity }: CallsOverTimeChartProps) {
   if (series.every((point) => point.calls === 0)) {
     return <EmptyChart>No calls in this period.</EmptyChart>;
   }
@@ -49,28 +41,11 @@ export function CallsOverTimeChart({
           interval={0}
           tick={{ fontSize: 11 }}
         />
-        <YAxis
-          tickLine={false}
-          axisLine={false}
-          width={48}
-          allowDecimals={false}
-          tick={{ fontSize: 11 }}
-        />
+        <YAxis tickLine={false} axisLine={false} width={48} allowDecimals={false} tick={{ fontSize: 11 }} />
         <ChartTooltip
-          content={
-            <ChartTooltipContent
-              labelFormatter={(value) =>
-                formatBucketLong(String(value), granularity)
-              }
-            />
-          }
+          content={<ChartTooltipContent labelFormatter={(value) => formatBucketLong(String(value), granularity)} />}
         />
-        <Bar
-          dataKey="calls"
-          fill="var(--color-calls)"
-          isAnimationActive={false}
-          maxBarSize={24}
-        />
+        <Bar dataKey="calls" fill="var(--color-calls)" isAnimationActive={false} maxBarSize={24} />
       </BarChart>
     </ChartContainer>
   );

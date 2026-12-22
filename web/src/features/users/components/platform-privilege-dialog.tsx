@@ -24,11 +24,7 @@ interface PlatformPrivilegeDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-export function PlatformPrivilegeDialog({
-  user,
-  open,
-  onOpenChange,
-}: PlatformPrivilegeDialogProps) {
+export function PlatformPrivilegeDialog({ user, open, onOpenChange }: PlatformPrivilegeDialogProps) {
   const [reason, setReason] = useState("");
   const privilege = usePlatformPrivilege();
   const granting = !user?.isPlatformAdmin;
@@ -70,9 +66,7 @@ export function PlatformPrivilegeDialog({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            {granting ? "Grant Platform Privilege" : "Revoke Platform Privilege"}
-          </DialogTitle>
+          <DialogTitle>{granting ? "Grant Platform Privilege" : "Revoke Platform Privilege"}</DialogTitle>
           <DialogDescription>
             {granting
               ? `${user?.email ?? "This user"} will be able to view platform-level user and organization lists and manage Platform Privilege.`
@@ -98,18 +92,12 @@ export function PlatformPrivilegeDialog({
             disabled={privilege.isPending}
           />
           <p className="mt-1.5 text-[12.5px]" style={{ color: "var(--ink-3)" }}>
-            Required for the security audit record. Do not include passwords,
-            tokens, API keys, or other secrets.
+            Required for the security audit record. Do not include passwords, tokens, API keys, or other secrets.
           </p>
         </div>
 
         <DialogFooter>
-          <button
-            type="button"
-            className="af-btn"
-            disabled={privilege.isPending}
-            onClick={() => setOpen(false)}
-          >
+          <button type="button" className="af-btn" disabled={privilege.isPending} onClick={() => setOpen(false)}>
             Cancel
           </button>
           <button
@@ -118,11 +106,7 @@ export function PlatformPrivilegeDialog({
             disabled={reason.trim().length === 0 || privilege.isPending}
             onClick={submit}
           >
-            {privilege.isPending
-              ? "Saving…"
-              : granting
-                ? "Grant privilege"
-                : "Revoke privilege"}
+            {privilege.isPending ? "Saving…" : granting ? "Grant privilege" : "Revoke privilege"}
           </button>
         </DialogFooter>
       </DialogContent>

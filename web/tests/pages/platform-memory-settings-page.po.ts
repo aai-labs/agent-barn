@@ -21,12 +21,7 @@ export class PlatformMemorySettingsPage {
     await this.model()
       .or(this.page.getByRole("button", { name: "Edit", exact: true }))
       .waitFor({ state: "visible" });
-    if (
-      await this.page
-        .getByRole("button", { name: "Edit", exact: true })
-        .isVisible()
-    )
-      await this.edit();
+    if (await this.page.getByRole("button", { name: "Edit", exact: true }).isVisible()) await this.edit();
     await this.model().click();
     await this.page.getByPlaceholder("Search memory models…").fill(name);
     await this.page.getByRole("option", { name }).click();

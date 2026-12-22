@@ -101,11 +101,7 @@ export function OrganizationTasksPage() {
       {/* Tasks still load without their Agents' names; say so rather than show them unnamed. */}
       {agentsError && (
         <div className="mb-4">
-          <AppErrorState
-            error={agentsError}
-            title="Could not load your Agents"
-            onRetry={() => void refetchAgents()}
-          />
+          <AppErrorState error={agentsError} title="Could not load your Agents" onRetry={() => void refetchAgents()} />
         </div>
       )}
       {filters.view === "board" ? (

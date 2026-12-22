@@ -80,9 +80,7 @@ export function useAgentStorageEnforcement() {
   const query = useQuery({
     queryKey: agentStorageSizesKey.enforcement,
     queryFn: async () =>
-      (
-        await api.get<AgentStorageEnforcement>(`${BASE}/enforcement`, { schema: AgentStorageEnforcementSchema })
-      ).data,
+      (await api.get<AgentStorageEnforcement>(`${BASE}/enforcement`, { schema: AgentStorageEnforcementSchema })).data,
     // A deploy setting: it only changes with a deploy.
     staleTime: Infinity,
   });

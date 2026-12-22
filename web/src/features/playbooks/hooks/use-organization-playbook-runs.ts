@@ -28,5 +28,9 @@ export function useOrganizationPlaybookRuns(skillId: string | null, enabled: boo
     enabled,
     retry: false,
   });
-  return { runs: query.data?.items ?? [], isLoading: query.isPending && query.fetchStatus !== "idle", error: query.error };
+  return {
+    runs: query.data?.items ?? [],
+    isLoading: query.isPending && query.fetchStatus !== "idle",
+    error: query.error,
+  };
 }

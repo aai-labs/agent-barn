@@ -48,10 +48,9 @@ export function useCommunicationPlatforms() {
   return useQuery({
     queryKey: communicationPlatformsKey.list({ organizationId }),
     queryFn: async () => {
-      const response = await api.get<CommunicationPlatform[]>(
-        `${orgApiBase}/communication-platforms`,
-        { schema: z.array(CommunicationPlatformSchema) },
-      );
+      const response = await api.get<CommunicationPlatform[]>(`${orgApiBase}/communication-platforms`, {
+        schema: z.array(CommunicationPlatformSchema),
+      });
       return response.data;
     },
   });
@@ -81,10 +80,9 @@ export function useCommunicationConnections(agentId: string) {
   return useQuery({
     queryKey: communicationConnectionsKey.list({ organizationId, agentId }),
     queryFn: async () => {
-      const response = await api.get<CommunicationConnection[]>(
-        `${orgApiBase}/agents/${agentId}/connections`,
-        { schema: z.array(CommunicationConnectionSchema) },
-      );
+      const response = await api.get<CommunicationConnection[]>(`${orgApiBase}/agents/${agentId}/connections`, {
+        schema: z.array(CommunicationConnectionSchema),
+      });
       return response.data;
     },
     enabled: Boolean(agentId),
@@ -106,7 +104,9 @@ export function useCommunicationConnectionDirectory(
   if (search.trim()) params.set("search", search.trim());
   if (guildId) params.set("guild_id", guildId);
   return useQuery({
-    queryKey: communicationConnectionsKey.detail(`${organizationId}:${connectionId}:directory:${kind}:${guildId ?? ""}:${search.trim()}`),
+    queryKey: communicationConnectionsKey.detail(
+      `${organizationId}:${connectionId}:directory:${kind}:${guildId ?? ""}:${search.trim()}`,
+    ),
     queryFn: async () => {
       const response = await api.get<CommunicationDirectoryEntry[]>(
         `${orgApiBase}/agents/${agentId}/connections/${connectionId}/directory/${kind}${params.size ? `?${params}` : ""}`,
@@ -207,11 +207,7 @@ export function useCommunicationConnectionJournal(
 }
 
 /** Every Journal entry for one Delivery, chronological — the lifecycle drill-down. */
-export function useCommunicationDeliveryLifecycle(
-  agentId: string,
-  connectionId: string,
-  deliveryId: string | null,
-) {
+export function useCommunicationDeliveryLifecycle(agentId: string, connectionId: string, deliveryId: string | null) {
   const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
@@ -302,16 +298,21 @@ export function useCommunicationConnectionActions() {
   }
 
   const previewConnectionDirectory = useMutation({
-    mutationFn: async (
-      { agentId, platformKey, kind, settings, credentials, guildId }: {
-        agentId: string;
-        platformKey: string;
-        kind: string;
-        settings: Record<string, unknown>;
-        credentials: Record<string, unknown>;
-        guildId?: string;
-      },
-    ) => {
+    mutationFn: async ({
+      agentId,
+      platformKey,
+      kind,
+      settings,
+      credentials,
+      guildId,
+    }: {
+      agentId: string;
+      platformKey: string;
+      kind: string;
+      settings: Record<string, unknown>;
+      credentials: Record<string, unknown>;
+      guildId?: string;
+    }) => {
       const response = await api.post<CommunicationDirectoryPreview>(
         `${orgApiBase}/agents/${agentId}/connection-directory-preview`,
         { platformKey, kind, settings, credentials, guildId },
@@ -323,11 +324,9 @@ export function useCommunicationConnectionActions() {
 
   const createConnection = useMutation({
     mutationFn: async ({ agentId, ...data }: CreateCommunicationConnection) => {
-      const response = await api.post<CommunicationConnection>(
-        `${orgApiBase}/agents/${agentId}/connections`,
-        data,
-        { schema: CommunicationConnectionSchema },
-      );
+      const response = await api.post<CommunicationConnection>(`${orgApiBase}/agents/${agentId}/connections`, data, {
+        schema: CommunicationConnectionSchema,
+      });
       return response.data;
     },
     onSuccess: (connection) => invalidate(connection.agentId),
@@ -346,17 +345,27 @@ export function useCommunicationConnectionActions() {
   });
 
   const retireConnection = useMutation({
-    mutationFn: async ({ agentId, connectionId, revision }: Pick<UpdateCommunicationConnection, "agentId" | "connectionId" | "revision">) => {
-      await api.delete(
-        `${orgApiBase}/agents/${agentId}/connections/${connectionId}?revision=${revision}`,
-      );
+    mutationFn: async ({
+      agentId,
+      connectionId,
+      revision,
+    }: Pick<UpdateCommunicationConnection, "agentId" | "connectionId" | "revision">) => {
+      await api.delete(`${orgApiBase}/agents/${agentId}/connections/${connectionId}?revision=${revision}`);
       return agentId;
     },
     onSuccess: invalidate,
   });
 
   const retryDelivery = useMutation({
-    mutationFn: async ({ agentId, connectionId, deliveryId }: { agentId: string; connectionId: string; deliveryId: string }) => {
+    mutationFn: async ({
+      agentId,
+      connectionId,
+      deliveryId,
+    }: {
+      agentId: string;
+      connectionId: string;
+      deliveryId: string;
+    }) => {
       const response = await api.post<CommunicationRetry>(
         `${orgApiBase}/agents/${agentId}/connections/${connectionId}/deliveries/${deliveryId}/retry`,
         undefined,

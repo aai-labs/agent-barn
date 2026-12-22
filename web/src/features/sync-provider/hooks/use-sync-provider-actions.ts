@@ -64,13 +64,12 @@ function useProviderSignIn(provider: SyncProvider, purpose: Purpose, endpoint: "
         popup.close();
         throw err;
       }
-      const { code, state } = await waitForOAuthPopupMessage(
-        popup,
-        MESSAGE_TYPE,
-        provider.displayName,
-        CLOSED_MESSAGE,
+      const { code, state } = await waitForOAuthPopupMessage(popup, MESSAGE_TYPE, provider.displayName, CLOSED_MESSAGE);
+      const { data } = await api.post<SyncProvider>(
+        `${path}/${endpoint}`,
+        { code, state },
+        { schema: SyncProviderSchema },
       );
-      const { data } = await api.post<SyncProvider>(`${path}/${endpoint}`, { code, state }, { schema: SyncProviderSchema });
       storeProvider(queryClient, organizationId, data);
     } finally {
       setIsRunning(false);

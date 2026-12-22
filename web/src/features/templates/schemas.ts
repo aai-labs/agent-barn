@@ -29,9 +29,7 @@ export const TemplateLineageSummarySchema = z.object({
   inUse: z.boolean().optional(),
 });
 
-export const TemplateLineageSummariesSchema = z.array(
-  TemplateLineageSummarySchema,
-);
+export const TemplateLineageSummariesSchema = z.array(TemplateLineageSummarySchema);
 
 export const TemplateDraftReadSchema = z.object({
   id: z.string().uuid(),
@@ -91,9 +89,7 @@ export const PaginatedTemplateSkillsSchema = z.object({
   items: z.array(TemplateSkillSchema),
 });
 
-export type TemplateLineageSummary = z.infer<
-  typeof TemplateLineageSummarySchema
->;
+export type TemplateLineageSummary = z.infer<typeof TemplateLineageSummarySchema>;
 export type TemplateDraft = z.infer<typeof TemplateDraftReadSchema>;
 export type TemplateRead = z.infer<typeof TemplateReadSchema>;
 export type TemplateSkill = z.infer<typeof TemplateSkillListSchema>[number];

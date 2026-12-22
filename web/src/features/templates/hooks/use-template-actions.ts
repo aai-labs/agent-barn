@@ -48,11 +48,9 @@ export function useStartTemplateDraft(scope: TemplateScopeRef) {
       if (sourceVersion !== undefined) params.set("source_version", String(sourceVersion));
       if (scope.kind === "organization" && sourceScope) params.set("source_scope", sourceScope);
       const query = params.size ? `?${params}` : "";
-      const response = await api.post<TemplateDraft>(
-        `${basePath}/${templateKey}/draft${query}`,
-        undefined,
-        { schema: TemplateDraftReadSchema },
-      );
+      const response = await api.post<TemplateDraft>(`${basePath}/${templateKey}/draft${query}`, undefined, {
+        schema: TemplateDraftReadSchema,
+      });
       return response.data;
     },
     onSuccess: (data) => {
@@ -68,15 +66,10 @@ export function useUpdateTemplateDraft(scope: TemplateScopeRef) {
   const basePath = useTemplatesBasePath(scope);
 
   return useMutation({
-    mutationFn: async ({
-      templateKey,
-      ...data
-    }: TemplateDraftFields & { templateKey: string }) => {
-      const response = await api.patch<TemplateDraft>(
-        `${basePath}/${templateKey}/draft`,
-        data,
-        { schema: TemplateDraftReadSchema },
-      );
+    mutationFn: async ({ templateKey, ...data }: TemplateDraftFields & { templateKey: string }) => {
+      const response = await api.patch<TemplateDraft>(`${basePath}/${templateKey}/draft`, data, {
+        schema: TemplateDraftReadSchema,
+      });
       return response.data;
     },
     onSuccess: (data) => {

@@ -13,11 +13,8 @@ export const templateVersionsKey = (templateKey: string, scope: TemplateScopeRef
   [...templateDetailKey(templateKey, scope), "versions"] as const;
 export const templateChecksKey = (templateKey: string, scope: TemplateScopeRef) =>
   [...templateDetailKey(templateKey, scope), "check"] as const;
-export const templateCheckKey = (
-  templateKey: string,
-  scope: TemplateScopeRef,
-  source: TemplateCheckSource,
-) => [...templateChecksKey(templateKey, scope), source] as const;
+export const templateCheckKey = (templateKey: string, scope: TemplateScopeRef, source: TemplateCheckSource) =>
+  [...templateChecksKey(templateKey, scope), source] as const;
 export const templateLineagesKey = (scope: TemplateScopeRef) =>
   templatesKey.list({ scope: { scope: templateScopeCacheKey(scope) } });
 export const templateSkillsKey = (scope: TemplateScopeRef) =>
@@ -83,9 +80,7 @@ export type TemplateForm = {
 };
 
 export function blankTemplateFiles(): TemplateFileValues {
-  return Object.fromEntries(
-    TEMPLATE_FILES.map(({ key }) => [key, ""]),
-  ) as TemplateFileValues;
+  return Object.fromEntries(TEMPLATE_FILES.map(({ key }) => [key, ""])) as TemplateFileValues;
 }
 
 export function formFromDraft(draft: {
@@ -157,9 +152,7 @@ export function showQuote(tabs: HTMLElement | null, quote: string, firstLine: nu
 }
 
 export function conflictCount(count: number): string {
-  return count === 1
-    ? "1 line conflicts with a platform rule"
-    : `${count} lines conflict with platform rules`;
+  return count === 1 ? "1 line conflicts with a platform rule" : `${count} lines conflict with platform rules`;
 }
 
 export function conflictPlace({ file, firstLine, lastLine }: TemplateConflict): string {

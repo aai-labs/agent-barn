@@ -1,9 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import {
-  MOCK_PLATFORM_SKILL_ID,
-  mockPlatformSkill,
-} from "../pages/data-support/skill-data-support.po";
+import { MOCK_PLATFORM_SKILL_ID, mockPlatformSkill } from "../pages/data-support/skill-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 
 test.describe("Platform Skills", () => {
@@ -46,9 +43,12 @@ test.describe("Platform Skills", () => {
     await expect(page).toHaveURL(new RegExp(`/dashboard/platform/skills/${MOCK_PLATFORM_SKILL_ID}$`));
     await expect(page.getByRole("heading", { name: mockPlatformSkill.name })).toBeVisible();
 
-    const backLink = page.getByRole("main").getByRole("link", { name: "Skills" }).filter({
-      has: page.locator("svg"),
-    });
+    const backLink = page
+      .getByRole("main")
+      .getByRole("link", { name: "Skills" })
+      .filter({
+        has: page.locator("svg"),
+      });
     await expect(backLink).toHaveAttribute("href", "/dashboard/platform/skills");
     await backLink.click();
     await expect(page).toHaveURL(/\/dashboard\/platform\/skills$/);

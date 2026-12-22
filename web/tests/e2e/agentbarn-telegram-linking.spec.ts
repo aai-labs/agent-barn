@@ -102,9 +102,7 @@ test.describe("Agent Barn Telegram account linking", () => {
   test("links a Telegram account through a one-time link", async ({ page }) => {
     const agentDetailPage = await openChannels(page);
     const links = await serve(page);
-    await page.route(TOKENS, (route) =>
-      route.fulfill({ status: 201, json: linkToken("waiting", { url: DEEP_LINK }) }),
-    );
+    await page.route(TOKENS, (route) => route.fulfill({ status: 201, json: linkToken("waiting", { url: DEEP_LINK }) }));
     let statusChecks = 0;
     await page.route(`${TOKENS}/${TOKEN_ID}`, (route) => {
       statusChecks += 1;
@@ -127,9 +125,7 @@ test.describe("Agent Barn Telegram account linking", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const agentDetailPage = await openChannels(page);
     await serve(page);
-    await page.route(TOKENS, (route) =>
-      route.fulfill({ status: 201, json: linkToken("waiting", { url: DEEP_LINK }) }),
-    );
+    await page.route(TOKENS, (route) => route.fulfill({ status: 201, json: linkToken("waiting", { url: DEEP_LINK }) }));
     await page.route(`${TOKENS}/${TOKEN_ID}`, (route) => route.fulfill({ json: linkToken("waiting") }));
     await goToChannels(page, agentDetailPage);
 

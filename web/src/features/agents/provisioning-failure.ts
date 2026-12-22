@@ -1,9 +1,6 @@
 import { ApiError } from "@/shared/api/error/errors";
 
-import {
-  AgentProvisioningError,
-  AgentProvisioningErrorSchema,
-} from "./schemas";
+import { AgentProvisioningError, AgentProvisioningErrorSchema } from "./schemas";
 
 export type ProvisioningFailureDisplay = {
   title: string;
@@ -24,9 +21,7 @@ const TITLE_BY_CODE: Record<string, string> = {
 
 const FALLBACK_TITLE = "The agent couldn't start";
 
-export function describeProvisioningFailure(
-  failure: AgentProvisioningError,
-): ProvisioningFailureDisplay {
+export function describeProvisioningFailure(failure: AgentProvisioningError): ProvisioningFailureDisplay {
   return {
     title: TITLE_BY_CODE[failure.code] ?? FALLBACK_TITLE,
     summary: failure.summary,
@@ -40,9 +35,7 @@ export function describeProvisioningFailure(
  * Returns null when the error is anything else — a validation failure, a lost
  * session, an unreachable API, etc.
  */
-export function provisioningFailureOf(
-  error: unknown,
-): AgentProvisioningError | null {
+export function provisioningFailureOf(error: unknown): AgentProvisioningError | null {
   if (!(error instanceof ApiError)) return null;
   const parsed = AgentProvisioningErrorSchema.safeParse(error.details?.detail);
   return parsed.success ? parsed.data : null;

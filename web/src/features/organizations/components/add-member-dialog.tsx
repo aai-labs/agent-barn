@@ -13,11 +13,7 @@ import {
 } from "@/components/ui/dialog";
 
 import { useMemberActions } from "../hooks/use-member-actions";
-import {
-  type AddMemberFormData,
-  AddMemberFormSchema,
-  type MemberInviteResult,
-} from "../schemas";
+import { type AddMemberFormData, AddMemberFormSchema, type MemberInviteResult } from "../schemas";
 
 interface AddMemberDialogProps {
   organizationId: string;
@@ -44,11 +40,7 @@ function resultCopy(result: MemberInviteResult): { title: string; description: s
   };
 }
 
-export function AddMemberDialog({
-  organizationId,
-  open,
-  onOpenChange,
-}: AddMemberDialogProps) {
+export function AddMemberDialog({ organizationId, open, onOpenChange }: AddMemberDialogProps) {
   const { addMember } = useMemberActions(organizationId);
   const [result, setResult] = useState<MemberInviteResult | null>(null);
 
@@ -90,24 +82,16 @@ export function AddMemberDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            {result ? resultCopy(result).title : "Add member"}
-          </DialogTitle>
+          <DialogTitle>{result ? resultCopy(result).title : "Add member"}</DialogTitle>
           <DialogDescription>
-            {result
-              ? resultCopy(result).description
-              : "Invite someone to this organization by email."}
+            {result ? resultCopy(result).description : "Invite someone to this organization by email."}
           </DialogDescription>
         </DialogHeader>
 
         {result ? (
           <div className="flex flex-col gap-4">
             <DialogFooter>
-              <button
-                type="button"
-                className="af-btn af-btn-primary"
-                onClick={() => onOpenChange(false)}
-              >
+              <button type="button" className="af-btn af-btn-primary" onClick={() => onOpenChange(false)}>
                 Done
               </button>
             </DialogFooter>
@@ -115,11 +99,7 @@ export function AddMemberDialog({
         ) : (
           <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
             <div>
-              <label
-                htmlFor="email"
-                className="mb-1.5 block text-[13.5px] font-medium"
-                style={{ color: "var(--ink)" }}
-              >
+              <label htmlFor="email" className="mb-1.5 block text-[13.5px] font-medium" style={{ color: "var(--ink)" }}>
                 Email
               </label>
               <input
@@ -148,21 +128,11 @@ export function AddMemberDialog({
                   (optional)
                 </span>
               </label>
-              <input
-                id="fullName"
-                type="text"
-                placeholder="Jane Doe"
-                className="af-input"
-                {...register("fullName")}
-              />
+              <input id="fullName" type="text" placeholder="Jane Doe" className="af-input" {...register("fullName")} />
             </div>
 
             <div>
-              <label
-                htmlFor="role"
-                className="mb-1.5 block text-[13.5px] font-medium"
-                style={{ color: "var(--ink)" }}
-              >
+              <label htmlFor="role" className="mb-1.5 block text-[13.5px] font-medium" style={{ color: "var(--ink)" }}>
                 Role
               </label>
               <select id="role" className="af-select" {...register("role")}>
@@ -172,18 +142,10 @@ export function AddMemberDialog({
             </div>
 
             <DialogFooter>
-              <button
-                type="button"
-                className="af-btn"
-                onClick={() => onOpenChange(false)}
-              >
+              <button type="button" className="af-btn" onClick={() => onOpenChange(false)}>
                 Cancel
               </button>
-              <button
-                type="submit"
-                className="af-btn af-btn-primary"
-                disabled={addMember.isPending}
-              >
+              <button type="submit" className="af-btn af-btn-primary" disabled={addMember.isPending}>
                 {addMember.isPending ? "Adding…" : "Add member"}
               </button>
             </DialogFooter>

@@ -31,10 +31,7 @@ export function ProviderModelsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-h-[85vh] sm:max-w-4xl"
-        onCloseAutoFocus={focusOnClose(returnFocusTo)}
-      >
+      <DialogContent className="max-h-[85vh] sm:max-w-4xl" onCloseAutoFocus={focusOnClose(returnFocusTo)}>
         <DialogHeader>
           <DialogTitle>
             {providerTitle(connection)} {isAzure ? "deployments" : "models"}

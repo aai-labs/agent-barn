@@ -30,19 +30,27 @@ export function DoneStep({
 }) {
   const rows: SummaryRow[] = [
     { key: "account", label: "Account", value: email, note: "Google" },
-    ...(path === "quick" ? [{
-      key: "telegram",
-      label: "Telegram",
-      value: telegramUsername ? `@${telegramUsername}` : "Your account",
-      note: "Linked",
-    }] : [{ key: "agent", label: "Agent", value: agentName, note: "Ready" }]),
+    ...(path === "quick"
+      ? [
+          {
+            key: "telegram",
+            label: "Telegram",
+            value: telegramUsername ? `@${telegramUsername}` : "Your account",
+            note: "Linked",
+          },
+        ]
+      : [{ key: "agent", label: "Agent", value: agentName, note: "Ready" }]),
     ...(creditUsd != null
       ? [{ key: "credit", label: "Credit", value: `${formatUsd(creditUsd)} free`, note: "Trial" }]
       : []),
   ];
 
   const dashboardAction = (
-    <button type="button" className={`af-btn af-btn-lg${path === "quick" ? " af-btn-primary" : ""}`} onClick={onDashboard}>
+    <button
+      type="button"
+      className={`af-btn af-btn-lg${path === "quick" ? " af-btn-primary" : ""}`}
+      onClick={onDashboard}
+    >
       Go to dashboard
     </button>
   );
@@ -54,19 +62,31 @@ export function DoneStep({
       email={email}
       creditUsd={creditUsd}
       title={path === "quick" ? "Your agent is live in Telegram." : `${agentName} is ready`}
-      subtitle={path === "quick" ? "Your Telegram account is linked. The dashboard shows what your agent does and spends." : "Chat on the web now, or connect a channel whenever you're ready."}
-      footerStart={path === "quick" ? (
-        botUsername ? (
-          <a href={`https://t.me/${botUsername}`} target="_blank" rel="noreferrer" className="af-btn af-btn-lg">
-            Open Telegram
-          </a>
-        ) : undefined
-      ) : dashboardAction}
-      footerEnd={path === "quick" ? dashboardAction : (
-        <Link href={chatHref} className="af-btn af-btn-primary af-btn-lg">
-          Chat with your agent
-        </Link>
-      )}
+      subtitle={
+        path === "quick"
+          ? "Your Telegram account is linked. The dashboard shows what your agent does and spends."
+          : "Chat on the web now, or connect a channel whenever you're ready."
+      }
+      footerStart={
+        path === "quick" ? (
+          botUsername ? (
+            <a href={`https://t.me/${botUsername}`} target="_blank" rel="noreferrer" className="af-btn af-btn-lg">
+              Open Telegram
+            </a>
+          ) : undefined
+        ) : (
+          dashboardAction
+        )
+      }
+      footerEnd={
+        path === "quick" ? (
+          dashboardAction
+        ) : (
+          <Link href={chatHref} className="af-btn af-btn-primary af-btn-lg">
+            Chat with your agent
+          </Link>
+        )
+      }
     >
       <dl className="m-0 mb-6 flex flex-col">
         {rows.map((row) => (
@@ -88,7 +108,11 @@ export function DoneStep({
           </div>
         ))}
       </dl>
-      {path === "own" && <Link href={channelsHref} className="af-btn af-btn-lg">Connect a messaging app</Link>}
+      {path === "own" && (
+        <Link href={channelsHref} className="af-btn af-btn-lg">
+          Connect a messaging app
+        </Link>
+      )}
     </OnboardingShell>
   );
 }

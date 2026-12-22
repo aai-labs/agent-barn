@@ -1,21 +1,13 @@
 import axios, { getAdapter } from "axios";
 
 import { takeEarlyRead } from "../early-refresh";
-import {
-  createRequestInterceptor,
-  createResponseInterceptor,
-} from "../interceptor/default";
+import { createRequestInterceptor, createResponseInterceptor } from "../interceptor/default";
 import { validateResponse } from "../utils";
 import { handleError } from "../error/error-handler";
 import { ApiError } from "../error/errors";
 import { AuthInterceptor } from "../interceptor/auth-intercepter";
 import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from "axios";
-import type {
-  ApiClientConfig,
-  ApiResult,
-  AuthConfig,
-  RequestOptions,
-} from "../types";
+import type { ApiClientConfig, ApiResult, AuthConfig, RequestOptions } from "../types";
 
 type ApiRequestConfig = AxiosRequestConfig & {
   skipAuth?: boolean;
@@ -65,31 +57,17 @@ export class ApiClient {
   }
 
   async getAuthHeaders(forceRefresh = false): Promise<Record<string, string>> {
-    const tokens = forceRefresh
-      ? await this.authInterceptor?.refresh()
-      : await this.authInterceptor?.getTokens();
-    return tokens?.accessToken
-      ? { Authorization: `Bearer ${tokens.accessToken}` }
-      : {};
+    const tokens = forceRefresh ? await this.authInterceptor?.refresh() : await this.authInterceptor?.getTokens();
+    return tokens?.accessToken ? { Authorization: `Bearer ${tokens.accessToken}` } : {};
   }
 
   private setupInterceptors(): void {
-    const requestInterceptor = createRequestInterceptor(
-      this.config.transformKeys,
-    );
-    const responseInterceptor = createResponseInterceptor(
-      this.config.transformKeys,
-    );
+    const requestInterceptor = createRequestInterceptor(this.config.transformKeys);
+    const responseInterceptor = createResponseInterceptor(this.config.transformKeys);
 
-    this.axiosInstance.interceptors.request.use(
-      requestInterceptor.onFulfilled,
-      requestInterceptor.onRejected,
-    );
+    this.axiosInstance.interceptors.request.use(requestInterceptor.onFulfilled, requestInterceptor.onRejected);
 
-    this.axiosInstance.interceptors.response.use(
-      responseInterceptor.onFulfilled,
-      responseInterceptor.onRejected,
-    );
+    this.axiosInstance.interceptors.response.use(responseInterceptor.onFulfilled, responseInterceptor.onRejected);
   }
 
   private async makeRequest<T = any>(
@@ -135,10 +113,7 @@ export class ApiClient {
     }
   }
 
-  async get<T = any>(
-    url: string,
-    options: RequestOptions<T> = {},
-  ): Promise<ApiResult<T>> {
+  async get<T = any>(url: string, options: RequestOptions<T> = {}): Promise<ApiResult<T>> {
     return this.makeRequest<T>("GET", url, options);
   }
 
@@ -161,10 +136,7 @@ export class ApiClient {
     });
   }
 
-  async getFile(
-    url: string,
-    options: Omit<RequestOptions<Blob>, "schema"> = {},
-  ): Promise<ApiResult<Blob>> {
+  async getFile(url: string, options: Omit<RequestOptions<Blob>, "schema"> = {}): Promise<ApiResult<Blob>> {
     const { headers, ...restOptions } = options;
 
     const cleanHeaders = { ...headers } as Record<string, any>;
@@ -178,48 +150,27 @@ export class ApiClient {
     });
   }
 
-  async post<T = any>(
-    url: string,
-    data?: any,
-    options: RequestOptions<T> = {},
-  ): Promise<ApiResult<T>> {
+  async post<T = any>(url: string, data?: any, options: RequestOptions<T> = {}): Promise<ApiResult<T>> {
     return this.makeRequest<T>("POST", url, { ...options, data });
   }
 
-  async put<T = any>(
-    url: string,
-    data?: any,
-    options: RequestOptions<T> = {},
-  ): Promise<ApiResult<T>> {
+  async put<T = any>(url: string, data?: any, options: RequestOptions<T> = {}): Promise<ApiResult<T>> {
     return this.makeRequest<T>("PUT", url, { ...options, data });
   }
 
-  async patch<T = any>(
-    url: string,
-    data?: any,
-    options: RequestOptions<T> = {},
-  ): Promise<ApiResult<T>> {
+  async patch<T = any>(url: string, data?: any, options: RequestOptions<T> = {}): Promise<ApiResult<T>> {
     return this.makeRequest<T>("PATCH", url, { ...options, data });
   }
 
-  async delete<T = any>(
-    url: string,
-    options: RequestOptions<T> = {},
-  ): Promise<ApiResult<T>> {
+  async delete<T = any>(url: string, options: RequestOptions<T> = {}): Promise<ApiResult<T>> {
     return this.makeRequest<T>("DELETE", url, options);
   }
 
-  async head(
-    url: string,
-    options: RequestOptions = {},
-  ): Promise<ApiResult<void>> {
+  async head(url: string, options: RequestOptions = {}): Promise<ApiResult<void>> {
     return this.makeRequest<void>("HEAD", url, options);
   }
 
-  async options(
-    url: string,
-    options: RequestOptions = {},
-  ): Promise<ApiResult<any>> {
+  async options(url: string, options: RequestOptions = {}): Promise<ApiResult<any>> {
     return this.makeRequest("OPTIONS", url, options);
   }
 
@@ -245,10 +196,7 @@ export class ApiClient {
       this.axiosInstance.defaults.timeout = newConfig.timeout;
     }
     if (newConfig.headers) {
-      Object.assign(
-        this.axiosInstance.defaults.headers.common,
-        newConfig.headers,
-      );
+      Object.assign(this.axiosInstance.defaults.headers.common, newConfig.headers);
     }
   }
 }

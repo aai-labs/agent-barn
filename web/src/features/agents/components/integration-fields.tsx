@@ -73,9 +73,7 @@ export function IntegrationFields({
     const label = field.required ? field.label : `${field.label} (optional)`;
 
     if (field.type === "repo-list") {
-      const repos = Array.isArray(draft.content[field.key])
-        ? (draft.content[field.key] as string[])
-        : [];
+      const repos = Array.isArray(draft.content[field.key]) ? (draft.content[field.key] as string[]) : [];
       return (
         <FormField key={field.key} label={label} hint={field.hint}>
           <RepoListField
@@ -88,9 +86,7 @@ export function IntegrationFields({
     }
 
     if (field.type === "checkbox-list") {
-      const selected = Array.isArray(draft.content[field.key])
-        ? (draft.content[field.key] as string[])
-        : [];
+      const selected = Array.isArray(draft.content[field.key]) ? (draft.content[field.key] as string[]) : [];
       return (
         <FormField key={field.key} label={label} hint={field.hint}>
           <div className="flex flex-col gap-2 mt-1">
@@ -102,15 +98,15 @@ export function IntegrationFields({
                   onChange={(e) =>
                     onListChange(
                       field.key,
-                      e.target.checked
-                        ? [...selected, opt.value]
-                        : selected.filter((v) => v !== opt.value),
+                      e.target.checked ? [...selected, opt.value] : selected.filter((v) => v !== opt.value),
                     )
                   }
                   disabled={fieldsDisabled}
                   className="accent-[var(--blue-9)]"
                 />
-                <span className="text-[13px]" style={{ color: "var(--ink-1)" }}>{opt.label}</span>
+                <span className="text-[13px]" style={{ color: "var(--ink-1)" }}>
+                  {opt.label}
+                </span>
               </label>
             ))}
           </div>
@@ -151,7 +147,9 @@ export function IntegrationFields({
                   disabled={fieldsDisabled}
                   className="accent-[var(--blue-9)]"
                 />
-                <span className="text-[13px]" style={{ color: "var(--ink-1)" }}>{opt.label}</span>
+                <span className="text-[13px]" style={{ color: "var(--ink-1)" }}>
+                  {opt.label}
+                </span>
               </label>
             ))}
           </div>

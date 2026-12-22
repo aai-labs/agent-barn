@@ -85,12 +85,7 @@ export function AgentLifecycleMenu({ agent }: { agent: Agent }) {
       </button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button
-            className="af-btn"
-            style={SEAM_RIGHT}
-            disabled={busy}
-            aria-label="More lifecycle actions"
-          >
+          <button className="af-btn" style={SEAM_RIGHT} disabled={busy} aria-label="More lifecycle actions">
             <ChevronDownIcon size={13} />
           </button>
         </DropdownMenuTrigger>

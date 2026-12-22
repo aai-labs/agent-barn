@@ -15,7 +15,12 @@ import { OnboardingPage } from "../pages/onboarding-page.po";
 import { org } from "../pages/data-support/organization-data-support.po";
 
 const FREE = { id: "00000000-0000-7000-8000-0000000071e0", key: "free", name: "Free", activation: "free" };
-const CLOUD_1 = { id: "00000000-0000-7000-8000-0000000071e1", key: "cloud_1", name: "Cloud Tier 1", activation: "paid" };
+const CLOUD_1 = {
+  id: "00000000-0000-7000-8000-0000000071e1",
+  key: "cloud_1",
+  name: "Cloud Tier 1",
+  activation: "paid",
+};
 
 function offered(key: string, name: string, activation: string, price: string, features: string[]) {
   return {
@@ -136,10 +141,9 @@ test.describe("Billing · subscribing to a tier", () => {
     await expect.poll(() => subscribed).toEqual([{ tier_key: "cloud_1" }]);
     await expect(panel).toContainText("Renews on");
     await expect(panel.getByRole("button", { name: "Cancel subscription" })).toBeVisible();
-    await expect(panel.getByRole("listitem", { name: "Supervised Pilot" }).getByRole("link", { name: "Book a call" })).toHaveAttribute(
-      "href",
-      "https://agentbarn.dev/pricing",
-    );
+    await expect(
+      panel.getByRole("listitem", { name: "Supervised Pilot" }).getByRole("link", { name: "Book a call" }),
+    ).toHaveAttribute("href", "https://agentbarn.dev/pricing");
   });
 
   test("subscribing ends the trial, so its owner can create organizations without reloading", async ({ page }) => {
@@ -213,12 +217,19 @@ test.describe("Billing · subscribing to a tier", () => {
 
   test("switching to a smaller tier says what it won't cover", async ({ page }) => {
     await ownerSignedIn(page);
-    const cloud2 = { id: "00000000-0000-7000-8000-0000000071e2", key: "cloud_2", name: "Cloud Tier 2", activation: "paid" };
+    const cloud2 = {
+      id: "00000000-0000-7000-8000-0000000071e2",
+      key: "cloud_2",
+      name: "Cloud Tier 2",
+      activation: "paid",
+    };
     await page.route("**/api/v1/tiers", (route) =>
       route.fulfill({ json: [...OFFERED, offered("cloud_2", "Cloud Tier 2", "paid", "100.00", ["custom_agents"])] }),
     );
     await page.route(`**/api/v1/organizations/*/billing`, (route) =>
-      route.fulfill({ json: billing({ tier: cloud2, upgrade_required: false, subscription: subscription({ tier: cloud2 }) }) }),
+      route.fulfill({
+        json: billing({ tier: cloud2, upgrade_required: false, subscription: subscription({ tier: cloud2 }) }),
+      }),
     );
     await page.route(`**/api/v1/organizations/*/subscription/preview*`, (route) =>
       route.fulfill({ json: holdPreview({ tier: "Cloud Tier 1", connections: [], webhooks: [], memory: [] }) }),
@@ -244,7 +255,9 @@ test.describe("Billing · paying through Stripe", () => {
     let current = billing({ subscription_provider: "stripe" });
     await page.route(`**/api/v1/organizations/*/billing`, (route) => route.fulfill({ json: current }));
     await page.route(`**/api/v1/organizations/*/subscription`, (route) =>
-      route.fulfill({ json: { outcome: "redirect", redirect_url: "https://checkout.stripe.test/c", subscription: null } }),
+      route.fulfill({
+        json: { outcome: "redirect", redirect_url: "https://checkout.stripe.test/c", subscription: null },
+      }),
     );
     await page.route("https://checkout.stripe.test/**", (route) =>
       route.fulfill({ contentType: "text/html", body: "<h1>Stripe Checkout</h1>" }),
@@ -258,7 +271,12 @@ test.describe("Billing · paying through Stripe", () => {
     await dialog.getByRole("button", { name: "Continue to payment" }).click();
     await expect(page.getByRole("heading", { name: "Stripe Checkout" })).toBeVisible();
 
-    current = billing({ subscription_provider: "stripe", tier: CLOUD_1, upgrade_required: false, subscription: stripeSubscription() });
+    current = billing({
+      subscription_provider: "stripe",
+      tier: CLOUD_1,
+      upgrade_required: false,
+      subscription: stripeSubscription(),
+    });
     await page.goto(`/dashboard/${TEST_ORG_ID}/billing?subscription=started`);
     await expect(page.getByText("You're subscribed to Cloud Tier 1.")).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`/dashboard/${TEST_ORG_ID}/billing$`));
@@ -266,30 +284,54 @@ test.describe("Billing · paying through Stripe", () => {
 
   test("an upgrade is charged now and a downgrade waits for the renewal", async ({ page }) => {
     await ownerSignedIn(page);
-    const cloud2 = { id: "00000000-0000-7000-8000-0000000071e2", key: "cloud_2", name: "Cloud Tier 2", activation: "paid" };
+    const cloud2 = {
+      id: "00000000-0000-7000-8000-0000000071e2",
+      key: "cloud_2",
+      name: "Cloud Tier 2",
+      activation: "paid",
+    };
     await page.route("**/api/v1/tiers", (route) =>
       route.fulfill({ json: [...OFFERED, offered("cloud_2", "Cloud Tier 2", "paid", "100.00", ["custom_agents"])] }),
     );
     await page.route(`**/api/v1/organizations/*/subscription/preview*`, (route) =>
       route.fulfill({ json: holdPreview({ agents: [], connections: [], webhooks: [], memory: [] }) }),
     );
-    let current = billing({ subscription_provider: "stripe", tier: CLOUD_1, upgrade_required: false, subscription: stripeSubscription() });
+    let current = billing({
+      subscription_provider: "stripe",
+      tier: CLOUD_1,
+      upgrade_required: false,
+      subscription: stripeSubscription(),
+    });
     await page.route(`**/api/v1/organizations/*/billing`, (route) => route.fulfill({ json: current }));
 
     await page.goto(`/dashboard/${TEST_ORG_ID}/billing`);
     await page.getByRole("button", { name: "Switch to Cloud Tier 2" }).click();
-    await expect(page.getByRole("dialog")).toContainText("It applies straight away, and you're charged for the rest of this month now.");
+    await expect(page.getByRole("dialog")).toContainText(
+      "It applies straight away, and you're charged for the rest of this month now.",
+    );
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
 
-    current = billing({ subscription_provider: "stripe", tier: cloud2, upgrade_required: false, subscription: stripeSubscription({ tier: cloud2 }) });
+    current = billing({
+      subscription_provider: "stripe",
+      tier: cloud2,
+      upgrade_required: false,
+      subscription: stripeSubscription({ tier: cloud2 }),
+    });
     await page.reload();
     await page.getByRole("button", { name: "Switch to Cloud Tier 1" }).click();
-    await expect(page.getByRole("dialog")).toContainText("You keep Cloud Tier 2 until Dec 8, 2026, then move to Cloud Tier 1.");
+    await expect(page.getByRole("dialog")).toContainText(
+      "You keep Cloud Tier 2 until Dec 8, 2026, then move to Cloud Tier 1.",
+    );
   });
 
   test("a scheduled downgrade can be taken back", async ({ page }) => {
     await ownerSignedIn(page);
-    const cloud2 = { id: "00000000-0000-7000-8000-0000000071e2", key: "cloud_2", name: "Cloud Tier 2", activation: "paid" };
+    const cloud2 = {
+      id: "00000000-0000-7000-8000-0000000071e2",
+      key: "cloud_2",
+      name: "Cloud Tier 2",
+      activation: "paid",
+    };
     await page.route(`**/api/v1/organizations/*/billing`, (route) =>
       route.fulfill({
         json: billing({
@@ -303,7 +345,9 @@ test.describe("Billing · paying through Stripe", () => {
     const posted: unknown[] = [];
     await page.route(`**/api/v1/organizations/*/subscription`, (route) => {
       posted.push(route.request().postDataJSON());
-      return route.fulfill({ json: { outcome: "active", redirect_url: null, subscription: stripeSubscription({ tier: cloud2 }) } });
+      return route.fulfill({
+        json: { outcome: "active", redirect_url: null, subscription: stripeSubscription({ tier: cloud2 }) },
+      });
     });
 
     await page.goto(`/dashboard/${TEST_ORG_ID}/billing`);
@@ -339,7 +383,9 @@ test.describe("Billing · paying through Stripe", () => {
 
     await page.goto(`/dashboard/${TEST_ORG_ID}/billing`);
     const panel = page.getByRole("region", { name: "Tier" });
-    await expect(panel.getByRole("alert")).toHaveText("Your last payment failed. Update your card by Nov 16, 2026 to keep Cloud Tier 1.");
+    await expect(panel.getByRole("alert")).toHaveText(
+      "Your last payment failed. Update your card by Nov 16, 2026 to keep Cloud Tier 1.",
+    );
     await expect(panel).not.toContainText("Renews on");
     await panel.getByRole("button", { name: "Manage payment" }).click();
 
@@ -390,7 +436,9 @@ test.describe("Onboarding · choosing a tier", () => {
       },
     });
     await new OnboardingDataSupport(page).interceptGetOnboarding(onboarding());
-    await page.route(`**/api/v1/organizations/${TRIAL_ORG_ID}/billing`, (route) => route.fulfill({ json: billingBody() }));
+    await page.route(`**/api/v1/organizations/${TRIAL_ORG_ID}/billing`, (route) =>
+      route.fulfill({ json: billingBody() }),
+    );
     await page.route("**/api/v1/tiers", (route) => route.fulfill({ json: OFFERED }));
     return data;
   }
@@ -425,9 +473,7 @@ test.describe("Onboarding · choosing a tier", () => {
 
   test("coming back from Stripe waits for the subscription, then goes on without the tier step", async ({ page }) => {
     let paidFor = false;
-    await paidOwnerOnboarding(page, () =>
-      paidFor ? paidBilling() : billing({ subscription_provider: "stripe" }),
-    );
+    await paidOwnerOnboarding(page, () => (paidFor ? paidBilling() : billing({ subscription_provider: "stripe" })));
 
     await page.goto("/onboarding?subscription=started");
 

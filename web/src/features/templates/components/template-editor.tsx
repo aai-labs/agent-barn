@@ -1,14 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  ArrowLeft,
-  CircleDashed,
-  Eye,
-  Loader2,
-  Pencil,
-  Save,
-  Trash2,
-  Upload,
-} from "lucide-react";
+import { ArrowLeft, CircleDashed, Eye, Loader2, Pencil, Save, Trash2, Upload } from "lucide-react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
@@ -90,45 +81,29 @@ export function TemplateEditor({
 }) {
   const isPlatform = scope.kind === "platform";
   const skillScope = templateSkillScope(scope);
-  const hasPublishedVersion =
-    !isNew && Boolean(lineage && lineage.latestPublishedVersion !== null);
+  const hasPublishedVersion = !isNew && Boolean(lineage && lineage.latestPublishedVersion !== null);
   const [isEditing, setIsEditing] = useState(canManage && (isNew || !hasPublishedVersion));
   const [started, setStarted] = useState(false);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
-  const shouldLoadDraft =
-    !isNew &&
-    isEditing &&
-    Boolean(lineage) &&
-    (Boolean(lineage?.hasDraft) || started);
+  const shouldLoadDraft = !isNew && isEditing && Boolean(lineage) && (Boolean(lineage?.hasDraft) || started);
   const {
     versions: publishedVersions,
     isLoading: isPublishedLoading,
     error: publishedError,
     refetch: refetchPublishedVersions,
   } = useTemplateVersions(scope, templateKey, hasPublishedVersion);
-  const {
-    draft,
-    isLoading: isDraftLoading,
-    error: draftError,
-  } = useTemplateDraft(scope, templateKey, shouldLoadDraft);
-  const {
-    skills,
-    isLoading: isSkillsLoading,
-    error: skillsError,
-  } = useTemplateSkills(scope, true);
+  const { draft, isLoading: isDraftLoading, error: draftError } = useTemplateDraft(scope, templateKey, shouldLoadDraft);
+  const { skills, isLoading: isSkillsLoading, error: skillsError } = useTemplateSkills(scope, true);
   const startDraft = useStartTemplateDraft(scope);
   const createDraft = useCreateTemplateDraft(scope);
   const updateDraft = useUpdateTemplateDraft(scope);
   const discardDraft = useDiscardTemplateDraft(scope);
   const publishDraft = usePublishTemplateDraft(scope);
   const [form, setForm] = useState<TemplateForm>(emptyForm);
-  const [selectedFile, setSelectedFile] =
-    useState<TemplateFileKey>("soulMd");
+  const [selectedFile, setSelectedFile] = useState<TemplateFileKey>("soulMd");
   const [skillSearch, setSkillSearch] = useState("");
   const [dirty, setDirty] = useState(false);
-  const [confirmation, setConfirmation] = useState<ConfirmationKind | null>(
-    null,
-  );
+  const [confirmation, setConfirmation] = useState<ConfirmationKind | null>(null);
   const initializedDraftId = useRef<string | null>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const checkAddress = useTemplateCheckAddress(scope, templateKey ?? "", "draft");
@@ -143,9 +118,7 @@ export function TemplateEditor({
     publishDraft.isPending;
   const publishedTemplate = useMemo(
     () =>
-      publishedVersions.find(
-        (version) => version.id === selectedVersionId,
-      ) ??
+      publishedVersions.find((version) => version.id === selectedVersionId) ??
       publishedVersions.find((version) => version.organizationId !== null) ??
       publishedVersions[0],
     [publishedVersions, selectedVersionId],
@@ -158,29 +131,18 @@ export function TemplateEditor({
     setDirty(false);
   }, [currentDraft]);
 
-  const skillMap = useMemo(
-    () => new Map(skills.map((skill) => [skill.id, skill])),
-    [skills],
-  );
+  const skillMap = useMemo(() => new Map(skills.map((skill) => [skill.id, skill])), [skills]);
   const selectedSkillIds = useMemo(
-    () =>
-      new Set([
-        ...form.standaloneSkillIds,
-        ...form.skillGroups.flatMap((group) => group.skillIds),
-      ]),
+    () => new Set([...form.standaloneSkillIds, ...form.skillGroups.flatMap((group) => group.skillIds)]),
     [form.skillGroups, form.standaloneSkillIds],
   );
   const visibleSkills = useMemo(() => {
     const normalized = skillSearch.trim().toLowerCase();
     if (!normalized) return skills;
-    return skills.filter((skill) =>
-      skill.name.toLowerCase().includes(normalized),
-    );
+    return skills.filter((skill) => skill.name.toLowerCase().includes(normalized));
   }, [skillSearch, skills]);
 
-  function patchForm(
-    updater: (previous: TemplateForm) => TemplateForm,
-  ) {
+  function patchForm(updater: (previous: TemplateForm) => TemplateForm) {
     setForm((previous) => updater(previous));
     setDirty(true);
   }
@@ -333,9 +295,7 @@ export function TemplateEditor({
     setConfirmation(null);
     try {
       const published = await publishDraft.mutateAsync(templateKey);
-      toast.success(
-        `${currentDraft.templateName} v${published.version} published.`,
-      );
+      toast.success(`${currentDraft.templateName} v${published.version} published.`);
       onChanged();
       onClose();
     } catch {
@@ -374,19 +334,12 @@ export function TemplateEditor({
   }
 
   const mutationError =
-    startDraft.error ??
-    createDraft.error ??
-    updateDraft.error ??
-    discardDraft.error ??
-    publishDraft.error;
+    startDraft.error ?? createDraft.error ?? updateDraft.error ?? discardDraft.error ?? publishDraft.error;
   const editorError = mutationError ?? draftError ?? skillsError;
-  const errorMessage =
-    editorError instanceof Error ? editorError.message : null;
+  const errorMessage = editorError instanceof Error ? editorError.message : null;
   const templateName = isNew
     ? form.templateName || (isPlatform ? "New platform template" : "New template")
-    : (currentDraft?.templateName ??
-      lineage?.templateName ??
-      (isPlatform ? "Platform template" : "Template"));
+    : (currentDraft?.templateName ?? lineage?.templateName ?? (isPlatform ? "Platform template" : "Template"));
   const templateMeta = isNew
     ? "Create an unpublished template draft. It becomes visible to organizations only after publishing."
     : lineage?.latestPublishedVersion
@@ -399,9 +352,8 @@ export function TemplateEditor({
           title: isPlatform ? "Publish platform template?" : "Publish template?",
           description: (
             <>
-              Publish {currentDraft?.templateName ?? "this template"} as a new
-              version? Organizations will be able to use the new platform
-              version.
+              Publish {currentDraft?.templateName ?? "this template"} as a new version? Organizations will be able to
+              use the new platform version.
             </>
           ),
           confirmLabel: "Publish template",
@@ -419,18 +371,12 @@ export function TemplateEditor({
                   border: "1px solid var(--line)",
                 }}
               >
-                <div
-                  className="text-[12.5px] font-semibold"
-                  style={{ color: "var(--ink-2)" }}
-                >
+                <div className="text-[12.5px] font-semibold" style={{ color: "var(--ink-2)" }}>
                   What happens next
                 </div>
-                <div
-                  className="mt-1 text-[12.5px] leading-[1.5]"
-                  style={{ color: "var(--ink-3)" }}
-                >
-                  A new immutable version will be created and this draft will be
-                  cleared. Existing agents stay on their current versions.
+                <div className="mt-1 text-[12.5px] leading-[1.5]" style={{ color: "var(--ink-3)" }}>
+                  A new immutable version will be created and this draft will be cleared. Existing agents stay on their
+                  current versions.
                 </div>
               </div>
             </>
@@ -441,8 +387,8 @@ export function TemplateEditor({
             title: "Discard draft?",
             description: (
               <>
-                Discard the unpublished draft for {currentDraft?.templateName ?? "this template"}?
-                The last published version will remain unchanged.
+                Discard the unpublished draft for {currentDraft?.templateName ?? "this template"}? The last published
+                version will remain unchanged.
               </>
             ),
             confirmLabel: "Discard draft",
@@ -459,16 +405,10 @@ export function TemplateEditor({
                   border: "1px solid color-mix(in srgb, var(--err) 25%, transparent)",
                 }}
               >
-                <div
-                  className="text-[12.5px] font-semibold"
-                  style={{ color: "var(--err)" }}
-                >
+                <div className="text-[12.5px] font-semibold" style={{ color: "var(--err)" }}>
                   Published versions are safe
                 </div>
-                <div
-                  className="mt-1 text-[12.5px] leading-[1.5]"
-                  style={{ color: "var(--ink-3)" }}
-                >
+                <div className="mt-1 text-[12.5px] leading-[1.5]" style={{ color: "var(--ink-3)" }}>
                   Only the unpublished draft will be removed.
                 </div>
               </div>
@@ -477,8 +417,7 @@ export function TemplateEditor({
         : confirmation === "close"
           ? {
               title: "Close without saving?",
-              description:
-                "You have unsaved changes. Close this editor without saving them?",
+              description: "You have unsaved changes. Close this editor without saving them?",
               confirmLabel: "Close without saving",
               pendingLabel: "Closing…",
               onConfirm: confirmClose,
@@ -487,8 +426,7 @@ export function TemplateEditor({
           : confirmation === "view-published"
             ? {
                 title: "Leave draft editing?",
-                description:
-                  "You have unsaved changes. Leave draft editing? Your unsaved changes will be discarded.",
+                description: "You have unsaved changes. Leave draft editing? Your unsaved changes will be discarded.",
                 confirmLabel: "Leave editing",
                 pendingLabel: "Leaving…",
                 onConfirm: confirmViewPublishedVersion,
@@ -527,10 +465,7 @@ export function TemplateEditor({
         lineage={lineage}
         template={publishedTemplate}
         isLoading={isPublishedLoading}
-        error={
-          publishedError ??
-          (mutationError instanceof Error ? mutationError : null)
-        }
+        error={publishedError ?? (mutationError instanceof Error ? mutationError : null)}
         isStartingDraft={startDraft.isPending}
         versions={publishedVersions}
         selectedVersionId={publishedTemplate?.id ?? null}
@@ -554,11 +489,7 @@ export function TemplateEditor({
           <ArrowLeft size={14} /> {isPlatform ? "Platform templates" : "Templates"}
         </button>
         {!isNew && hasPublishedVersion && (
-          <button
-            className="af-btn af-btn-sm"
-            onClick={viewPublishedVersion}
-            disabled={pending}
-          >
+          <button className="af-btn af-btn-sm" onClick={viewPublishedVersion} disabled={pending}>
             <Eye size={14} /> View published version
           </button>
         )}
@@ -566,10 +497,7 @@ export function TemplateEditor({
 
       <div className="flex flex-wrap items-start justify-between gap-4 mb-7">
         <div className="min-w-0">
-          <h1
-            className="text-[28px] font-semibold tracking-tight m-0 mb-1 truncate"
-            style={{ color: "var(--ink)" }}
-          >
+          <h1 className="text-[28px] font-semibold tracking-tight m-0 mb-1 truncate" style={{ color: "var(--ink)" }}>
             {templateName}
           </h1>
           <p className="text-[14px] m-0" style={{ color: "var(--ink-3)" }}>
@@ -587,14 +515,8 @@ export function TemplateEditor({
       </div>
 
       <div className="af-card overflow-hidden">
-        <div
-          className="border-b px-6 py-5"
-          style={{ borderColor: "var(--line)" }}
-        >
-          <p
-            className="text-[13px] leading-[1.5] m-0"
-            style={{ color: "var(--ink-3)" }}
-          >
+        <div className="border-b px-6 py-5" style={{ borderColor: "var(--line)" }}>
+          <p className="text-[13px] leading-[1.5] m-0" style={{ color: "var(--ink-3)" }}>
             {isNew
               ? `Define the prompt artifacts and required skills for this template. Save it as a draft before publishing. Saving the draft checks it. ${CHECK_NOTICE}`
               : "Edit the draft Markdown artifacts and required skills. Published versions remain immutable."}
@@ -607,30 +529,20 @@ export function TemplateEditor({
               className="rounded-xl px-4 py-3 mb-5"
               style={{
                 background: "var(--err-soft)",
-                border:
-                  "1px solid color-mix(in srgb, var(--err) 30%, transparent)",
+                border: "1px solid color-mix(in srgb, var(--err) 30%, transparent)",
               }}
             >
-              <div
-                className="font-medium text-[13px]"
-                style={{ color: "var(--err)" }}
-              >
+              <div className="font-medium text-[13px]" style={{ color: "var(--err)" }}>
                 Could not complete the request
               </div>
-              <div
-                className="text-[12.5px] mt-0.5"
-                style={{ color: "var(--err)" }}
-              >
+              <div className="text-[12.5px] mt-0.5" style={{ color: "var(--err)" }}>
                 {errorMessage}
               </div>
             </div>
           )}
 
           {!isNew && !currentDraft && isDraftLoading && (
-            <div
-              className="flex items-center gap-2 text-[13px]"
-              style={{ color: "var(--ink-3)" }}
-            >
+            <div className="flex items-center gap-2 text-[13px]" style={{ color: "var(--ink-3)" }}>
               <Loader2 size={14} className="animate-spin" /> Loading draft…
             </div>
           )}
@@ -639,31 +551,16 @@ export function TemplateEditor({
             <div className="af-card px-5 py-5">
               <div className="flex items-center gap-2 mb-2">
                 <CircleDashed size={16} style={{ color: "var(--ink-4)" }} />
-                <div
-                  className="font-semibold text-[15px]"
-                  style={{ color: "var(--ink)" }}
-                >
+                <div className="font-semibold text-[15px]" style={{ color: "var(--ink)" }}>
                   No draft in progress
                 </div>
               </div>
-              <p
-                className="text-[13.5px] leading-[1.5] mb-5"
-                style={{ color: "var(--ink-3)" }}
-              >
-                Start a draft from the latest published version, edit the
-                Markdown artifacts, then save or publish it when ready.
+              <p className="text-[13.5px] leading-[1.5] mb-5" style={{ color: "var(--ink-3)" }}>
+                Start a draft from the latest published version, edit the Markdown artifacts, then save or publish it
+                when ready.
               </p>
-              <button
-                className="af-btn af-btn-primary"
-                onClick={() => void handleStartDraft()}
-                disabled={pending}
-              >
-                {pending ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Pencil size={14} />
-                )}{" "}
-                Start draft
+              <button className="af-btn af-btn-primary" onClick={() => void handleStartDraft()} disabled={pending}>
+                {pending ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />} Start draft
               </button>
             </div>
           )}
@@ -672,24 +569,14 @@ export function TemplateEditor({
             <div className="flex flex-col gap-6">
               <section className="flex flex-col gap-4">
                 <div>
-                  <h3
-                    className="text-[14px] font-semibold m-0"
-                    style={{ color: "var(--ink)" }}
-                  >
+                  <h3 className="text-[14px] font-semibold m-0" style={{ color: "var(--ink)" }}>
                     Template details
                   </h3>
-                  <p
-                    className="text-[12.5px] mt-1"
-                    style={{ color: "var(--ink-3)" }}
-                  >
-                    The name is a display label; the system assigns the lineage key
-                    automatically when it is saved.
+                  <p className="text-[12.5px] mt-1" style={{ color: "var(--ink-3)" }}>
+                    The name is a display label; the system assigns the lineage key automatically when it is saved.
                   </p>
                 </div>
-                <label
-                  className="flex flex-col gap-1.5 text-[13px] font-medium"
-                  style={{ color: "var(--ink-2)" }}
-                >
+                <label className="flex flex-col gap-1.5 text-[13px] font-medium" style={{ color: "var(--ink-2)" }}>
                   Template name
                   <input
                     className="af-input"
@@ -705,10 +592,7 @@ export function TemplateEditor({
                     placeholder="Code reviewer"
                   />
                 </label>
-                <label
-                  className="flex flex-col gap-1.5 text-[13px] font-medium"
-                  style={{ color: "var(--ink-2)" }}
-                >
+                <label className="flex flex-col gap-1.5 text-[13px] font-medium" style={{ color: "var(--ink-2)" }}>
                   Description
                   <textarea
                     className="af-input resize-y min-h-20"
@@ -728,18 +612,11 @@ export function TemplateEditor({
 
               <section className="flex flex-col gap-3">
                 <div>
-                  <h3
-                    className="text-[14px] font-semibold m-0"
-                    style={{ color: "var(--ink)" }}
-                  >
+                  <h3 className="text-[14px] font-semibold m-0" style={{ color: "var(--ink)" }}>
                     Prompt artifacts
                   </h3>
-                  <p
-                    className="text-[12.5px] mt-1"
-                    style={{ color: "var(--ink-3)" }}
-                  >
-                    Edit the raw Markdown files that are rendered into agents
-                    using this template.
+                  <p className="text-[12.5px] mt-1" style={{ color: "var(--ink-3)" }}>
+                    Edit the raw Markdown files that are rendered into agents using this template.
                   </p>
                 </div>
                 {!isNew && templateKey && (
@@ -771,19 +648,12 @@ export function TemplateEditor({
 
               <section className="flex flex-col gap-3">
                 <div>
-                  <h3
-                    className="text-[14px] font-semibold m-0"
-                    style={{ color: "var(--ink)" }}
-                  >
+                  <h3 className="text-[14px] font-semibold m-0" style={{ color: "var(--ink)" }}>
                     Required skills
                   </h3>
-                  <p
-                    className="text-[12.5px] mt-1"
-                    style={{ color: "var(--ink-3)" }}
-                  >
-                    {isPlatform ? "Only global platform skills" : "Platform and organization skills"} can be required here. Standalone
-                    skills are always required; grouped skills mean “at least
-                    one of”.
+                  <p className="text-[12.5px] mt-1" style={{ color: "var(--ink-3)" }}>
+                    {isPlatform ? "Only global platform skills" : "Platform and organization skills"} can be required
+                    here. Standalone skills are always required; grouped skills mean “at least one of”.
                   </p>
                 </div>
                 <input
@@ -794,30 +664,19 @@ export function TemplateEditor({
                   onChange={(event) => setSkillSearch(event.target.value)}
                 />
                 {isSkillsLoading && (
-                  <div
-                    className="text-[12.5px]"
-                    style={{ color: "var(--ink-3)" }}
-                  >
+                  <div className="text-[12.5px]" style={{ color: "var(--ink-3)" }}>
                     Loading global skills…
                   </div>
                 )}
                 {skillsError && (
-                  <div
-                    className="text-[12.5px]"
-                    style={{ color: "var(--err)" }}
-                  >
+                  <div className="text-[12.5px]" style={{ color: "var(--err)" }}>
                     {isPlatform ? "Global skills" : "Skills"} could not be loaded.
                   </div>
                 )}
                 {!isSkillsLoading && !skillsError && (
                   <div className="flex flex-col gap-2">
                     {visibleSkills
-                      .filter(
-                        (skill) =>
-                          !form.skillGroups.some((group) =>
-                            group.skillIds.includes(skill.id),
-                          ),
-                      )
+                      .filter((skill) => !form.skillGroups.some((group) => group.skillIds.includes(skill.id)))
                       .map((skill) => (
                         <PlatformTemplateSkillCheckbox
                           key={skill.id}
@@ -846,15 +705,11 @@ export function TemplateEditor({
                         scope={skillScope}
                       />
                     ))}
-                    {visibleSkills.length === 0 &&
-                      form.skillGroups.length === 0 && (
-                        <div
-                          className="text-[12.5px]"
-                          style={{ color: "var(--ink-4)" }}
-                        >
-                          No global skills match.
-                        </div>
-                      )}
+                    {visibleSkills.length === 0 && form.skillGroups.length === 0 && (
+                      <div className="text-[12.5px]" style={{ color: "var(--ink-4)" }}>
+                        No global skills match.
+                      </div>
+                    )}
                   </div>
                 )}
               </section>
@@ -862,28 +717,17 @@ export function TemplateEditor({
           )}
         </div>
 
-        <div
-          className="border-t px-6 py-4"
-          style={{ borderColor: "var(--line)" }}
-        >
+        <div className="border-t px-6 py-4" style={{ borderColor: "var(--line)" }}>
           <div className="flex flex-wrap items-center justify-between gap-2 w-full">
             <div className="flex items-center gap-2">
               {!isNew && currentDraft && (
-                <button
-                  className="af-btn af-btn-danger"
-                  onClick={handleDiscard}
-                  disabled={pending}
-                >
+                <button className="af-btn af-btn-danger" onClick={handleDiscard} disabled={pending}>
                   <Trash2 size={14} /> Discard
                 </button>
               )}
             </div>
             <div className="flex items-center gap-2">
-              <button
-                className="af-btn"
-                onClick={requestClose}
-                disabled={pending}
-              >
+              <button className="af-btn" onClick={requestClose} disabled={pending}>
                 Close
               </button>
               {canEdit && (
@@ -905,15 +749,9 @@ export function TemplateEditor({
                       className="af-btn af-btn-primary"
                       onClick={handlePublish}
                       disabled={pending || dirty}
-                      title={
-                        dirty ? "Save the draft before publishing" : undefined
-                      }
+                      title={dirty ? "Save the draft before publishing" : undefined}
                     >
-                      {publishDraft.isPending ? (
-                        <Loader2 size={14} className="animate-spin" />
-                      ) : (
-                        <Upload size={14} />
-                      )}{" "}
+                      {publishDraft.isPending ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}{" "}
                       Publish
                     </button>
                   )}

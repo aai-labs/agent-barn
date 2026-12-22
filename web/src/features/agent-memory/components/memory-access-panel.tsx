@@ -62,7 +62,9 @@ export function MemoryAccessPanel({ canManage }: { canManage: boolean }) {
   const readerAgents = options.agents.filter((agent) => agent.memoryEnabled);
   const sourceAgents = options.agents.filter((agent) => agent.id !== readerId);
   const readerPlaceholder =
-    !options.isLoading && options.agents.length > 0 && readerAgents.length === 0 ? "No Agent has memory enabled" : "Choose an Agent";
+    !options.isLoading && options.agents.length > 0 && readerAgents.length === 0
+      ? "No Agent has memory enabled"
+      : "Choose an Agent";
 
   async function submit() {
     try {
@@ -89,140 +91,169 @@ export function MemoryAccessPanel({ canManage }: { canManage: boolean }) {
   return (
     <>
       <p className="mb-5 text-sm leading-relaxed" style={{ color: "var(--ink-3)" }}>
-        Access to another Agent&apos;s memory is read-only. Organization Memory can be shared for reading or for reading and writing.
+        Access to another Agent&apos;s memory is read-only. Organization Memory can be shared for reading or for reading
+        and writing.
       </p>
 
       {canGrant ? (
-      <section className="mb-6 rounded-2xl p-5" style={{ border: "1px solid var(--line)", background: "var(--bg-card)" }} aria-label="Grant memory access">
-        <h3 className="mb-1 mt-0 text-[0.95rem] font-semibold" style={{ color: "var(--ink)" }}>
-          Grant access
-        </h3>
-        <p className="mb-5 text-sm" style={{ color: "var(--ink-3)" }}>Choose an Agent and the memories it can access.</p>
-        <div className="grid gap-4 md:grid-cols-3">
-          <label className="flex min-w-0 flex-col gap-1.5 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
-            Agent
-            <Select
-              value={readerId}
-              onValueChange={(value) => {
-                setReaderId(value);
-                if (value === sourceId) setSourceId("");
-                createGrant.reset();
-              }}
-              disabled={options.isLoading || readerAgents.length === 0}
-            >
-              <SelectTrigger className="h-10 w-full" aria-label="Agent receiving access">
-                <SelectValue placeholder={readerPlaceholder} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {readerAgents.map((agent) => (
-                    <SelectItem key={agent.id} value={agent.id}>
-                      {agent.name}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </label>
-
-          <label className="flex min-w-0 flex-col gap-1.5 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
-            Memory source
-            <Select
-              value={sourceId}
-              onValueChange={(value) => {
-                setSourceId(value);
-                setOrganizationAccess("read");
-                createGrant.reset();
-              }}
-              disabled={options.isLoading || options.agents.length === 0}
-            >
-              <SelectTrigger className="h-10 w-full" aria-label="Memory to access">
-                <SelectValue placeholder="Choose memory" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectLabel>Shared</SelectLabel>
-                  <SelectItem value={ORGANIZATION_MEMORY_VALUE}>{ORGANIZATION_MEMORY_LABEL}</SelectItem>
-                </SelectGroup>
-                {sourceAgents.length > 0 && (
+        <section
+          className="mb-6 rounded-2xl p-5"
+          style={{ border: "1px solid var(--line)", background: "var(--bg-card)" }}
+          aria-label="Grant memory access"
+        >
+          <h3 className="mb-1 mt-0 text-[0.95rem] font-semibold" style={{ color: "var(--ink)" }}>
+            Grant access
+          </h3>
+          <p className="mb-5 text-sm" style={{ color: "var(--ink-3)" }}>
+            Choose an Agent and the memories it can access.
+          </p>
+          <div className="grid gap-4 md:grid-cols-3">
+            <label className="flex min-w-0 flex-col gap-1.5 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
+              Agent
+              <Select
+                value={readerId}
+                onValueChange={(value) => {
+                  setReaderId(value);
+                  if (value === sourceId) setSourceId("");
+                  createGrant.reset();
+                }}
+                disabled={options.isLoading || readerAgents.length === 0}
+              >
+                <SelectTrigger className="h-10 w-full" aria-label="Agent receiving access">
+                  <SelectValue placeholder={readerPlaceholder} />
+                </SelectTrigger>
+                <SelectContent>
                   <SelectGroup>
-                    <SelectLabel>Another Agent&apos;s private memories</SelectLabel>
-                    {sourceAgents.map((agent) => (
+                    {readerAgents.map((agent) => (
                       <SelectItem key={agent.id} value={agent.id}>
                         {agent.name}
                       </SelectItem>
                     ))}
                   </SelectGroup>
-                )}
-              </SelectContent>
-            </Select>
-          </label>
-
-          {sourceKey === null && (
-            <label className="flex min-w-0 flex-col gap-1.5 text-[0.84rem] font-medium">
-              Permission
-              <Select value={organizationAccess} onValueChange={(value) => setOrganizationAccess(value as "read" | "read_write")}>
-                <SelectTrigger className="h-10 w-full" aria-label="Organization Memory permission"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectGroup>
-                  <SelectItem value="read">Read only</SelectItem>
-                  <SelectItem value="read_write">Read and write</SelectItem>
-                </SelectGroup></SelectContent>
+                </SelectContent>
               </Select>
             </label>
-          )}
 
-          {sourceKey !== null && (
-            <div className="flex min-w-0 flex-col gap-1.5 text-[0.84rem] font-medium">
-              <span>Permission</span>
-              <div className="flex h-10 items-center rounded-lg px-3 text-sm" style={{ background: "var(--bg-soft)", color: "var(--ink-3)" }}>
-                Read only
+            <label className="flex min-w-0 flex-col gap-1.5 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
+              Memory source
+              <Select
+                value={sourceId}
+                onValueChange={(value) => {
+                  setSourceId(value);
+                  setOrganizationAccess("read");
+                  createGrant.reset();
+                }}
+                disabled={options.isLoading || options.agents.length === 0}
+              >
+                <SelectTrigger className="h-10 w-full" aria-label="Memory to access">
+                  <SelectValue placeholder="Choose memory" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectLabel>Shared</SelectLabel>
+                    <SelectItem value={ORGANIZATION_MEMORY_VALUE}>{ORGANIZATION_MEMORY_LABEL}</SelectItem>
+                  </SelectGroup>
+                  {sourceAgents.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>Another Agent&apos;s private memories</SelectLabel>
+                      {sourceAgents.map((agent) => (
+                        <SelectItem key={agent.id} value={agent.id}>
+                          {agent.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                </SelectContent>
+              </Select>
+            </label>
+
+            {sourceKey === null && (
+              <label className="flex min-w-0 flex-col gap-1.5 text-[0.84rem] font-medium">
+                Permission
+                <Select
+                  value={organizationAccess}
+                  onValueChange={(value) => setOrganizationAccess(value as "read" | "read_write")}
+                >
+                  <SelectTrigger className="h-10 w-full" aria-label="Organization Memory permission">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="read">Read only</SelectItem>
+                      <SelectItem value="read_write">Read and write</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </label>
+            )}
+
+            {sourceKey !== null && (
+              <div className="flex min-w-0 flex-col gap-1.5 text-[0.84rem] font-medium">
+                <span>Permission</span>
+                <div
+                  className="flex h-10 items-center rounded-lg px-3 text-sm"
+                  style={{ background: "var(--bg-soft)", color: "var(--ink-3)" }}
+                >
+                  Read only
+                </div>
               </div>
-            </div>
+            )}
+          </div>
+
+          <div
+            className="mt-5 flex flex-col gap-4 border-t pt-4 sm:flex-row sm:items-center sm:justify-between"
+            style={{ borderColor: "var(--line)" }}
+          >
+            <p className="m-0 max-w-lg text-sm leading-relaxed" style={{ color: "var(--ink-3)" }}>
+              {sourceKey === null
+                ? organizationAccess === "read_write"
+                  ? "This Agent can recall shared memories and explicitly save new Organization Memory. Automatic saves stay private."
+                  : "This Agent can recall shared Organization Memory. It cannot save new shared memories."
+                : "This Agent can recall the selected Agent's private memories. It cannot write to or change them."}
+            </p>
+            <button
+              type="button"
+              className="af-btn af-btn-primary shrink-0"
+              disabled={!canSubmit}
+              onClick={() => void submit()}
+            >
+              {createGrant.isPending
+                ? "Granting…"
+                : `Grant ${access === "read_write" ? "read and write" : "read"} access`}
+            </button>
+          </div>
+
+          {alreadyGranted && (
+            <p className="mb-0 mt-2 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
+              That Agent already has access to this memory. Revoke its current grant before changing the permission.
+            </p>
           )}
-        </div>
-
-        <div className="mt-5 flex flex-col gap-4 border-t pt-4 sm:flex-row sm:items-center sm:justify-between" style={{ borderColor: "var(--line)" }}>
-          <p className="m-0 max-w-lg text-sm leading-relaxed" style={{ color: "var(--ink-3)" }}>
-            {sourceKey === null
-              ? organizationAccess === "read_write"
-                ? "This Agent can recall shared memories and explicitly save new Organization Memory. Automatic saves stay private."
-                : "This Agent can recall shared Organization Memory. It cannot save new shared memories."
-              : "This Agent can recall the selected Agent's private memories. It cannot write to or change them."}
-          </p>
-          <button type="button" className="af-btn af-btn-primary shrink-0" disabled={!canSubmit} onClick={() => void submit()}>
-            {createGrant.isPending ? "Granting…" : `Grant ${access === "read_write" ? "read and write" : "read"} access`}
-          </button>
-        </div>
-
-        {alreadyGranted && (
-          <p className="mb-0 mt-2 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
-            That Agent already has access to this memory. Revoke its current grant before changing the permission.
-          </p>
-        )}
-        {createGrant.error && (
-          <p role="alert" className="mb-0 mt-2 text-[0.8rem]" style={{ color: "var(--err)" }}>
-            {createGrant.error instanceof Error ? createGrant.error.message : "Granting access failed."}
-          </p>
-        )}
-        {options.error && (
-          <AppErrorState
-            error={options.error}
-            title="We couldn't load Agents"
-            onRetry={() => {
-              void options.refetch();
-            }}
-            retryLabel="Retry"
-            className="min-h-0 p-0 pt-3"
-          />
-        )}
-        {options.truncated && (
-          <p className="mb-0 mt-2 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
-            Only the first 200 Agents are listed, so some Agents cannot be chosen here.
-          </p>
-        )}
-      </section>
+          {createGrant.error && (
+            <p role="alert" className="mb-0 mt-2 text-[0.8rem]" style={{ color: "var(--err)" }}>
+              {createGrant.error instanceof Error ? createGrant.error.message : "Granting access failed."}
+            </p>
+          )}
+          {options.error && (
+            <AppErrorState
+              error={options.error}
+              title="We couldn't load Agents"
+              onRetry={() => {
+                void options.refetch();
+              }}
+              retryLabel="Retry"
+              className="min-h-0 p-0 pt-3"
+            />
+          )}
+          {options.truncated && (
+            <p className="mb-0 mt-2 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
+              Only the first 200 Agents are listed, so some Agents cannot be chosen here.
+            </p>
+          )}
+        </section>
       ) : (
-        <div className="mb-6"><TierLockedNote tierName={tier?.name} what="new memory access" /></div>
+        <div className="mb-6">
+          <TierLockedNote tierName={tier?.name} what="new memory access" />
+        </div>
       )}
 
       <section aria-label="Current memory access">

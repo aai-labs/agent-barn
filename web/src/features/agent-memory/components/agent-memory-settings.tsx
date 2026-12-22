@@ -58,11 +58,7 @@ export function AgentMemorySettings({
 
   return (
     <div className="flex flex-col gap-3">
-      <BuiltInMemoryNotice
-        agent={agent}
-        variant="card"
-        footnote="It is always on and cannot be switched off here."
-      />
+      <BuiltInMemoryNotice agent={agent} variant="card" footnote="It is always on and cannot be switched off here." />
       <SettingsSection
         title={LONG_TERM_MEMORY_LABEL}
         description="Optional. Adds shared, searchable memory on top of the built-in memory."
@@ -87,14 +83,14 @@ export function AgentMemorySettings({
                 description: `${agent.name} will stop, save its memory setting, and start again with memory ${draft ? "on" : "off"}. Memories already saved are kept. People with access to this Agent share what it remembers.`,
               }
             : draft
-            ? {
-                title: "Turn on long-term memory?",
-                description: `${agent.name} will start remembering durable facts from its conversations. If it is already running, restart it so memory takes effect. People with access to ${agent.name} share what it remembers.`,
-              }
-            : {
-                title: "Turn off long-term memory?",
-                description: `${agent.name} stops recalling and saving memories immediately. Memories already saved are kept and can still be viewed, and Agents granted access to them can still recall them.`,
-              }
+              ? {
+                  title: "Turn on long-term memory?",
+                  description: `${agent.name} will start remembering durable facts from its conversations. If it is already running, restart it so memory takes effect. People with access to ${agent.name} share what it remembers.`,
+                }
+              : {
+                  title: "Turn off long-term memory?",
+                  description: `${agent.name} stops recalling and saving memories immediately. Memories already saved are kept and can still be viewed, and Agents granted access to them can still recall them.`,
+                }
         }
       >
         <div className="flex max-w-2xl flex-col gap-4">
@@ -111,11 +107,7 @@ export function AgentMemorySettings({
 
           {editing && mayEdit ? (
             <Label className="flex items-start gap-2 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
-              <Checkbox
-                className="mt-0.5"
-                checked={draft}
-                onCheckedChange={(checked) => setDraft(checked === true)}
-              />
+              <Checkbox className="mt-0.5" checked={draft} onCheckedChange={(checked) => setDraft(checked === true)} />
               <span>Remember durable facts across conversations</span>
             </Label>
           ) : null}
@@ -128,7 +120,10 @@ export function AgentMemorySettings({
 
           <MemoryLayerComparison />
 
-          <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 text-[0.84rem] leading-relaxed" style={{ color: "var(--ink-3)" }}>
+          <ul
+            className="m-0 flex list-disc flex-col gap-1.5 pl-5 text-[0.84rem] leading-relaxed"
+            style={{ color: "var(--ink-3)" }}
+          >
             <li>
               Turning it on applies the next time the Agent starts. Save and Restart applies changes to a running Agent.
             </li>
@@ -136,8 +131,8 @@ export function AgentMemorySettings({
               <li>You can save this setting; someone with lifecycle access must restart the Agent to activate it.</li>
             )}
             <li>
-              Memories are shared by everyone who uses this Agent: something one person tells it can be recalled
-              in another person&apos;s conversation.
+              Memories are shared by everyone who uses this Agent: something one person tells it can be recalled in
+              another person&apos;s conversation.
             </li>
             {!canEdit && <li>Only people who can manage this Agent&apos;s memory can change this setting.</li>}
           </ul>

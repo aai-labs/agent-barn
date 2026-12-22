@@ -45,9 +45,7 @@ export function PlatformAgentsPage() {
   const [organization, setOrganization] = useState<{ id: string; name: string } | null>(null);
   // Each opening gets a fresh dialog, keyed on this count.
   const [overriding, setOverriding] = useState<{ agent: PlatformAgent; opening: number } | null>(null);
-  const [overridingStorage, setOverridingStorage] = useState<{ agent: PlatformAgent; opening: number } | null>(
-    null,
-  );
+  const [overridingStorage, setOverridingStorage] = useState<{ agent: PlatformAgent; opening: number } | null>(null);
   const [restarting, setRestarting] = useState<PlatformAgent | null>(null);
   const restart = useRestartPlatformAgent();
   const { agents, total, hasNextPage, fetchNextPage, isFetchingNextPage, isLoading, error, refetch } =
@@ -58,8 +56,7 @@ export function PlatformAgentsPage() {
     fetchNextPage: () => void fetchNextPage(),
   });
 
-  const open = (agent: PlatformAgent) =>
-    setOverriding((current) => ({ agent, opening: (current?.opening ?? 0) + 1 }));
+  const open = (agent: PlatformAgent) => setOverriding((current) => ({ agent, opening: (current?.opening ?? 0) + 1 }));
   const openStorage = (agent: PlatformAgent) =>
     setOverridingStorage((current) => ({ agent, opening: (current?.opening ?? 0) + 1 }));
 
@@ -115,10 +112,7 @@ export function PlatformAgentsPage() {
               data-testid={`platform-agents-org-${group.organizationId}`}
               aria-label={group.organizationName}
             >
-              <div
-                className="flex items-center gap-2 px-4 py-3"
-                style={{ borderBottom: "1px solid var(--line)" }}
-              >
+              <div className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: "1px solid var(--line)" }}>
                 <Building size={14} style={{ color: "var(--ink-4)", flexShrink: 0 }} />
                 <Link
                   href={`/dashboard/platform/organizations/${group.organizationId}`}
@@ -378,7 +372,11 @@ function StorageCell({ agent }: { agent: PlatformAgent }) {
         )}
       </div>
       {moving ? (
-        <div className="mt-0.5 text-[0.72rem]" data-testid="platform-agent-storage-moving" style={{ color: "var(--ink-3)" }}>
+        <div
+          className="mt-0.5 text-[0.72rem]"
+          data-testid="platform-agent-storage-moving"
+          style={{ color: "var(--ink-3)" }}
+        >
           {move?.inProgress
             ? `Moving to ${move.targetStorageSize?.name ?? "a new size"}…`
             : `Moving to ${move?.targetStorageSize?.name ?? "a new size"} was interrupted`}

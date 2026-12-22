@@ -3,12 +3,7 @@ import { useRef, useState } from "react";
 import { AppErrorState } from "@/components/app-error-state";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useAllAgents } from "@/features/agents/hooks/use-all-agents";
 import { agentLabels, withBotsAfterTheirParents } from "@/features/agents/utils";
 import { ApiError } from "@/shared/api/error/errors";
@@ -22,20 +17,14 @@ import {
   type WorkflowDraft,
 } from "../schemas";
 import { changedByOthers, foldStepOutputs } from "../utils";
-import {
-  workflowApiProblems,
-  workflowProblems,
-  type WorkflowProblem,
-} from "../validation";
+import { workflowApiProblems, workflowProblems, type WorkflowProblem } from "../validation";
 import { ApprovalNoticeSettings, approvalNoticeProblem } from "./approval-notice-settings";
 import { emptyDraft, WorkflowEditor } from "./workflow-editor";
 import { WorkflowSaveAlert } from "./workflow-save-alert";
 
 /** What the editor opens on: a new workflow, a copy of a saved one, or a saved one's next version. */
 export type WorkflowEditorTarget =
-  | { mode: "create" }
-  | { mode: "duplicate"; workflowId: string }
-  | { mode: "edit"; workflowId: string };
+  { mode: "create" } | { mode: "duplicate"; workflowId: string } | { mode: "edit"; workflowId: string };
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError && Array.isArray(error.details?.detail)) {
@@ -46,9 +35,7 @@ function errorMessage(error: unknown): string {
       )
       .join("\n");
   }
-  return error instanceof Error
-    ? error.message
-    : "The request failed. Your draft is retained; try again.";
+  return error instanceof Error ? error.message : "The request failed. Your draft is retained; try again.";
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -80,17 +67,13 @@ function EditorForm({
   const [initial, setInitial] = useState<WorkflowDraft>(() => {
     if (!source) return emptyDraft("");
     const folded = foldStepOutputs(structuredClone(source.version.draft));
-    return target.mode === "duplicate"
-      ? { ...folded, name: `${folded.name} (copy)`.slice(0, 200) }
-      : folded;
+    return target.mode === "duplicate" ? { ...folded, name: `${folded.name} (copy)`.slice(0, 200) } : folded;
   });
   const [draft, setDraft] = useState(initial);
   const [initialAgent] = useState(source?.defaultAgentId ?? null);
   const [defaultAgentId, setDefaultAgentId] = useState(initialAgent);
   // A copy starts without a recipient: whom the original notifies is its own setting.
-  const [initialNotice] = useState<ApprovalNotice>(
-    editing ? source.approvalNotice : OFF_APPROVAL_NOTICE,
-  );
+  const [initialNotice] = useState<ApprovalNotice>(editing ? source.approvalNotice : OFF_APPROVAL_NOTICE);
   const [approvalNotice, setApprovalNotice] = useState(initialNotice);
   // What another save changed is shown against the draft this edit started from.
   const [base, setBase] = useState(source?.version.draft ?? initial);
@@ -109,9 +92,7 @@ function EditorForm({
   const unsaved = draftChanged || agentChanged || noticeChanged;
   const maySave = !editing || source.allowedActions.includes("save_version");
   const reveal = (section: string) =>
-    body.current
-      ?.querySelector(`[data-section="${section}"]`)
-      ?.scrollIntoView({ block: "center" });
+    body.current?.querySelector(`[data-section="${section}"]`)?.scrollIntoView({ block: "center" });
   const close = () => (unsaved && !pending ? setDiscard(true) : onClose());
 
   async function save() {
@@ -228,8 +209,8 @@ function EditorForm({
             {editing && !error && notice.length > 0 && (
               <div role="status" className="af-card mb-5 p-5 text-sm">
                 <p>
-                  Current revision loaded. Your edits are retained; saving replaces
-                  these changes made since you started:
+                  Current revision loaded. Your edits are retained; saving replaces these changes made since you
+                  started:
                 </p>
                 <ul className="mt-2 list-disc pl-5">
                   {notice.map((line) => (

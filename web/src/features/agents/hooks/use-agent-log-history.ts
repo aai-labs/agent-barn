@@ -39,9 +39,7 @@ export function useAgentLogHistory(agentId: string): UseAgentLogHistoryReturn {
     isLoadingRef.current = true;
     setIsLoading(true);
     try {
-      const snapshotParam = nextSnapshotIdRef.current
-        ? `?snapshot_id=${nextSnapshotIdRef.current}`
-        : "";
+      const snapshotParam = nextSnapshotIdRef.current ? `?snapshot_id=${nextSnapshotIdRef.current}` : "";
       const response = await api.get<AgentLogHistoryRead>(
         `${orgApiBase}/agents/${agentId}/logs/history${snapshotParam}`,
         { schema: AgentLogHistoryReadSchema },
@@ -51,9 +49,7 @@ export function useAgentLogHistory(agentId: string): UseAgentLogHistoryReturn {
       const more = data.hasMore && data.nextSnapshotId != null;
       setHasMore(more);
       if (!more) exhaustedRef.current = true;
-      return data.lines.length > 0
-        ? { lines: data.lines, sessionEndedAt: data.sessionEndedAt ?? null }
-        : null;
+      return data.lines.length > 0 ? { lines: data.lines, sessionEndedAt: data.sessionEndedAt ?? null } : null;
     } catch {
       setHasMore(false);
       exhaustedRef.current = true;

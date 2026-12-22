@@ -45,7 +45,11 @@ export function AgentCommunicationConnectionDetailPage({
   if (connections.error) {
     return (
       <div>
-        <AppErrorState error={connections.error} title="We couldn't load this connection" onRetry={() => void connections.refetch()} />
+        <AppErrorState
+          error={connections.error}
+          title="We couldn't load this connection"
+          onRetry={() => void connections.refetch()}
+        />
       </div>
     );
   }
@@ -54,8 +58,12 @@ export function AgentCommunicationConnectionDetailPage({
   if (!connection) {
     return (
       <div>
-        <h1 className="m-0 text-2xl font-semibold" style={{ color: "var(--ink)" }}>Connection not found</h1>
-        <p style={{ color: "var(--ink-3)" }}>This messaging connection is unavailable or you no longer have access to it.</p>
+        <h1 className="m-0 text-2xl font-semibold" style={{ color: "var(--ink)" }}>
+          Connection not found
+        </h1>
+        <p style={{ color: "var(--ink-3)" }}>
+          This messaging connection is unavailable or you no longer have access to it.
+        </p>
       </div>
     );
   }
@@ -77,15 +85,24 @@ export function AgentCommunicationConnectionDetailPage({
           Communication details and recovery controls for {agent.name}.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs" style={{ color: "var(--ink-3)" }}>
-          <span className="rounded-full px-2 py-1 font-medium" style={{ background: "var(--bg-soft)", color: "var(--ink-2)" }}>
+          <span
+            className="rounded-full px-2 py-1 font-medium"
+            style={{ background: "var(--bg-soft)", color: "var(--ink-2)" }}
+          >
             {formatPlatformLabel(connection.platformKey)}
           </span>
           {connection.externalIdentity && (
-            <span className="rounded-full px-2 py-1" style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}>
+            <span
+              className="rounded-full px-2 py-1"
+              style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}
+            >
               Provider identity: {connection.externalIdentity}
             </span>
           )}
-          <span className="rounded-full px-2 py-1" style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}>
+          <span
+            className="rounded-full px-2 py-1"
+            style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}
+          >
             {connection.enabled ? "Enabled" : "Disabled"}
           </span>
         </div>

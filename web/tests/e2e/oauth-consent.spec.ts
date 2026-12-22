@@ -26,9 +26,7 @@ function authorizationRequest(overrides: Record<string, unknown> = {}) {
 
 async function anAppIsAsking(page: Page, request = authorizationRequest()) {
   const decisions: { decision: string; body: unknown }[] = [];
-  await page.route(`**/api/v1/oauth/authorization-requests/${REQUEST_ID}`, (route) =>
-    route.fulfill({ json: request }),
-  );
+  await page.route(`**/api/v1/oauth/authorization-requests/${REQUEST_ID}`, (route) => route.fulfill({ json: request }));
   await page.route(`**/api/v1/oauth/authorization-requests/${REQUEST_ID}/*`, async (route) => {
     const decision = new URL(route.request().url()).pathname.split("/").pop() ?? "";
     decisions.push({ decision, body: route.request().postDataJSON() });

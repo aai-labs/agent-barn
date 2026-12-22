@@ -40,13 +40,7 @@ export function SharedManualToggle({
           Use shared credential
         </button>
       </div>
-      {useShared && (
-        <SharedCredentialPicker
-          provider={provider}
-          value={selectedId}
-          onChange={onPickShared}
-        />
-      )}
+      {useShared && <SharedCredentialPicker provider={provider} value={selectedId} onChange={onPickShared} />}
     </>
   );
 }

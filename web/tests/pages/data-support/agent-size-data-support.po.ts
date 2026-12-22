@@ -63,22 +63,25 @@ export class AgentSizeDataSupport {
       });
 
     // By path, so the catalog read for one Organization (`?organization_id=`) is served too.
-    await this.page.route((url) => url.pathname.endsWith("/api/v1/platform/agent-sizes"), async (route) => {
-      const method = route.request().method();
-      if (method === "GET") return reply(route, 200, catalog);
-      const body = route.request().postDataJSON() as Record<string, unknown>;
-      writes.push({ method, body });
-      if (failWith) return reply(route, failWith.status, { detail: failWith.detail });
-      created += 1;
-      const size = mockSize({
-        ...(body as Partial<Size>),
-        id: `11111111-1111-4111-8111-${String(created).padStart(12, "0")}`,
-        is_default: false,
-        enabled: (body.enabled as boolean | undefined) ?? true,
-      });
-      catalog.push(size);
-      return reply(route, 201, size);
-    });
+    await this.page.route(
+      (url) => url.pathname.endsWith("/api/v1/platform/agent-sizes"),
+      async (route) => {
+        const method = route.request().method();
+        if (method === "GET") return reply(route, 200, catalog);
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        writes.push({ method, body });
+        if (failWith) return reply(route, failWith.status, { detail: failWith.detail });
+        created += 1;
+        const size = mockSize({
+          ...(body as Partial<Size>),
+          id: `11111111-1111-4111-8111-${String(created).padStart(12, "0")}`,
+          is_default: false,
+          enabled: (body.enabled as boolean | undefined) ?? true,
+        });
+        catalog.push(size);
+        return reply(route, 201, size);
+      },
+    );
 
     await this.page.route("**/api/v1/platform/agent-sizes/*", async (route) => {
       const method = route.request().method();
@@ -105,7 +108,15 @@ export class AgentSizeDataSupport {
     allowed = [],
     defaultSize = mockSize(),
   }: { allowed?: Size[]; defaultSize?: Size } = {}) {
-    const option = ({ id, name, cpu_request_millicores, cpu_limit_millicores, memory_request_bytes, memory_limit_bytes, is_default }: Size) => ({
+    const option = ({
+      id,
+      name,
+      cpu_request_millicores,
+      cpu_limit_millicores,
+      memory_request_bytes,
+      memory_limit_bytes,
+      is_default,
+    }: Size) => ({
       id,
       name,
       cpu_request_millicores,

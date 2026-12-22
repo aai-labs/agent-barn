@@ -31,11 +31,7 @@ export function templatesListHref(scope: TemplateScopeRef, orgId: string | null)
   return `/dashboard/${orgId}/settings?tab=templates`;
 }
 
-export function templateDetailHref(
-  scope: TemplateScopeRef,
-  orgId: string | null,
-  templateKey: string,
-): string {
+export function templateDetailHref(scope: TemplateScopeRef, orgId: string | null, templateKey: string): string {
   if (scope.kind === "platform") return `/dashboard/platform/templates/${templateKey}`;
   if (!orgId) return "/dashboard";
   return `/dashboard/${orgId}/settings/templates/${templateKey}`;

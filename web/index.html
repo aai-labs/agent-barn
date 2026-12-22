@@ -16,21 +16,34 @@
         if (/^\/(login|signup|set-password|reset-password|forgot-password|s)(\/|$)/.test(path)) return;
         var reads = (window.__earlyReads = {});
         window.__earlyRefresh = fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" })
-          .then(function (response) { return response.ok ? response.json() : null; })
-          .catch(function () { return null; });
+          .then(function (response) {
+            return response.ok ? response.json() : null;
+          })
+          .catch(function () {
+            return null;
+          });
         window.__earlyRefresh.then(function (tokens) {
           if (!tokens || !tokens.access_token) return;
           function read(url) {
-            reads[url] = fetch(url, { credentials: "same-origin", headers: { Accept: "application/json", Authorization: "Bearer " + tokens.access_token } })
-              .then(function (response) { return response.ok ? response.json() : null; })
-              .catch(function () { return null; });
+            reads[url] = fetch(url, {
+              credentials: "same-origin",
+              headers: { Accept: "application/json", Authorization: "Bearer " + tokens.access_token },
+            })
+              .then(function (response) {
+                return response.ok ? response.json() : null;
+              })
+              .catch(function () {
+                return null;
+              });
           }
           read("/api/v1/auth/me");
           var page = /^\/dashboard\/([0-9a-f-]{36})(?:\/agents\/([0-9a-f-]{36}))?\/?$/.exec(path);
           if (!page) return;
           var base = "/api/v1/organizations/" + page[1];
           read(base);
-          read(page[2] ? base + "/agents/" + page[2] : base + "/agents/summaries?page=1&page_size=100&include_bots=true");
+          read(
+            page[2] ? base + "/agents/" + page[2] : base + "/agents/summaries?page=1&page_size=100&include_bots=true",
+          );
         });
       })();
     </script>

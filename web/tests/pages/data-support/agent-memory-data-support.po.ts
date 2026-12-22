@@ -157,55 +157,50 @@ export class AgentMemoryDataSupport {
     listStatus?: number;
   } = {}): Promise<MemoryGrantsMock> {
     const mock: MemoryGrantsMock = { requests: [], grants: [...grants], unlisted: [] };
-    const names = new Map(
-      mockMemoryAgents.map((agent) => [agent.id, agent.name] as [string, string]),
-    );
-    await this.page.route(
-      `**/api/v1/organizations/${organizationId}/memory-grants**`,
-      async (route) => {
-        const entry = record(route, mock.requests);
-        const method = entry.method;
-        const idMatch = entry.url.pathname.match(/memory-grants\/([^/]+)$/);
-        if (method === "GET") {
-          return json(
-            route,
-            listStatus,
-            listStatus >= 400 ? { detail: "Unable to load grants" } : mock.grants,
-          );
+    const names = new Map(mockMemoryAgents.map((agent) => [agent.id, agent.name] as [string, string]));
+    await this.page.route(`**/api/v1/organizations/${organizationId}/memory-grants**`, async (route) => {
+      const entry = record(route, mock.requests);
+      const method = entry.method;
+      const idMatch = entry.url.pathname.match(/memory-grants\/([^/]+)$/);
+      if (method === "GET") {
+        return json(route, listStatus, listStatus >= 400 ? { detail: "Unable to load grants" } : mock.grants);
+      }
+      if (method === "POST") {
+        const {
+          agent_id: agentId,
+          source_agent_id: sourceId,
+          access,
+        } = entry.body as {
+          agent_id: string;
+          source_agent_id: string | null;
+          access: "read" | "read_write";
+        };
+        if (agentId === sourceId) {
+          return json(route, 400, { detail: "An Agent already reads its own memories." });
         }
-        if (method === "POST") {
-          const { agent_id: agentId, source_agent_id: sourceId, access } = entry.body as {
-            agent_id: string;
-            source_agent_id: string | null;
-            access: "read" | "read_write";
-          };
-          if (agentId === sourceId) {
-            return json(route, 400, { detail: "An Agent already reads its own memories." });
-          }
-          if ([...mock.grants, ...mock.unlisted].some((g) => g.agent_id === agentId && g.source_agent_id === sourceId)) {
-            return json(route, 409, { detail: "This Agent already has that memory grant." });
-          }
-          const created = {
-            id: `bbbbbbbb-0000-4000-8000-${String(mock.grants.length + 2).padStart(12, "0")}`,
-            agent_id: agentId,
-            agent_name: names.get(agentId) ?? "Agent",
-            source_agent_id: sourceId,
-            access,
-            source_agent_name: sourceId ? (names.get(sourceId) ?? "Agent") : null,
-            created_at: "2026-10-02T10:00:00Z",
-          };
-          mock.grants.push(created);
-          return json(route, 201, created);
+        if ([...mock.grants, ...mock.unlisted].some((g) => g.agent_id === agentId && g.source_agent_id === sourceId)) {
+          return json(route, 409, { detail: "This Agent already has that memory grant." });
         }
-        if (method === "DELETE" && idMatch) {
-          const index = mock.grants.findIndex((g) => g.id === idMatch[1]);
-          if (index < 0) return json(route, 404, { detail: "Memory grant not found" });
-          mock.grants.splice(index, 1);
-          return json(route, 204, null);
-        }
-        return route.fallback();
-      },
-    );
+        const created = {
+          id: `bbbbbbbb-0000-4000-8000-${String(mock.grants.length + 2).padStart(12, "0")}`,
+          agent_id: agentId,
+          agent_name: names.get(agentId) ?? "Agent",
+          source_agent_id: sourceId,
+          access,
+          source_agent_name: sourceId ? (names.get(sourceId) ?? "Agent") : null,
+          created_at: "2026-10-02T10:00:00Z",
+        };
+        mock.grants.push(created);
+        return json(route, 201, created);
+      }
+      if (method === "DELETE" && idMatch) {
+        const index = mock.grants.findIndex((g) => g.id === idMatch[1]);
+        if (index < 0) return json(route, 404, { detail: "Memory grant not found" });
+        mock.grants.splice(index, 1);
+        return json(route, 204, null);
+      }
+      return route.fallback();
+    });
     return mock;
   }
 
@@ -232,7 +227,9 @@ export class AgentMemoryDataSupport {
         const search = (url.searchParams.get("search") ?? "").toLowerCase();
         const page = Number(url.searchParams.get("page") ?? "1");
         const pageSize = Number(url.searchParams.get("page_size") ?? "25");
-        const matching = items.filter((item) => (!organization || item.shared) && String(item.text).toLowerCase().includes(search));
+        const matching = items.filter(
+          (item) => (!organization || item.shared) && String(item.text).toLowerCase().includes(search),
+        );
         return json(route, 200, {
           page,
           page_size: pageSize,

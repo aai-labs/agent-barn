@@ -117,10 +117,7 @@ function AgentIdleAutostopSection({
                 choose fewer days.
               </p>
             )}
-            <label
-              className="flex flex-col gap-1.5 text-[0.84rem] font-medium"
-              style={{ color: "var(--ink)" }}
-            >
+            <label className="flex flex-col gap-1.5 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
               Stop after (days)
               <Input
                 type="number"

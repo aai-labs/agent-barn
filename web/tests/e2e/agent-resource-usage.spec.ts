@@ -1,11 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { AgentDetailPage } from "../pages/agent-detail-page.po";
-import {
-  MOCK_AGENT_ID,
-  mockAgent,
-  mockAgentAllowedActions,
-} from "../pages/data-support/agent-data-support.po";
+import { MOCK_AGENT_ID, mockAgent, mockAgentAllowedActions } from "../pages/data-support/agent-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { mockResourceUsage } from "../pages/data-support/resource-usage-data-support.po";
 

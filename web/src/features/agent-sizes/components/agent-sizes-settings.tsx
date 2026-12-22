@@ -94,7 +94,10 @@ export function AgentSizesSettings() {
                     </span>
                   )}
                 </td>
-                <RequestLimit request={formatCpu(size.cpuRequestMillicores)} limit={formatCpu(size.cpuLimitMillicores)} />
+                <RequestLimit
+                  request={formatCpu(size.cpuRequestMillicores)}
+                  limit={formatCpu(size.cpuLimitMillicores)}
+                />
                 <RequestLimit
                   request={formatMemory(size.memoryRequestBytes)}
                   limit={formatMemory(size.memoryLimitBytes)}
@@ -119,7 +122,11 @@ export function AgentSizesSettings() {
                 <td className="px-4 py-3 text-right">
                   <DropdownMenu modal={false}>
                     <DropdownMenuTrigger asChild>
-                      <button type="button" className="af-btn af-btn-ghost af-btn-icon" aria-label={`${size.name} actions`}>
+                      <button
+                        type="button"
+                        className="af-btn af-btn-ghost af-btn-icon"
+                        aria-label={`${size.name} actions`}
+                      >
                         <MoreHorizontal size={16} />
                       </button>
                     </DropdownMenuTrigger>

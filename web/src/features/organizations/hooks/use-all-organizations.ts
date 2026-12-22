@@ -2,10 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
 
-import {
-  PaginatedPlatformOrganizations,
-  PaginatedPlatformOrganizationsSchema,
-} from "../schemas";
+import { PaginatedPlatformOrganizations, PaginatedPlatformOrganizationsSchema } from "../schemas";
 import { platformOrganizationsKey } from "../utils";
 
 // Upper bound for the org switcher. If a platform admin ever manages more orgs than this,

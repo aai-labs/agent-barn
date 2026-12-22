@@ -48,8 +48,7 @@ export const ORGANIZATION_SETTINGS_SECTIONS: OrganizationSettingsSection[] = [
   {
     key: "agents",
     label: "Models",
-    description:
-      "Choose the default model and the models available to Agents in this organization.",
+    description: "Choose the default model and the models available to Agents in this organization.",
     adminOnly: true,
   },
   {
@@ -106,7 +105,8 @@ export const ORGANIZATION_SETTINGS_SECTIONS: OrganizationSettingsSection[] = [
   {
     key: "ai-apps",
     label: "AI apps",
-    description: "Work with this organization's Agents from Claude and other AI apps, each person signed in as themselves.",
+    description:
+      "Work with this organization's Agents from Claude and other AI apps, each person signed in as themselves.",
     adminOnly: false,
   },
   {
@@ -137,9 +137,7 @@ export const ORGANIZATION_SETTINGS_SECTIONS: OrganizationSettingsSection[] = [
   },
 ];
 
-export const ORGANIZATION_SETTINGS_SECTION_KEYS = ORGANIZATION_SETTINGS_SECTIONS.map(
-  (section) => section.key,
-);
+export const ORGANIZATION_SETTINGS_SECTION_KEYS = ORGANIZATION_SETTINGS_SECTIONS.map((section) => section.key);
 
 export const ORGANIZATION_SETTINGS_ICONS = {
   agents: UserRound,

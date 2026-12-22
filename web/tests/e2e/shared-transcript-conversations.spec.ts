@@ -63,10 +63,38 @@ const thread = {
 
 /** The preview the API gives for the thread: numbered across the thread, names for the sharer. */
 const threadPreview = [
-  { id: id(1), from_agent: false, sender_label: "User 1", participant: "p1", sender_name: "Alice", content: "Billing export is failing" },
-  { id: id(2), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Which account?" },
-  { id: id(3), from_agent: false, sender_label: "User 2", participant: "p2", sender_name: "Bob", content: "Acme, since Monday" },
-  { id: id(4), from_agent: false, sender_label: "User 1", participant: "p1", sender_name: "Alice", content: "Same for Globex" },
+  {
+    id: id(1),
+    from_agent: false,
+    sender_label: "User 1",
+    participant: "p1",
+    sender_name: "Alice",
+    content: "Billing export is failing",
+  },
+  {
+    id: id(2),
+    from_agent: true,
+    sender_label: "Maya",
+    participant: null,
+    sender_name: null,
+    content: "Which account?",
+  },
+  {
+    id: id(3),
+    from_agent: false,
+    sender_label: "User 2",
+    participant: "p2",
+    sender_name: "Bob",
+    content: "Acme, since Monday",
+  },
+  {
+    id: id(4),
+    from_agent: false,
+    sender_label: "User 1",
+    participant: "p1",
+    sender_name: "Alice",
+    content: "Same for Globex",
+  },
 ].map((item, index) => ({
   ...item,
   occurred_at: `2026-12-02T09:0${index + 1}:00Z`,
@@ -78,9 +106,30 @@ const threadPreview = [
 const channelPreview = [
   ...threadPreview,
   ...[
-    { id: id(7), from_agent: false, sender_label: "User 3", participant: "p3", sender_name: "Cara", content: "Where is my invoice PDF?" },
-    { id: id(8), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Under Billing, Documents." },
-    { id: id(9), from_agent: false, sender_label: "User 3", participant: "p3", sender_name: "Cara", content: "Found it, thanks" },
+    {
+      id: id(7),
+      from_agent: false,
+      sender_label: "User 3",
+      participant: "p3",
+      sender_name: "Cara",
+      content: "Where is my invoice PDF?",
+    },
+    {
+      id: id(8),
+      from_agent: true,
+      sender_label: "Maya",
+      participant: null,
+      sender_name: null,
+      content: "Under Billing, Documents.",
+    },
+    {
+      id: id(9),
+      from_agent: false,
+      sender_label: "User 3",
+      participant: "p3",
+      sender_name: "Cara",
+      content: "Found it, thanks",
+    },
   ].map((item, index) => ({
     ...item,
     occurred_at: `2026-12-02T11:0${index}:00Z`,
@@ -90,7 +139,14 @@ const channelPreview = [
 ];
 
 const dmPreview = [
-  { id: id(5), from_agent: false, sender_label: "User 1", participant: "p1", sender_name: "Dana", content: "Can you reset my password?" },
+  {
+    id: id(5),
+    from_agent: false,
+    sender_label: "User 1",
+    participant: "p1",
+    sender_name: "Dana",
+    content: "Can you reset my password?",
+  },
   { id: id(6), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Done." },
 ].map((item, index) => ({ ...item, occurred_at: `2026-12-02T10:0${index}:00Z` }));
 
@@ -173,7 +229,9 @@ test.describe("Share from Conversations", () => {
     await expect(dialog.getByText("User 2 · Bob")).toBeVisible();
     await expect(dialog.getByRole("checkbox", { name: /Show my name/ })).toHaveCount(0);
     await dialog.getByRole("tab", { name: /People/ }).click();
-    await expect(dialog.getByText("Readers see each person as User 1, User 2 and so on, or the label you give them.")).toBeVisible();
+    await expect(
+      dialog.getByText("Readers see each person as User 1, User 2 and so on, or the label you give them."),
+    ).toBeVisible();
     await expect(dialog.getByText("names written inside messages are", { exact: false })).toBeVisible();
     await dialog.getByRole("tab", { name: /Messages/ }).click();
 
@@ -324,15 +382,15 @@ test.describe("Share from Conversations", () => {
       new URL(route.request().url()).searchParams.has("before_id")
         ? new Promise<void>(() => {})
         : route.fulfill({
-        json: {
-          // The invoice thread's replies, its first message on the page before.
-          messages: channelPreview.slice(5),
-          has_earlier: true,
-          next_cursor: { before_occurred_at: "2026-12-02T11:01:00Z", before_id: id(8) },
-          max_messages: 500,
-          own_name: null,
-        },
-      }),
+            json: {
+              // The invoice thread's replies, its first message on the page before.
+              messages: channelPreview.slice(5),
+              has_earlier: true,
+              next_cursor: { before_occurred_at: "2026-12-02T11:01:00Z", before_id: id(8) },
+              max_messages: 500,
+              own_name: null,
+            },
+          }),
     );
 
     await page.getByRole("button", { name: "Share channel" }).click();
@@ -345,7 +403,7 @@ test.describe("Share from Conversations", () => {
   test("long messages wrap inside the dialog instead of widening it", async ({ page }) => {
     await openConversations(page, OWNER);
     const long = [
-      "*Not specified.*\n\nThe documents define `CAUTION` as a safety message type — \"Indicates a hazardous situation which, if not avoided, could result in injury\" — but the ingested text has no image metadata at all.",
+      '*Not specified.*\n\nThe documents define `CAUTION` as a safety message type — "Indicates a hazardous situation which, if not avoided, could result in injury" — but the ingested text has no image metadata at all.',
       "crawl the bitbucket and give me a strategy to ingest the image metadata into the agent metadata store for every manual we have",
       "See https://bitbucket.example.com/projects/DOCS/repos/manuals/browse/very/long/path/that/never/breaks/anywhere/at/all/caution-icon.svg",
     ];
@@ -412,7 +470,10 @@ test.describe("Share from Conversations", () => {
   test("an email conversation can't be shared: quoted replies and signatures name people", async ({ page }) => {
     await openConversations(page, OWNER);
 
-    await page.getByRole("button", { name: /Invoice question/ }).first().click();
+    await page
+      .getByRole("button", { name: /Invoice question/ })
+      .first()
+      .click();
     await expect(page.getByText("Can you reset my password?")).toBeVisible();
     await expect(page.getByRole("button", { name: /^Share (thread|channel|direct message)$/ })).toHaveCount(0);
   });
@@ -432,7 +493,11 @@ type Answer = "ok" | number | "drop";
  * A long channel's preview, served a hundred at a time, latest first, like the API.
  * `answer` decides each request by its number (0 for the first) and may wait first.
  */
-async function serveLongChannel(page: Page, total: number, answer: (call: number) => Answer | Promise<Answer> = () => "ok") {
+async function serveLongChannel(
+  page: Page,
+  total: number,
+  answer: (call: number) => Answer | Promise<Answer> = () => "ok",
+) {
   const longId = (index: number) => `${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`;
   const at = (index: number) => new Date(Date.UTC(2026, 11, 1) + index * 60_000).toISOString();
   const all = Array.from({ length: total }, (_, index) => ({
@@ -588,9 +653,7 @@ test.describe("Share from Conversations on a slow or failing connection", () => 
     await expect(dialog.getByText("100 of 200 loaded messages selected.", { exact: false })).toBeVisible();
   });
 
-  test("Select all that fails part way leaves the selection as it was, and Try again finishes it", async ({
-    page,
-  }) => {
+  test("Select all that fails part way leaves the selection as it was, and Try again finishes it", async ({ page }) => {
     const sent = await openConversations(page, OWNER);
     let down = true;
     await serveLongChannel(page, 620, (call) => (call >= 3 && down ? 503 : "ok"));
@@ -655,9 +718,7 @@ test.describe("Share from Conversations on a slow or failing connection", () => 
     await expect(dialog.getByRole("button", { name: "Load earlier messages" })).toBeVisible();
   });
 
-  test("while a link is created the dialog stays open, and a lost answer says the link may exist", async ({
-    page,
-  }) => {
+  test("while a link is created the dialog stays open, and a lost answer says the link may exist", async ({ page }) => {
     await openConversations(page, OWNER);
     await serveLongChannel(page, 20);
     const held = gate();

@@ -115,7 +115,9 @@ test.describe("WhatsApp phone linking", () => {
     ]);
 
     const reach = page.getByRole("region", { name: "How people reach this Agent" });
-    await expect(reach.getByText("Direct messages from 1 allowed number are answered; others are ignored.")).toBeVisible();
+    await expect(
+      reach.getByText("Direct messages from 1 allowed number are answered; others are ignored."),
+    ).toBeVisible();
     await expect(reach.getByText(/Add the linked number to a group; it answers there when @mentioned/)).toBeVisible();
     await expect(reach.getByText(/message it from another phone/)).toBeVisible();
   });

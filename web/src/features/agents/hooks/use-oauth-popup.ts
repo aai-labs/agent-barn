@@ -1,5 +1,4 @@
-const POPUP_FEATURES =
-  "width=520,height=640,menubar=no,toolbar=no,location=no,status=no";
+const POPUP_FEATURES = "width=520,height=640,menubar=no,toolbar=no,location=no,status=no";
 
 export type OAuthPopupMessage = {
   // Empty for an administrator approval, which returns no code.

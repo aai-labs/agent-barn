@@ -18,32 +18,20 @@ import {
   useUpdateSharedCredential,
   useValidateSharedCredential,
 } from "../hooks/use-shared-credential-mutations";
-import {
-  SHARED_CREDENTIAL_PROVIDER_LABELS,
-  SHARED_CREDENTIAL_PROVIDERS,
-} from "../utils";
+import { SHARED_CREDENTIAL_PROVIDER_LABELS, SHARED_CREDENTIAL_PROVIDERS } from "../utils";
 
-type DrawerMode =
-  | { kind: "create" }
-  | { kind: "view"; credential: SharedCredentialRead };
+type DrawerMode = { kind: "create" } | { kind: "view"; credential: SharedCredentialRead };
 
 interface SharedCredentialDrawerProps {
   mode: DrawerMode;
   onClose: () => void;
 }
 
-const ALLOWED_PROVIDER_IDS = new Set(
-  Object.keys(SHARED_CREDENTIAL_PROVIDER_LABELS),
-);
+const ALLOWED_PROVIDER_IDS = new Set(Object.keys(SHARED_CREDENTIAL_PROVIDER_LABELS));
 
-const MANUAL_PROVIDERS: IntegrationProvider[] = INTEGRATION_PROVIDERS.filter(
-  (p) => ALLOWED_PROVIDER_IDS.has(p.id),
-);
+const MANUAL_PROVIDERS: IntegrationProvider[] = INTEGRATION_PROVIDERS.filter((p) => ALLOWED_PROVIDER_IDS.has(p.id));
 
-export function SharedCredentialDrawer({
-  mode,
-  onClose,
-}: SharedCredentialDrawerProps) {
+export function SharedCredentialDrawer({ mode, onClose }: SharedCredentialDrawerProps) {
   const isCreate = mode.kind === "create";
   const credential = mode.kind === "view" ? mode.credential : null;
   const { canManage } = useActiveOrgRole();
@@ -64,22 +52,15 @@ export function SharedCredentialDrawer({
 
   const isPending = createMutation.isPending || updateMutation.isPending;
   const mutationError = createMutation.error ?? updateMutation.error;
-  const mutationErrorMessage = mutationError instanceof Error
-    ? mutationError.message
-    : mutationError
-      ? "Could not save credential"
-      : null;
+  const mutationErrorMessage =
+    mutationError instanceof Error ? mutationError.message : mutationError ? "Could not save credential" : null;
 
-  const hasContent = Object.values(content).some((v) =>
-    Array.isArray(v) ? v.length > 0 : v.trim().length > 0,
-  );
+  const hasContent = Object.values(content).some((v) => (Array.isArray(v) ? v.length > 0 : v.trim().length > 0));
   // The API validates the full provider schema on every write, so content is
   // all-or-nothing: required on create, and on edit only once a field is touched.
   const contentRequired = isCreate || hasContent;
   const canSave =
-    !!provider &&
-    !!name.trim() &&
-    (!contentRequired || !hasIncompleteIntegration([{ provider, content }]));
+    !!provider && !!name.trim() && (!contentRequired || !hasIncompleteIntegration([{ provider, content }]));
 
   function handleProviderChange(value: string) {
     setProvider(value);
@@ -122,9 +103,7 @@ export function SharedCredentialDrawer({
         await createMutation.mutateAsync({
           provider,
           name: name.trim(),
-          content: coerceBooleanFields(
-            provider === "github" ? expandGithubContent(content) : content,
-          ),
+          content: coerceBooleanFields(provider === "github" ? expandGithubContent(content) : content),
         });
         onClose();
       }
@@ -150,20 +129,12 @@ export function SharedCredentialDrawer({
     }
   }
 
-  const subLabel = isCreate
-    ? "New credential"
-    : editing
-      ? "Edit credential"
-      : "Credential";
+  const subLabel = isCreate ? "New credential" : editing ? "Edit credential" : "Credential";
   const heading = isCreate ? "New shared credential" : (credential?.name ?? "…");
 
   return (
     <div className="fixed inset-0 z-50">
-      <div
-        className="absolute inset-0"
-        style={{ background: "rgba(20,16,10,.4)" }}
-        onClick={onClose}
-      />
+      <div className="absolute inset-0" style={{ background: "rgba(20,16,10,.4)" }} onClick={onClose} />
       <aside
         className="absolute top-0 right-0 bottom-0 flex flex-col af-drawer-panel"
         style={{
@@ -177,17 +148,11 @@ export function SharedCredentialDrawer({
           style={{ borderBottom: "1px solid var(--line)" }}
         >
           <div>
-            <div
-              className="text-xs uppercase tracking-[0.08em] font-semibold mb-1"
-              style={{ color: "var(--ink-3)" }}
-            >
+            <div className="text-xs uppercase tracking-[0.08em] font-semibold mb-1" style={{ color: "var(--ink-3)" }}>
               {subLabel}
             </div>
             <div className="flex items-center gap-2">
-              <h2
-                className="text-lg font-semibold tracking-tight m-0"
-                style={{ color: "var(--ink)" }}
-              >
+              <h2 className="text-lg font-semibold tracking-tight m-0" style={{ color: "var(--ink)" }}>
                 {heading}
               </h2>
               {credential && (
@@ -199,17 +164,12 @@ export function SharedCredentialDrawer({
                     border: "1px solid var(--line)",
                   }}
                 >
-                  {SHARED_CREDENTIAL_PROVIDER_LABELS[credential.provider] ??
-                    credential.provider}
+                  {SHARED_CREDENTIAL_PROVIDER_LABELS[credential.provider] ?? credential.provider}
                 </span>
               )}
             </div>
           </div>
-          <button
-            className="af-btn af-btn-ghost af-btn-icon"
-            onClick={onClose}
-            aria-label="Close drawer"
-          >
+          <button className="af-btn af-btn-ghost af-btn-icon" onClick={onClose} aria-label="Close drawer">
             <XIcon />
           </button>
         </header>
@@ -225,26 +185,18 @@ export function SharedCredentialDrawer({
                     color: "var(--ink-3)",
                   }}
                 >
-                  Changing credentials replaces every field, so fill in all of
-                  them — partial updates are rejected. Leave them all empty to
-                  rename without touching the credential. Agents pick up content
-                  changes on their next start.
+                  Changing credentials replaces every field, so fill in all of them — partial updates are rejected.
+                  Leave them all empty to rename without touching the credential. Agents pick up content changes on
+                  their next start.
                 </div>
               )}
 
               {isCreate && (
                 <div className="flex flex-col gap-1.5">
-                  <label
-                    className="font-medium text-[0.844rem]"
-                    style={{ color: "var(--ink)" }}
-                  >
+                  <label className="font-medium text-[0.844rem]" style={{ color: "var(--ink)" }}>
                     Provider <span style={{ color: "var(--err)" }}>*</span>
                   </label>
-                  <select
-                    className="af-select"
-                    value={provider}
-                    onChange={(e) => handleProviderChange(e.target.value)}
-                  >
+                  <select className="af-select" value={provider} onChange={(e) => handleProviderChange(e.target.value)}>
                     <option value="">Select a provider…</option>
                     {SHARED_CREDENTIAL_PROVIDERS.map((p) => (
                       <option key={p.value} value={p.value}>
@@ -256,10 +208,7 @@ export function SharedCredentialDrawer({
               )}
 
               <div className="flex flex-col gap-1.5">
-                <label
-                  className="font-medium text-[0.844rem]"
-                  style={{ color: "var(--ink)" }}
-                >
+                <label className="font-medium text-[0.844rem]" style={{ color: "var(--ink)" }}>
                   Name <span style={{ color: "var(--err)" }}>*</span>
                 </label>
                 <input
@@ -297,19 +246,13 @@ export function SharedCredentialDrawer({
               )}
 
               {mutationErrorMessage && !providerSpec && (
-                <CredentialErrorAlert
-                  title="Could not save credential"
-                  message={mutationErrorMessage}
-                />
+                <CredentialErrorAlert title="Could not save credential" message={mutationErrorMessage} />
               )}
             </div>
           ) : (
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
-                <div
-                  className="text-[13px] font-medium"
-                  style={{ color: "var(--ink-2)" }}
-                >
+                <div className="text-[13px] font-medium" style={{ color: "var(--ink-2)" }}>
                   Name
                 </div>
                 <div className="text-[14px]" style={{ color: "var(--ink)" }}>
@@ -317,23 +260,15 @@ export function SharedCredentialDrawer({
                 </div>
               </div>
               <div className="flex flex-col gap-1.5">
-                <div
-                  className="text-[13px] font-medium"
-                  style={{ color: "var(--ink-2)" }}
-                >
+                <div className="text-[13px] font-medium" style={{ color: "var(--ink-2)" }}>
                   Provider
                 </div>
                 <div className="text-[14px]" style={{ color: "var(--ink)" }}>
-                  {SHARED_CREDENTIAL_PROVIDER_LABELS[
-                    credential?.provider ?? ""
-                  ] ?? credential?.provider}
+                  {SHARED_CREDENTIAL_PROVIDER_LABELS[credential?.provider ?? ""] ?? credential?.provider}
                 </div>
               </div>
               <div className="flex flex-col gap-1.5">
-                <div
-                  className="text-[13px] font-medium"
-                  style={{ color: "var(--ink-2)" }}
-                >
+                <div className="text-[13px] font-medium" style={{ color: "var(--ink-2)" }}>
                   Used by
                 </div>
                 <div className="text-[14px]" style={{ color: "var(--ink)" }}>
@@ -357,9 +292,7 @@ export function SharedCredentialDrawer({
                 <CredentialErrorAlert
                   title="Credential validation failed"
                   message={
-                    validateMutation.error instanceof Error
-                      ? validateMutation.error.message
-                      : "Validation failed"
+                    validateMutation.error instanceof Error ? validateMutation.error.message : "Validation failed"
                   }
                 />
               )}
@@ -373,11 +306,7 @@ export function SharedCredentialDrawer({
         >
           {editing ? (
             <>
-              <button
-                type="button"
-                className="af-btn af-btn-ghost"
-                onClick={isCreate ? onClose : handleCancelEdit}
-              >
+              <button type="button" className="af-btn af-btn-ghost" onClick={isCreate ? onClose : handleCancelEdit}>
                 Cancel
               </button>
               <button
@@ -388,39 +317,22 @@ export function SharedCredentialDrawer({
                   void handleSave();
                 }}
               >
-                {isPending
-                  ? "Saving…"
-                  : isCreate
-                    ? "Create credential"
-                    : "Save changes"}
+                {isPending ? "Saving…" : isCreate ? "Create credential" : "Save changes"}
               </button>
             </>
           ) : confirming ? (
             <div className="flex flex-col gap-2 w-full">
               <div className="flex items-center gap-2">
-                <span
-                  className="text-[13px] flex-1"
-                  style={{ color: "var(--ink-3)" }}
-                >
+                <span className="text-[13px] flex-1" style={{ color: "var(--ink-3)" }}>
                   {(credential?.agentCount ?? 0) > 0 ? (
                     <>
-                      Cannot delete{" "}
-                      <strong style={{ color: "var(--ink)" }}>
-                        {credential?.name}
-                      </strong>{" "}
-                      — it is attached to{" "}
-                      {credential?.agentCount === 1
-                        ? "1 agent"
-                        : `${credential?.agentCount} agents`}
-                      . Detach it first.
+                      Cannot delete <strong style={{ color: "var(--ink)" }}>{credential?.name}</strong> — it is attached
+                      to {credential?.agentCount === 1 ? "1 agent" : `${credential?.agentCount} agents`}. Detach it
+                      first.
                     </>
                   ) : (
                     <>
-                      Delete{" "}
-                      <strong style={{ color: "var(--ink)" }}>
-                        {credential?.name}
-                      </strong>
-                      ? This cannot be undone.
+                      Delete <strong style={{ color: "var(--ink)" }}>{credential?.name}</strong>? This cannot be undone.
                     </>
                   )}
                 </span>
@@ -453,10 +365,7 @@ export function SharedCredentialDrawer({
                 )}
               </div>
               {deleteMutation.error && (
-                <div
-                  className="text-[0.8125rem]"
-                  style={{ color: "var(--err)" }}
-                >
+                <div className="text-[0.8125rem]" style={{ color: "var(--err)" }}>
                   {deleteMutation.error.message}
                 </div>
               )}
@@ -481,19 +390,13 @@ export function SharedCredentialDrawer({
                   >
                     {validateMutation.isPending ? "Validating…" : "Validate"}
                   </button>
-                  <button
-                    className="af-btn af-btn-primary ml-auto"
-                    onClick={() => setEditing(true)}
-                  >
+                  <button className="af-btn af-btn-primary ml-auto" onClick={() => setEditing(true)}>
                     Edit credential
                   </button>
                 </>
               )}
               {!canManage && (
-                <button
-                  className="af-btn af-btn-ghost ml-auto"
-                  onClick={onClose}
-                >
+                <button className="af-btn af-btn-ghost ml-auto" onClick={onClose}>
                   Close
                 </button>
               )}

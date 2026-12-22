@@ -3,13 +3,7 @@ import { Info } from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-export function CalculationHint({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
+export function CalculationHint({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Popover>
       <PopoverTrigger asChild>

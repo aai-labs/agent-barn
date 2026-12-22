@@ -17,7 +17,15 @@ export class CommunicationConnectionDataSupport {
   constructor(private page: Page) {}
 
   async interceptQuickStartConnections(agentId: string, connectionId: string, { loseFirstResponse = false } = {}) {
-    const connection = { ...mockCommunicationConnection, id: connectionId, agent_id: agentId, platform_key: "agentbarn_telegram", display_name: "Telegram", external_identity: "@AgentBarnTestBot", settings: {} };
+    const connection = {
+      ...mockCommunicationConnection,
+      id: connectionId,
+      agent_id: agentId,
+      platform_key: "agentbarn_telegram",
+      display_name: "Telegram",
+      external_identity: "@AgentBarnTestBot",
+      settings: {},
+    };
     let saved = false;
     const creates: unknown[] = [];
     await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/connections`, async (route) => {
@@ -31,7 +39,11 @@ export class CommunicationConnectionDataSupport {
     return creates;
   }
 
-  async interceptChannelsRequests({ agentId, connection, deliveryJournal = mockCommunicationDeliveryJournalPage }: {
+  async interceptChannelsRequests({
+    agentId,
+    connection,
+    deliveryJournal = mockCommunicationDeliveryJournalPage,
+  }: {
     agentId: string;
     connection?: Partial<typeof mockCommunicationConnection>;
     deliveryJournal?: typeof mockCommunicationDeliveryJournalPage;
@@ -62,7 +74,7 @@ export class CommunicationConnectionDataSupport {
         bots: [{ id: "U0BOT1", label: "Security Scanner", detail: "@scanner" }],
         roles: [{ id: "role-one", label: "@Maintainer", detail: null }],
       };
-      const entries = kind ? entriesByKind[kind] ?? [] : [];
+      const entries = kind ? (entriesByKind[kind] ?? []) : [];
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ entries }) });
     });
 
@@ -90,13 +102,14 @@ export class CommunicationConnectionDataSupport {
       const url = new URL(route.request().url());
       if (route.request().method() === "GET" && url.pathname.includes("/directory/")) {
         const kind = url.pathname.split("/directory/")[1];
-        const entries = {
-          guilds: [{ id: "guild-one", label: "Community", detail: null }],
-          channels: [{ id: "channel-one", label: "#general", detail: null }],
-          users: [{ id: "user-one", label: "Aria", detail: null }],
-          bots: [{ id: "U0BOT1", label: "Security Scanner", detail: "@scanner" }],
-          roles: [{ id: "role-one", label: "@Maintainer", detail: null }],
-        }[kind] ?? [];
+        const entries =
+          {
+            guilds: [{ id: "guild-one", label: "Community", detail: null }],
+            channels: [{ id: "channel-one", label: "#general", detail: null }],
+            users: [{ id: "user-one", label: "Aria", detail: null }],
+            bots: [{ id: "U0BOT1", label: "Security Scanner", detail: "@scanner" }],
+            roles: [{ id: "role-one", label: "@Maintainer", detail: null }],
+          }[kind] ?? [];
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(entries) });
         return;
       }
@@ -157,13 +170,14 @@ export class CommunicationConnectionDataSupport {
         return;
       }
       const kind = new URL(route.request().url()).pathname.split("/directory/")[1];
-      const entries = {
-        guilds: [{ id: "guild-one", label: "Community", detail: null }],
-        channels: [{ id: "channel-one", label: "#general", detail: null }],
-        users: [{ id: "user-one", label: "Aria", detail: null }],
-        bots: [{ id: "U0BOT1", label: "Security Scanner", detail: "@scanner" }],
-        roles: [{ id: "role-one", label: "@Maintainer", detail: null }],
-      }[kind] ?? [];
+      const entries =
+        {
+          guilds: [{ id: "guild-one", label: "Community", detail: null }],
+          channels: [{ id: "channel-one", label: "#general", detail: null }],
+          users: [{ id: "user-one", label: "Aria", detail: null }],
+          bots: [{ id: "U0BOT1", label: "Security Scanner", detail: "@scanner" }],
+          roles: [{ id: "role-one", label: "@Maintainer", detail: null }],
+        }[kind] ?? [];
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(entries) });
     });
   }

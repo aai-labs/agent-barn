@@ -36,21 +36,12 @@ export function TemplateCheckPanel({
   onOpenConflict: (file: TemplateFileKey, conflict: TemplateConflict) => void;
   onUseSuggestion?: (file: TemplateFileKey, conflict: TemplateConflict) => void;
 }) {
-  const {
-    check,
-    checkError,
-    refetchCheck,
-    startCheck,
-    startError,
-    isStartingCheck,
-    setDismissed,
-    isSavingDismissal,
-  } = useTemplateCheck(address);
+  const { check, checkError, refetchCheck, startCheck, startError, isStartingCheck, setDismissed, isSavingDismissal } =
+    useTemplateCheck(address);
   const [showDismissed, setShowDismissed] = useState(false);
 
   const found = check?.status === "SUCCEEDED" ? check.conflicts : [];
-  const conflicts =
-    unsavedFiles && savedFiles ? remainingConflicts(found, unsavedFiles, savedFiles) : found;
+  const conflicts = unsavedFiles && savedFiles ? remainingConflicts(found, unsavedFiles, savedFiles) : found;
   const open = conflicts.filter((conflict) => !conflict.dismissed);
   const dismissed = conflicts.filter((conflict) => conflict.dismissed);
 
@@ -83,8 +74,8 @@ export function TemplateCheckPanel({
   if (unsavedFiles && open.length === 0) {
     return (
       <Panel icon={<CircleDashed size={16} />} title="Save the draft to check it">
-        Saving checks the text for lines that conflict with the platform rules. It sends the
-        Template&apos;s files to the model provider.
+        Saving checks the text for lines that conflict with the platform rules. It sends the Template&apos;s files to
+        the model provider.
         {dismissedList}
       </Panel>
     );
@@ -93,7 +84,7 @@ export function TemplateCheckPanel({
     return (
       <Panel
         icon={<TriangleAlert size={16} />}
-        title="Couldn&apos;t load the check"
+        title="Couldn't load the check"
         action={{ label: "Retry", onClick: () => void refetchCheck() }}
       >
         You can still save and publish.
@@ -104,7 +95,7 @@ export function TemplateCheckPanel({
     return (
       <Panel
         icon={<TriangleAlert size={16} />}
-        title="Couldn&apos;t start the check"
+        title="Couldn't start the check"
         action={{ label: "Retry", onClick: () => startCheck(), pending: isStartingCheck }}
       >
         You can still save and publish.
@@ -291,10 +282,7 @@ function Panel({
       }}
     >
       <div className="flex items-start gap-2.5">
-        <span
-          className="mt-0.5 flex-shrink-0"
-          style={{ color: warning ? "var(--warn)" : "var(--ink-3)" }}
-        >
+        <span className="mt-0.5 flex-shrink-0" style={{ color: warning ? "var(--warn)" : "var(--ink-3)" }}>
           {icon}
         </span>
         <div className="min-w-0 flex-1">

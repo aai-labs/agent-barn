@@ -1,11 +1,6 @@
 import { createQueryKeyStructure } from "@/shared/query-keys";
 
-import type {
-  Agent,
-  AgentAccessSettingsRead,
-  AgentPermissionKey,
-  TemplateRequiredSkill,
-} from "./schemas";
+import type { Agent, AgentAccessSettingsRead, AgentPermissionKey, TemplateRequiredSkill } from "./schemas";
 
 export const AGENTS_PAGE_SIZE = 50;
 /** How many Bots a Parent Agent may hold until the organization's own Bot limit has loaded
@@ -41,25 +36,12 @@ export const agentsKey = {
   llmBudgets: (organizationId: string) => [..._agentsKeyBase.all, "llm-budgets", organizationId] as const,
   shareSettings: (id: string) => [..._agentsKeyBase.detail(id), "share"] as const,
   shareRoles: () => [..._agentsKeyBase.all, "share-roles"] as const,
-  conversationChannels: (agentId: string) =>
-    [..._agentsKeyBase.detail(agentId), "conversation-channels"] as const,
-  conversationMessages: (
-    agentId: string,
-    connectionId: string,
-    channelId: string,
-    filters: ConversationsFiltersKey,
-  ) =>
-    [
-      ..._agentsKeyBase.detail(agentId),
-      "conversation-messages",
-      connectionId,
-      channelId,
-      filters,
-    ] as const,
+  conversationChannels: (agentId: string) => [..._agentsKeyBase.detail(agentId), "conversation-channels"] as const,
+  conversationMessages: (agentId: string, connectionId: string, channelId: string, filters: ConversationsFiltersKey) =>
+    [..._agentsKeyBase.detail(agentId), "conversation-messages", connectionId, channelId, filters] as const,
   webChatMessages: (agentId: string, threadId: string) =>
     [..._agentsKeyBase.detail(agentId), "web-chat-messages", threadId] as const,
-  webChatThreads: (agentId: string) =>
-    [..._agentsKeyBase.detail(agentId), "web-chat-threads"] as const,
+  webChatThreads: (agentId: string) => [..._agentsKeyBase.detail(agentId), "web-chat-threads"] as const,
   webChatThread: (agentId: string, threadId?: string) =>
     [..._agentsKeyBase.detail(agentId), "web-chat-thread", ...(threadId === undefined ? [] : [threadId])] as const,
   webChatArchivedThreads: (agentId: string) =>
@@ -254,7 +236,13 @@ export function templateRequirementDelta(
 // backend's 100-char group_key constraint even after a collision.
 export function generateGroupKey(members: { name: string }[], existingKeys: string[]): string {
   const base = members
-    .map((m) => m.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""))
+    .map((m) =>
+      m.name
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, ""),
+    )
     .sort()
     .join("-or-")
     .slice(0, 90);

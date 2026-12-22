@@ -8,7 +8,6 @@ import { useActiveOrgRole } from "../hooks/use-active-org-role";
 import { useOrganizationLlmBudget } from "../hooks/use-organization-llm-budget";
 import { formatRenewal, formatUsage, periodLabel, runsOnCredit } from "../spend-limit";
 
-
 function renewalSuffix(renewsAt: string | null | undefined) {
   return renewsAt ? ` It renews on ${formatRenewal(renewsAt)}.` : "";
 }

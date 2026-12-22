@@ -37,7 +37,9 @@ export function mockTask(overrides: Json = {}): Json {
 export function mockTaskDetail(overrides: Json = {}): Json {
   return {
     ...MOCK_TASK,
-    notes: [{ id: "aaaaaaaa-0000-4000-8000-0000000000b1", body: "Two invoices had no payment", created_at: minutesIn(20) }],
+    notes: [
+      { id: "aaaaaaaa-0000-4000-8000-0000000000b1", body: "Two invoices had no payment", created_at: minutesIn(20) },
+    ],
     files: [
       {
         id: MOCK_TASK_FILE_ID,
@@ -120,7 +122,14 @@ export class TaskDataSupport {
           return json(route, 500, { detail: "Server error" });
         }
         const agentId = url.pathname.match(/\/agents\/([^/]+)\/tasks/)![1];
-        return json(route, 200, filtered(tasks.filter((task) => task.agent_id === agentId), url));
+        return json(
+          route,
+          200,
+          filtered(
+            tasks.filter((task) => task.agent_id === agentId),
+            url,
+          ),
+        );
       }
       if (/^\/[^/]+\/files\/[^/]+\/download-link$/.test(path)) {
         if (link) return json(route, link.status, { detail: link.detail });

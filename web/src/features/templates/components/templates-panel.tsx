@@ -6,38 +6,19 @@ import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 
 import { useTemplateLineages } from "../hooks/use-template-lineages";
-import {
-  templateDetailHref,
-  templateNewHref,
-  type TemplateScopeRef,
-} from "../scope";
+import { templateDetailHref, templateNewHref, type TemplateScopeRef } from "../scope";
 
 function LoadingLineageCard() {
   return (
     <div className="af-card px-5 py-5 animate-pulse">
-      <div
-        className="h-4 w-44 rounded-md mb-3"
-        style={{ background: "var(--bg-soft)" }}
-      />
-      <div
-        className="h-3 w-64 rounded-md mb-5"
-        style={{ background: "var(--bg-soft)" }}
-      />
-      <div
-        className="h-3 w-28 rounded-md"
-        style={{ background: "var(--bg-soft)" }}
-      />
+      <div className="h-4 w-44 rounded-md mb-3" style={{ background: "var(--bg-soft)" }} />
+      <div className="h-3 w-64 rounded-md mb-5" style={{ background: "var(--bg-soft)" }} />
+      <div className="h-3 w-28 rounded-md" style={{ background: "var(--bg-soft)" }} />
     </div>
   );
 }
 
-export function TemplatesPanel({
-  scope,
-  canManage = true,
-}: {
-  scope: TemplateScopeRef;
-  canManage?: boolean;
-}) {
+export function TemplatesPanel({ scope, canManage = true }: { scope: TemplateScopeRef; canManage?: boolean }) {
   const router = useRouter();
   const params = useParams();
   const orgId = typeof params?.orgId === "string" ? params.orgId : null;
@@ -54,11 +35,7 @@ export function TemplatesPanel({
           {lineages.length} {lineages.length === 1 ? "template lineage" : "template lineages"}
         </p>
         <div className="flex items-center gap-2">
-          <button
-            className="af-btn af-btn-sm"
-            onClick={() => void refetch()}
-            disabled={isLoading}
-          >
+          <button className="af-btn af-btn-sm" onClick={() => void refetch()} disabled={isLoading}>
             {isLoading ? <Loader2 size={13} className="animate-spin" /> : "Refresh"}
           </button>
           {canManage && canAdd && (
@@ -71,10 +48,7 @@ export function TemplatesPanel({
       </div>
 
       {isLoading && (
-        <div
-          className="grid gap-4"
-          style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}
-        >
+        <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}>
           {Array.from({ length: 6 }).map((_, index) => (
             <LoadingLineageCard key={index} />
           ))}
@@ -98,10 +72,7 @@ export function TemplatesPanel({
           style={{ border: "1px dashed var(--line-strong)" }}
         >
           <FileText size={22} style={{ color: "var(--ink-4)" }} />
-          <div
-            className="font-medium text-[15px] mt-3 mb-1"
-            style={{ color: "var(--ink)" }}
-          >
+          <div className="font-medium text-[15px] mt-3 mb-1" style={{ color: "var(--ink)" }}>
             No templates yet
           </div>
           <div className="text-[13.5px] mb-4" style={{ color: "var(--ink-3)" }}>
@@ -116,10 +87,7 @@ export function TemplatesPanel({
       )}
 
       {!isLoading && !error && lineages.length > 0 && (
-        <div
-          className="grid gap-4"
-          style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}
-        >
+        <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}>
           {lineages.map((lineage) => (
             <button
               key={lineage.templateKey}
@@ -129,14 +97,8 @@ export function TemplatesPanel({
             >
               <div className="flex items-start justify-between gap-3 mb-3">
                 <div className="flex items-center gap-2 min-w-0">
-                  <FileText
-                    size={15}
-                    style={{ color: "var(--ink-4)", flexShrink: 0 }}
-                  />
-                  <span
-                    className="font-semibold text-[15px] truncate"
-                    style={{ color: "var(--ink)" }}
-                  >
+                  <FileText size={15} style={{ color: "var(--ink-4)", flexShrink: 0 }} />
+                  <span className="font-semibold text-[15px] truncate" style={{ color: "var(--ink)" }}>
                     {lineage.templateName}
                   </span>
                   {lineage.templateSource === "pre-defined" && (
@@ -147,11 +109,7 @@ export function TemplatesPanel({
                           ? { color: "var(--accent-ink)", background: "var(--accent-soft)" }
                           : { color: "var(--ink-3)", background: "var(--line)" }
                       }
-                      title={
-                        lineage.isFork
-                          ? "Organization fork of a Platform Template"
-                          : "Platform Template"
-                      }
+                      title={lineage.isFork ? "Organization fork of a Platform Template" : "Platform Template"}
                     >
                       {lineage.isFork ? "Org fork" : "Built-in"}
                     </span>
@@ -182,19 +140,13 @@ export function TemplatesPanel({
                   </span>
                 )}
               </div>
-              <div
-                className="flex items-center justify-between text-[12.5px]"
-                style={{ color: "var(--ink-3)" }}
-              >
+              <div className="flex items-center justify-between text-[12.5px]" style={{ color: "var(--ink-3)" }}>
                 <span>
                   {lineage.latestPublishedVersion === null
                     ? "Not published"
                     : `Published v${lineage.latestPublishedVersion}`}
                 </span>
-                <span
-                  className="flex items-center gap-1.5"
-                  style={{ color: "var(--ink-4)" }}
-                >
+                <span className="flex items-center gap-1.5" style={{ color: "var(--ink-4)" }}>
                   <Pencil size={12} /> Manage
                 </span>
               </div>

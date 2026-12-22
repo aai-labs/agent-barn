@@ -3,10 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/shared/api";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 
-import {
-  PaginatedSharedCredentialsSchema,
-  type PaginatedSharedCredentials,
-} from "../schemas";
+import { PaginatedSharedCredentialsSchema, type PaginatedSharedCredentials } from "../schemas";
 import { SHARED_CREDENTIALS_PAGE_SIZE, sharedCredentialsKey } from "../utils";
 
 export type SharedCredentialsFilters = {
@@ -18,12 +15,7 @@ export type SharedCredentialsFilters = {
 
 export function useSharedCredentials(filters: SharedCredentialsFilters = {}) {
   const orgApiBase = useOrganizationApiBase();
-  const {
-    search,
-    provider,
-    page = 1,
-    pageSize = SHARED_CREDENTIALS_PAGE_SIZE,
-  } = filters;
+  const { search, provider, page = 1, pageSize = SHARED_CREDENTIALS_PAGE_SIZE } = filters;
 
   const query = useQuery({
     queryKey: sharedCredentialsKey.list({ filters }),

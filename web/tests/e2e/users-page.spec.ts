@@ -52,9 +52,7 @@ test.describe("Users Page — bounded platform authority", () => {
     await expect(page.getByText("User 20")).toBeVisible();
   });
 
-  test("creates a pending user with an initial organization and invitation", async ({
-    page,
-  }) => {
+  test("creates a pending user with an initial organization and invitation", async ({ page }) => {
     await page.goto(USERS_URL);
     await page.getByRole("button", { name: /create user/i }).click();
 
@@ -63,17 +61,11 @@ test.describe("Users Page — bounded platform authority", () => {
     await expect(dialog.getByText(/do not need to be globally unique/i)).toBeVisible();
     await dialog.getByLabel("Email").fill("new@example.com");
     await dialog.getByLabel("Full name").fill("New User");
-    await dialog
-      .getByLabel("Initial organization name")
-      .fill("New User Studio");
+    await dialog.getByLabel("Initial organization name").fill("New User Studio");
     await dialog.getByRole("button", { name: /create and invite/i }).click();
 
-    await expect(
-      dialog.getByRole("heading", { name: /invitation created/i }),
-    ).toBeVisible();
-    await expect(dialog.getByLabel("Invitation link")).toHaveValue(
-      /set-password\?token=new-user-token/i,
-    );
+    await expect(dialog.getByRole("heading", { name: /invitation created/i })).toBeVisible();
+    await expect(dialog.getByLabel("Invitation link")).toHaveValue(/set-password\?token=new-user-token/i);
     await expect(page.getByText(/user and initial organization created/i)).toBeVisible();
   });
 
@@ -82,27 +74,17 @@ test.describe("Users Page — bounded platform authority", () => {
     await page.getByRole("button", { name: /resend invitation/i }).click();
 
     const dialog = page.getByRole("dialog");
-    await expect(
-      dialog.getByRole("heading", { name: /invitation resent/i }),
-    ).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: /invitation resent/i })).toBeVisible();
     await expect(dialog.getByText(/previous invitation link is now invalid/i)).toBeVisible();
-    await expect(dialog.getByLabel("Invitation link")).toHaveValue(
-      /resent-user-token/i,
-    );
+    await expect(dialog.getByLabel("Invitation link")).toHaveValue(/resent-user-token/i);
   });
 
-  test("granting Platform Privilege requires a reason and warns against secrets", async ({
-    page,
-  }) => {
+  test("granting Platform Privilege requires a reason and warns against secrets", async ({ page }) => {
     await page.goto(USERS_URL);
 
-    await page
-      .getByRole("button", { name: /grant platform admin/i })
-      .click();
+    await page.getByRole("button", { name: /grant platform admin/i }).click();
     const dialog = page.getByRole("dialog");
-    await expect(
-      dialog.getByRole("heading", { name: /grant Platform Privilege/i }),
-    ).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: /grant Platform Privilege/i })).toBeVisible();
     await expect(dialog.getByText(/do not include passwords, tokens, API keys/i)).toBeVisible();
     const confirm = dialog.getByRole("button", { name: /grant privilege/i });
     await expect(confirm).toBeDisabled();
@@ -129,10 +111,7 @@ test.describe("Platform user detail", () => {
 
     await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
     await expect(page.getByText("ada@example.com")).toBeVisible();
-    await expect(page.getByRole("main").getByRole("link", { name: /users/i })).toHaveAttribute(
-      "href",
-      USERS_URL,
-    );
+    await expect(page.getByRole("main").getByRole("link", { name: /users/i })).toHaveAttribute("href", USERS_URL);
   });
 
   test("shows a retryable error for an unavailable user", async ({ page }) => {

@@ -18,4 +18,3 @@ export function SessionExpirationHandler() {
 
   return <AuthLoadingFallback message="Your session ended. Taking you to log in…" />;
 }
-

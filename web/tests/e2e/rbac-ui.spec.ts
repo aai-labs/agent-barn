@@ -1,19 +1,13 @@
 import { expect, test } from "@playwright/test";
 
 import { TEST_ORG_ID } from "../constants";
-import {
-  MOCK_AGENT_ID,
-  mockAgent,
-} from "../pages/data-support/agent-data-support.po";
+import { MOCK_AGENT_ID, mockAgent } from "../pages/data-support/agent-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { RbacUiPage } from "../pages/rbac-ui.po";
 
 const MEMBER_USER_ID = "77777777-7777-4777-8777-777777777777";
 
-function memberContext(
-  userId = MEMBER_USER_ID,
-  role: "ADMIN" | "MEMBER" | "OWNER" = "MEMBER",
-) {
+function memberContext(userId = MEMBER_USER_ID, role: "ADMIN" | "MEMBER" | "OWNER" = "MEMBER") {
   const organization = {
     id: TEST_ORG_ID,
     created_at: "2024-01-01T00:00:00Z",
@@ -104,9 +98,7 @@ test.describe("RBAC-aware Agent controls", () => {
 
     await expect(rbac.agentAction(/pause/i)).toBeVisible();
     await expect(rbac.agentConfigurationLink()).toBeVisible();
-    await page.goto(
-      `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration`,
-    );
+    await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration`);
     await page.getByRole("complementary").getByRole("link", { name: "Danger zone", exact: true }).click();
     await expect(page.getByRole("button", { name: "Retire agent" })).toHaveCount(0);
     await expect(rbac.agentAction(/^share$/i)).toHaveCount(0);
@@ -140,9 +132,7 @@ test.describe("RBAC-aware Agent controls", () => {
     await data.agents.interceptGetTemplatesRequest();
     await data.agents.interceptGetAgentConfigurationRequest();
 
-    await page.goto(
-      `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration`,
-    );
+    await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration`);
     await page.getByRole("complementary").getByRole("link", { name: "Danger zone", exact: true }).click();
 
     await expect(page.getByRole("button", { name: "Retire agent" })).toBeVisible();
@@ -168,9 +158,7 @@ test.describe("RBAC-aware Agent controls", () => {
     await data.agents.interceptGetTemplateVersionsRequest();
     await data.agents.interceptGetAgentConfigurationRequest();
 
-    await page.goto(
-      `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration`,
-    );
+    await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration`);
 
     await page.getByRole("complementary").getByRole("link", { name: "Template selection", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Apply/ })).toBeDisabled();
@@ -262,9 +250,7 @@ test.describe("RBAC-aware organization controls", () => {
 
     await rbac.gotoMembers();
 
-    await expect(
-      rbac.memberRow("Other Admin").getByRole("button", { name: "Member actions" }),
-    ).toHaveCount(0);
+    await expect(rbac.memberRow("Other Admin").getByRole("button", { name: "Member actions" })).toHaveCount(0);
 
     await rbac.openMemberActions("Ordinary Member");
     await expect(page.getByRole("button", { name: "Make admin" })).toHaveCount(0);

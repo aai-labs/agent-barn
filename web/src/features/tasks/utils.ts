@@ -62,12 +62,8 @@ export const tasksKey = {
     [...agentsKey.detail(agentId), "tasks", orgApiBase, status, dates.since, dates.before] as const,
   task: (agentId: string, orgApiBase: string, taskId: string) =>
     [...agentsKey.detail(agentId), "task", orgApiBase, taskId] as const,
-  organizationTasks: (
-    orgApiBase: string,
-    agentId: string | null,
-    status: AgentTaskStatus | null,
-    dates: TaskWindow,
-  ) => [..._tasksKeyBase.all, orgApiBase, agentId, status, dates.since, dates.before] as const,
+  organizationTasks: (orgApiBase: string, agentId: string | null, status: AgentTaskStatus | null, dates: TaskWindow) =>
+    [..._tasksKeyBase.all, orgApiBase, agentId, status, dates.since, dates.before] as const,
 };
 
 export function taskListParams(

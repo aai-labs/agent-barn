@@ -101,16 +101,20 @@ function label(value: string): string {
 }
 
 function terminalDeliveryCount(diagnostics: CommunicationDiagnostics): number {
-  return diagnostics.deliveryCounts.succeeded
-    + diagnostics.deliveryCounts.deadLettered
-    + diagnostics.deliveryCounts.cancelled
-    + diagnostics.deliveryCounts.unavailable;
+  return (
+    diagnostics.deliveryCounts.succeeded +
+    diagnostics.deliveryCounts.deadLettered +
+    diagnostics.deliveryCounts.cancelled +
+    diagnostics.deliveryCounts.unavailable
+  );
 }
 
 function failedDeliveryCount(diagnostics: CommunicationDiagnostics): number {
-  return diagnostics.deliveryCounts.deadLettered
-    + diagnostics.deliveryCounts.cancelled
-    + diagnostics.deliveryCounts.unavailable;
+  return (
+    diagnostics.deliveryCounts.deadLettered +
+    diagnostics.deliveryCounts.cancelled +
+    diagnostics.deliveryCounts.unavailable
+  );
 }
 
 function successRateLabel(diagnostics: CommunicationDiagnostics): string {
@@ -130,7 +134,13 @@ const PIPELINE_STAGES = [
   { key: "providerDelivered", label: "Provider delivered" },
 ] as const;
 
-function PipelineSummary({ pipeline, timeRange }: { pipeline: CommunicationDiagnostics["pipeline"]; timeRange: CommunicationJournalWindow }) {
+function PipelineSummary({
+  pipeline,
+  timeRange,
+}: {
+  pipeline: CommunicationDiagnostics["pipeline"];
+  timeRange: CommunicationJournalWindow;
+}) {
   const observed = pipeline.providerObserved;
   return (
     <section
@@ -141,9 +151,12 @@ function PipelineSummary({ pipeline, timeRange }: { pipeline: CommunicationDiagn
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h2 id="pipeline-summary-heading" className="m-0 text-sm font-semibold" style={{ color: "var(--ink-2)" }}>Pipeline</h2>
+          <h2 id="pipeline-summary-heading" className="m-0 text-sm font-semibold" style={{ color: "var(--ink-2)" }}>
+            Pipeline
+          </h2>
           <p className="mb-0 mt-1 text-xs" style={{ color: "var(--ink-4)" }}>
-            Message flow through the delivery pipeline over {formatHealthWindow(timeRange)}. Counts that fall behind earlier stages show where traffic drops off.
+            Message flow through the delivery pipeline over {formatHealthWindow(timeRange)}. Counts that fall behind
+            earlier stages show where traffic drops off.
           </p>
         </div>
         {pipeline.deadLettered > 0 && (
@@ -157,10 +170,22 @@ function PipelineSummary({ pipeline, timeRange }: { pipeline: CommunicationDiagn
           const count = pipeline[stage.key];
           const share = observed > 0 ? count / observed : null;
           return (
-            <div key={stage.key} className="rounded-md px-2.5 py-2" style={{ background: "var(--bg-soft)" }} data-pipeline-stage={stage.key}>
-              <div className="text-[11px]" style={{ color: "var(--ink-4)" }}>{stage.label}</div>
-              <div className="mt-0.5 text-sm font-semibold" style={{ color: "var(--ink)" }}>{count.toLocaleString()}</div>
-              <div className="mt-0.5 text-[11px]" style={{ color: share !== null && share < 1 ? "var(--warn)" : "var(--ink-4)" }}>
+            <div
+              key={stage.key}
+              className="rounded-md px-2.5 py-2"
+              style={{ background: "var(--bg-soft)" }}
+              data-pipeline-stage={stage.key}
+            >
+              <div className="text-[11px]" style={{ color: "var(--ink-4)" }}>
+                {stage.label}
+              </div>
+              <div className="mt-0.5 text-sm font-semibold" style={{ color: "var(--ink)" }}>
+                {count.toLocaleString()}
+              </div>
+              <div
+                className="mt-0.5 text-[11px]"
+                style={{ color: share !== null && share < 1 ? "var(--warn)" : "var(--ink-4)" }}
+              >
                 {formatPercent(share)}
               </div>
             </div>
@@ -175,13 +200,18 @@ function LatestTransitions({ transitions }: { transitions: CommunicationDiagnost
   return (
     <section aria-labelledby="latest-transitions-heading" data-latest-transitions>
       <div className="mb-2">
-        <h2 id="latest-transitions-heading" className="m-0 text-sm font-semibold" style={{ color: "var(--ink-2)" }}>Latest transitions</h2>
+        <h2 id="latest-transitions-heading" className="m-0 text-sm font-semibold" style={{ color: "var(--ink-2)" }}>
+          Latest transitions
+        </h2>
         <p className="mb-0 mt-1 text-xs" style={{ color: "var(--ink-4)" }}>
           The latest {transitions.length} delivery and connection transitions, newest first.
         </p>
       </div>
       {transitions.length === 0 ? (
-        <p className="m-0 rounded-lg p-3 text-xs" style={{ border: "1px solid var(--line)", background: "var(--bg-elev)", color: "var(--ink-4)" }}>
+        <p
+          className="m-0 rounded-lg p-3 text-xs"
+          style={{ border: "1px solid var(--line)", background: "var(--bg-elev)", color: "var(--ink-4)" }}
+        >
           No transitions in this window
         </p>
       ) : (
@@ -205,14 +235,28 @@ function LatestTransitions({ transitions }: { transitions: CommunicationDiagnost
                   className="border-b last:border-b-0"
                   style={{ borderColor: "var(--line)" }}
                 >
-                  <td className="whitespace-nowrap px-3 py-2" style={{ color: "var(--ink-3)" }}>{formatTimestamp(transition.occurredAt)}</td>
-                  <td className="whitespace-nowrap px-3 py-2 capitalize" style={{ color: "var(--ink)" }}>{label(transition.stage)}</td>
-                  <td className="px-3 py-2" style={{ color: "var(--ink-3)" }}>
-                    {transition.deliveryId ? <span className="font-mono text-[11px]">{transition.deliveryId.slice(0, 8)}…</span> : "Connection"}
+                  <td className="whitespace-nowrap px-3 py-2" style={{ color: "var(--ink-3)" }}>
+                    {formatTimestamp(transition.occurredAt)}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 capitalize" style={{ color: "var(--ink-3)" }}>{transition.disposition ? label(transition.disposition) : "—"}</td>
-                  <td className="whitespace-nowrap px-3 py-2" style={{ color: "var(--ink-3)" }}>{transition.attemptNumber}</td>
-                  <td className="whitespace-nowrap px-3 py-2" style={{ color: "var(--ink-3)" }}>{formatDuration(transition.durationMs)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 capitalize" style={{ color: "var(--ink)" }}>
+                    {label(transition.stage)}
+                  </td>
+                  <td className="px-3 py-2" style={{ color: "var(--ink-3)" }}>
+                    {transition.deliveryId ? (
+                      <span className="font-mono text-[11px]">{transition.deliveryId.slice(0, 8)}…</span>
+                    ) : (
+                      "Connection"
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 capitalize" style={{ color: "var(--ink-3)" }}>
+                    {transition.disposition ? label(transition.disposition) : "—"}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2" style={{ color: "var(--ink-3)" }}>
+                    {transition.attemptNumber}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2" style={{ color: "var(--ink-3)" }}>
+                    {formatDuration(transition.durationMs)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -299,12 +343,9 @@ export function CommunicationConnectionDiagnostics({
   const { retryDelivery } = useCommunicationConnectionActions();
   const queryClient = useQueryClient();
   const actionError = errorMessage(retryDelivery.error);
-  const effectiveWindow: CommunicationJournalWindow = windowRange ?? (diagnostics.data
-    ? { since: diagnostics.data.windowStart, until: diagnostics.data.windowEnd }
-    : {});
-  const lastCheckedAt = diagnostics.dataUpdatedAt
-    ? new Date(diagnostics.dataUpdatedAt).toISOString()
-    : null;
+  const effectiveWindow: CommunicationJournalWindow =
+    windowRange ?? (diagnostics.data ? { since: diagnostics.data.windowStart, until: diagnostics.data.windowEnd } : {});
+  const lastCheckedAt = diagnostics.dataUpdatedAt ? new Date(diagnostics.dataUpdatedAt).toISOString() : null;
   const failureGroups = diagnostics.data ? groupFailures(diagnostics.data.recentFailures) : [];
   const recoveryConnection = diagnostics.data?.connection ?? connection;
 
@@ -359,11 +400,19 @@ export function CommunicationConnectionDiagnostics({
 
         {open && (
           <div className="mt-3 flex flex-col gap-3">
-            {diagnostics.isPending && <p className="m-0 text-xs" style={{ color: "var(--ink-3)" }}>Loading diagnostics…</p>}
+            {diagnostics.isPending && (
+              <p className="m-0 text-xs" style={{ color: "var(--ink-3)" }}>
+                Loading diagnostics…
+              </p>
+            )}
             {diagnostics.error && (
               <div
                 className="flex flex-col gap-1 rounded-lg px-3 py-2 text-xs"
-                style={{ border: "1px solid color-mix(in srgb, var(--err) 24%, var(--line))", background: "color-mix(in srgb, var(--err) 6%, var(--bg-elev))", color: "var(--err)" }}
+                style={{
+                  border: "1px solid color-mix(in srgb, var(--err) 24%, var(--line))",
+                  background: "color-mix(in srgb, var(--err) 6%, var(--bg-elev))",
+                  color: "var(--err)",
+                }}
                 role="alert"
               >
                 <div className="flex items-center gap-2">
@@ -375,9 +424,14 @@ export function CommunicationConnectionDiagnostics({
               </div>
             )}
             {!diagnostics.data && diagnostics.error && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg p-3" style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}>
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg p-3"
+                style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}
+              >
                 <div>
-                  <div className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>Diagnostics window</div>
+                  <div className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>
+                    Diagnostics window
+                  </div>
                   <p className="mb-0 mt-1 text-xs" style={{ color: "var(--ink-4)" }}>
                     Choose a range of 90 days or less to load connection health and delivery activity.
                   </p>
@@ -395,9 +449,14 @@ export function CommunicationConnectionDiagnostics({
             )}
             {diagnostics.data && (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg p-3" style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}>
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg p-3"
+                  style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}
+                >
                   <div>
-                    <div className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>Diagnostics window</div>
+                    <div className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>
+                      Diagnostics window
+                    </div>
                     <p className="mb-0 mt-1 text-xs" style={{ color: "var(--ink-4)" }}>
                       Windowed metrics and activity use this range. Current connection state is shown separately.
                     </p>
@@ -416,7 +475,11 @@ export function CommunicationConnectionDiagnostics({
                 <div className="grid gap-2 sm:grid-cols-2">
                   <HealthCard
                     label="Provider connectivity"
-                    value={diagnostics.data.providerConnectivity ? label(diagnostics.data.providerConnectivity) : "Not observed"}
+                    value={
+                      diagnostics.data.providerConnectivity
+                        ? label(diagnostics.data.providerConnectivity)
+                        : "Not observed"
+                    }
                     detail={`Observed ${formatRelativeTimestamp(diagnostics.data.connection.lastHealthAt)}`}
                     color={providerColor(diagnostics.data.providerConnectivity)}
                   />
@@ -430,10 +493,18 @@ export function CommunicationConnectionDiagnostics({
 
                 <PipelineSummary pipeline={diagnostics.data.pipeline} timeRange={effectiveWindow} />
 
-                <div className="rounded-lg p-3" style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}>
-                  <div className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>Health signals</div>
+                <div
+                  className="rounded-lg p-3"
+                  style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}
+                >
+                  <div className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>
+                    Health signals
+                  </div>
                   <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
-                    <StatTile label="Last successful connection" value={formatRelativeTimestamp(diagnostics.data.lastSuccessfulConnectionAt)} />
+                    <StatTile
+                      label="Last successful connection"
+                      value={formatRelativeTimestamp(diagnostics.data.lastSuccessfulConnectionAt)}
+                    />
                     <StatTile
                       label="Current connection error"
                       value={formatAgeSeconds(diagnostics.data.currentErrorAgeSeconds)}
@@ -445,7 +516,10 @@ export function CommunicationConnectionDiagnostics({
                       warn={diagnostics.data.consecutiveFailureCount > 0}
                     />
                     <StatTile label="Delivery success rate" value={successRateLabel(diagnostics.data)} />
-                    <StatTile label="Oldest pending delivery" value={formatAgeSeconds(diagnostics.data.oldestPendingDeliveryAgeSeconds)} />
+                    <StatTile
+                      label="Oldest pending delivery"
+                      value={formatAgeSeconds(diagnostics.data.oldestPendingDeliveryAgeSeconds)}
+                    />
                   </div>
                 </div>
 
@@ -459,98 +533,180 @@ export function CommunicationConnectionDiagnostics({
                 />
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-lg p-3" style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}>
-                    <div className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>Delivery counts</div>
+                  <div
+                    className="rounded-lg p-3"
+                    style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}
+                  >
+                    <div className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>
+                      Delivery counts
+                    </div>
                     <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs" style={{ color: "var(--ink-3)" }}>
-                      <span>Total</span><strong style={{ color: "var(--ink)" }}>{diagnostics.data.deliveryCounts.total}</strong>
-                      <span>Successful</span><strong style={{ color: "var(--ink)" }}>{diagnostics.data.deliveryCounts.succeeded}</strong>
-                      <span>In progress</span><strong style={{ color: "var(--ink)" }}>{diagnostics.data.deliveryCounts.pending + diagnostics.data.deliveryCounts.processing}</strong>
-                      <span>Failed / unavailable</span><strong style={{ color: failedDeliveryCount(diagnostics.data) ? "var(--err)" : "var(--ink)" }}>{failedDeliveryCount(diagnostics.data)}</strong>
+                      <span>Total</span>
+                      <strong style={{ color: "var(--ink)" }}>{diagnostics.data.deliveryCounts.total}</strong>
+                      <span>Successful</span>
+                      <strong style={{ color: "var(--ink)" }}>{diagnostics.data.deliveryCounts.succeeded}</strong>
+                      <span>In progress</span>
+                      <strong style={{ color: "var(--ink)" }}>
+                        {diagnostics.data.deliveryCounts.pending + diagnostics.data.deliveryCounts.processing}
+                      </strong>
+                      <span>Failed / unavailable</span>
+                      <strong style={{ color: failedDeliveryCount(diagnostics.data) ? "var(--err)" : "var(--ink)" }}>
+                        {failedDeliveryCount(diagnostics.data)}
+                      </strong>
                     </div>
                   </div>
-                  <div className="rounded-lg p-3" style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}>
-                    <div className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>Processing time</div>
-                    <div className="mt-1 text-[11px]" style={{ color: "var(--ink-4)" }}>Claim to completion for terminal deliveries</div>
+                  <div
+                    className="rounded-lg p-3"
+                    style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}
+                  >
+                    <div className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>
+                      Processing time
+                    </div>
+                    <div className="mt-1 text-[11px]" style={{ color: "var(--ink-4)" }}>
+                      Claim to completion for terminal deliveries
+                    </div>
                     <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs" style={{ color: "var(--ink-3)" }}>
-                      <span>Samples</span><strong style={{ color: "var(--ink)" }}>{diagnostics.data.latency.sampleCount}</strong>
-                      <span>Average / p50</span><strong style={{ color: "var(--ink)" }}>{formatDuration(diagnostics.data.latency.averageMs)} / {formatDuration(diagnostics.data.latency.p50Ms)}</strong>
-                      <span>Latest</span><strong style={{ color: "var(--ink)" }}>{formatDuration(diagnostics.data.latency.latestMs)}</strong>
+                      <span>Samples</span>
+                      <strong style={{ color: "var(--ink)" }}>{diagnostics.data.latency.sampleCount}</strong>
+                      <span>Average / p50</span>
+                      <strong style={{ color: "var(--ink)" }}>
+                        {formatDuration(diagnostics.data.latency.averageMs)} /{" "}
+                        {formatDuration(diagnostics.data.latency.p50Ms)}
+                      </strong>
+                      <span>Latest</span>
+                      <strong style={{ color: "var(--ink)" }}>
+                        {formatDuration(diagnostics.data.latency.latestMs)}
+                      </strong>
                     </div>
                   </div>
                 </div>
 
                 <DiagnosticsList title="Recent failures">
                   {failureGroups.length === 0 ? (
-                    <p className="m-0 text-xs" style={{ color: "var(--ink-4)" }}>No recent failures in this window</p>
-                  ) : failureGroups.map((failure) => {
-                    const expanded = expandedFailureKey === failure.key;
-                    return (
-                      <Collapsible
-                        key={failure.key}
-                        open={expanded}
-                        onOpenChange={(nextOpen) => setExpandedFailureKey(nextOpen ? failure.key : null)}
-                      >
-                        <div data-failure-card={failure.key} className="rounded-md" style={{ border: "1px solid var(--line)" }}>
-                          <div className="flex items-start justify-between gap-3 p-2.5">
-                            <div className="min-w-0 text-xs">
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                <span className="font-medium" style={{ color: "var(--err)" }}>{failure.errorCode ?? label(failure.stage)}</span>
-                                {failure.count > 1 && <span style={{ color: "var(--ink-3)" }}>×{failure.count}</span>}
+                    <p className="m-0 text-xs" style={{ color: "var(--ink-4)" }}>
+                      No recent failures in this window
+                    </p>
+                  ) : (
+                    failureGroups.map((failure) => {
+                      const expanded = expandedFailureKey === failure.key;
+                      return (
+                        <Collapsible
+                          key={failure.key}
+                          open={expanded}
+                          onOpenChange={(nextOpen) => setExpandedFailureKey(nextOpen ? failure.key : null)}
+                        >
+                          <div
+                            data-failure-card={failure.key}
+                            className="rounded-md"
+                            style={{ border: "1px solid var(--line)" }}
+                          >
+                            <div className="flex items-start justify-between gap-3 p-2.5">
+                              <div className="min-w-0 text-xs">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                  <span className="font-medium" style={{ color: "var(--err)" }}>
+                                    {failure.errorCode ?? label(failure.stage)}
+                                  </span>
+                                  {failure.count > 1 && <span style={{ color: "var(--ink-3)" }}>×{failure.count}</span>}
+                                </div>
+                                {failure.errorSummary && (
+                                  <div className="mt-1" style={{ color: "var(--ink-3)" }}>
+                                    {failure.errorSummary}
+                                  </div>
+                                )}
+                                <div className="mt-1 text-[11px]" style={{ color: "var(--ink-4)" }}>
+                                  {failure.count > 1 ? `${failure.count} occurrences · ` : ""}
+                                  {formatTimestamp(failure.lastOccurredAt)}
+                                </div>
                               </div>
-                              {failure.errorSummary && <div className="mt-1" style={{ color: "var(--ink-3)" }}>{failure.errorSummary}</div>}
-                              <div className="mt-1 text-[11px]" style={{ color: "var(--ink-4)" }}>
-                                {failure.count > 1 ? `${failure.count} occurrences · ` : ""}{formatTimestamp(failure.lastOccurredAt)}
-                              </div>
+                              <CollapsibleTrigger asChild>
+                                <button
+                                  type="button"
+                                  className="inline-flex shrink-0 items-center gap-1 text-xs underline"
+                                  style={{ color: "var(--ink-3)" }}
+                                >
+                                  {expanded ? "Hide details" : "Show details"}
+                                  <ChevronDown size={14} className={expanded ? "rotate-180" : undefined} />
+                                </button>
+                              </CollapsibleTrigger>
                             </div>
-                            <CollapsibleTrigger asChild>
-                              <button type="button" className="inline-flex shrink-0 items-center gap-1 text-xs underline" style={{ color: "var(--ink-3)" }}>
-                                {expanded ? "Hide details" : "Show details"}
-                                <ChevronDown size={14} className={expanded ? "rotate-180" : undefined} />
-                              </button>
-                            </CollapsibleTrigger>
+                            <CollapsibleContent
+                              className="border-t px-2.5 py-2.5"
+                              style={{ borderColor: "var(--line)" }}
+                            >
+                              <div className="grid gap-2 text-xs sm:grid-cols-2">
+                                <FailureDetail label="Stage" value={label(failure.stage)} />
+                                <FailureDetail label="Error code" value={failure.errorCode ?? "—"} />
+                                <FailureDetail label="First seen" value={formatTimestamp(failure.firstOccurredAt)} />
+                                <FailureDetail label="Last seen" value={formatTimestamp(failure.lastOccurredAt)} />
+                                <FailureDetail
+                                  label="Delivery IDs"
+                                  value={
+                                    failure.deliveryIds.length > 0 ? failure.deliveryIds.join(", ") : "Connection-level"
+                                  }
+                                />
+                              </div>
+                              <div className="mt-3">
+                                <div
+                                  className="text-[11px] font-semibold uppercase tracking-wide"
+                                  style={{ color: "var(--ink-4)" }}
+                                >
+                                  Error details
+                                </div>
+                                <p className="mb-0 mt-1 text-xs" style={{ color: "var(--ink-3)" }}>
+                                  {failure.errorSummary ?? "No safe detail was recorded."}
+                                </p>
+                              </div>
+                              {failure.errorDetails && (
+                                <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+                                  <FailureDetail label="Category" value={label(failure.errorDetails.category)} />
+                                  <FailureDetail label="Operation" value={label(failure.errorDetails.operation)} />
+                                  {failure.errorDetails.httpStatus !== null && (
+                                    <FailureDetail
+                                      label="HTTP status"
+                                      value={String(failure.errorDetails.httpStatus)}
+                                    />
+                                  )}
+                                  <FailureDetail
+                                    label="Provider code"
+                                    value={failure.errorDetails.providerCode ?? "—"}
+                                  />
+                                  <FailureDetail
+                                    label="Retryable"
+                                    value={failure.errorDetails.retryable ? "Yes" : "No"}
+                                  />
+                                  {failure.errorDetails.retryAfterSeconds !== null && (
+                                    <FailureDetail
+                                      label="Retry after"
+                                      value={`${failure.errorDetails.retryAfterSeconds}s`}
+                                    />
+                                  )}
+                                  {failure.errorDetails.requestId && (
+                                    <FailureDetail label="Request ID" value={failure.errorDetails.requestId} />
+                                  )}
+                                </div>
+                              )}
+                            </CollapsibleContent>
                           </div>
-                          <CollapsibleContent className="border-t px-2.5 py-2.5" style={{ borderColor: "var(--line)" }}>
-                            <div className="grid gap-2 text-xs sm:grid-cols-2">
-                              <FailureDetail label="Stage" value={label(failure.stage)} />
-                              <FailureDetail label="Error code" value={failure.errorCode ?? "—"} />
-                              <FailureDetail label="First seen" value={formatTimestamp(failure.firstOccurredAt)} />
-                              <FailureDetail label="Last seen" value={formatTimestamp(failure.lastOccurredAt)} />
-                              <FailureDetail label="Delivery IDs" value={failure.deliveryIds.length > 0 ? failure.deliveryIds.join(", ") : "Connection-level"} />
-                            </div>
-                            <div className="mt-3">
-                              <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--ink-4)" }}>Error details</div>
-                              <p className="mb-0 mt-1 text-xs" style={{ color: "var(--ink-3)" }}>{failure.errorSummary ?? "No safe detail was recorded."}</p>
-                            </div>
-                            {failure.errorDetails && (
-                              <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
-                                <FailureDetail label="Category" value={label(failure.errorDetails.category)} />
-                                <FailureDetail label="Operation" value={label(failure.errorDetails.operation)} />
-                                {failure.errorDetails.httpStatus !== null && (
-                                  <FailureDetail label="HTTP status" value={String(failure.errorDetails.httpStatus)} />
-                                )}
-                                <FailureDetail label="Provider code" value={failure.errorDetails.providerCode ?? "—"} />
-                                <FailureDetail label="Retryable" value={failure.errorDetails.retryable ? "Yes" : "No"} />
-                                {failure.errorDetails.retryAfterSeconds !== null && (
-                                  <FailureDetail label="Retry after" value={`${failure.errorDetails.retryAfterSeconds}s`} />
-                                )}
-                                {failure.errorDetails.requestId && (
-                                  <FailureDetail label="Request ID" value={failure.errorDetails.requestId} />
-                                )}
-                              </div>
-                            )}
-                          </CollapsibleContent>
-                        </div>
-                      </Collapsible>
-                    );
-                  })}
+                        </Collapsible>
+                      );
+                    })
+                  )}
                 </DiagnosticsList>
 
                 <LatestTransitions transitions={diagnostics.data.latestTransitions} />
 
                 <section aria-labelledby="delivery-transitions-heading">
                   <div className="mb-2">
-                    <h2 id="delivery-transitions-heading" className="m-0 text-sm font-semibold" style={{ color: "var(--ink-2)" }}>Delivery transitions</h2>
-                    <p className="mb-0 mt-1 text-xs" style={{ color: "var(--ink-4)" }}>The full lifecycle of each inbound and outbound Delivery.</p>
+                    <h2
+                      id="delivery-transitions-heading"
+                      className="m-0 text-sm font-semibold"
+                      style={{ color: "var(--ink-2)" }}
+                    >
+                      Delivery transitions
+                    </h2>
+                    <p className="mb-0 mt-1 text-xs" style={{ color: "var(--ink-4)" }}>
+                      The full lifecycle of each inbound and outbound Delivery.
+                    </p>
                   </div>
                   <CommunicationConnectionJournal
                     agentId={agentId}
@@ -562,17 +718,22 @@ export function CommunicationConnectionDiagnostics({
                     onRetryDelivery={setRetryDeliveryId}
                   />
                 </section>
-
               </>
             )}
           </div>
         )}
-        {actionError && <p className="mt-2 mb-0 text-xs" style={{ color: "var(--err)" }} role="alert">{actionError}</p>}
+        {actionError && (
+          <p className="mt-2 mb-0 text-xs" style={{ color: "var(--err)" }} role="alert">
+            {actionError}
+          </p>
+        )}
       </div>
 
       <ConfirmationDialog
         open={Boolean(retryDeliveryId)}
-        onOpenChange={(nextOpen) => { if (!nextOpen) setRetryDeliveryId(null); }}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setRetryDeliveryId(null);
+        }}
         title="Retry this delivery?"
         description="The existing delivery and idempotency key will be reused, so this action will not create a duplicate conversation message."
         confirmLabel="Retry delivery"
@@ -592,7 +753,10 @@ export function CommunicationConnectionDiagnostics({
 function DiagnosticsList({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="rounded-lg p-3" style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}>
-      <div className="mb-2 flex items-center justify-between gap-3 text-xs font-semibold" style={{ color: "var(--ink-2)" }}>
+      <div
+        className="mb-2 flex items-center justify-between gap-3 text-xs font-semibold"
+        style={{ color: "var(--ink-2)" }}
+      >
         <span>{title}</span>
       </div>
       <div className="space-y-2">{children}</div>
@@ -603,8 +767,12 @@ function DiagnosticsList({ title, children }: { title: string; children: React.R
 function FailureDetail({ label: detailLabel, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0 rounded-md px-2 py-1.5" style={{ background: "var(--bg-soft)" }}>
-      <div className="text-[11px]" style={{ color: "var(--ink-4)" }}>{detailLabel}</div>
-      <div className="mt-0.5 break-all text-xs" style={{ color: "var(--ink-2)" }}>{value}</div>
+      <div className="text-[11px]" style={{ color: "var(--ink-4)" }}>
+        {detailLabel}
+      </div>
+      <div className="mt-0.5 break-all text-xs" style={{ color: "var(--ink-2)" }}>
+        {value}
+      </div>
     </div>
   );
 }
@@ -627,18 +795,31 @@ function ConnectionHealth({
   const chronologicalStates = [...states].reverse();
 
   return (
-    <section aria-labelledby="connection-health-heading" className="rounded-lg p-3" style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}>
+    <section
+      aria-labelledby="connection-health-heading"
+      className="rounded-lg p-3"
+      style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h2 id="connection-health-heading" className="m-0 text-sm font-semibold" style={{ color: "var(--ink-2)" }}>Connection health</h2>
-          <div className="mt-1 text-xs" style={{ color: "var(--ink-4)" }}>Health over {formatHealthWindow(timeRange)}</div>
+          <h2 id="connection-health-heading" className="m-0 text-sm font-semibold" style={{ color: "var(--ink-2)" }}>
+            Connection health
+          </h2>
+          <div className="mt-1 text-xs" style={{ color: "var(--ink-4)" }}>
+            Health over {formatHealthWindow(timeRange)}
+          </div>
         </div>
       </div>
       {states.length === 0 ? (
-        <p className="mb-0 mt-3 text-xs" style={{ color: "var(--ink-4)" }}>No connection state history in this window</p>
+        <p className="mb-0 mt-3 text-xs" style={{ color: "var(--ink-4)" }}>
+          No connection state history in this window
+        </p>
       ) : (
         <>
-          <div className="mt-4 flex h-2 w-full gap-px overflow-hidden rounded-full" aria-label="Connection health timeline">
+          <div
+            className="mt-4 flex h-2 w-full gap-px overflow-hidden rounded-full"
+            aria-label="Connection health timeline"
+          >
             {chronologicalStates.map((state, index) => (
               <div
                 key={`${state.startedAt}-${state.status}-${index}`}
@@ -661,13 +842,18 @@ function ConnectionHealth({
         </>
       )}
       <div className="mt-3 text-xs" style={{ color: "var(--ink-2)" }}>
-        {reconnectCount} reconnect{reconnectCount === 1 ? "" : "s"} · Median connect time {formatCompactDuration(medianConnectTimeMs)} · Longest outage {formatCompactDuration(longestOutageMs)}
+        {reconnectCount} reconnect{reconnectCount === 1 ? "" : "s"} · Median connect time{" "}
+        {formatCompactDuration(medianConnectTimeMs)} · Longest outage {formatCompactDuration(longestOutageMs)}
       </div>
 
       <div className="mt-4">
-        <div className="mb-2 text-xs font-semibold" style={{ color: "var(--ink-2)" }}>Recent incidents</div>
+        <div className="mb-2 text-xs font-semibold" style={{ color: "var(--ink-2)" }}>
+          Recent incidents
+        </div>
         {incidents.length === 0 ? (
-          <p className="m-0 text-xs" style={{ color: "var(--ink-4)" }}>No connection attempts in this window</p>
+          <p className="m-0 text-xs" style={{ color: "var(--ink-4)" }}>
+            No connection attempts in this window
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[620px] border-collapse text-xs">
@@ -682,14 +868,37 @@ function ConnectionHealth({
               </thead>
               <tbody>
                 {incidents.map((incident, index) => (
-                  <tr key={`${incident.startedAt}-${incident.outcome}-${index}`} className="border-b last:border-b-0" style={{ borderColor: "var(--line)" }}>
-                    <td className="whitespace-nowrap px-1 py-2" style={{ color: "var(--ink-3)" }}>{formatTimestamp(incident.startedAt)}</td>
-                    <td className="whitespace-nowrap px-1 py-2 font-medium" style={{ color: incidentOutcomeColor(incident.outcome) }}>{label(incident.outcome)}</td>
-                    <td className="whitespace-nowrap px-1 py-2" style={{ color: "var(--ink-3)" }}>{formatCompactDuration(incident.connectTimeMs)}</td>
-                    <td className="whitespace-nowrap px-1 py-2" style={{ color: "var(--ink-3)" }}>{formatCompactDuration(incident.outageMs)}</td>
+                  <tr
+                    key={`${incident.startedAt}-${incident.outcome}-${index}`}
+                    className="border-b last:border-b-0"
+                    style={{ borderColor: "var(--line)" }}
+                  >
+                    <td className="whitespace-nowrap px-1 py-2" style={{ color: "var(--ink-3)" }}>
+                      {formatTimestamp(incident.startedAt)}
+                    </td>
+                    <td
+                      className="whitespace-nowrap px-1 py-2 font-medium"
+                      style={{ color: incidentOutcomeColor(incident.outcome) }}
+                    >
+                      {label(incident.outcome)}
+                    </td>
+                    <td className="whitespace-nowrap px-1 py-2" style={{ color: "var(--ink-3)" }}>
+                      {formatCompactDuration(incident.connectTimeMs)}
+                    </td>
+                    <td className="whitespace-nowrap px-1 py-2" style={{ color: "var(--ink-3)" }}>
+                      {formatCompactDuration(incident.outageMs)}
+                    </td>
                     <td className="max-w-[220px] px-1 py-2" style={{ color: "var(--ink-3)" }}>
                       <div>{incident.causeCode ? label(incident.causeCode) : "—"}</div>
-                      {incident.causeSummary && <div className="mt-0.5 truncate text-[11px]" style={{ color: "var(--ink-4)" }} title={incident.causeSummary}>{incident.causeSummary}</div>}
+                      {incident.causeSummary && (
+                        <div
+                          className="mt-0.5 truncate text-[11px]"
+                          style={{ color: "var(--ink-4)" }}
+                          title={incident.causeSummary}
+                        >
+                          {incident.causeSummary}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -705,8 +914,12 @@ function ConnectionHealth({
 function StatTile({ label, value, warn = false }: { label: string; value: string; warn?: boolean }) {
   return (
     <div className="rounded-md px-2.5 py-2" style={{ background: "var(--bg-soft)" }}>
-      <div className="text-[11px]" style={{ color: "var(--ink-4)" }}>{label}</div>
-      <div className="mt-0.5 text-sm font-semibold" style={{ color: warn ? "var(--err)" : "var(--ink)" }}>{value}</div>
+      <div className="text-[11px]" style={{ color: "var(--ink-4)" }}>
+        {label}
+      </div>
+      <div className="mt-0.5 text-sm font-semibold" style={{ color: warn ? "var(--err)" : "var(--ink)" }}>
+        {value}
+      </div>
     </div>
   );
 }
@@ -714,11 +927,16 @@ function StatTile({ label, value, warn = false }: { label: string; value: string
 function HealthCard({ label, value, detail, color }: { label: string; value: string; detail: string; color: string }) {
   return (
     <div className="rounded-lg p-3" style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}>
-      <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--ink-4)" }}>{label}</div>
-      <div className="mt-1 flex items-center gap-2 text-sm font-medium" style={{ color: "var(--ink)" }}>
-        <span className="h-2 w-2 rounded-full" style={{ background: color }} />{value}
+      <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--ink-4)" }}>
+        {label}
       </div>
-      <div className="mt-1 text-[11px]" style={{ color: "var(--ink-4)" }}>{detail}</div>
+      <div className="mt-1 flex items-center gap-2 text-sm font-medium" style={{ color: "var(--ink)" }}>
+        <span className="h-2 w-2 rounded-full" style={{ background: color }} />
+        {value}
+      </div>
+      <div className="mt-1 text-[11px]" style={{ color: "var(--ink-4)" }}>
+        {detail}
+      </div>
     </div>
   );
 }

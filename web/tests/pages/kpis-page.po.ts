@@ -161,7 +161,9 @@ export class KpisPage {
   }
 
   async resetToDefault(label: string) {
-    await this.outcomeRow(label).getByRole("button", { name: /Reset to default/ }).click();
+    await this.outcomeRow(label)
+      .getByRole("button", { name: /Reset to default/ })
+      .click();
   }
 
   saveSettingsButton(): Locator {

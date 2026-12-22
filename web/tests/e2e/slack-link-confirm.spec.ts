@@ -20,9 +20,7 @@ async function signIn(page: Page) {
 test.describe("Linking Slack from the link sent in Slack", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test("shows who the link would make the Member, links on confirmation and clears the secret", async ({
-    page,
-  }) => {
+  test("shows who the link would make the Member, links on confirmation and clears the secret", async ({ page }) => {
     const data = await signIn(page);
     const slack = await data.slackLinks.interceptSlackLinkRequests({ requests: { [TOKEN]: mockSlackLinkRequest() } });
     const confirm = new SlackLinkConfirmPage(page);
@@ -53,13 +51,13 @@ test.describe("Linking Slack from the link sent in Slack", () => {
 
     await confirm.goto(TEST_ORG_ID, TOKEN);
 
-    await expect(confirm.card().getByRole("alert")).toContainText("For a new one, ask an Agent of the Organization in Slack");
+    await expect(confirm.card().getByRole("alert")).toContainText(
+      "For a new one, ask an Agent of the Organization in Slack",
+    );
     await expect(confirm.linkButton()).toHaveCount(0);
   });
 
-  test("a signed-out Member logs in and comes back to the link, whose secret never enters a URL", async ({
-    page,
-  }) => {
+  test("a signed-out Member logs in and comes back to the link, whose secret never enters a URL", async ({ page }) => {
     const data = new DataSupport(page);
     await page.route("**/api/v1/auth/refresh", (route) => route.fulfill({ status: 401, json: { detail: "Expired" } }));
     await data.auth.interceptLogoutRequest();
@@ -103,7 +101,9 @@ test.describe("Linking Slack from the link sent in Slack", () => {
 
     // The tab gives the secret back once: the page opened again without the link has none.
     await confirm.goto(TEST_ORG_ID);
-    await expect(confirm.card().getByRole("alert")).toContainText("This page needs the link Agent Barn sent you in Slack.");
+    await expect(confirm.card().getByRole("alert")).toContainText(
+      "This page needs the link Agent Barn sent you in Slack.",
+    );
   });
 
   test.describe("the secret kept while signing in", () => {
@@ -124,7 +124,9 @@ test.describe("Linking Slack from the link sent in Slack", () => {
 
     async function setUp(page: Page) {
       const data = new DataSupport(page);
-      await page.route("**/api/v1/auth/refresh", (route) => route.fulfill({ status: 401, json: { detail: "Expired" } }));
+      await page.route("**/api/v1/auth/refresh", (route) =>
+        route.fulfill({ status: 401, json: { detail: "Expired" } }),
+      );
       await data.users.interceptGetUserContextRequest();
       await data.users.interceptGetOrganizationsRequest();
       const slack = await data.slackLinks.interceptSlackLinkRequests({ requests: { [TOKEN]: mockSlackLinkRequest() } });
@@ -189,7 +191,9 @@ test.describe("Linking Slack from the link sent in Slack", () => {
 
     await confirm.goto(TEST_ORG_ID);
 
-    await expect(confirm.card().getByRole("alert")).toContainText("This page needs the link Agent Barn sent you in Slack.");
+    await expect(confirm.card().getByRole("alert")).toContainText(
+      "This page needs the link Agent Barn sent you in Slack.",
+    );
     expect(slack.tokens()).toEqual([]);
   });
 });

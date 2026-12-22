@@ -75,9 +75,7 @@ test.describe("Web Chat workflow and run cards", () => {
     await runs.intercept(MOCK_AGENT_ID);
   });
 
-  test("a run the Agent links to shows as a card with its live state and opens over the chat", async ({
-    page,
-  }) => {
+  test("a run the Agent links to shows as a card with its live state and opens over the chat", async ({ page }) => {
     await data.agents.interceptWebChatHistory([
       agentSays(`Started it. Follow it here:\n\n${pages}?workflowRun=${RUN_ID}`),
     ]);
@@ -132,13 +130,20 @@ test.describe("Web Chat workflow and run cards", () => {
           decisions.push(action);
           current =
             action === "/confirm"
-              ? proposal({ state: "CONFIRMED", confirmed_in: "web", run_id: RUN_ID, decided_at: "2026-11-24T10:01:00Z" })
+              ? proposal({
+                  state: "CONFIRMED",
+                  confirmed_in: "web",
+                  run_id: RUN_ID,
+                  decided_at: "2026-11-24T10:01:00Z",
+                })
               : proposal({ state: "CANCELLED", decided_at: "2026-11-24T10:01:00Z" });
         }
         await route.fulfill({ json: current });
       });
       await data.agents.interceptWebChatHistory([
-        agentSays(`I'd like to start a run of **Weekly pipeline report**. Nothing happens until you confirm it on the card below.\n\n${pages}?workflowProposal=${PROPOSAL_ID}`),
+        agentSays(
+          `I'd like to start a run of **Weekly pipeline report**. Nothing happens until you confirm it on the card below.\n\n${pages}?workflowProposal=${PROPOSAL_ID}`,
+        ),
       ]);
     });
 

@@ -4,10 +4,7 @@ import { api } from "@/shared/api";
 import { toastError } from "@/shared/toast";
 import { agentSettingsKey } from "@/features/agent-settings/utils";
 
-import {
-  type OrganizationLlmBudget,
-  OrganizationLlmBudgetSchema,
-} from "../schemas";
+import { type OrganizationLlmBudget, OrganizationLlmBudgetSchema } from "../schemas";
 import { isSpendLimitQuery } from "../spend-limit";
 import { organizationLlmBudgetKey } from "../utils";
 import { useActiveOrgRole } from "./use-active-org-role";
@@ -24,10 +21,9 @@ export function useOrganizationLlmBudget() {
   const query = useQuery({
     queryKey: organizationLlmBudgetKey.detail(organizationId ?? ""),
     queryFn: async () => {
-      const response = await api.get<OrganizationLlmBudget>(
-        `/api/v1/organizations/${organizationId}/llm-budget`,
-        { schema: OrganizationLlmBudgetSchema },
-      );
+      const response = await api.get<OrganizationLlmBudget>(`/api/v1/organizations/${organizationId}/llm-budget`, {
+        schema: OrganizationLlmBudgetSchema,
+      });
       return response.data;
     },
     // Served from a stored snapshot refreshed on a schedule, so polling it on every

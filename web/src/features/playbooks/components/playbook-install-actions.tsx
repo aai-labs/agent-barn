@@ -11,14 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useFullAgents } from "@/features/agents/hooks/use-agents";
 import type { Agent } from "@/features/agents/schemas";
 import { canAgent } from "@/features/agents/utils";
@@ -38,7 +31,13 @@ function pinnedVersion(agent: Agent, skillId: string): number | null {
   return agent.skills.find((skill) => skill.id === skillId)?.version ?? null;
 }
 
-function AddToAgentsDialog({ skillId, skillName, version, open, onClose }: Props & { open: boolean; onClose: () => void }) {
+function AddToAgentsDialog({
+  skillId,
+  skillName,
+  version,
+  open,
+  onClose,
+}: Props & { open: boolean; onClose: () => void }) {
   const { agents, isLoading, error } = useFullAgents();
   const add = useAddPlaybookToAgents(skillId, version);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -142,7 +141,9 @@ function AddToAgentsDialog({ skillId, skillName, version, open, onClose }: Props
                 disabled={selected.size === 0 || add.isPending}
                 onClick={() => void apply()}
               >
-                {add.isPending ? "Adding…" : `Add to ${selected.size || ""} ${selected.size === 1 ? "Agent" : "Agents"}`}
+                {add.isPending
+                  ? "Adding…"
+                  : `Add to ${selected.size || ""} ${selected.size === 1 ? "Agent" : "Agents"}`}
               </button>
             </>
           )}

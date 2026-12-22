@@ -10,10 +10,7 @@ import {
   type AgentConfigurationVersion,
   type AgentOverrideVersion,
 } from "../schemas";
-import {
-  templateSelectionValue,
-  type TemplateSelectionOption,
-} from "../components/agent-configuration-utils";
+import { templateSelectionValue, type TemplateSelectionOption } from "../components/agent-configuration-utils";
 import { templatesKey } from "../utils";
 
 function templateTypeLabel(
@@ -50,10 +47,9 @@ export function useAgentTemplateSelectionOptions({
     queries: templateKeys.map((templateKey) => ({
       queryKey: [...templatesKey.detail(templateKey), "versions"],
       queryFn: async (): Promise<AgentTemplateRead[]> => {
-        const response = await api.get<AgentTemplateRead[]>(
-          `${orgApiBase}/templates/${templateKey}/versions`,
-          { schema: TemplateVersionsSchema },
-        );
+        const response = await api.get<AgentTemplateRead[]>(`${orgApiBase}/templates/${templateKey}/versions`, {
+          schema: TemplateVersionsSchema,
+        });
         return response.data;
       },
     })),
@@ -69,27 +65,17 @@ export function useAgentTemplateSelectionOptions({
     for (const template of allSharedVersions) {
       const selectionType = sharedSelectionType(template);
       const lineage = `${selectionType}:${template.templateKey}`;
-      latestByLineage.set(
-        lineage,
-        Math.max(latestByLineage.get(lineage) ?? 0, template.version),
-      );
+      latestByLineage.set(lineage, Math.max(latestByLineage.get(lineage) ?? 0, template.version));
     }
     for (const version of activeLineageVersions) {
       const lineage = `${version.sourceType}:${version.sourceTemplateKey}`;
-      latestByLineage.set(
-        lineage,
-        Math.max(latestByLineage.get(lineage) ?? 0, version.sourceTemplateVersion),
-      );
+      latestByLineage.set(lineage, Math.max(latestByLineage.get(lineage) ?? 0, version.sourceTemplateVersion));
     }
 
     const sharedOptionsByValue = new Map<string, TemplateSelectionOption>();
     for (const template of allSharedVersions) {
       const selectionType = sharedSelectionType(template);
-      const value = templateSelectionValue(
-        selectionType,
-        template.templateKey,
-        template.version,
-      );
+      const value = templateSelectionValue(selectionType, template.templateKey, template.version);
       const isSourceUpdate =
         sourceUpdate?.sourceType === selectionType &&
         sourceUpdate.sourceTemplateKey === template.templateKey &&
@@ -104,9 +90,7 @@ export function useAgentTemplateSelectionOptions({
         name: template.templateName,
         version: template.version,
         updatedAt: template.updatedAt,
-        isLatest:
-          template.version ===
-          latestByLineage.get(`${selectionType}:${template.templateKey}`),
+        isLatest: template.version === latestByLineage.get(`${selectionType}:${template.templateKey}`),
         platformUpdateAvailable: template.platformUpdateAvailable,
         sourceUpdateAvailable: isSourceUpdate,
         searchText: [
@@ -123,11 +107,7 @@ export function useAgentTemplateSelectionOptions({
 
     for (const version of activeLineageVersions) {
       const selectionType = version.sourceType;
-      const value = templateSelectionValue(
-        selectionType,
-        version.sourceTemplateKey,
-        version.sourceTemplateVersion,
-      );
+      const value = templateSelectionValue(selectionType, version.sourceTemplateKey, version.sourceTemplateVersion);
       if (sharedOptionsByValue.has(value)) continue;
       const typeLabel: TemplateSelectionOption["typeLabel"] =
         selectionType === "platform"
@@ -146,8 +126,7 @@ export function useAgentTemplateSelectionOptions({
         version: version.sourceTemplateVersion,
         updatedAt: version.updatedAt,
         isLatest:
-          version.sourceTemplateVersion ===
-          latestByLineage.get(`${selectionType}:${version.sourceTemplateKey}`),
+          version.sourceTemplateVersion === latestByLineage.get(`${selectionType}:${version.sourceTemplateKey}`),
         platformUpdateAvailable: false,
         sourceUpdateAvailable: false,
         searchText: [
@@ -203,10 +182,7 @@ export function useAgentTemplateSelectionOptions({
       }
     }
 
-    const latestOverrideVersion = overrideVersions.reduce(
-      (latest, version) => Math.max(latest, version.version),
-      0,
-    );
+    const latestOverrideVersion = overrideVersions.reduce((latest, version) => Math.max(latest, version.version), 0);
     const overrideOptions = overrideVersions.map<TemplateSelectionOption>((version) => {
       const value = templateSelectionValue("override", undefined, version.version);
       return {
@@ -231,18 +207,11 @@ export function useAgentTemplateSelectionOptions({
       };
     });
 
-    const allOptions = [
-      ...Array.from(sharedOptionsByValue.values()),
-      ...overrideOptions,
-    ];
+    const allOptions = [...Array.from(sharedOptionsByValue.values()), ...overrideOptions];
     const activeValue =
       active.pinType === "override"
         ? templateSelectionValue("override", undefined, active.version ?? undefined)
-        : templateSelectionValue(
-            active.sourceType,
-            active.sourceTemplateKey,
-            active.sourceTemplateVersion,
-          );
+        : templateSelectionValue(active.sourceType, active.sourceTemplateKey, active.sourceTemplateVersion);
 
     if (!allOptions.some((option) => option.value === activeValue)) {
       const typeLabel =
@@ -252,17 +221,13 @@ export function useAgentTemplateSelectionOptions({
             ? "Built-in platform"
             : "Organization-owned";
       const version =
-        active.pinType === "override"
-          ? active.version ?? active.sourceTemplateVersion
-          : active.sourceTemplateVersion;
+        active.pinType === "override" ? (active.version ?? active.sourceTemplateVersion) : active.sourceTemplateVersion;
       allOptions.push({
         value: activeValue,
         selectionType: active.pinType === "override" ? "override" : active.sourceType,
-        templateKey:
-          active.pinType === "override" ? undefined : active.sourceTemplateKey,
-        templateVersion:
-          active.pinType === "override" ? undefined : active.sourceTemplateVersion,
-        overrideVersion: active.pinType === "override" ? active.version ?? undefined : undefined,
+        templateKey: active.pinType === "override" ? undefined : active.sourceTemplateKey,
+        templateVersion: active.pinType === "override" ? undefined : active.sourceTemplateVersion,
+        overrideVersion: active.pinType === "override" ? (active.version ?? undefined) : undefined,
         snapshot: active,
         typeLabel,
         name: active.templateName,

@@ -147,7 +147,9 @@ function ActivityUsage({ agent }: { agent: Agent }) {
           {summary.error instanceof ApiError && summary.error.status === 403
             ? "You don't have access to this agent's activity."
             : "We couldn't load this agent's activity."}
-          <button className="af-btn af-btn-sm ml-3" onClick={() => void summary.refetch()}>Retry usage</button>
+          <button className="af-btn af-btn-sm ml-3" onClick={() => void summary.refetch()}>
+            Retry usage
+          </button>
         </div>
         <RuntimeDiagnostics agent={agent} orgId={orgId} lastCallAt={null} usageAvailable={false} />
       </div>
@@ -344,9 +346,7 @@ function BackgroundCallout({
   if (asked.calls > 0 && share < MOSTLY_BACKGROUND) return null;
 
   const headline =
-    asked.calls === 0
-      ? `No nearby messages recorded for ${agentName}`
-      : `Most spend has no nearby recorded message`;
+    asked.calls === 0 ? `No nearby messages recorded for ${agentName}` : `Most spend has no nearby recorded message`;
   const detail =
     asked.calls === 0
       ? `All ${background.calls.toLocaleString("en-US")} calls — ${formatSpend(background.spend)} across ${background.wakes.toLocaleString("en-US")} wakes — had no nearby recorded message to ${agentName}.`
@@ -370,7 +370,11 @@ function BackgroundCallout({
         <p className="mb-0 mt-1 text-[0.844rem] leading-relaxed" style={{ color: "var(--ink-3)" }}>
           {detail}
           {summary.wakeCadenceSeconds !== null && (
-            <> It wakes {formatCadence(summary.wakeCadenceSeconds)}, between wake starts (median). This can suggest a schedule; it does not identify a heartbeat or cron.</>
+            <>
+              {" "}
+              It wakes {formatCadence(summary.wakeCadenceSeconds)}, between wake starts (median). This can suggest a
+              schedule; it does not identify a heartbeat or cron.
+            </>
           )}
         </p>
         <div className="mt-2.5 flex flex-wrap gap-2">
@@ -421,15 +425,7 @@ function TriggerFilter({
   );
 }
 
-function FocusNote({
-  focusFrom,
-  focusTo,
-  onClear,
-}: {
-  focusFrom: string;
-  focusTo: string;
-  onClear: () => void;
-}) {
+function FocusNote({ focusFrom, focusTo, onClear }: { focusFrom: string; focusTo: string; onClear: () => void }) {
   if (!focusFrom) return null;
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2 text-[12.5px]" style={{ color: "var(--ink-3)" }}>
@@ -477,10 +473,7 @@ function Section({
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div
-      className="rounded-xl px-3.5 py-3"
-      style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}
-    >
+    <div className="rounded-xl px-3.5 py-3" style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}>
       <div className="text-[12px]" style={{ color: "var(--ink-4)" }}>
         {label}
       </div>

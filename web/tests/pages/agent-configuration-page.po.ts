@@ -19,11 +19,17 @@ export class AgentConfigurationPage {
   }
 
   integrationCard(name: string): Locator {
-    return this.integrationsSection().locator("details").filter({ has: this.page.locator("summary").getByText(name, { exact: true }) });
+    return this.integrationsSection()
+      .locator("details")
+      .filter({ has: this.page.locator("summary").getByText(name, { exact: true }) });
   }
 
   integrationKey(name: string): Locator {
-    return this.integrationCard(name).locator("label").filter({ hasText: /^API key$/ }).locator("..").locator("input");
+    return this.integrationCard(name)
+      .locator("label")
+      .filter({ hasText: /^API key$/ })
+      .locator("..")
+      .locator("input");
   }
 
   apolloKey(): Locator {
@@ -42,12 +48,16 @@ export class AgentConfigurationPage {
   }
 
   async applyIntegrations() {
-    await this.integrationsSection().getByRole("button", { name: /^Apply(?: & Restart)?$/ }).click();
+    await this.integrationsSection()
+      .getByRole("button", { name: /^Apply(?: & Restart)?$/ })
+      .click();
     await this.applyConfirmationButton().click();
   }
 
   async removeIntegration(name: string) {
-    await this.integrationCard(name).getByRole("button", { name: `Remove ${name}`, exact: true }).click();
+    await this.integrationCard(name)
+      .getByRole("button", { name: `Remove ${name}`, exact: true })
+      .click();
   }
 
   profileHeading(): Locator {
@@ -92,9 +102,7 @@ export class AgentConfigurationPage {
   }
 
   applyConfirmationButton(): Locator {
-    return this.page
-      .getByRole("dialog")
-      .getByRole("button", { name: /^Apply(?: & Restart)?$/i });
+    return this.page.getByRole("dialog").getByRole("button", { name: /^Apply(?: & Restart)?$/i });
   }
 
   captureRestorePointButton(): Locator {

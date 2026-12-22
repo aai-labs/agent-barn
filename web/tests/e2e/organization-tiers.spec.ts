@@ -6,7 +6,12 @@ import { DashboardPage } from "../pages/dashboard-page.po";
 import { ORG_A_ID, org, organizationLlmBudget } from "../pages/data-support/organization-data-support.po";
 
 const FREE = { id: "00000000-0000-7000-8000-0000000071e0", key: "free", name: "Free", activation: "free" };
-const CLOUD_1 = { id: "00000000-0000-7000-8000-0000000071e1", key: "cloud_1", name: "Cloud Tier 1", activation: "paid" };
+const CLOUD_1 = {
+  id: "00000000-0000-7000-8000-0000000071e1",
+  key: "cloud_1",
+  name: "Cloud Tier 1",
+  activation: "paid",
+};
 
 function catalogTier(base: typeof FREE, enabled: boolean) {
   return {
@@ -56,7 +61,11 @@ function platformOrganization(overrides: Record<string, unknown> = {}) {
 
 /** The organization read for one on a tier allowing these features. */
 function organizationOnTier(features: string[], tier = FREE) {
-  return org({ tier, entitlements: { features, allowed_platform_keys: ["agentbarn_telegram", "web"] }, over_tier: false });
+  return org({
+    tier,
+    entitlements: { features, allowed_platform_keys: ["agentbarn_telegram", "web"] },
+    over_tier: false,
+  });
 }
 
 async function signIn(page: Page) {
@@ -107,7 +116,12 @@ test.describe("Platform · Organization tier", () => {
   });
 
   test("an organization running more than its tier covers is flagged", async ({ page }) => {
-    const card = await openOrganization(page, { tier_id: FREE.id, tier: FREE, over_tier: true, agent_limit_in_force: 1 });
+    const card = await openOrganization(page, {
+      tier_id: FREE.id,
+      tier: FREE,
+      over_tier: true,
+      agent_limit_in_force: 1,
+    });
 
     await expect(card).toContainText("Free");
     await expect(card.getByText("Over its tier")).toBeVisible();
@@ -140,7 +154,15 @@ test.describe("Organization · what its tier allows", () => {
     await data.organizations.interceptGetOrganization({ organization: organizationOnTier(["team"]) });
     const held = { ...mockAgent, status: "STOPPED", suspended_at: "2026-11-08T10:00:00Z", suspension_reason: "tier" };
     await data.agents.interceptGetAgentsRequest({ body: { page: 1, page_size: 50, total: 1, items: [held] } });
-    const slack = { id: "bbbbbbbb-0000-4000-8000-000000000009", agent_id: mockAgent.id, agent_name: mockAgent.name, name: "Slack", platform_key: "slack", revision: 2, suspended_at: "2026-11-08T10:00:00Z" };
+    const slack = {
+      id: "bbbbbbbb-0000-4000-8000-000000000009",
+      agent_id: mockAgent.id,
+      agent_name: mockAgent.name,
+      name: "Slack",
+      platform_key: "slack",
+      revision: 2,
+      suspended_at: "2026-11-08T10:00:00Z",
+    };
     await page.route(`**/api/v1/organizations/*/tier-holds`, (route) =>
       route.fulfill({ json: { agents: [held], connections: [slack], webhooks: [], memory: [] } }),
     );
@@ -151,7 +173,9 @@ test.describe("Organization · what its tier allows", () => {
     await expect(page.getByRole("heading", { name: mockAgent.name })).toBeVisible();
     await expect(page.getByText("On hold", { exact: true })).toBeVisible();
     const notice = page.getByRole("status").filter({ hasText: "On hold:" });
-    await expect(notice).toContainText("Free doesn't cover everything your organization had. On hold: 1 agent and 1 channel.");
+    await expect(notice).toContainText(
+      "Free doesn't cover everything your organization had. On hold: 1 agent and 1 channel.",
+    );
     await expect(notice.getByRole("link", { name: "Choose what to keep" })).toHaveAttribute(
       "href",
       /\/dashboard\/[^/]+\/settings\?tab=tier$/,
@@ -162,7 +186,8 @@ test.describe("Organization · what its tier allows", () => {
     {
       name: "channels held under an earlier tier can be turned back on",
       agentBeyondFirstPage: false,
-      noticeText: "On hold from an earlier tier: 2 channels. Cloud Tier 2 includes them, so you can turn them back on. Nothing has been deleted.",
+      noticeText:
+        "On hold from an earlier tier: 2 channels. Cloud Tier 2 includes them, so you can turn them back on. Nothing has been deleted.",
       action: "Turn back on",
     },
     {
@@ -175,22 +200,46 @@ test.describe("Organization · what its tier allows", () => {
     test(name, async ({ page }) => {
       const data = await signIn(page);
       await data.organizations.interceptGetOrganizationLlmBudget();
-      const cloud = { id: "00000000-0000-7000-8000-0000000071c2", key: "cloud_2", name: "Cloud Tier 2", activation: "paid" };
+      const cloud = {
+        id: "00000000-0000-7000-8000-0000000071c2",
+        key: "cloud_2",
+        name: "Cloud Tier 2",
+        activation: "paid",
+      };
       await data.organizations.interceptGetOrganization({
-        organization: org({ tier: cloud, entitlements: { features: ["team"], allowed_platform_keys: null }, over_tier: false }),
+        organization: org({
+          tier: cloud,
+          entitlements: { features: ["team"], allowed_platform_keys: null },
+          over_tier: false,
+        }),
       });
       const pageSize = 50;
-      const agents = [mockAgent, ...Array.from({ length: agentBeyondFirstPage ? pageSize - 1 : 0 }, (_, index) => ({
-        ...mockAgent,
-        id: `aaaaaaaa-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-        name: `Agent ${index + 2}`,
-      }))];
-      const tierAgents = agents.map(({ id, name, status }) => ({ id, name, status, suspended_at: null as string | null }));
+      const agents = [
+        mockAgent,
+        ...Array.from({ length: agentBeyondFirstPage ? pageSize - 1 : 0 }, (_, index) => ({
+          ...mockAgent,
+          id: `aaaaaaaa-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+          name: `Agent ${index + 2}`,
+        })),
+      ];
+      const tierAgents = agents.map(({ id, name, status }) => ({
+        id,
+        name,
+        status,
+        suspended_at: null as string | null,
+      }));
       const suspendedAt = "2026-11-08T10:00:00Z";
       if (agentBeyondFirstPage) {
-        tierAgents.push({ id: "aaaaaaaa-0000-4000-8000-000000000050", name: "Agent 51", status: "STOPPED", suspended_at: suspendedAt });
+        tierAgents.push({
+          id: "aaaaaaaa-0000-4000-8000-000000000050",
+          name: "Agent 51",
+          status: "STOPPED",
+          suspended_at: suspendedAt,
+        });
       }
-      await data.agents.interceptGetAgentsRequest({ body: { page: 1, page_size: pageSize, total: tierAgents.length, items: agents } });
+      await data.agents.interceptGetAgentsRequest({
+        body: { page: 1, page_size: pageSize, total: tierAgents.length, items: agents },
+      });
       const held = (id: string, name: string, platform_key: string) => ({
         id,
         agent_id: mockAgent.id,
@@ -204,7 +253,10 @@ test.describe("Organization · what its tier allows", () => {
         route.fulfill({
           json: {
             agents: tierAgents,
-            connections: [held("bbbbbbbb-0000-4000-8000-000000000009", "Slack", "slack"), held("bbbbbbbb-0000-4000-8000-00000000000a", "Web Chat", "web")],
+            connections: [
+              held("bbbbbbbb-0000-4000-8000-000000000009", "Slack", "slack"),
+              held("bbbbbbbb-0000-4000-8000-00000000000a", "Web Chat", "web"),
+            ],
             webhooks: [],
             memory: [],
           },
@@ -236,7 +288,10 @@ test.describe("Organization · what its tier allows", () => {
     await dashboard.goto();
 
     await expect(page.getByText("Your organization has no tier yet. Subscribe to one to hire agents.")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Choose a tier" })).toHaveAttribute("href", /\/dashboard\/[^/]+\/billing$/);
+    await expect(page.getByRole("link", { name: "Choose a tier" })).toHaveAttribute(
+      "href",
+      /\/dashboard\/[^/]+\/billing$/,
+    );
     await expect(page.getByRole("button", { name: "Try a ready-made assistant" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Hire a teammate" })).toHaveCount(0);
     await expect(page.getByText(/used all its credit/)).toHaveCount(0);
@@ -246,7 +301,13 @@ test.describe("Organization · what its tier allows", () => {
     const data = await signIn(page);
     await data.organizations.interceptListOrganizations();
     await data.organizations.interceptGetOrganization({
-      organization: organizationOnTier([], { ...FREE, id: "00000000-0000-7000-8000-0000000071ff", key: "none", name: "No tier", activation: "none" }),
+      organization: organizationOnTier([], {
+        ...FREE,
+        id: "00000000-0000-7000-8000-0000000071ff",
+        key: "none",
+        name: "No tier",
+        activation: "none",
+      }),
     });
     await data.organizations.interceptGetMembers();
 
@@ -254,7 +315,9 @@ test.describe("Organization · what its tier allows", () => {
 
     await expect(page.getByText("ada@example.com")).toBeVisible();
     await expect(page.getByRole("button", { name: "Add member" })).toHaveCount(0);
-    await expect(page.getByText("Your organization's tier, No tier, doesn't include inviting teammates.")).toBeVisible();
+    await expect(
+      page.getByText("Your organization's tier, No tier, doesn't include inviting teammates."),
+    ).toBeVisible();
   });
 });
 
@@ -274,7 +337,17 @@ test.describe("Organization · choosing what to keep", () => {
       ],
       connections: [],
       webhooks: webhookHeld
-        ? [{ id: WEBHOOK, agent_id: KEPT, agent_name: "Maya", name: "Jira", platform_key: null, revision: 3, suspended_at: "2026-11-08T10:00:00Z" }]
+        ? [
+            {
+              id: WEBHOOK,
+              agent_id: KEPT,
+              agent_name: "Maya",
+              name: "Jira",
+              platform_key: null,
+              revision: 3,
+              suspended_at: "2026-11-08T10:00:00Z",
+            },
+          ]
         : [],
       memory: [],
     };
@@ -324,9 +397,16 @@ test.describe("Organization · choosing what to keep", () => {
   test("while the tier covers everything, there's nothing to choose", async ({ page }) => {
     const data = await signIn(page);
     await data.organizations.interceptGetOrganization({
-      organization: org({ agent_limit: 4, tier: CLOUD_1, entitlements: { features: ["agent_webhooks"], allowed_platform_keys: null }, over_tier: false }),
+      organization: org({
+        agent_limit: 4,
+        tier: CLOUD_1,
+        entitlements: { features: ["agent_webhooks"], allowed_platform_keys: null },
+        over_tier: false,
+      }),
     });
-    await page.route(`**/api/v1/organizations/${ORG_A_ID}/tier-holds`, (route) => route.fulfill({ json: holds(new Set(), false) }));
+    await page.route(`**/api/v1/organizations/${ORG_A_ID}/tier-holds`, (route) =>
+      route.fulfill({ json: holds(new Set(), false) }),
+    );
 
     await page.goto(`/dashboard/${ORG_A_ID}/settings?tab=tier`);
 

@@ -36,13 +36,7 @@ export function usePlatformMemorySettings() {
   });
   const save = useMutation({
     mutationFn: async (model: string) =>
-      (
-        await api.put<PlatformMemorySettings>(
-          BASE,
-          { model },
-          { schema: PlatformMemorySettingsSchema },
-        )
-      ).data,
+      (await api.put<PlatformMemorySettings>(BASE, { model }, { schema: PlatformMemorySettingsSchema })).data,
     onSuccess: async (data) => {
       client.setQueryData(KEY, data);
       await client.invalidateQueries({ queryKey: KEY });

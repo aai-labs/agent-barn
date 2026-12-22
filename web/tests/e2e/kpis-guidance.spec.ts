@@ -26,7 +26,10 @@ test.describe("KPI calculation guidance and settings modal", () => {
     await expect(kpis.calculationButton("Hours saved")).toBeFocused();
   });
 
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 375, height: 812 },
+  ]) {
     test.describe(`at ${viewport.width}px`, () => {
       test.use({ viewport });
 

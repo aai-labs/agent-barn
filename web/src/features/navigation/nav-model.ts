@@ -185,9 +185,7 @@ export const PLATFORM_AREAS: PlatformArea[] = [
     key: "settings",
     label: "Settings",
     icon: Settings2,
-    pages: [
-      { key: "settings", label: "Settings", href: `${PLATFORM_BASE}/settings`, icon: Settings2 },
-    ],
+    pages: [{ key: "settings", label: "Settings", href: `${PLATFORM_BASE}/settings`, icon: Settings2 }],
   },
 ];
 
@@ -222,7 +220,11 @@ export const AGENT_TAB_ICONS: Record<AgentPageTab, LucideIcon> = {
 export const AGENT_TAB_GROUPS: { key: string; label?: string; tabs: AgentPageTab[] }[] = [
   // The Overview (the About section) opens the Agent, so it leads the list.
   { key: "talk", tabs: ["about", "chat", "conversations", "shared-chats", "memory"] },
-  { key: "work", label: "Work", tabs: ["tool-calls", "logs", "workflows", "files", "playbooks", "tasks", "schedules", "file-sync"] },
+  {
+    key: "work",
+    label: "Work",
+    tabs: ["tool-calls", "logs", "workflows", "files", "playbooks", "tasks", "schedules", "file-sync"],
+  },
   { key: "health", label: "Health", tabs: ["activity", "costs", "unusual-activity", "resource-usage"] },
 ];
 

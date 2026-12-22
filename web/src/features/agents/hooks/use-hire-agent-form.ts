@@ -26,10 +26,7 @@ import { useTemplates } from "./use-templates";
 
 export type HiredAgent = { id: string; name: string; role: string };
 
-function credentialsForProviders(
-  providers: string[],
-  existing: IntegrationDraft[],
-): IntegrationDraft[] {
+function credentialsForProviders(providers: string[], existing: IntegrationDraft[]): IntegrationDraft[] {
   const existingByProvider = new Map(existing.map((draft) => [draft.provider, draft]));
   return providers.map(
     (provider) =>
@@ -45,12 +42,22 @@ function credentialsForProviders(
  * Shared by the hire dialog and onboarding's "Set up your agent" step, which lay the
  * same fields out differently.
  */
-export function useHireAgentForm({ onHired, templatePagination, parent }: {
+export function useHireAgentForm({
+  onHired,
+  templatePagination,
+  parent,
+}: {
   onHired: (agent: HiredAgent) => void;
   templatePagination?: { page: number; pageSize: number };
   parent?: Agent;
 }) {
-  const { templates, total: totalTemplates, isLoading: isLoadingTemplates, error: templatesError, refetch: reloadTemplates } = useTemplates(templatePagination);
+  const {
+    templates,
+    total: totalTemplates,
+    isLoading: isLoadingTemplates,
+    error: templatesError,
+    refetch: reloadTemplates,
+  } = useTemplates(templatePagination);
   const createAgent = useCreateAgent();
   const createBot = useCreateBot(parent?.id);
   const { applyAndRestart, isPending: isRestarting } = useAgentApplyAndRestart(
@@ -78,30 +85,24 @@ export function useHireAgentForm({ onHired, templatePagination, parent }: {
   // null is the default, which is also what is preselected.
   const [agentSizeId, setAgentSizeId] = useState<string | null>(null);
   const { storageSizes } = useOrganizationAgentStorageSizes();
-  const storageChoices =
-    (role === "OWNER" || role === "ADMIN") && storageSizes?.canChoose ? storageSizes.sizes : null;
+  const storageChoices = (role === "OWNER" || role === "ADMIN") && storageSizes?.canChoose ? storageSizes.sizes : null;
   const [agentStorageSizeId, setAgentStorageSizeId] = useState<string | null>(null);
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
   const [skillCredentials, setSkillCredentials] = useState<IntegrationDraft[]>([]);
   const [groupChoices, setGroupChoices] = useState<Record<string, string[]>>({});
   const [error, setError] = useState<string | null>(null);
-  const [provisioningFailure, setProvisioningFailure] =
-    useState<AgentProvisioningError | null>(null);
+  const [provisioningFailure, setProvisioningFailure] = useState<AgentProvisioningError | null>(null);
   // Creation can succeed and the start still fail. Holding the Agent lets the retry
   // start that Agent instead of creating a second one.
   const [createdAgent, setCreatedAgent] = useState<{ id: string; name: string } | null>(null);
 
-  const name = manualName ?? (suggestion.firstName
-    ? formatAgentName(suggestion.firstName, template?.templateName)
-    : "");
+  const name =
+    manualName ?? (suggestion.firstName ? formatAgentName(suggestion.firstName, template?.templateName) : "");
   const { standalone, groups } = splitRequiredSkills(template?.requiredSkills ?? []);
-  const missingGroupChoice = groups.some((group) => !(groupChoices[group.key]?.length));
+  const missingGroupChoice = groups.some((group) => !groupChoices[group.key]?.length);
   const pending = createAgent.isPending || startAgent.isPending || createBot.isPending || isRestarting;
   const canHire =
-    Boolean(template) &&
-    Boolean(name.trim()) &&
-    !missingGroupChoice &&
-    !hasIncompleteIntegration(skillCredentials);
+    Boolean(template) && Boolean(name.trim()) && !missingGroupChoice && !hasIncompleteIntegration(skillCredentials);
 
   function handleTemplateChange(nextKey: string) {
     const nextTemplate = templates.find((candidate) => candidate.templateKey === nextKey);
@@ -116,9 +117,9 @@ export function useHireAgentForm({ onHired, templatePagination, parent }: {
     }
 
     const { standalone: nextStandalone } = splitRequiredSkills(nextTemplate.requiredSkills);
-    const requiredProviders = [
-      ...new Set(nextStandalone.flatMap((skill) => skill.requiredProviders)),
-    ].filter((provider) => !isAutoConfiguredProvider(provider));
+    const requiredProviders = [...new Set(nextStandalone.flatMap((skill) => skill.requiredProviders))].filter(
+      (provider) => !isAutoConfiguredProvider(provider),
+    );
     setSelectedSkillIds(nextStandalone.map((skill) => skill.id));
     setGroupChoices({});
     setSkillCredentials((current) => credentialsForProviders(requiredProviders, current));
@@ -127,9 +128,7 @@ export function useHireAgentForm({ onHired, templatePagination, parent }: {
   function handleGroupChoiceChange(groupKey: string, skillId: string) {
     setGroupChoices((current) => {
       const selected = current[groupKey] ?? [];
-      const next = selected.includes(skillId)
-        ? selected.filter((id) => id !== skillId)
-        : [...selected, skillId];
+      const next = selected.includes(skillId) ? selected.filter((id) => id !== skillId) : [...selected, skillId];
       return { ...current, [groupKey]: next };
     });
   }
@@ -144,12 +143,7 @@ export function useHireAgentForm({ onHired, templatePagination, parent }: {
       return;
     }
 
-    const skillIds = [
-      ...new Set([
-        ...selectedSkillIds,
-        ...Object.values(groupChoices).flat(),
-      ]),
-    ];
+    const skillIds = [...new Set([...selectedSkillIds, ...Object.values(groupChoices).flat()])];
     const requiredSkillVersions = [
       ...standalone,
       ...groups.flatMap((group) =>
@@ -167,11 +161,7 @@ export function useHireAgentForm({ onHired, templatePagination, parent }: {
       )
       .map((draft) => ({
         provider: draft.provider,
-        content: coerceBooleanFields(
-          draft.provider === "github"
-            ? expandGithubContent(draft.content)
-            : draft.content,
-        ),
+        content: coerceBooleanFields(draft.provider === "github" ? expandGithubContent(draft.content) : draft.content),
       }));
     const sharedCredentials = skillCredentials
       .filter((draft) => draft.sharedCredentialId)

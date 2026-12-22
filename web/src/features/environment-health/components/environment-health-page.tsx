@@ -39,12 +39,7 @@ const LEVEL_ICON = { ok: CircleCheck, warning: TriangleAlert, critical: CircleAl
  */
 export function EnvironmentHealthPage() {
   return (
-    <HealthFrame
-      part="overview"
-      query={useEnvironmentHealth()}
-      skeleton={<OverviewSkeleton />}
-      lead={<LevelStatus />}
-    >
+    <HealthFrame part="overview" query={useEnvironmentHealth()} skeleton={<OverviewSkeleton />} lead={<LevelStatus />}>
       {(health, states) => (
         <>
           <SourcesNotice sources={health.sources} />

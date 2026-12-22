@@ -31,8 +31,7 @@ export class WorkflowDataSupport {
   failDetail = false;
   forbidSave = false;
   saveAllowed = true;
-  validationSaveErrors: { loc: (string | number)[]; msg: string }[] | null =
-    null;
+  validationSaveErrors: { loc: (string | number)[]; msg: string }[] | null = null;
   denyAccess = false;
   /** Slack workspaces reached through Agents the viewer can update. */
   slackWorkspaces: {
@@ -114,16 +113,14 @@ export class WorkflowDataSupport {
       this.failCapabilities
         ? route.abort()
         : route.fulfill({
-        json: {
-          authoring: true,
-          execution: false,
-          review_destinations: ["web"],
-        },
-      }),
+            json: {
+              authoring: true,
+              execution: false,
+              review_destinations: ["web"],
+            },
+          }),
     );
-    await this.page.route(`${base}/slack-workspaces`, (route) =>
-      route.fulfill({ json: this.slackWorkspaces }),
-    );
+    await this.page.route(`${base}/slack-workspaces`, (route) => route.fulfill({ json: this.slackWorkspaces }));
     await this.page.route(`${base}/workflows**`, async (route) => {
       const url = new URL(route.request().url());
       const path = url.pathname;
@@ -147,8 +144,7 @@ export class WorkflowDataSupport {
         workflow = {
           ...workflow,
           revision: workflow.revision + 1,
-          default_agent_id:
-            "default_agent_id" in body ? body.default_agent_id : workflow.default_agent_id,
+          default_agent_id: "default_agent_id" in body ? body.default_agent_id : workflow.default_agent_id,
           approval_notice: body.approval_notice ?? workflow.approval_notice,
         };
         await route.fulfill({ json: workflow });
@@ -180,22 +176,18 @@ export class WorkflowDataSupport {
         if (this.conflictSave) {
           this.conflictSave = false;
           workflow.revision++;
-          if (this.conflictDescription)
-            workflow.version.draft.description = this.conflictDescription;
+          if (this.conflictDescription) workflow.version.draft.description = this.conflictDescription;
           await route.fulfill({
             status: 409,
             json: {
-              detail:
-                "Workflow changed; reload its current revision before saving. Your draft can be kept.",
+              detail: "Workflow changed; reload its current revision before saving. Your draft can be kept.",
             },
           });
           return;
         }
         workflow = {
           ...workflow,
-          default_agent_id: path.endsWith("/workflows")
-            ? (body.default_agent_id ?? null)
-            : workflow.default_agent_id,
+          default_agent_id: path.endsWith("/workflows") ? (body.default_agent_id ?? null) : workflow.default_agent_id,
           revision: present ? workflow.revision + 1 : 1,
           version: {
             ...workflow.version,
@@ -228,9 +220,7 @@ export class WorkflowDataSupport {
         this.listQueries.push(url.search);
         const archived = url.searchParams.get("archived");
         const items = (present ? [...siblings, workflow] : [])
-          .filter(
-            (item) => archived === null || String(Boolean(item.archived_at)) === archived,
-          )
+          .filter((item) => archived === null || String(Boolean(item.archived_at)) === archived)
           .map((item) => workflowSummary(item, item === workflow ? this.runCount : 0));
         await route.fulfill({
           json: {

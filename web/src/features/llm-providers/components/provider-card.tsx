@@ -45,7 +45,11 @@ function CardShell({
   const headingId = useId();
 
   return (
-    <section className={`af-card flex h-full flex-col p-5 ${CARD_MIN_HEIGHT}`} style={dashed ? DASHED : undefined} aria-labelledby={headingId}>
+    <section
+      className={`af-card flex h-full flex-col p-5 ${CARD_MIN_HEIGHT}`}
+      style={dashed ? DASHED : undefined}
+      aria-labelledby={headingId}
+    >
       <div className="flex items-start gap-3">
         <ProviderInitials providerType={providerType} />
         <div className="min-w-0">

@@ -132,10 +132,14 @@ export function OrganizationAgentStorageSizesCard({ organization }: { organizati
       )}
 
       {dirty && keptOn.length > 0 && (
-        <p className="mb-0 mt-4 text-[13px]" data-testid="agent-storage-sizes-withdraw-note" style={{ color: "var(--ink-3)" }}>
+        <p
+          className="mb-0 mt-4 text-[13px]"
+          data-testid="agent-storage-sizes-withdraw-note"
+          style={{ color: "var(--ink-3)" }}
+        >
           {keptOn.map((size) => `${agentCountLabel(size.agentCount)} on ${size.name}`).join(", ")} stay on{" "}
-          {keptOn.length === 1 ? "it" : "them"} until someone changes their storage. Withdrawing only stops a size
-          being chosen again.
+          {keptOn.length === 1 ? "it" : "them"} until someone changes their storage. Withdrawing only stops a size being
+          chosen again.
         </p>
       )}
 

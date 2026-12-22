@@ -22,10 +22,7 @@ async function openRestorePoints(page: AgentConfigurationPage) {
   await page.sectionLink("Restore points").click();
 }
 
-async function baseIntercepts(
-  dataSupport: DataSupport,
-  agent: unknown = stoppedAgent,
-) {
+async function baseIntercepts(dataSupport: DataSupport, agent: unknown = stoppedAgent) {
   await dataSupport.auth.interceptRefreshRequest();
   await dataSupport.users.interceptGetUserContextRequest();
   await dataSupport.users.interceptGetOrganizationsRequest();
@@ -36,9 +33,7 @@ async function baseIntercepts(
 test.describe("Agent restore points", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test("captures a restore point and follows it through to ready", async ({
-    page,
-  }) => {
+  test("captures a restore point and follows it through to ready", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -88,7 +83,12 @@ test.describe("Agent restore points", () => {
         interrupted: true,
         step: "RESTORING",
         outcome: null,
-        target_storage_size: { id: "55555555-5555-4555-8555-000000000009", name: "Medium", storage_bytes: 5 * 1024 ** 3, is_default: false },
+        target_storage_size: {
+          id: "55555555-5555-4555-8555-000000000009",
+          name: "Medium",
+          storage_bytes: 5 * 1024 ** 3,
+          is_default: false,
+        },
         restore_point_id: "55555555-5555-4555-8555-000000000001",
         failure_reason: null,
       },
@@ -117,9 +117,7 @@ test.describe("Agent restore points", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("runtime");
     await expect(dialog).toContainText("session history rolls back");
-    await expect(
-      configurationPage.reapplyConfigurationCheckbox(),
-    ).not.toBeChecked();
+    await expect(configurationPage.reapplyConfigurationCheckbox()).not.toBeChecked();
     await expect(configurationPage.restoreConfirmButton()).toBeDisabled();
 
     await configurationPage.restoreConfirmNameInput().fill("Not the agent");
@@ -130,18 +128,14 @@ test.describe("Agent restore points", () => {
 
     const restoreRequest = page.waitForRequest(
       (request) =>
-        request.url().includes("/restore-points/") &&
-        request.url().endsWith("/restore") &&
-        request.method() === "POST",
+        request.url().includes("/restore-points/") && request.url().endsWith("/restore") && request.method() === "POST",
     );
     await configurationPage.restoreConfirmButton().click();
     await restoreRequest;
     await expect(dialog).toBeHidden();
   });
 
-  test("refuses to capture at the cap and names the count", async ({
-    page,
-  }) => {
+  test("refuses to capture at the cap and names the count", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -158,9 +152,7 @@ test.describe("Agent restore points", () => {
     await expect(configurationPage.captureRestorePointButton()).toBeDisabled();
 
     await configurationPage.captureAction().hover();
-    await expect(page.getByRole("tooltip")).toContainText(
-      "All 2 captures are used",
-    );
+    await expect(page.getByRole("tooltip")).toContainText("All 2 captures are used");
   });
 
   test("will not capture while the Agent is running", async ({ page }) => {
@@ -177,9 +169,7 @@ test.describe("Agent restore points", () => {
     await expect(page.getByRole("tooltip")).toContainText("Stop the Agent");
   });
 
-  test("shows a failed capture's reason and offers to delete it", async ({
-    page,
-  }) => {
+  test("shows a failed capture's reason and offers to delete it", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -206,13 +196,9 @@ test.describe("Agent restore points", () => {
     await expect(row).toContainText("ran out of space");
 
     const deleteRequest = page.waitForRequest(
-      (request) =>
-        request.method() === "DELETE" &&
-        request.url().includes("/restore-points/"),
+      (request) => request.method() === "DELETE" && request.url().includes("/restore-points/"),
     );
-    await row
-      .getByRole("button", { name: /^Delete Before the rewrite$/ })
-      .click();
+    await row.getByRole("button", { name: /^Delete Before the rewrite$/ }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: /delete restore point/i })
@@ -220,9 +206,7 @@ test.describe("Agent restore points", () => {
     await deleteRequest;
   });
 
-  test("shows the captured configuration beside the Agent's current one", async ({
-    page,
-  }) => {
+  test("shows the captured configuration beside the Agent's current one", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -248,14 +232,10 @@ test.describe("Agent restore points", () => {
 
     await expect(row).toContainText("litellm/gpt-4o-mini");
     await expect(row).toContainText("litellm/gpt-5-mini");
-    await expect(row).toContainText(
-      "Differs from the Agent's configuration now",
-    );
+    await expect(row).toContainText("Differs from the Agent's configuration now");
   });
 
-  test("does not offer configuration replay without agent.update", async ({
-    page,
-  }) => {
+  test("does not offer configuration replay without agent.update", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -263,11 +243,7 @@ test.describe("Agent restore points", () => {
       ...stoppedAgent,
       // Lifecycle without configuration rights: the volume operation is allowed,
       // the replay is not.
-      allowed_actions: [
-        "agent.read",
-        "activity.read",
-        "agent.lifecycle.manage",
-      ],
+      allowed_actions: ["agent.read", "activity.read", "agent.lifecycle.manage"],
     });
     await dataSupport.agents.interceptGetRestorePointsRequest();
 
@@ -275,14 +251,10 @@ test.describe("Agent restore points", () => {
     await configurationPage.restoreButton().click();
 
     await expect(page.getByRole("dialog")).toBeVisible();
-    await expect(configurationPage.reapplyConfigurationCheckbox()).toHaveCount(
-      0,
-    );
+    await expect(configurationPage.reapplyConfigurationCheckbox()).toHaveCount(0);
   });
 
-  test("reports a scope change the rendered label cannot show", async ({
-    page,
-  }) => {
+  test("reports a scope change the rendered label cannot show", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -312,9 +284,7 @@ test.describe("Agent restore points", () => {
 
     await expect(row).toContainText("Built-in platform");
     await expect(row).toContainText("Organization");
-    await expect(row).toContainText(
-      "Differs from the Agent's configuration now",
-    );
+    await expect(row).toContainText("Differs from the Agent's configuration now");
   });
 
   test("loads restore points beyond the first page", async ({ page }) => {
@@ -342,19 +312,13 @@ test.describe("Agent restore points", () => {
 
     await openRestorePoints(configurationPage);
     await expect(configurationPage.restorePointRows()).toHaveCount(20);
-    await expect(
-      configurationPage.restorePointRow("Before the rewrite"),
-    ).toHaveCount(0);
+    await expect(configurationPage.restorePointRow("Before the rewrite")).toHaveCount(0);
 
     await page.getByRole("button", { name: /load more/i }).click();
-    await expect(
-      configurationPage.restorePointRow("Before the rewrite"),
-    ).toBeVisible();
+    await expect(configurationPage.restorePointRow("Before the rewrite")).toBeVisible();
   });
 
-  test("shows when the archive was written, not when it was asked for", async ({
-    page,
-  }) => {
+  test("shows when the archive was written, not when it was asked for", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -400,27 +364,24 @@ test.describe("Agent restore points", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await page.route(
-      "**/api/v1/organizations/*/agents/*/restore-points*",
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        await held;
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(
-            mockRestorePointsPage({
-              items: [mockRestorePoint],
-              cap: 1,
-              manualCount: 1,
-            }),
-          ),
-        });
-      },
-    );
+    await page.route("**/api/v1/organizations/*/agents/*/restore-points*", async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await held;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          mockRestorePointsPage({
+            items: [mockRestorePoint],
+            cap: 1,
+            manualCount: 1,
+          }),
+        ),
+      });
+    });
 
     await openRestorePoints(configurationPage);
     await expect(configurationPage.captureRestorePointButton()).toBeDisabled();
@@ -428,19 +389,13 @@ test.describe("Agent restore points", () => {
     await expect(page.getByRole("tooltip")).toContainText("Checking");
 
     release();
-    await expect(
-      configurationPage.restorePointRow("Before the rewrite"),
-    ).toBeVisible();
+    await expect(configurationPage.restorePointRow("Before the rewrite")).toBeVisible();
     await expect(configurationPage.captureRestorePointButton()).toBeDisabled();
     await configurationPage.captureAction().hover();
-    await expect(page.getByRole("tooltip")).toContainText(
-      "All 1 captures are used",
-    );
+    await expect(page.getByRole("tooltip")).toContainText("All 1 captures are used");
   });
 
-  test("keeps capture disabled when the list cannot be loaded at all", async ({
-    page,
-  }) => {
+  test("keeps capture disabled when the list cannot be loaded at all", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -450,9 +405,7 @@ test.describe("Agent restore points", () => {
     await openRestorePoints(configurationPage);
     await expect(configurationPage.captureRestorePointButton()).toBeDisabled();
     await configurationPage.captureAction().hover();
-    await expect(page.getByRole("tooltip")).toContainText(
-      "capacity is unknown",
-    );
+    await expect(page.getByRole("tooltip")).toContainText("capacity is unknown");
   });
 
   test("says what an automatic entry was taken for", async ({ page }) => {
@@ -468,20 +421,14 @@ test.describe("Agent restore points", () => {
 
     await openRestorePoints(configurationPage);
 
-    const automatic = configurationPage.restorePointRow(
-      "Automatic backup before restore",
-    );
+    const automatic = configurationPage.restorePointRow("Automatic backup before restore");
     await expect(automatic).toContainText("Before restore");
     await expect(automatic).not.toContainText("System-created");
     // A manual capture carries no badge at all.
-    await expect(
-      configurationPage.restorePointRow("Before the rewrite"),
-    ).not.toContainText("Before restore");
+    await expect(configurationPage.restorePointRow("Before the rewrite")).not.toContainText("Before restore");
   });
 
-  test("says when an entry was taken before a storage change", async ({
-    page,
-  }) => {
+  test("says when an entry was taken before a storage change", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -494,16 +441,12 @@ test.describe("Agent restore points", () => {
 
     await openRestorePoints(configurationPage);
 
-    await expect(
-      configurationPage.restorePointRow(
-        "Automatic backup before storage change",
-      ),
-    ).toContainText("Before storage change");
+    await expect(configurationPage.restorePointRow("Automatic backup before storage change")).toContainText(
+      "Before storage change",
+    );
   });
 
-  test("a refused replay stops the restore before anything is overwritten", async ({
-    page,
-  }) => {
+  test("a refused replay stops the restore before anything is overwritten", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
     const skillId = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
@@ -516,9 +459,7 @@ test.describe("Agent restore points", () => {
             ...mockRestorePoint,
             config_manifest: {
               ...mockRestorePoint.config_manifest,
-              skills: [
-                { skill_id: skillId, name: "Calendar", pinned_version: 3 },
-              ],
+              skills: [{ skill_id: skillId, name: "Calendar", pinned_version: 3 }],
             },
           },
         ],
@@ -540,14 +481,10 @@ test.describe("Agent restore points", () => {
     // Named from the manifest rather than shown as a UUID.
     await expect(dialog).toContainText("Calendar");
     await expect(dialog).not.toContainText(skillId);
-    await expect(dialog).toContainText(
-      "Nothing on the Agent's volume has been changed",
-    );
+    await expect(dialog).toContainText("Nothing on the Agent's volume has been changed");
   });
 
-  test("when the backup fails, offers to restore without it and sends skip_backup", async ({
-    page,
-  }) => {
+  test("when the backup fails, offers to restore without it and sends skip_backup", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -580,9 +517,7 @@ test.describe("Agent restore points", () => {
       manualCount: 1,
     });
 
-    const first = page.waitForRequest(
-      (r) => r.method() === "POST" && r.url().endsWith("/restore"),
-    );
+    const first = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/restore"));
     await configurationPage.restoreConfirmButton().click();
     expect((await first).postDataJSON().skip_backup).toBe(false);
 
@@ -590,17 +525,13 @@ test.describe("Agent restore points", () => {
     await expect(notice).toContainText(/backup snapshot failed/i);
     await expect(notice).toContainText(/disk full/i);
 
-    const second = page.waitForRequest(
-      (r) => r.method() === "POST" && r.url().endsWith("/restore"),
-    );
+    const second = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/restore"));
     await page.getByTestId("restore-without-backup-button").click();
     expect((await second).postDataJSON().skip_backup).toBe(true);
     await expect(notice).toBeHidden();
   });
 
-  test("does not offer to skip the backup for a backup that failed before this restore", async ({
-    page,
-  }) => {
+  test("does not offer to skip the backup for a backup that failed before this restore", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -623,9 +554,7 @@ test.describe("Agent restore points", () => {
     await openRestorePoints(configurationPage);
     await configurationPage.restoreButton().first().click();
     await configurationPage.restoreConfirmNameInput().fill(mockAgent.name);
-    const request = page.waitForRequest(
-      (r) => r.method() === "POST" && r.url().endsWith("/restore"),
-    );
+    const request = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/restore"));
     await configurationPage.restoreConfirmButton().click();
     await request;
 
@@ -633,9 +562,7 @@ test.describe("Agent restore points", () => {
     await expect(page.getByTestId("restore-backup-failed")).toHaveCount(0);
   });
 
-  test("sends the replay choice with the restore and then closes", async ({
-    page,
-  }) => {
+  test("sends the replay choice with the restore and then closes", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -648,13 +575,10 @@ test.describe("Agent restore points", () => {
     await configurationPage.reapplyConfigurationCheckbox().check();
     await configurationPage.restoreConfirmNameInput().fill(mockAgent.name);
 
-    const request = page.waitForRequest(
-      (r) => r.method() === "POST" && r.url().endsWith("/restore"),
-    );
+    const request = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/restore"));
     let patchOrSelect = 0;
     page.on("request", (r) => {
-      if (r.url().endsWith("/configuration/select") || r.method() === "PATCH")
-        patchOrSelect += 1;
+      if (r.url().endsWith("/configuration/select") || r.method() === "PATCH") patchOrSelect += 1;
     });
     await configurationPage.restoreConfirmButton().click();
 
@@ -664,9 +588,7 @@ test.describe("Agent restore points", () => {
     expect(patchOrSelect).toBe(0);
   });
 
-  test("says a replay is still owed, and reports one that did not land", async ({
-    page,
-  }) => {
+  test("says a replay is still owed, and reports one that did not land", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -689,23 +611,15 @@ test.describe("Agent restore points", () => {
 
     await openRestorePoints(configurationPage);
 
-    await expect(
-      configurationPage.restorePointRow("Before the rewrite"),
-    ).toContainText("will be re-applied once the files are back");
-    const failed = configurationPage.restorePointRow(
-      "Automatic backup before restore",
+    await expect(configurationPage.restorePointRow("Before the rewrite")).toContainText(
+      "will be re-applied once the files are back",
     );
-    await expect(failed).toContainText(
-      "The recorded configuration was not re-applied",
-    );
-    await expect(
-      failed.getByRole("button", { name: /re-apply configuration/i }),
-    ).toBeVisible();
+    const failed = configurationPage.restorePointRow("Automatic backup before restore");
+    await expect(failed).toContainText("The recorded configuration was not re-applied");
+    await expect(failed.getByRole("button", { name: /re-apply configuration/i })).toBeVisible();
   });
 
-  test("refreshes the Agent's configuration once a replay lands", async ({
-    page,
-  }) => {
+  test("refreshes the Agent's configuration once a replay lands", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -731,22 +645,20 @@ test.describe("Agent restore points", () => {
     });
 
     await openRestorePoints(configurationPage);
-    await expect(
-      configurationPage.restorePointRow("Before the rewrite"),
-    ).toContainText("will be re-applied once the files are back");
+    await expect(configurationPage.restorePointRow("Before the rewrite")).toContainText(
+      "will be re-applied once the files are back",
+    );
     const readsWhileOwed = agentReads;
 
     owed = false;
     // Polling outlasts the status precisely so the replay is picked up and seen.
-    await expect(
-      configurationPage.restorePointRow("Before the rewrite"),
-    ).not.toContainText("will be re-applied once the files are back");
+    await expect(configurationPage.restorePointRow("Before the rewrite")).not.toContainText(
+      "will be re-applied once the files are back",
+    );
     await expect.poll(() => agentReads).toBeGreaterThan(readsWhileOwed);
   });
 
-  test("shows how many captures are used, and that backups share the limit", async ({
-    page,
-  }) => {
+  test("shows how many captures are used, and that backups share the limit", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -764,15 +676,11 @@ test.describe("Agent restore points", () => {
 
     const capacity = page.getByTestId("restore-point-capacity");
     await expect(capacity).toContainText("1 of 5 captures used");
-    await expect(capacity).toContainText(
-      "Backups taken before an update or a restore do not count here",
-    );
+    await expect(capacity).toContainText("Backups taken before an update or a restore do not count here");
     await expect(configurationPage.restorePointRows()).toHaveCount(2);
   });
 
-  test("lists scheduled snapshots apart, with when each was taken and how often", async ({
-    page,
-  }) => {
+  test("lists scheduled snapshots apart, with when each was taken and how often", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -793,17 +701,11 @@ test.describe("Agent restore points", () => {
     await expect(scheduled.getByTestId("restore-point-row")).toHaveCount(1);
     await expect(scheduled).toContainText("Scheduled snapshot");
     await expect(scheduled).toContainText("2026");
-    await expect(
-      scheduled.getByRole("button", { name: "Restore" }),
-    ).toBeEnabled();
-    await expect(page.getByTestId("restore-point-capacity")).toContainText(
-      "1 of 5 captures used",
-    );
+    await expect(scheduled.getByRole("button", { name: "Restore" })).toBeEnabled();
+    await expect(page.getByTestId("restore-point-capacity")).toContainText("1 of 5 captures used");
   });
 
-  test("warns when files changed while a snapshot was taken", async ({
-    page,
-  }) => {
+  test("warns when files changed while a snapshot was taken", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -827,23 +729,19 @@ test.describe("Agent restore points", () => {
     await expect(page.getByTestId("scheduled-snapshots")).toContainText(
       "3 files changed while this was taken. They may be incomplete or missing.",
     );
-    await expect(
-      configurationPage.restorePointRow("Before the rewrite"),
-    ).not.toContainText("changed while this was taken");
+    await expect(configurationPage.restorePointRow("Before the rewrite")).not.toContainText(
+      "changed while this was taken",
+    );
   });
 
-  test("a scheduled snapshot in progress does not block a capture", async ({
-    page,
-  }) => {
+  test("a scheduled snapshot in progress does not block a capture", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
     await baseIntercepts(dataSupport);
     await dataSupport.agents.interceptGetRestorePointsRequest({
       body: mockRestorePointsPage({
-        items: [
-          { ...mockScheduledSnapshot, status: "CAPTURING", captured_at: null },
-        ],
+        items: [{ ...mockScheduledSnapshot, status: "CAPTURING", captured_at: null }],
         manualCount: 0,
       }),
     });
@@ -868,38 +766,28 @@ test.describe("Agent restore points", () => {
 
     await openRestorePoints(configurationPage);
 
-    await expect(page.getByTestId("restore-point-schedule")).toHaveText(
-      "Scheduled snapshots are turned off.",
-    );
+    await expect(page.getByTestId("restore-point-schedule")).toHaveText("Scheduled snapshots are turned off.");
   });
 
-  test("says when a restore run without a backup did not finish", async ({
-    page,
-  }) => {
+  test("says when a restore run without a backup did not finish", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
     await baseIntercepts(dataSupport);
     await dataSupport.agents.interceptGetRestorePointsRequest({
       body: mockRestorePointsPage({
-        items: [
-          { ...mockRestorePoint, failure_reason: "restore failed: disk full" },
-        ],
+        items: [{ ...mockRestorePoint, failure_reason: "restore failed: disk full" }],
       }),
     });
 
     await openRestorePoints(configurationPage);
 
-    await expect(
-      configurationPage.restorePointRow("Before the rewrite"),
-    ).toContainText(
+    await expect(configurationPage.restorePointRow("Before the rewrite")).toContainText(
       "The last restore from this point did not finish: restore failed: disk full",
     );
   });
 
-  test("says a restore point too large for the Agent's storage now cannot be restored", async ({
-    page,
-  }) => {
+  test("says a restore point too large for the Agent's storage now cannot be restored", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -919,9 +807,7 @@ test.describe("Agent restore points", () => {
     await expect(configurationPage.restoreButton()).toBeDisabled();
   });
 
-  test("a restore refused because it no longer fits says so in the dialog", async ({
-    page,
-  }) => {
+  test("a restore refused because it no longer fits says so in the dialog", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -940,23 +826,17 @@ test.describe("Agent restore points", () => {
 
     await openRestorePoints(configurationPage);
     await expect(
-      configurationPage
-        .restorePointRow("Before the rewrite")
-        .getByTestId("restore-point-too-large"),
+      configurationPage.restorePointRow("Before the rewrite").getByTestId("restore-point-too-large"),
     ).toHaveCount(0);
     await configurationPage.restoreButton().click();
     await configurationPage.restoreConfirmNameInput().fill(mockAgent.name);
     await configurationPage.restoreConfirmButton().click();
 
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText(
-      "holds more than this agent's storage does now",
-    );
+    await expect(dialog).toContainText("holds more than this agent's storage does now");
   });
 
-  test("lets a viewer read the list without offering any action", async ({
-    page,
-  }) => {
+  test("lets a viewer read the list without offering any action", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -967,9 +847,7 @@ test.describe("Agent restore points", () => {
     await dataSupport.agents.interceptGetRestorePointsRequest();
 
     await openRestorePoints(configurationPage);
-    await expect(
-      configurationPage.restorePointRow("Before the rewrite"),
-    ).toBeVisible();
+    await expect(configurationPage.restorePointRow("Before the rewrite")).toBeVisible();
     await expect(configurationPage.captureRestorePointButton()).toHaveCount(0);
     await expect(configurationPage.restoreButton()).toHaveCount(0);
   });

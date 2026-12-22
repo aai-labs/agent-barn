@@ -60,7 +60,10 @@ test.describe("Web Chat on a phone", () => {
     await expect(page).not.toHaveURL(/thread=main/);
 
     await agentPage.goto(MOCK_AGENT_ID);
-    await page.locator("header").getByRole("button", { name: /Overview/ }).click();
+    await page
+      .locator("header")
+      .getByRole("button", { name: /Overview/ })
+      .click();
     await expect(menu.getByRole("link", { name: "Chat", exact: true })).toBeVisible();
     await expect(menu.getByRole("button", { name: "New chat" })).toHaveCount(0);
   });

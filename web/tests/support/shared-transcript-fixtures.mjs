@@ -16,7 +16,6 @@ export const SHARE_TOKENS = {
   malformed: "not-a-token",
 };
 
-
 const LONG_LINE = "const total = items.filter((x) => x.ok).map((x) => x.value).reduce((a, b) => a + b, 0);\n";
 
 const HOSTILE_PARTICIPANT_MESSAGE = [
@@ -28,7 +27,7 @@ const HOSTILE_PARTICIPANT_MESSAGE = [
   "",
   "[click me](javascript:window.__pwned=true) and [relative](/agents) and [docs](https://example.com/docs)",
   "",
-  "<iframe src=\"https://evil.example\"></iframe>",
+  '<iframe src="https://evil.example"></iframe>',
   "first line",
   "second line",
 ].join("\n");
@@ -97,7 +96,11 @@ export const PUBLIC_TRANSCRIPTS = {
       { from_agent: true, sender_label: "Ella", content: "```\nconst unnamed = 1;\n```" },
       { from_agent: true, sender_label: "Ella", content: "```js\nconst named = 1;\n```" },
       { from_agent: true, sender_label: "Ella", content: "```js\n" + LONG_LINE.repeat(300) + "```" },
-      { from_agent: true, sender_label: "Ella", content: "| Plan | Seats | Price |\n|:-----|:-----:|------:|\n| Team | 5 | $40 |" },
+      {
+        from_agent: true,
+        sender_label: "Ella",
+        content: "| Plan | Seats | Price |\n|:-----|:-----:|------:|\n| Team | 5 | $40 |",
+      },
     ],
     show_signup_cta: false,
   },

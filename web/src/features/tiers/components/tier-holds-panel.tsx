@@ -24,7 +24,14 @@ export function TierHoldsPanel({ organizationId, canManage }: { organizationId: 
 
   if (!canManage) return null;
   if (error) {
-    return <AppErrorState error={error} title="We couldn't load your tier" onRetry={() => void refetch()} retryLabel="Retry" />;
+    return (
+      <AppErrorState
+        error={error}
+        title="We couldn't load your tier"
+        onRetry={() => void refetch()}
+        retryLabel="Retry"
+      />
+    );
   }
   if (isLoading || !holds) return <p role="status">Loading…</p>;
 
@@ -34,11 +41,7 @@ export function TierHoldsPanel({ organizationId, canManage }: { organizationId: 
   const agentsHeld = holds.agents.some((agent) => agent.suspendedAt);
   // Choosing which agents to keep only matters once the tier holds one, or is about to.
   const choosingAgents = agentsHeld || Boolean(organization?.overTier);
-  const nothingHeld =
-    !agentsHeld &&
-    !holds.connections.length &&
-    !holds.webhooks.length &&
-    !holds.memory.length;
+  const nothingHeld = !agentsHeld && !holds.connections.length && !holds.webhooks.length && !holds.memory.length;
 
   return (
     <div className="flex flex-col gap-6">
@@ -61,42 +64,47 @@ export function TierHoldsPanel({ organizationId, canManage }: { organizationId: 
       </section>
 
       {choosingAgents && (
-      <section aria-label="Agents">
-        <h3 className="mb-2 mt-0 text-[0.95rem] font-semibold">Agents</h3>
-        <p className="mb-3 mt-0 text-sm" style={{ color: "var(--ink-3)" }}>
-          Agents on hold are stopped and can&apos;t start. To keep a different agent, put one on hold first to free its place.
-        </p>
-        <ul className="m-0 flex list-none flex-col gap-2 p-0">
-          {holds.agents.map((agent) => (
-            <li key={agent.id} className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3" style={{ borderColor: "var(--line)" }}>
-              <span className="flex items-center gap-2">
-                <span className="font-medium">{agent.name}</span>
-                {agent.suspendedAt ? <Badge variant="warn">On hold</Badge> : <Badge>Kept</Badge>}
-              </span>
-              {agent.suspendedAt ? (
-                <button
-                  type="button"
-                  className="af-btn af-btn-sm"
-                  disabled={!hasRoom || setAgentHold.isPending}
-                  title={hasRoom ? undefined : "Put another agent on hold first."}
-                  onClick={() => void setAgentHold.mutateAsync({ agentId: agent.id, hold: false }).catch(toastError)}
-                >
-                  Release {agent.name}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="af-btn af-btn-sm"
-                  disabled={setAgentHold.isPending}
-                  onClick={() => void setAgentHold.mutateAsync({ agentId: agent.id, hold: true }).catch(toastError)}
-                >
-                  Put {agent.name} on hold
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
+        <section aria-label="Agents">
+          <h3 className="mb-2 mt-0 text-[0.95rem] font-semibold">Agents</h3>
+          <p className="mb-3 mt-0 text-sm" style={{ color: "var(--ink-3)" }}>
+            Agents on hold are stopped and can&apos;t start. To keep a different agent, put one on hold first to free
+            its place.
+          </p>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {holds.agents.map((agent) => (
+              <li
+                key={agent.id}
+                className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3"
+                style={{ borderColor: "var(--line)" }}
+              >
+                <span className="flex items-center gap-2">
+                  <span className="font-medium">{agent.name}</span>
+                  {agent.suspendedAt ? <Badge variant="warn">On hold</Badge> : <Badge>Kept</Badge>}
+                </span>
+                {agent.suspendedAt ? (
+                  <button
+                    type="button"
+                    className="af-btn af-btn-sm"
+                    disabled={!hasRoom || setAgentHold.isPending}
+                    title={hasRoom ? undefined : "Put another agent on hold first."}
+                    onClick={() => void setAgentHold.mutateAsync({ agentId: agent.id, hold: false }).catch(toastError)}
+                  >
+                    Release {agent.name}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="af-btn af-btn-sm"
+                    disabled={setAgentHold.isPending}
+                    onClick={() => void setAgentHold.mutateAsync({ agentId: agent.id, hold: true }).catch(toastError)}
+                  >
+                    Put {agent.name} on hold
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <HeldList
@@ -153,7 +161,11 @@ function HeldList({
       <h3 className="mb-2 mt-0 text-[0.95rem] font-semibold">{title} on hold</h3>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {items.map((item) => (
-          <li key={item.id} className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3" style={{ borderColor: "var(--line)" }}>
+          <li
+            key={item.id}
+            className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3"
+            style={{ borderColor: "var(--line)" }}
+          >
             <span>{describe(item)}</span>
             <button
               type="button"

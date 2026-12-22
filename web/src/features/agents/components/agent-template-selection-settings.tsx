@@ -3,14 +3,7 @@ import { Check, ChevronsUpDown, Loader2, RefreshCw } from "lucide-react";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { Button } from "@/components/ui/button";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/shared/date";
@@ -20,17 +13,12 @@ import { useAgentApplyAndRestart } from "../hooks/use-agent-apply-and-restart";
 import { useAgentTemplateSelectionOptions } from "../hooks/use-agent-template-selection-options";
 import { useSelectAgentTemplate } from "../hooks/use-agent-override-actions";
 import { useTemplates } from "../hooks/use-templates";
-import {
-  AgentConfigurationSection,
-} from "./agent-configuration-section";
+import { AgentConfigurationSection } from "./agent-configuration-section";
 import { ConfigurationArtifactSurface } from "./configuration-artifact-surface";
 import { ConfigurationRequiredSkills } from "./configuration-required-skills";
 import { ConfigurationSnapshotMeta } from "./configuration-snapshot-meta";
 import { canAgent, templateRequirementDelta } from "../utils";
-import {
-  templateSelectionValue,
-  type TemplateSelectionOption,
-} from "./agent-configuration-utils";
+import { templateSelectionValue, type TemplateSelectionOption } from "./agent-configuration-utils";
 import type { Agent, AgentConfiguration } from "../schemas";
 
 function optionKey(option: TemplateSelectionOption): string {
@@ -52,49 +40,37 @@ export function AgentTemplateSelectionSettings({
   const [groupChoices, setGroupChoices] = useState<Record<string, string>>({});
   const selectTemplate = useSelectAgentTemplate();
   const { applyAndRestart, restarts, isPending: isRestartPending } = useAgentApplyAndRestart(agent);
+  const { templates, isLoading: templatesLoading, error: templatesError } = useTemplates({ pageSize: 100 });
   const {
+    options,
+    isLoading: versionsLoading,
+    hasError: versionsError,
+  } = useAgentTemplateSelectionOptions({
     templates,
-    isLoading: templatesLoading,
-    error: templatesError,
-  } = useTemplates({ pageSize: 100 });
-  const { options, isLoading: versionsLoading, hasError: versionsError } =
-    useAgentTemplateSelectionOptions({
-      templates,
-      active: configuration.active,
-      overrideVersions: configuration.overrideVersions,
-      sourceUpdate: configuration.sourceUpdate,
-      sharedVersions: configuration.sharedVersions,
-    });
+    active: configuration.active,
+    overrideVersions: configuration.overrideVersions,
+    sourceUpdate: configuration.sourceUpdate,
+    sharedVersions: configuration.sharedVersions,
+  });
   const active = configuration.active;
   const activeValue =
     active.pinType === "override"
       ? templateSelectionValue("override", undefined, active.version ?? undefined)
-      : templateSelectionValue(
-          active.sourceType,
-          active.sourceTemplateKey,
-          active.sourceTemplateVersion,
-        );
+      : templateSelectionValue(active.sourceType, active.sourceTemplateKey, active.sourceTemplateVersion);
   const selectedOption =
     options.find((option) => option.value === selectedValue) ??
     options.find((option) => option.value === activeValue) ??
     options[0];
   const isNoop = selectedOption?.value === activeValue;
   const requirements = useMemo(
-    () =>
-      templateRequirementDelta(
-        selectedOption?.snapshot.requiredSkills ?? [],
-        agent.skills,
-      ),
+    () => templateRequirementDelta(selectedOption?.snapshot.requiredSkills ?? [], agent.skills),
     [agent.skills, selectedOption],
   );
   const chosenGroupMembers = requirements.pendingGroups.flatMap((group) => {
     const member = group.members.find((candidate) => candidate.id === groupChoices[group.key]);
-    return member
-      ? [{ skillId: member.id, name: member.name, version: member.version }]
-      : [];
+    return member ? [{ skillId: member.id, name: member.name, version: member.version }] : [];
   });
-  const awaitingGroupChoice =
-    chosenGroupMembers.length < requirements.pendingGroups.length;
+  const awaitingGroupChoice = chosenGroupMembers.length < requirements.pendingGroups.length;
   const requiredAdditions = [...requirements.additions, ...chosenGroupMembers];
   const requiredPinChanges = requirements.pinChanges;
   const confirmedChanges = [
@@ -109,12 +85,8 @@ export function AgentTemplateSelectionSettings({
       detail: `added at v${version}`,
     })),
   ];
-  const configuredProviders = new Set(
-    (agent.secrets ?? []).map((secret) => secret.provider),
-  );
-  const requiredSkillsById = new Map(
-    (selectedOption?.snapshot.requiredSkills ?? []).map((skill) => [skill.id, skill]),
-  );
+  const configuredProviders = new Set((agent.secrets ?? []).map((secret) => secret.provider));
+  const requiredSkillsById = new Map((selectedOption?.snapshot.requiredSkills ?? []).map((skill) => [skill.id, skill]));
   const missingProviders = [
     ...new Set(
       [...requiredPinChanges, ...requiredAdditions].flatMap(
@@ -132,14 +104,7 @@ export function AgentTemplateSelectionSettings({
   const applyLabel = isRunning ? "Apply & Restart" : "Apply";
 
   async function applySelection() {
-    if (
-      !selectedOption ||
-      !canApply ||
-      isNoop ||
-      awaitingGroupChoice ||
-      missingProviders.length > 0 ||
-      isPending
-    ) {
+    if (!selectedOption || !canApply || isNoop || awaitingGroupChoice || missingProviders.length > 0 || isPending) {
       return;
     }
 
@@ -152,14 +117,13 @@ export function AgentTemplateSelectionSettings({
           templateVersion: selectedOption.templateVersion,
           overrideVersion: selectedOption.overrideVersion,
           expectedAgentUpdatedAt: stoppedAgent.updatedAt,
-          ...(requiredAdditions.length > 0
-            ? { skillIds: requiredAdditions.map(({ skillId }) => skillId) }
-            : {}),
+          ...(requiredAdditions.length > 0 ? { skillIds: requiredAdditions.map(({ skillId }) => skillId) } : {}),
           ...(requiredPinChanges.length > 0 || requiredAdditions.length > 0
             ? {
-                skillVersions: [...requiredPinChanges, ...requiredAdditions].map(
-                  ({ skillId, version }) => ({ skillId, version }),
-                ),
+                skillVersions: [...requiredPinChanges, ...requiredAdditions].map(({ skillId, version }) => ({
+                  skillId,
+                  version,
+                })),
               }
             : {}),
         });
@@ -171,14 +135,7 @@ export function AgentTemplateSelectionSettings({
   }
 
   function requestApply() {
-    if (
-      !selectedOption ||
-      !canApply ||
-      isNoop ||
-      awaitingGroupChoice ||
-      missingProviders.length > 0 ||
-      isPending
-    ) {
+    if (!selectedOption || !canApply || isNoop || awaitingGroupChoice || missingProviders.length > 0 || isPending) {
       return;
     }
     setApplyConfirmOpen(true);
@@ -238,15 +195,9 @@ export function AgentTemplateSelectionSettings({
                   {selectedOption ? (
                     <span className="min-w-0 flex-1">
                       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span className="truncate font-medium">
-                          {selectedOption.name}
-                        </span>
-                        <span className="text-muted-foreground">
-                          v{selectedOption.version}
-                        </span>
-                        <span className="text-muted-foreground">
-                          · {selectedOption.typeLabel}
-                        </span>
+                        <span className="truncate font-medium">{selectedOption.name}</span>
+                        <span className="text-muted-foreground">v{selectedOption.version}</span>
+                        <span className="text-muted-foreground">· {selectedOption.typeLabel}</span>
                         {selectedOption.value === activeValue && (
                           <span
                             className="rounded-full px-1.5 py-0.5 text-[0.68rem] font-medium"
@@ -270,10 +221,7 @@ export function AgentTemplateSelectionSettings({
                   <ChevronsUpDown data-icon="inline-end" className="shrink-0 opacity-50" />
                 </Button>
               </PopoverTrigger>
-              <PopoverContent
-                align="start"
-                className="w-[min(42rem,calc(100vw-2rem))] p-0"
-              >
+              <PopoverContent align="start" className="w-[min(42rem,calc(100vw-2rem))] p-0">
                 <Command>
                   <CommandInput placeholder="Search templates, versions, or keys..." />
                   <CommandList>
@@ -292,61 +240,55 @@ export function AgentTemplateSelectionSettings({
                             }}
                             className="items-start py-2.5"
                           >
-                          <Check
-                            aria-hidden
-                            className={cn(
-                              "mt-0.5 opacity-0",
-                              option.value === selectedOption?.value && "opacity-100",
-                            )}
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <span className="truncate font-medium">
-                                {option.name}
+                            <Check
+                              aria-hidden
+                              className={cn(
+                                "mt-0.5 opacity-0",
+                                option.value === selectedOption?.value && "opacity-100",
+                              )}
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <span className="truncate font-medium">{option.name}</span>
+                                <span className="text-muted-foreground">v{option.version}</span>
+                                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[0.68rem] font-medium text-muted-foreground">
+                                  {option.typeLabel}
+                                </span>
+                                {option.isLatest && (
+                                  <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[0.68rem] font-medium text-primary">
+                                    Latest
+                                  </span>
+                                )}
+                                {isActive && (
+                                  <span
+                                    className="rounded-full px-1.5 py-0.5 text-[0.68rem] font-medium"
+                                    style={{
+                                      background: "color-mix(in srgb, var(--ok) 14%, transparent)",
+                                      color: "var(--ok)",
+                                    }}
+                                  >
+                                    Active
+                                  </span>
+                                )}
+                                {option.platformUpdateAvailable && (
+                                  <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[0.68rem] font-medium text-amber-700 dark:text-amber-300">
+                                    Platform update
+                                  </span>
+                                )}
+                                {option.sourceUpdateAvailable && (
+                                  <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[0.68rem] font-medium text-amber-700 dark:text-amber-300">
+                                    {option.selectionType === "platform" ? "Platform update" : "Organization update"}
+                                  </span>
+                                )}
                               </span>
-                              <span className="text-muted-foreground">
-                                v{option.version}
+                              <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                                Template key: {optionKey(option)}
+                                {option.snapshot.description ? ` · ${option.snapshot.description}` : ""}
                               </span>
-                              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[0.68rem] font-medium text-muted-foreground">
-                                {option.typeLabel}
+                              <span className="mt-0.5 block text-[0.68rem] text-muted-foreground">
+                                Updated {formatDate(option.updatedAt)}
                               </span>
-                              {option.isLatest && (
-                                <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[0.68rem] font-medium text-primary">
-                                  Latest
-                                </span>
-                              )}
-                              {isActive && (
-                                <span
-                                  className="rounded-full px-1.5 py-0.5 text-[0.68rem] font-medium"
-                                  style={{
-                                    background: "color-mix(in srgb, var(--ok) 14%, transparent)",
-                                    color: "var(--ok)",
-                                  }}
-                                >
-                                  Active
-                                </span>
-                              )}
-                              {option.platformUpdateAvailable && (
-                                <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[0.68rem] font-medium text-amber-700 dark:text-amber-300">
-                                  Platform update
-                                </span>
-                              )}
-                              {option.sourceUpdateAvailable && (
-                                <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[0.68rem] font-medium text-amber-700 dark:text-amber-300">
-                                  {option.selectionType === "platform" ? "Platform update" : "Organization update"}
-                                </span>
-                              )}
                             </span>
-                            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                              Template key: {optionKey(option)}
-                              {option.snapshot.description
-                                ? ` · ${option.snapshot.description}`
-                                : ""}
-                            </span>
-                            <span className="mt-0.5 block text-[0.68rem] text-muted-foreground">
-                              Updated {formatDate(option.updatedAt)}
-                            </span>
-                          </span>
                           </CommandItem>
                         );
                       })}
@@ -356,9 +298,7 @@ export function AgentTemplateSelectionSettings({
               </PopoverContent>
             </Popover>
             {catalogLoading && (
-              <p className="mb-0 mt-2 text-xs text-muted-foreground">
-                Loading the available template versions...
-              </p>
+              <p className="mb-0 mt-2 text-xs text-muted-foreground">Loading the available template versions...</p>
             )}
             {(templatesError || versionsError) && (
               <p className="mb-0 mt-2 text-xs text-destructive">
@@ -367,7 +307,9 @@ export function AgentTemplateSelectionSettings({
             )}
             {configuration.sourceUpdate && (
               <p className="mb-0 mt-2 text-xs text-muted-foreground">
-                A newer {configuration.sourceUpdate.sourceType === "platform" ? "Platform" : "Organization"} source version (v{configuration.sourceUpdate.sourceTemplateVersion}) is available. Selecting it repins the Agent and leaves any existing Override Draft unchanged.
+                A newer {configuration.sourceUpdate.sourceType === "platform" ? "Platform" : "Organization"} source
+                version (v{configuration.sourceUpdate.sourceTemplateVersion}) is available. Selecting it repins the
+                Agent and leaves any existing Override Draft unchanged.
               </p>
             )}
           </div>
@@ -452,17 +394,14 @@ export function AgentTemplateSelectionSettings({
             ))}
             {requiredAdditions.length > 0 && (
               <p className="mb-0 mt-4 text-xs text-muted-foreground">
-                Applying adds{" "}
-                {requiredAdditions
-                  .map((addition) => `${addition.name} v${addition.version}`)
-                  .join(", ")}{" "}
+                Applying adds {requiredAdditions.map((addition) => `${addition.name} v${addition.version}`).join(", ")}{" "}
                 to this Agent.
               </p>
             )}
             {missingProviders.length > 0 && (
               <p className="mb-0 mt-2 text-xs text-destructive">
-                These skills need credentials that are not configured:{" "}
-                {missingProviders.join(", ")}. Add them in the Keys section first.
+                These skills need credentials that are not configured: {missingProviders.join(", ")}. Add them in the
+                Keys section first.
               </p>
             )}
           </div>
@@ -494,10 +433,7 @@ export function AgentTemplateSelectionSettings({
             </p>
             <ul className="m-0 flex list-none flex-col gap-1 p-0">
               {confirmedChanges.map((change) => (
-                <li
-                  key={change.skillId}
-                  className="flex flex-wrap items-center justify-between gap-2 text-xs"
-                >
+                <li key={change.skillId} className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span>{change.name}</span>
                   <span className="font-mono text-muted-foreground">{change.detail}</span>
                 </li>

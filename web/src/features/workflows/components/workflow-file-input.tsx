@@ -2,10 +2,7 @@ import { useRef, useState } from "react";
 import { Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Attachment } from "@/components/ui/attachment";
-import {
-  ArtifactCard,
-  FileSummary,
-} from "@/features/artifacts/components/artifact-card";
+import { ArtifactCard, FileSummary } from "@/features/artifacts/components/artifact-card";
 import {
   useArtifacts,
   useArtifactDownload,
@@ -13,14 +10,7 @@ import {
   useArtifactStorage,
 } from "@/features/artifacts/hooks/use-artifacts";
 import type { Artifact } from "@/features/artifacts/schemas";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 import type { WorkflowInputValue } from "../run-schemas";
 
@@ -51,8 +41,7 @@ export function WorkflowFileInput({
   const rows = files.data?.pages.flatMap((page) => page.items) ?? [];
   const selectedId = typeof value === "object" ? value.artifactId : "";
   const selectedFile =
-    rows.find((file) => file.id === selectedId) ??
-    (lastUploaded?.id === selectedId ? lastUploaded : undefined);
+    rows.find((file) => file.id === selectedId) ?? (lastUploaded?.id === selectedId ? lastUploaded : undefined);
   const busy = disabled || upload.isPending;
   const ready = storage.data?.state === "READY";
 
@@ -68,18 +57,24 @@ export function WorkflowFileInput({
     );
   if (!ready) {
     const state = storage.data?.state;
-    const message = state === "NOT_CONFIGURED"
-      ? "Artifact storage is unavailable. Ask an administrator to configure it."
-      : state === "PROVISIONING"
-        ? "Artifact storage is being prepared."
-        : state === "FAILED"
-          ? "Artifact storage provisioning failed."
-          : "Artifact storage is not provisioned.";
+    const message =
+      state === "NOT_CONFIGURED"
+        ? "Artifact storage is unavailable. Ask an administrator to configure it."
+        : state === "PROVISIONING"
+          ? "Artifact storage is being prepared."
+          : state === "FAILED"
+            ? "Artifact storage provisioning failed."
+            : "Artifact storage is not provisioned.";
     return (
       <div className="space-y-2 text-sm">
         <p role="status">{message}</p>
         {state !== "NOT_CONFIGURED" && (
-          <Button type="button" variant="outline" disabled={disabled || provision.isPending} onClick={() => provision.mutate()}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={disabled || provision.isPending}
+            onClick={() => provision.mutate()}
+          >
             {state === "NOT_PROVISIONED" ? "Provision storage" : "Retry provisioning"}
           </Button>
         )}
@@ -92,11 +87,7 @@ export function WorkflowFileInput({
     return (
       <p role="alert" className="text-sm">
         Existing artifacts are unavailable.{" "}
-        <button
-          type="button"
-          className="underline"
-          onClick={() => void files.refetch()}
-        >
+        <button type="button" className="underline" onClick={() => void files.refetch()}>
           Retry
         </button>
       </p>
@@ -110,8 +101,7 @@ export function WorkflowFileInput({
           value={selectedId}
           onValueChange={(id) => {
             const file = rows.find((row) => row.id === id);
-            if (file)
-              onChange({ artifactId: file.id, checksum: file.checksum });
+            if (file) onChange({ artifactId: file.id, checksum: file.checksum });
           }}
         >
           <SelectTrigger
@@ -120,19 +110,13 @@ export function WorkflowFileInput({
             className="h-10 w-full min-w-0 flex-1 rounded-xl data-[size=default]:h-10"
           >
             <SelectValue placeholder="Choose from Agent artifacts">
-              {selectedId
-                ? "Choose another artifact"
-                : "Choose from Agent artifacts"}
+              {selectedId ? "Choose another artifact" : "Choose from Agent artifacts"}
             </SelectValue>
           </SelectTrigger>
           <SelectContent position="popper" className="max-w-[calc(100vw-2rem)]">
             <SelectGroup>
               {rows.map((file) => (
-                <SelectItem
-                  key={file.id}
-                  value={file.id}
-                  textValue={file.filename}
-                >
+                <SelectItem key={file.id} value={file.id} textValue={file.filename}>
                   <FileSummary file={file} />
                 </SelectItem>
               ))}
@@ -190,11 +174,7 @@ export function WorkflowFileInput({
         </Button>
       )}
       {pendingFile && (
-        <Attachment
-          state="uploading"
-          role="status"
-          className="w-full rounded-xl"
-        >
+        <Attachment state="uploading" role="status" className="w-full rounded-xl">
           <FileSummary
             file={{
               filename: pendingFile.name,
@@ -213,9 +193,7 @@ export function WorkflowFileInput({
           onDownload={() => download.mutate(selectedFile.id)}
           disabled={busy || download.isPending}
           downloading={download.isPending}
-          error={
-            download.variables === selectedFile.id ? download.error : undefined
-          }
+          error={download.variables === selectedFile.id ? download.error : undefined}
         />
       )}
       {upload.error && (

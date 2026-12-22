@@ -13,7 +13,12 @@ export function ViewToggle<View extends string>({
   onChange: (view: View) => void;
 }) {
   return (
-    <div role="group" aria-label="View" className="inline-flex rounded-lg border p-0.5" style={{ borderColor: "var(--line)" }}>
+    <div
+      role="group"
+      aria-label="View"
+      className="inline-flex rounded-lg border p-0.5"
+      style={{ borderColor: "var(--line)" }}
+    >
       {views.map(({ view, label, icon: Icon }) => (
         <button
           key={view}

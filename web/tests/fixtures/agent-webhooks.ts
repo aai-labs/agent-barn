@@ -4,10 +4,7 @@ export const MOCK_SIGNING_SECRET = "whsec_test_only_not_a_real_secret";
 export const MOCK_WEBHOOK_TOKEN = "abwh_test_only_not_a_real_token";
 export const MOCK_ROTATED_WEBHOOK_TOKEN = "abwh_test_only_rotated_token";
 
-export function mockAgentWebhook(
-  agentId: string,
-  overrides: Record<string, unknown> = {},
-) {
+export function mockAgentWebhook(agentId: string, overrides: Record<string, unknown> = {}) {
   return {
     id: AGENT_WEBHOOK_ID,
     agent_id: agentId,
@@ -25,9 +22,7 @@ export function mockAgentWebhook(
   };
 }
 
-export const mockWebhookDeliveryPlatforms = [
-  { key: "slack", display_name: "Acme Slack" },
-];
+export const mockWebhookDeliveryPlatforms = [{ key: "slack", display_name: "Acme Slack" }];
 
 export function mockWebhookInvocation(overrides: Record<string, unknown> = {}) {
   return {

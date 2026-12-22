@@ -69,9 +69,7 @@ export function agentListTab(panel: ContextPanelModel): "chat" | "conversations"
   const items = panel.groups.flatMap((group) => group.items);
   const activeKey = items.find((item) => item.active)?.key;
   const hasOverview = items.some((item) => item.key === "about");
-  return panel.agent && hasOverview && (activeKey === "chat" || activeKey === "conversations")
-    ? activeKey
-    : null;
+  return panel.agent && hasOverview && (activeKey === "chat" || activeKey === "conversations") ? activeKey : null;
 }
 
 /**
@@ -178,13 +176,7 @@ function AgentIdentity({ agent, subtitle }: { agent: Agent; subtitle?: string })
   );
 }
 
-export function PanelGroups({
-  panel,
-  onNavigate,
-}: {
-  panel: ContextPanelModel;
-  onNavigate?: () => void;
-}) {
+export function PanelGroups({ panel, onNavigate }: { panel: ContextPanelModel; onNavigate?: () => void }) {
   return (
     <>
       {panel.groups.map((group) => (
@@ -282,7 +274,14 @@ export function PanelLink({
 // the page mounted instead of navigating to it again.
 // The router picks up pushState, so useSearchParams follows. A modified click still opens normally.
 function navigateInPlace(event: MouseEvent<HTMLAnchorElement>, href: string) {
-  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
     return;
   }
   const target = new URL(href, window.location.href);

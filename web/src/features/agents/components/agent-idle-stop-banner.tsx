@@ -42,8 +42,8 @@ export function AgentIdleStopBanner({ agent }: { agent: Agent }) {
         <PowerOff size={16} />
       </span>
       <p className="m-0 text-[0.844rem] leading-relaxed" style={{ color: "var(--warn)" }}>
-        Nobody has used {agent.name} lately. Running Agents unused for {formatDays(forecast.idleDays)} are stopped,
-        so it will be stopped {when}. A message to it keeps it running.
+        Nobody has used {agent.name} lately. Running Agents unused for {formatDays(forecast.idleDays)} are stopped, so
+        it will be stopped {when}. A message to it keeps it running.
       </p>
     </div>
   );

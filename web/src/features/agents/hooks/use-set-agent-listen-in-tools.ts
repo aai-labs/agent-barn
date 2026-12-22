@@ -16,13 +16,7 @@ export function useSetAgentListenInTools() {
   const orgApiBase = useOrganizationApiBase();
 
   return useMutation({
-    mutationFn: async ({
-      agentId,
-      allowedTools,
-    }: {
-      agentId: string;
-      allowedTools: string[] | null;
-    }) =>
+    mutationFn: async ({ agentId, allowedTools }: { agentId: string; allowedTools: string[] | null }) =>
       (
         await api.put<Agent>(
           `${orgApiBase}/agents/${agentId}/listen-in-tools`,

@@ -82,9 +82,7 @@ export function useContextPanel(): ContextPanelModel | null {
     if (rest === "configuration") {
       const sections = visibleAgentConfigurationSections(agent);
       const requested = searchParams.get("section");
-      const activeKey = sections.some((section) => section.key === requested)
-        ? requested
-        : "profile";
+      const activeKey = sections.some((section) => section.key === requested) ? requested : "profile";
       return {
         title: agent?.name ?? "Agent",
         subtitle: "Agent settings",
@@ -109,50 +107,44 @@ export function useContextPanel(): ContextPanelModel | null {
       };
     }
 
-    const tabs = agent
-      ? visibleAgentPageTabs(agent, role, anomalies.activity)
-      : [];
+    const tabs = agent ? visibleAgentPageTabs(agent, role, anomalies.activity) : [];
     const requested = searchParams.get("tab") as AgentPageTab | null;
     // Only the Agent page itself has a selected section; its sub-pages (a connection,
     // a skill) are reached from settings and leave every section unselected.
-    const activeTab = rest
-      ? null
-      : requested && tabs.includes(requested)
-        ? requested
-        : DEFAULT_AGENT_TAB;
+    const activeTab = rest ? null : requested && tabs.includes(requested) ? requested : DEFAULT_AGENT_TAB;
     const podGroups = pod ? [podNavGroup(pod, orgBase, role, activeTab, anomalies.activity)] : [];
     return {
       title: agent?.name ?? "Agent",
       crumb: { label: "Your team", href: orgBase },
       agent,
-      groups: [...AGENT_TAB_GROUPS.map((group) => ({
-        key: group.key,
-        label: group.label,
-        items: group.tabs
-          .filter((tab) => tabs.includes(tab) && !(pod && AGENT_POD_TABS.includes(tab)))
-          .map((tab) => ({
-            key: tab,
-            label: AGENT_PAGE_TAB_LABELS[tab],
-            href: tab === DEFAULT_AGENT_TAB ? agentBase : `${agentBase}?tab=${tab}`,
-            icon: AGENT_TAB_ICONS[tab],
-            active: tab === activeTab,
-            // Only approvals this viewer may decide are waiting on them.
-            badge:
-              tab === "workflows"
-                ? awaiting.data?.items.filter(waitsOnViewer).length || undefined
-                : undefined,
-            // Conversations swaps the panel for its channel list; fetching the list as the
-            // pointer arrives means the first visit shows it at once, as later ones do.
-            onIntent:
-              tab === "conversations"
-                ? () =>
-                    void queryClient.prefetchQuery({
-                      ...conversationChannelsQuery(`/api/v1/organizations/${orgId}`, agentId),
-                      staleTime: 30_000,
-                    })
-                : undefined,
-          })),
-      })), ...podGroups].filter((group) => group.items.length > 0),
+      groups: [
+        ...AGENT_TAB_GROUPS.map((group) => ({
+          key: group.key,
+          label: group.label,
+          items: group.tabs
+            .filter((tab) => tabs.includes(tab) && !(pod && AGENT_POD_TABS.includes(tab)))
+            .map((tab) => ({
+              key: tab,
+              label: AGENT_PAGE_TAB_LABELS[tab],
+              href: tab === DEFAULT_AGENT_TAB ? agentBase : `${agentBase}?tab=${tab}`,
+              icon: AGENT_TAB_ICONS[tab],
+              active: tab === activeTab,
+              // Only approvals this viewer may decide are waiting on them.
+              badge: tab === "workflows" ? awaiting.data?.items.filter(waitsOnViewer).length || undefined : undefined,
+              // Conversations swaps the panel for its channel list; fetching the list as the
+              // pointer arrives means the first visit shows it at once, as later ones do.
+              onIntent:
+                tab === "conversations"
+                  ? () =>
+                      void queryClient.prefetchQuery({
+                        ...conversationChannelsQuery(`/api/v1/organizations/${orgId}`, agentId),
+                        staleTime: 30_000,
+                      })
+                  : undefined,
+            })),
+        })),
+        ...podGroups,
+      ].filter((group) => group.items.length > 0),
       footer: agent
         ? {
             key: "agent-settings",
@@ -175,9 +167,7 @@ export function useContextPanel(): ContextPanelModel | null {
       anomalies.settings,
     );
     const requested = subPage ?? searchParams.get("tab");
-    const activeKey = sections.some((section) => section.key === requested)
-      ? requested
-      : sections[0]?.key;
+    const activeKey = sections.some((section) => section.key === requested) ? requested : sections[0]?.key;
     return {
       title: "Settings",
       subtitle: selectedOrganization?.name,
@@ -276,10 +266,12 @@ function platformPanel(pathname: string, requestedSection: string | null): Conte
       expanded: page.key === "settings",
       children:
         page.key === "settings"
-          ? (Object.entries(PLATFORM_SETTINGS_SECTIONS) as [
-              PlatformSettingsSectionKey,
-              (typeof PLATFORM_SETTINGS_SECTIONS)[PlatformSettingsSectionKey],
-            ][]).map(([key, section]) => ({
+          ? (
+              Object.entries(PLATFORM_SETTINGS_SECTIONS) as [
+                PlatformSettingsSectionKey,
+                (typeof PLATFORM_SETTINGS_SECTIONS)[PlatformSettingsSectionKey],
+              ][]
+            ).map(([key, section]) => ({
               key,
               label: section.label,
               href: `${page.href}?section=${key}`,

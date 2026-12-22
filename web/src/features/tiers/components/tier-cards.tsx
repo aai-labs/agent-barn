@@ -43,7 +43,9 @@ export function TierCards({
             </div>
             <div>
               <div className="flex flex-wrap items-baseline gap-x-1.5">
-                <span className="text-[1.25rem] font-semibold">{formatUsd(Number(tier.priceUsd), Number(tier.priceUsd) % 1 ? 2 : 0)}</span>
+                <span className="text-[1.25rem] font-semibold">
+                  {formatUsd(Number(tier.priceUsd), Number(tier.priceUsd) % 1 ? 2 : 0)}
+                </span>
                 {tier.priceNote && (
                   <span className="text-[0.82rem]" style={{ color: "var(--ink-3)" }}>
                     {tier.priceNote}

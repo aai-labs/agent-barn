@@ -102,9 +102,7 @@ test.describe("App navigation", () => {
       await expect(navigation.mainLink("Platform")).toHaveCount(0);
     });
 
-    test("enters Platform View from the path bar, which swaps the rail for Platform's areas", async ({
-      page,
-    }) => {
+    test("enters Platform View from the path bar, which swaps the rail for Platform's areas", async ({ page }) => {
       await navigation.gotoHome();
 
       await navigation.contextSwitcher().click();
@@ -208,7 +206,9 @@ test.describe("App navigation", () => {
       await expect(navigation.breadcrumbCurrent()).toHaveText("Conversations");
       await expect(navigation.backToOverview()).toBeVisible();
 
-      expect(await page.evaluate(() => (window as unknown as { __seen: { newChat: boolean } }).__seen.newChat)).toBe(false);
+      expect(await page.evaluate(() => (window as unknown as { __seen: { newChat: boolean } }).__seen.newChat)).toBe(
+        false,
+      );
     });
 
     test("loads Conversations' channels as the pointer arrives, so the panel never empties", async ({ page }) => {
@@ -236,7 +236,9 @@ test.describe("App navigation", () => {
 
       await expect(page.getByRole("complementary")).toContainText("No conversations yet.");
       // The list may refresh in the background on arrival; it shows the fetched one meanwhile.
-      expect(await page.evaluate(() => (window as unknown as { __seen: { loading: boolean } }).__seen.loading)).toBe(false);
+      expect(await page.evaluate(() => (window as unknown as { __seen: { loading: boolean } }).__seen.loading)).toBe(
+        false,
+      );
     });
 
     test("gives the Agent's logs the page's whole height, as Chat has", async ({ page }) => {

@@ -36,13 +36,15 @@ export function useSubscriptionActions(
   });
   const setCancel = useMutation({
     mutationFn: async (cancel: boolean) =>
-      (await api.post<Subscription>(`${base}/${cancel ? "cancel" : "resume"}`, undefined, { schema: SubscriptionSchema }))
-        .data,
+      (
+        await api.post<Subscription>(`${base}/${cancel ? "cancel" : "resume"}`, undefined, {
+          schema: SubscriptionSchema,
+        })
+      ).data,
     onSuccess: refresh,
   });
   const openPortal = useMutation({
-    mutationFn: async () =>
-      (await api.post(`${base}/portal`, undefined, { schema: SubscriptionPortalSchema })).data,
+    mutationFn: async () => (await api.post(`${base}/portal`, undefined, { schema: SubscriptionPortalSchema })).data,
     onSuccess: (portal) => window.location.assign(portal.url),
   });
   return { subscribe, setCancel, openPortal };

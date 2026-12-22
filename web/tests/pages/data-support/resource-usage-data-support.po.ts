@@ -68,10 +68,7 @@ export function mockOverviewItem(overrides: Record<string, unknown> = {}) {
   };
 }
 
-export function mockAgentOverview(
-  items: unknown[] = [mockOverviewItem()],
-  overrides: Record<string, unknown> = {},
-) {
+export function mockAgentOverview(items: unknown[] = [mockOverviewItem()], overrides: Record<string, unknown> = {}) {
   return {
     period: "THIRTY_DAYS",
     from_date: "2026-08-30T12:00:00Z",
@@ -300,23 +297,20 @@ export class ResourceUsageDataSupport {
     { body, status = 200 }: Options = {},
   ): Promise<URLSearchParams[]> {
     const requests: URLSearchParams[] = [];
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/resource-usage*`,
-      async (route) => {
-        if (route.request().method() !== "GET") return route.fallback();
-        const params = new URL(route.request().url()).searchParams;
-        requests.push(params);
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(
-            status >= 400
-              ? { detail: "Unable to load resource usage" }
-              : (body ?? mockResourceUsage({ agent_id: agentId, range: params.get("range") ?? "24h" })),
-          ),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/resource-usage*`, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const params = new URL(route.request().url()).searchParams;
+      requests.push(params);
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(
+          status >= 400
+            ? { detail: "Unable to load resource usage" }
+            : (body ?? mockResourceUsage({ agent_id: agentId, range: params.get("range") ?? "24h" })),
+        ),
+      });
+    });
     return requests;
   }
 
@@ -338,10 +332,7 @@ export class ResourceUsageDataSupport {
   }
 
   /** Answers the platform page. Returns the query strings it was asked with. */
-  async interceptPlatformResourceUsage({
-    body,
-    status = 200,
-  }: PlatformOptions = {}): Promise<URLSearchParams[]> {
+  async interceptPlatformResourceUsage({ body, status = 200 }: PlatformOptions = {}): Promise<URLSearchParams[]> {
     const requests: URLSearchParams[] = [];
     await this.page.route("**/api/v1/platform/resource-usage*", async (route) => {
       if (route.request().method() !== "GET") return route.fallback();

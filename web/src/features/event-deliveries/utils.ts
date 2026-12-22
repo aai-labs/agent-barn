@@ -10,12 +10,8 @@ import type {
 export const EVENT_DELIVERIES_PAGE_SIZE = 20;
 
 export const eventDeliveriesKey = createQueryKeyStructure("event-deliveries");
-export const eventDeliveriesSummaryKey = createQueryKeyStructure(
-  "event-deliveries-summary",
-);
-export const eventDeliveryEventTypesKey = createQueryKeyStructure(
-  "event-deliveries-event-types",
-);
+export const eventDeliveriesSummaryKey = createQueryKeyStructure("event-deliveries-summary");
+export const eventDeliveryEventTypesKey = createQueryKeyStructure("event-deliveries-event-types");
 
 export type EventDeliveryFilters = {
   search?: string;
@@ -32,9 +28,7 @@ export type EventDeliveryFilters = {
  * Keep the most recently read representation of an ID, but only expose one row
  * per Event Delivery to consumers such as the virtualized list.
  */
-export function mergeEventDeliveryPages(
-  pages: readonly PaginatedEventDeliveries[],
-): EventDelivery[] {
+export function mergeEventDeliveryPages(pages: readonly PaginatedEventDeliveries[]): EventDelivery[] {
   const deliveriesById = new Map<string, EventDelivery>();
   for (const page of pages) {
     for (const delivery of page.items) {

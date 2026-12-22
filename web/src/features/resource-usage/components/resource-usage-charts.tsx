@@ -1,21 +1,10 @@
 import { memo, useMemo } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
 
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart";
+import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { EmptyChart } from "@/features/costs/components/spend-over-time-chart";
 
-import {
-  formatBytes,
-  formatCores,
-  formatShare,
-  formatUsageTick,
-  formatUsageTooltipTime,
-} from "../format";
+import { formatBytes, formatCores, formatShare, formatUsageTick, formatUsageTooltipTime } from "../format";
 import type { ResourceUsagePoint, ResourceUsageRange } from "../schemas";
 
 interface UsageAreaChartProps {
@@ -60,10 +49,7 @@ const UsageAreaChart = memo(function UsageAreaChart({
   testId,
 }: UsageAreaChartProps) {
   const height = compact ? "h-[120px]" : "h-[200px]";
-  const highest = useMemo(
-    () => points.reduce((top, point) => Math.max(top, point.value ?? 0), 0),
-    [points],
-  );
+  const highest = useMemo(() => points.reduce((top, point) => Math.max(top, point.value ?? 0), 0), [points]);
   if (!points.some((point) => point.value !== null)) {
     return <EmptyChart>No readings in this period.</EmptyChart>;
   }
@@ -190,10 +176,7 @@ export const CpuChart = memo(function CpuChart({
   compact,
   testId,
 }: SeriesChartProps & { limitCores: number | null; requestCores?: number | null }) {
-  const points = useMemo(
-    () => series.map((point) => ({ bucket: point.bucket, value: point.cpuCores })),
-    [series],
-  );
+  const points = useMemo(() => series.map((point) => ({ bucket: point.bucket, value: point.cpuCores })), [series]);
   return (
     <UsageAreaChart
       points={points}
@@ -208,12 +191,7 @@ export const CpuChart = memo(function CpuChart({
   );
 });
 
-export const ThrottlingChart = memo(function ThrottlingChart({
-  series,
-  range,
-  compact,
-  testId,
-}: SeriesChartProps) {
+export const ThrottlingChart = memo(function ThrottlingChart({ series, range, compact, testId }: SeriesChartProps) {
   const points = useMemo(
     () => series.map((point) => ({ bucket: point.bucket, value: point.cpuThrottledRatio })),
     [series],

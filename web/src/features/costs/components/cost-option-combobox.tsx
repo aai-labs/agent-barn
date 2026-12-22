@@ -1,19 +1,8 @@
 import { useId, useMemo, useState } from "react";
 import { Check, ChevronsUpDown } from "lucide-react";
 
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
 import type { CostFilterOption } from "../schemas";
@@ -53,17 +42,12 @@ export function CostOptionCombobox({
   // announces the role without ever pointing at the options.
   const listId = useId();
 
-  const selected = useMemo(
-    () => options.find((option) => option.value === value) ?? null,
-    [options, value],
-  );
+  const selected = useMemo(() => options.find((option) => option.value === value) ?? null, [options, value]);
 
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
     if (!term) return options;
-    return options.filter((option) =>
-      option.label.toLowerCase().includes(term),
-    );
+    return options.filter((option) => option.label.toLowerCase().includes(term));
   }, [options, query]);
 
   return (
@@ -78,19 +62,13 @@ export function CostOptionCombobox({
           className={cn(className, "flex items-center justify-between gap-2")}
           style={{ width }}
         >
-          <span className="truncate text-left">
-            {selected ? selected.label : placeholder}
-          </span>
+          <span className="truncate text-left">{selected ? selected.label : placeholder}</span>
           <ChevronsUpDown size={14} className="shrink-0 opacity-50" />
         </button>
       </PopoverTrigger>
       <PopoverContent id={listId} className="p-0" style={{ width }} align="start">
         <Command shouldFilter={false}>
-          <CommandInput
-            placeholder={placeholder}
-            value={query}
-            onValueChange={setQuery}
-          />
+          <CommandInput placeholder={placeholder} value={query} onValueChange={setQuery} />
           <CommandList>
             <CommandEmpty>{emptyLabel}</CommandEmpty>
             <CommandGroup>
@@ -102,10 +80,7 @@ export function CostOptionCombobox({
                   setQuery("");
                 }}
               >
-                <Check
-                  size={14}
-                  className={cn("mr-2", value ? "opacity-0" : "opacity-100")}
-                />
+                <Check size={14} className={cn("mr-2", value ? "opacity-0" : "opacity-100")} />
                 {placeholder}
               </CommandItem>
               {visible.map((option) => (
@@ -118,13 +93,7 @@ export function CostOptionCombobox({
                     setQuery("");
                   }}
                 >
-                  <Check
-                    size={14}
-                    className={cn(
-                      "mr-2",
-                      value === option.value ? "opacity-100" : "opacity-0",
-                    )}
-                  />
+                  <Check size={14} className={cn("mr-2", value === option.value ? "opacity-100" : "opacity-0")} />
                   <span className="truncate">{option.label}</span>
                 </CommandItem>
               ))}

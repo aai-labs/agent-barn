@@ -81,7 +81,13 @@ test.describe("Billing", () => {
             purchased_by: "Jane Owner",
             created_at: "2026-10-02T09:00:00Z",
           },
-          { kind: "trial", credit_usd: 10, amount_paid_usd: null, purchased_by: null, created_at: "2026-10-01T09:00:00Z" },
+          {
+            kind: "trial",
+            credit_usd: 10,
+            amount_paid_usd: null,
+            purchased_by: null,
+            created_at: "2026-10-01T09:00:00Z",
+          },
         ],
       }),
     );
@@ -274,7 +280,9 @@ test.describe("Billing", () => {
     await interceptBilling(page, billing({ available: false, on_credit: false, balance_usd: -40 }));
     await page.goto(BILLING_URL);
 
-    await expect(page.getByText("This organization's spend is covered by its plan, so it doesn't buy credit.")).toBeVisible();
+    await expect(
+      page.getByText("This organization's spend is covered by its plan, so it doesn't buy credit."),
+    ).toBeVisible();
     await expect(page.getByRole("region", { name: "Balance" })).toHaveCount(0);
   });
 
@@ -356,9 +364,18 @@ test.describe("Billing", () => {
     await expect(page.getByRole("status").filter({ hasText: "used all its credit" })).toBeVisible();
 
     current = billing({ credit_usd: 30, spend_usd: 10.2, balance_usd: 19.8 });
-    budget = organizationLlmBudget({ state: "ok", window: "once", limit_usd: 30, ceiling_usd: 30, spend_usd: 10.2, renews_at: null });
+    budget = organizationLlmBudget({
+      state: "ok",
+      window: "once",
+      limit_usd: 30,
+      ceiling_usd: 30,
+      spend_usd: 10.2,
+      renews_at: null,
+    });
 
-    await expect(page.getByRole("status").filter({ hasText: "Your credit has been added." })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("status").filter({ hasText: "Your credit has been added." })).toBeVisible({
+      timeout: 15000,
+    });
     await expect(page.getByRole("status").filter({ hasText: "used all its credit" })).toHaveCount(0);
   });
 });
@@ -533,7 +550,9 @@ test.describe("Platform · Billing settings", () => {
   }) => {
     const { section } = await openSettings(page, { payments_enabled: true, payments_configured: false });
     await expect(
-      section.getByText("Payments are on, but this deployment can't take them right now, so organizations can't buy credit."),
+      section.getByText(
+        "Payments are on, but this deployment can't take them right now, so organizations can't buy credit.",
+      ),
     ).toBeVisible();
 
     await section.getByRole("button", { name: "Edit" }).click();
@@ -637,8 +656,9 @@ test.describe("Platform · Billing", () => {
     await platformAdmin(page, [[record()]]);
     await page.goto("/dashboard/platform/costs");
 
-    await expect(
-      page.getByRole("complementary").getByRole("link", { name: "Billing", exact: true }),
-    ).toHaveAttribute("href", "/dashboard/platform/billing");
+    await expect(page.getByRole("complementary").getByRole("link", { name: "Billing", exact: true })).toHaveAttribute(
+      "href",
+      "/dashboard/platform/billing",
+    );
   });
 });

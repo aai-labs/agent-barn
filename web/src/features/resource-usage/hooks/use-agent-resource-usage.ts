@@ -5,11 +5,7 @@ import { api } from "@/shared/api";
 
 import { useCatchUpWhenPolling } from "./use-catch-up-when-polling";
 
-import {
-  AgentResourceUsageSchema,
-  type AgentResourceUsage,
-  type ResourceUsageRange,
-} from "../schemas";
+import { AgentResourceUsageSchema, type AgentResourceUsage, type ResourceUsageRange } from "../schemas";
 import { RESOURCE_USAGE_REFETCH_MS, resourceUsageKey } from "../utils";
 
 /**

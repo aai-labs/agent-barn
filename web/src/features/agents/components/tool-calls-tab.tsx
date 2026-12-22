@@ -90,7 +90,9 @@ export function ToolCallsTab({ agent }: ToolCallsTabProps) {
         <>
           <div className="text-[0.8125rem]" style={{ color: "var(--ink-4)" }}>
             {data.total === 0
-              ? hasFilters ? "No tool calls match your filters" : "No tool calls yet"
+              ? hasFilters
+                ? "No tool calls match your filters"
+                : "No tool calls yet"
               : `${data.total} tool call${data.total === 1 ? "" : "s"}`}
           </div>
 
@@ -142,9 +144,7 @@ export function ToolCallsTab({ agent }: ToolCallsTabProps) {
                           <td colSpan={5} className="px-4 pb-4 pt-3">
                             <div className="flex flex-col gap-3">
                               <JsonSection label="Arguments" value={item.arguments} />
-                              {item.result != null && (
-                                <JsonSection label="Result" value={item.result} />
-                              )}
+                              {item.result != null && <JsonSection label="Result" value={item.result} />}
                             </div>
                           </td>
                         </tr>
@@ -165,10 +165,7 @@ export function ToolCallsTab({ agent }: ToolCallsTabProps) {
 
 function Th({ children }: { children: React.ReactNode }) {
   return (
-    <th
-      className="text-left px-4 py-3 font-medium"
-      style={{ color: "var(--ink-3)", fontWeight: 500 }}
-    >
+    <th className="text-left px-4 py-3 font-medium" style={{ color: "var(--ink-3)", fontWeight: 500 }}>
       {children}
     </th>
   );
@@ -186,7 +183,7 @@ function StatusBadge({ status }: { status: ToolCall["status"] }) {
   const cfg = {
     PENDING: { label: "Pending", color: "var(--warn)", bg: "var(--warn-soft)" },
     SUCCESS: { label: "Success", color: "var(--ok)", bg: "var(--ok-soft)" },
-    ERROR:   { label: "Error",   color: "var(--err)", bg: "var(--err-soft)" },
+    ERROR: { label: "Error", color: "var(--err)", bg: "var(--err-soft)" },
   }[status];
 
   return (
@@ -231,10 +228,7 @@ function ChevronIcon({ open }: { open: boolean }) {
 function JsonSection({ label, value }: { label: string; value: unknown }) {
   return (
     <div>
-      <div
-        className="text-[0.75rem] font-medium mb-1.5 uppercase tracking-wide"
-        style={{ color: "var(--ink-4)" }}
-      >
+      <div className="text-[0.75rem] font-medium mb-1.5 uppercase tracking-wide" style={{ color: "var(--ink-4)" }}>
         {label}
       </div>
       <pre
@@ -277,9 +271,7 @@ function formatTime(iso: string): string {
     hour12: false,
   });
   if (isToday) return time;
-  return (
-    d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " " + time
-  );
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " " + time;
 }
 
 function formatDuration(ms: number): string {

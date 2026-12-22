@@ -4,7 +4,22 @@ import { TEST_ORG_ID } from "../constants";
 import { MOCK_AGENT_ID, mockAgent, mockAgentAllowedActions } from "../pages/data-support/agent-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 
-async function open(page: Page, options: { provider?: string; status?: string; actions?: string[]; fail?: boolean; supported?: boolean; desired?: boolean; lastVerified?: boolean; reconnectRequired?: boolean; source?: string; provisioning?: boolean; updating?: boolean } = {}) {
+async function open(
+  page: Page,
+  options: {
+    provider?: string;
+    status?: string;
+    actions?: string[];
+    fail?: boolean;
+    supported?: boolean;
+    desired?: boolean;
+    lastVerified?: boolean;
+    reconnectRequired?: boolean;
+    source?: string;
+    provisioning?: boolean;
+    updating?: boolean;
+  } = {},
+) {
   const data = new DataSupport(page);
   await data.auth.interceptRefreshRequest();
   await data.users.interceptGetUserContextRequest();
@@ -15,40 +30,108 @@ async function open(page: Page, options: { provider?: string; status?: string; a
   await data.organizations.interceptGetOrganizationLlmBudget({ organizationId: TEST_ORG_ID });
   const provider = options.provider ?? "github";
   const google = provider === "google_workspace";
-  const names: Record<string, string> = { github: "GitHub credential", apollo: "Apollo credential", google_workspace: "Google Workspace credential", sharepoint: "SharePoint credential", firecrawl: "Platform Firecrawl" };
-  let agent = { ...mockAgent, update_in_progress: options.updating ?? false, status: options.status ?? "STOPPED", allowed_actions: options.actions ?? mockAgentAllowedActions,
-    secrets: [{ provider, secret_name: names[provider], source: options.source ?? "agent_secret", isolation: {
-      desired: options.desired ?? false, applied: options.status === "RUNNING" && !options.provisioning ? false : null,
-      last_verified: options.lastVerified ?? null, reconnect_required: options.reconnectRequired ?? false,
-      generation: options.provisioning ? "44444444-4444-4444-8444-444444444444" : null, pending: options.provisioning || options.status !== "RUNNING", switch_available: options.supported ?? true,
-      supported_modes: ["direct", "isolated"],
-      direct_description: provider === "apollo" ? "This Agent receives the Apollo API key and connects to Apollo directly." : google ? "This Agent receives the Google refresh token and OAuth client credentials and connects to Google directly." : "This Agent receives the GitHub token and connects to GitHub directly.",
-      isolated_description: provider === "apollo" ? "The Apollo API key stays outside this Agent; Agent Barn authenticates requests." : google ? "This Agent receives expiring Google access tokens only; the refresh token and OAuth client secret stay outside it." : "The GitHub token stays outside this Agent; Agent Barn authenticates requests.",
-    } }],
+  const names: Record<string, string> = {
+    github: "GitHub credential",
+    apollo: "Apollo credential",
+    google_workspace: "Google Workspace credential",
+    sharepoint: "SharePoint credential",
+    firecrawl: "Platform Firecrawl",
+  };
+  let agent = {
+    ...mockAgent,
+    update_in_progress: options.updating ?? false,
+    status: options.status ?? "STOPPED",
+    allowed_actions: options.actions ?? mockAgentAllowedActions,
+    secrets: [
+      {
+        provider,
+        secret_name: names[provider],
+        source: options.source ?? "agent_secret",
+        isolation: {
+          desired: options.desired ?? false,
+          applied: options.status === "RUNNING" && !options.provisioning ? false : null,
+          last_verified: options.lastVerified ?? null,
+          reconnect_required: options.reconnectRequired ?? false,
+          generation: options.provisioning ? "44444444-4444-4444-8444-444444444444" : null,
+          pending: options.provisioning || options.status !== "RUNNING",
+          switch_available: options.supported ?? true,
+          supported_modes: ["direct", "isolated"],
+          direct_description:
+            provider === "apollo"
+              ? "This Agent receives the Apollo API key and connects to Apollo directly."
+              : google
+                ? "This Agent receives the Google refresh token and OAuth client credentials and connects to Google directly."
+                : "This Agent receives the GitHub token and connects to GitHub directly.",
+          isolated_description:
+            provider === "apollo"
+              ? "The Apollo API key stays outside this Agent; Agent Barn authenticates requests."
+              : google
+                ? "This Agent receives expiring Google access tokens only; the refresh token and OAuth client secret stay outside it."
+                : "The GitHub token stays outside this Agent; Agent Barn authenticates requests.",
+        },
+      },
+    ],
   };
   const requests: unknown[] = [];
   let reads = 0;
   await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}`, (route) => {
     if (options.provisioning && ++reads >= 3) {
-      agent = { ...agent, secrets: agent.secrets.map((secret) => ({ ...secret, isolation: {
-        ...secret.isolation, applied: true, pending: false,
-      } })) };
+      agent = {
+        ...agent,
+        secrets: agent.secrets.map((secret) => ({
+          ...secret,
+          isolation: {
+            ...secret.isolation,
+            applied: true,
+            pending: false,
+          },
+        })),
+      };
     }
     return route.fulfill({ json: agent });
   });
-  await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/${provider}/isolation`, async (route) => {
-    const body = route.request().postDataJSON();
-    requests.push(body);
-    if (options.fail) return route.fulfill({ status: 500, json: { detail: "The runtime could not start. Retry the selected mode." } });
-    agent = { ...agent, secrets: agent.secrets.map((secret) => ({ ...secret, isolation: { ...secret.isolation,
-      desired: body.isolated, applied: body.restart ? body.isolated : null, pending: !body.restart,
-    } })) };
-    await route.fulfill({ json: agent });
-  });
+  await page.route(
+    `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/integrations/${provider}/isolation`,
+    async (route) => {
+      const body = route.request().postDataJSON();
+      requests.push(body);
+      if (options.fail)
+        return route.fulfill({
+          status: 500,
+          json: { detail: "The runtime could not start. Retry the selected mode." },
+        });
+      agent = {
+        ...agent,
+        secrets: agent.secrets.map((secret) => ({
+          ...secret,
+          isolation: {
+            ...secret.isolation,
+            desired: body.isolated,
+            applied: body.restart ? body.isolated : null,
+            pending: !body.restart,
+          },
+        })),
+      };
+      await route.fulfill({ json: agent });
+    },
+  );
   await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration?section=keys`);
   await expect(page.getByRole("switch")).toHaveCount(0);
   await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await page.locator("summary").filter({ hasText: google ? "Google Workspace" : provider === "sharepoint" ? "SharePoint" : provider === "firecrawl" ? "Firecrawl" : provider === "apollo" ? "Apollo" : "GitHub" }).click();
+  await page
+    .locator("summary")
+    .filter({
+      hasText: google
+        ? "Google Workspace"
+        : provider === "sharepoint"
+          ? "SharePoint"
+          : provider === "firecrawl"
+            ? "Firecrawl"
+            : provider === "apollo"
+              ? "Apollo"
+              : "GitHub",
+    })
+    .click();
   return requests;
 }
 
@@ -102,7 +185,9 @@ test.describe("Credential isolation", () => {
   });
 
   for (const fail of [false, true]) {
-    test(`credential replacement and isolation save ${fail ? "shows server apply failure" : "uses one server apply"}`, async ({ page }) => {
+    test(`credential replacement and isolation save ${fail ? "shows server apply failure" : "uses one server apply"}`, async ({
+      page,
+    }) => {
       const requests = await open(page, { status: "RUNNING", fail });
       const sequence: string[] = [];
       const agentUrl = `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}`;
@@ -115,7 +200,8 @@ test.describe("Credential isolation", () => {
         return route.fulfill({ json: mockAgent });
       });
       const applyRequests = await new DataSupport(page).agents.interceptApplyIntegrationsRequest({
-        status: fail ? 500 : 200, detail: "The runtime could not start. Retry the selected mode.",
+        status: fail ? 500 : 200,
+        detail: "The runtime could not start. Retry the selected mode.",
       });
       await page.getByRole("button", { name: "Replace credential" }).click();
       await page.getByPlaceholder("github_pat_… or ghp_…").fill("fixture-token");
@@ -132,8 +218,11 @@ test.describe("Credential isolation", () => {
         await expect(page.getByRole("switch")).toHaveCount(0);
       }
       expect(applyRequests).toHaveLength(1);
-      expect(applyRequests[0]).toMatchObject({ restart: true, policies: [{ provider: "github", isolated: true }],
-        secrets: [{ provider: "github", content: { token: "fixture-token" } }] });
+      expect(applyRequests[0]).toMatchObject({
+        restart: true,
+        policies: [{ provider: "github", isolated: true }],
+        secrets: [{ provider: "github", content: { token: "fixture-token" } }],
+      });
       expect(requests).toEqual([]);
     });
   }
@@ -169,8 +258,16 @@ test.describe("Credential isolation", () => {
     await expect(page.getByRole("switch")).toBeDisabled();
   });
 
-  test("offers an explicit restore after a failed transition and shows SharePoint reconnect guidance", async ({ page }) => {
-    const requests = await open(page, { provider: "sharepoint", status: "ERROR", desired: true, lastVerified: false, reconnectRequired: true });
+  test("offers an explicit restore after a failed transition and shows SharePoint reconnect guidance", async ({
+    page,
+  }) => {
+    const requests = await open(page, {
+      provider: "sharepoint",
+      status: "ERROR",
+      desired: true,
+      lastVerified: false,
+      reconnectRequired: true,
+    });
     await expect(page.getByRole("alert").filter({ hasText: "Reconnect SharePoint" })).toBeVisible();
     await page.getByRole("button", { name: "Restore previous mode", exact: true }).click();
     await page.getByRole("button", { name: "Apply & Restart", exact: true }).click();

@@ -36,9 +36,7 @@ export class WorkflowRunsPage {
     await this.runs(section).getByRole("button").first().click();
   }
   async gotoView(view: string) {
-    await this.page.goto(
-      `/dashboard/${TEST_ORG_ID}/workflows?workflow=${WORKFLOW_ID}&workflowView=${view}`,
-    );
+    await this.page.goto(`/dashboard/${TEST_ORG_ID}/workflows?workflow=${WORKFLOW_ID}&workflowView=${view}`);
   }
   /** The Run dialog, opened from the saved workflow. */
   dialog() {
@@ -68,7 +66,9 @@ export class WorkflowRunsPage {
     await this.page.getByRole("option", { name: new RegExp(filename) }).click();
   }
   async uploadFile(label: string, bytes: Buffer) {
-    await this.page.getByLabel(`Upload file for ${label}`).setInputFiles({ name: "uploaded.csv", mimeType: "text/csv", buffer: bytes });
+    await this.page
+      .getByLabel(`Upload file for ${label}`)
+      .setInputFiles({ name: "uploaded.csv", mimeType: "text/csv", buffer: bytes });
   }
   async runAgain() {
     // The closing confirmation dialog retains another Run again button.
@@ -78,10 +78,7 @@ export class WorkflowRunsPage {
       .click();
   }
   async confirmRunAgain() {
-    await this.page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Run again", exact: true })
-      .click();
+    await this.page.getByRole("dialog").getByRole("button", { name: "Run again", exact: true }).click();
   }
   async start() {
     await this.page.getByRole("button", { name: "Start run", exact: true }).click();
@@ -104,28 +101,16 @@ export class WorkflowRunsPage {
     await this.page.getByRole("button", { name: "All artifacts", exact: true }).click();
   }
   async backToRuns() {
-    await this.page
-      .getByRole("button", { name: "All workflows", exact: true })
-      .click();
+    await this.page.getByRole("button", { name: "All workflows", exact: true }).click();
   }
   async selectStep(name: string) {
-    await this.page
-      .getByLabel("Step progress")
-      .getByRole("button", { name, exact: true })
-      .click();
+    await this.page.getByLabel("Step progress").getByRole("button", { name, exact: true }).click();
   }
   async showSummary() {
-    await this.page
-      .getByRole("button", { name: /^(Result ready|Run overview)$/ })
-      .click();
+    await this.page.getByRole("button", { name: /^(Result ready|Run overview)$/ }).click();
   }
   async cancel() {
-    await this.page
-      .getByRole("button", { name: "Cancel run", exact: true })
-      .click();
-    await this.page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Cancel run", exact: true })
-      .click();
+    await this.page.getByRole("button", { name: "Cancel run", exact: true }).click();
+    await this.page.getByRole("dialog").getByRole("button", { name: "Cancel run", exact: true }).click();
   }
 }

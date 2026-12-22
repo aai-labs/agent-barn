@@ -54,9 +54,7 @@ export function useOrganizationSwitch() {
   // it) until a platform admin ends it, and nobody owning a running trial creates more.
   const onTrial =
     (Boolean(user.signedUpAt) && !user.trialEndedAt) ||
-    (user.organizationUsers ?? []).some(
-      (membership) => membership.role === "OWNER" && membership.organization.isTrial,
-    );
+    (user.organizationUsers ?? []).some((membership) => membership.role === "OWNER" && membership.organization.isTrial);
 
   const [isSwitching, startTransition] = useTransition();
   const currentOrgId = isPlatformView ? null : (selectedOrganization?.id ?? null);

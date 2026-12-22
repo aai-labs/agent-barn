@@ -1,9 +1,5 @@
 import { OpenClawIcon, HermesIcon, platformIcon } from "@/components/brand-icons";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Agent } from "../schemas";
 import { channelLabel } from "../utils";
 
@@ -68,12 +64,7 @@ export function AgentMetaBadges({
 
   return (
     <div className={`flex items-center gap-1.5 ${className ?? ""}`}>
-      <Badge
-        Icon={type.Icon}
-        label={type.label}
-        tooltip={type.tooltip}
-        variant={variant}
-      />
+      <Badge Icon={type.Icon} label={type.label} tooltip={type.tooltip} variant={variant} />
       {agent.configuredPlatformKeys.map((platformKey) => {
         const icon = platformIcon(platformKey, { size: 13 });
         if (!icon) return null;

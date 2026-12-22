@@ -31,14 +31,15 @@ export function useArtifacts(agentId: string, runId?: string, stepId?: string, p
     },
     enabled: Boolean(organizationId && agentId),
     refetchOnWindowFocus: true,
-    refetchInterval: (query) => polling && !query.state.error ? 5000 : false,
+    refetchInterval: (query) => (polling && !query.state.error ? 5000 : false),
     initialPageParam: 1,
-    getNextPageParam: last => last.page * last.pageSize < last.total ? last.page + 1 : undefined,
-
+    getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
   });
   const download = useArtifactDownload(agentId);
   const deleteFile = useMutation({
-    mutationFn: async (artifactId: string) => { await api.delete(`${base}/${artifactId}`); },
+    mutationFn: async (artifactId: string) => {
+      await api.delete(`${base}/${artifactId}`);
+    },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: artifactsKey.all });
     },
@@ -55,11 +56,12 @@ export function useArtifactStorage(agentId: string) {
     queryKey: key,
     enabled: Boolean(organizationId && agentId),
     queryFn: async () => (await api.get<ArtifactStorage>(base, { schema: ArtifactStorageSchema })).data,
-    refetchInterval: query => ["PROVISIONING", "FAILED"].includes(query.state.data?.state ?? "") && !query.state.error ? 2000 : false,
+    refetchInterval: (query) =>
+      ["PROVISIONING", "FAILED"].includes(query.state.data?.state ?? "") && !query.state.error ? 2000 : false,
   });
   const provision = useMutation({
     mutationFn: async () => (await api.post<ArtifactStorage>(base, {}, { schema: ArtifactStorageSchema })).data,
-    onSuccess: async status => {
+    onSuccess: async (status) => {
       client.setQueryData(key, status);
       await client.invalidateQueries({ queryKey: artifactsKey.all });
     },
@@ -73,15 +75,11 @@ export function useArtifactUpload(agentId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (file: File) => {
-      if (!storage.data || storage.data.state !== "READY")
-        throw new Error("Artifact storage is not ready");
-      if (file.size > storage.data.maxBytes)
-        throw new Error(`Files must be at most ${storage.data.maxBytes} bytes`);
+      if (!storage.data || storage.data.state !== "READY") throw new Error("Artifact storage is not ready");
+      if (file.size > storage.data.maxBytes) throw new Error(`Files must be at most ${storage.data.maxBytes} bytes`);
       const bytes = await file.arrayBuffer();
       const digest = await crypto.subtle.digest("SHA-256", bytes);
-      const checksum = Array.from(new Uint8Array(digest), (b) =>
-        b.toString(16).padStart(2, "0"),
-      ).join("");
+      const checksum = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
       const staged = (
         await api.post<Artifact>(
           base,
@@ -95,15 +93,11 @@ export function useArtifactUpload(agentId: string) {
         )
       ).data;
       return (
-        await api.put<Artifact>(
-          `${base}/${staged.id}/content`,
-          new Blob([bytes]),
-          {
-            headers: { "Content-Type": "application/octet-stream" },
-            schema: ArtifactSchema,
-            timeout: 120000,
-          },
-        )
+        await api.put<Artifact>(`${base}/${staged.id}/content`, new Blob([bytes]), {
+          headers: { "Content-Type": "application/octet-stream" },
+          schema: ArtifactSchema,
+          timeout: 120000,
+        })
       ).data;
     },
     onSuccess: () => client.invalidateQueries({ queryKey: artifactsKey.all }),

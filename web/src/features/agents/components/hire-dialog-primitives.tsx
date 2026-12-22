@@ -13,7 +13,12 @@ export function DialogShell({
   shadeClick: (() => void) | undefined;
 }) {
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) shadeClick?.(); }}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) shadeClick?.();
+      }}
+    >
       <DialogContent
         showCloseButton={false}
         aria-describedby={undefined}
@@ -21,8 +26,12 @@ export function DialogShell({
         // the fields between them scroll.
         className="flex h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none border-0 p-0 shadow-2xl sm:h-auto sm:max-h-[90svh] sm:w-[calc(100%-2rem)] sm:max-w-4xl sm:rounded-2xl"
         style={{ background: "var(--bg-elev)" }}
-        onEscapeKeyDown={(event) => { if (!shadeClick) event.preventDefault(); }}
-        onPointerDownOutside={(event) => { if (!shadeClick) event.preventDefault(); }}
+        onEscapeKeyDown={(event) => {
+          if (!shadeClick) event.preventDefault();
+        }}
+        onPointerDownOutside={(event) => {
+          if (!shadeClick) event.preventDefault();
+        }}
       >
         <DialogTitle className="sr-only">Hire an agent</DialogTitle>
         {children}
@@ -55,24 +64,23 @@ export function ChoiceCard({
     >
       <div className="flex flex-col items-center gap-1.5 lg:flex-row lg:items-center lg:gap-2">
         {icon}
-        <div className="hidden font-semibold text-[0.9375rem] sm:block" style={{ color: "var(--ink)" }}>{title}</div>
+        <div className="hidden font-semibold text-[0.9375rem] sm:block" style={{ color: "var(--ink)" }}>
+          {title}
+        </div>
       </div>
       {description && (
-        <div className="hidden text-center text-[0.8125rem] leading-[1.45] sm:block lg:text-left" style={{ color: "var(--ink-3)" }}>{description}</div>
+        <div
+          className="hidden text-center text-[0.8125rem] leading-[1.45] sm:block lg:text-left"
+          style={{ color: "var(--ink-3)" }}
+        >
+          {description}
+        </div>
       )}
     </div>
   );
 }
 
-export function FormField({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
+export function FormField({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
       <label className="font-medium text-[0.844rem]" style={{ color: "var(--ink)" }}>
@@ -138,10 +146,19 @@ export function TokenInput({
 function GoogleGlyph({ size = 16 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 18 18" aria-hidden focusable="false">
-      <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62Z" />
-      <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18Z" />
+      <path
+        fill="#4285F4"
+        d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62Z"
+      />
+      <path
+        fill="#34A853"
+        d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18Z"
+      />
       <path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3.01-2.33Z" />
-      <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.46 3.44 1.35l2.58-2.58C13.47.89 11.43 0 9 0A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58Z" />
+      <path
+        fill="#EA4335"
+        d="M9 3.58c1.32 0 2.5.46 3.44 1.35l2.58-2.58C13.47.89 11.43 0 9 0A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58Z"
+      />
     </svg>
   );
 }
@@ -198,9 +215,7 @@ export function GoogleAuthButton({
   const clientFileRef = useRef<HTMLInputElement>(null);
 
   const redirectUri =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/api/v1/integrations/google/callback`
-      : "";
+    typeof window !== "undefined" ? `${window.location.origin}/api/v1/integrations/google/callback` : "";
 
   async function handleClientFile(file: File) {
     setError(null);
@@ -235,9 +250,7 @@ export function GoogleAuthButton({
     // A custom client needs both halves; refuse a lopsided pair rather than silently
     // falling back to the shared client.
     if ((id || secret) && (!id || !secret)) {
-      setError(
-        "Enter both a client ID and secret, or leave both blank to use the shared app client.",
-      );
+      setError("Enter both a client ID and secret, or leave both blank to use the shared app client.");
       return;
     }
     // Catches a saved login autofilled into the fields before Google rejects it.
@@ -286,8 +299,8 @@ export function GoogleAuthButton({
           {ownClientRequired ? (
             <div className="text-[0.75rem] leading-[1.5] flex flex-col gap-1.5" style={{ color: "var(--ink-4)" }}>
               <p>
-                This integration uses <strong>your own</strong> Google OAuth client, so the access
-                stays inside your Google project. One-time setup in the{" "}
+                This integration uses <strong>your own</strong> Google OAuth client, so the access stays inside your
+                Google project. One-time setup in the{" "}
                 <a
                   href="https://console.cloud.google.com/apis/credentials"
                   target="_blank"
@@ -302,9 +315,9 @@ export function GoogleAuthButton({
                 <li>Create (or pick) a Google Cloud project.</li>
                 <li>Enable the APIs for the services you selected above — Gmail, Calendar, Drive, Sheets.</li>
                 <li>
-                  On the OAuth consent screen, set publishing status to <strong>Production</strong>{" "}
-                  (or <strong>Internal</strong> for a Workspace org). Leaving it in{" "}
-                  <em>Testing</em> makes Google expire the connection every 7 days.
+                  On the OAuth consent screen, set publishing status to <strong>Production</strong> (or{" "}
+                  <strong>Internal</strong> for a Workspace org). Leaving it in <em>Testing</em> makes Google expire the
+                  connection every 7 days.
                 </li>
                 <li>
                   Create an OAuth client ID of type <strong>Web application</strong> and add{" "}
@@ -313,8 +326,8 @@ export function GoogleAuthButton({
                 <li>Download its JSON and upload it below.</li>
               </ol>
               <p>
-                On first connect Google will warn that the app is unverified — that app is your own,
-                so continue past it.
+                On first connect Google will warn that the app is unverified — that app is your own, so continue past
+                it.
               </p>
             </div>
           ) : (
@@ -328,9 +341,8 @@ export function GoogleAuthButton({
               >
                 Google Cloud Console
               </a>{" "}
-              create an OAuth 2.0 Client ID of type <strong>Web application</strong>, enable the
-              APIs for the services you need, and add{" "}
-              <code className="break-all">{redirectUri}</code> as an authorized redirect URI. Then
+              create an OAuth 2.0 Client ID of type <strong>Web application</strong>, enable the APIs for the services
+              you need, and add <code className="break-all">{redirectUri}</code> as an authorized redirect URI. Then
               paste the client ID and secret below — leave both blank to use the shared app client.
             </p>
           )}
@@ -380,11 +392,7 @@ export function GoogleAuthButton({
         disabled={disabled || isConnecting}
       >
         <GoogleGlyph size={15} />
-        {isConnecting
-          ? "Waiting for Google…"
-          : connected
-            ? "Reconnect Google account"
-            : "Authenticate with Google"}
+        {isConnecting ? "Waiting for Google…" : connected ? "Reconnect Google account" : "Authenticate with Google"}
       </button>
       {isPopupUnreachable && (
         <div className="flex flex-wrap items-center gap-2 text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
@@ -404,25 +412,12 @@ export function GoogleAuthButton({
           {disabledNote}
         </span>
       )}
-      {error && (
-        <CredentialErrorAlert
-          title="Google authentication failed"
-          message={error}
-        />
-      )}
+      {error && <CredentialErrorAlert title="Google authentication failed" message={error} />}
     </div>
   );
 }
 
-export function NextStep({
-  n,
-  label,
-  children,
-}: {
-  n: number;
-  label: string;
-  children?: React.ReactNode;
-}) {
+export function NextStep({ n, label, children }: { n: number; label: string; children?: React.ReactNode }) {
   return (
     <div className="flex gap-3 items-start">
       <div
@@ -432,9 +427,13 @@ export function NextStep({
         {n}
       </div>
       <div>
-        <div className="font-medium text-[0.8125rem] mb-0.5" style={{ color: "var(--ink)" }}>{label}</div>
+        <div className="font-medium text-[0.8125rem] mb-0.5" style={{ color: "var(--ink)" }}>
+          {label}
+        </div>
         {children && (
-          <div className="text-[0.781rem] leading-[1.5]" style={{ color: "var(--ink-3)" }}>{children}</div>
+          <div className="text-[0.781rem] leading-[1.5]" style={{ color: "var(--ink-3)" }}>
+            {children}
+          </div>
         )}
       </div>
     </div>
@@ -498,12 +497,7 @@ export function RepoListField({
           placeholder={placeholder}
           autoComplete="off"
         />
-        <button
-          type="button"
-          className="af-btn flex items-center gap-1"
-          onClick={addRepo}
-          disabled={!draft.trim()}
-        >
+        <button type="button" className="af-btn flex items-center gap-1" onClick={addRepo} disabled={!draft.trim()}>
           <PlusIcon size={14} /> Add
         </button>
       </div>

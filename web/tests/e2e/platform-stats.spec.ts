@@ -41,9 +41,7 @@ test.describe("Platform Stats Page", () => {
     await expect(page).toHaveURL(/[?&]from=/);
     const params = new URL(page.url()).searchParams;
     const spanDays = Math.round(
-      (new Date(params.get("to")!).getTime() -
-        new Date(params.get("from")!).getTime()) /
-        86_400_000,
+      (new Date(params.get("to")!).getTime() - new Date(params.get("from")!).getTime()) / 86_400_000,
     );
     expect(spanDays).toBe(30);
   });
@@ -74,11 +72,7 @@ test.describe("Platform Stats Page", () => {
     await platformPage.goto();
     await platformPage.directionSelect().click();
 
-    await expect(platformPage.openOptions()).toHaveText([
-      "All messages",
-      "Received only",
-      "Sent only",
-    ]);
+    await expect(platformPage.openOptions()).toHaveText(["All messages", "Received only", "Sent only"]);
 
     await platformPage.chooseOption("Received only");
 
@@ -99,11 +93,7 @@ test.describe("Platform Stats Page", () => {
     const navigations: string[] = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
-      if (
-        url.pathname === "/dashboard/platform" &&
-        url.searchParams.has("_rsc") &&
-        url.searchParams.has("from")
-      ) {
+      if (url.pathname === "/dashboard/platform" && url.searchParams.has("_rsc") && url.searchParams.has("from")) {
         navigations.push(request.url());
       }
     });
@@ -141,8 +131,6 @@ test.describe("Platform Stats Page", () => {
 
     await platformPage.goto();
 
-    await expect(
-      platformPage.page.getByText("We couldn't load platform stats"),
-    ).toBeVisible();
+    await expect(platformPage.page.getByText("We couldn't load platform stats")).toBeVisible();
   });
 });

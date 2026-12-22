@@ -13,9 +13,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // signed-out pages must never be mounted inside the signed-in providers or the reverse.
   const pathname = useRenderedPathname();
   const isSessionExpired = useAuthStore((state) => state.isSessionExpired);
-  const isPublicPage = PUBLIC_PATHS.some(
-    (path) => pathname === path || pathname.startsWith(`${path}/`),
-  );
+  const isPublicPage = PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
   useEffect(() => {
     initStoreSync();

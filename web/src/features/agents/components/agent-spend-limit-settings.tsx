@@ -53,9 +53,7 @@ export function AgentSpendLimitSettings({
     );
   }
   if (error || !budget) {
-    return (
-      <AppErrorState error={error} title="We couldn't load this spend limit" onRetry={() => void refetch()} />
-    );
+    return <AppErrorState error={error} title="We couldn't load this spend limit" onRetry={() => void refetch()} />;
   }
 
   const per = windowLabel(budget.window);
@@ -74,8 +72,7 @@ export function AgentSpendLimitSettings({
   const renews = budget.renewsAt ? formatRenewal(budget.renewsAt) : null;
   const until = renews ? ` until ${renews}` : " until the limit renews";
   // Newly cut off: under its limit today, at or over it after the change.
-  const stops =
-    budget.spendUsd != null && budget.spendUsd < budget.limitUsd && budget.spendUsd >= nextLimit;
+  const stops = budget.spendUsd != null && budget.spendUsd < budget.limitUsd && budget.spendUsd >= nextLimit;
 
   function reset() {
     setAmount(null);
@@ -158,60 +155,60 @@ export function AgentSpendLimitSettings({
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-        {onCredit && budget.state !== "exhausted" && (
-          <p className="m-0 text-[0.88rem]" style={{ color: "var(--ink-2)" }}>
-            This Agent can spend all of your organization&apos;s credit.
-          </p>
-        )}
-        {budget.state === "exhausted" && onCredit && (
-          <p role="status" className="m-0 text-[0.88rem]" style={{ color: "var(--err)" }}>
-            Your organization&apos;s credit has run out, so this Agent can&apos;t make model calls.
-          </p>
-        )}
-        {budget.state === "exhausted" && !onCredit && (
-          <p role="status" className="m-0 text-[0.88rem]" style={{ color: "var(--err)" }}>
-            {`This Agent has reached its limit and can't make model calls${until}.`}{" "}
-            {budget.canManage &&
-              (budget.source === "agent" ? (
-                <button type="button" className="underline underline-offset-2" onClick={onEdit}>
-                  Raise its limit
-                </button>
-              ) : (
-                <Link href={limitsHref} className="underline underline-offset-2">
-                  Raise the limit in Spend limits
-                </Link>
-              ))}
-          </p>
-        )}
-        <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-          <Fact label={onCredit ? "Credit" : "Limit in force"}>
-            {formatUsd(budget.limitUsd)} {per}
-          </Fact>
-          {!onCredit && (
-          <Fact label="Set by">
-            {budget.source === "agent" || !budget.canManage ? (
-              SOURCE[budget.source]
-            ) : (
-              <Link
-                href={limitsHref}
-                className="underline underline-offset-2"
-                style={{ color: "var(--ink)" }}
-                aria-label={`${SOURCE[budget.source]}, set in Settings → Spend limits`}
-              >
-                {SOURCE[budget.source]}
-              </Link>
-            )}
-          </Fact>
+          {onCredit && budget.state !== "exhausted" && (
+            <p className="m-0 text-[0.88rem]" style={{ color: "var(--ink-2)" }}>
+              This Agent can spend all of your organization&apos;s credit.
+            </p>
           )}
-          <Fact label={`Spent ${periodLabel(budget.window)}`}>
-            <span style={{ color: budget.state === "exhausted" ? "var(--err)" : undefined }}>
-              {budget.spendUsd == null
-                ? "Not available yet"
-                : `${formatUsage(budget.spendUsd, budget.limitUsd)}${budget.state === "exhausted" ? " — limit reached" : ""}`}
-            </span>
-          </Fact>
-          {!onCredit && <Fact label="Renews">{renews ?? "—"}</Fact>}
-        </dl>
+          {budget.state === "exhausted" && onCredit && (
+            <p role="status" className="m-0 text-[0.88rem]" style={{ color: "var(--err)" }}>
+              Your organization&apos;s credit has run out, so this Agent can&apos;t make model calls.
+            </p>
+          )}
+          {budget.state === "exhausted" && !onCredit && (
+            <p role="status" className="m-0 text-[0.88rem]" style={{ color: "var(--err)" }}>
+              {`This Agent has reached its limit and can't make model calls${until}.`}{" "}
+              {budget.canManage &&
+                (budget.source === "agent" ? (
+                  <button type="button" className="underline underline-offset-2" onClick={onEdit}>
+                    Raise its limit
+                  </button>
+                ) : (
+                  <Link href={limitsHref} className="underline underline-offset-2">
+                    Raise the limit in Spend limits
+                  </Link>
+                ))}
+            </p>
+          )}
+          <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+            <Fact label={onCredit ? "Credit" : "Limit in force"}>
+              {formatUsd(budget.limitUsd)} {per}
+            </Fact>
+            {!onCredit && (
+              <Fact label="Set by">
+                {budget.source === "agent" || !budget.canManage ? (
+                  SOURCE[budget.source]
+                ) : (
+                  <Link
+                    href={limitsHref}
+                    className="underline underline-offset-2"
+                    style={{ color: "var(--ink)" }}
+                    aria-label={`${SOURCE[budget.source]}, set in Settings → Spend limits`}
+                  >
+                    {SOURCE[budget.source]}
+                  </Link>
+                )}
+              </Fact>
+            )}
+            <Fact label={`Spent ${periodLabel(budget.window)}`}>
+              <span style={{ color: budget.state === "exhausted" ? "var(--err)" : undefined }}>
+                {budget.spendUsd == null
+                  ? "Not available yet"
+                  : `${formatUsage(budget.spendUsd, budget.limitUsd)}${budget.state === "exhausted" ? " — limit reached" : ""}`}
+              </span>
+            </Fact>
+            {!onCredit && <Fact label="Renews">{renews ?? "—"}</Fact>}
+          </dl>
         </div>
       )}
     </SettingsSection>

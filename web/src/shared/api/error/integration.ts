@@ -2,17 +2,11 @@ import { ApiError } from "./errors";
 
 export type IntegrationProvider = "telnyx";
 
-export const INTEGRATION_SERVICE_UNAVAILABLE_CODE: Record<
-  IntegrationProvider,
-  string
-> = {
+export const INTEGRATION_SERVICE_UNAVAILABLE_CODE: Record<IntegrationProvider, string> = {
   telnyx: "TELNYX_SERVICE_UNAVAILABLE",
 };
 
-const INTEGRATION_SERVICE_UNAVAILABLE_MESSAGE: Record<
-  IntegrationProvider,
-  string
-> = {
+const INTEGRATION_SERVICE_UNAVAILABLE_MESSAGE: Record<IntegrationProvider, string> = {
   telnyx: "Telnyx service appears to be unavailable. Please try again later.",
 };
 
@@ -21,14 +15,8 @@ export interface IntegrationServiceUnavailableDetails {
   eventId: string | null;
 }
 
-export function isIntegrationServiceUnavailable(
-  error: unknown,
-  provider: IntegrationProvider,
-): boolean {
-  return (
-    error instanceof ApiError &&
-    error.code === INTEGRATION_SERVICE_UNAVAILABLE_CODE[provider]
-  );
+export function isIntegrationServiceUnavailable(error: unknown, provider: IntegrationProvider): boolean {
+  return error instanceof ApiError && error.code === INTEGRATION_SERVICE_UNAVAILABLE_CODE[provider];
 }
 
 export function getIntegrationServiceUnavailableDetails(
@@ -43,8 +31,7 @@ export function getIntegrationServiceUnavailableDetails(
       return {
         // Keep provider outage copy concise and predictable across UIs.
         message: INTEGRATION_SERVICE_UNAVAILABLE_MESSAGE[provider],
-        eventId:
-          typeof eventId === "string" && eventId.length > 0 ? eventId : null,
+        eventId: typeof eventId === "string" && eventId.length > 0 ? eventId : null,
       };
     }
   }

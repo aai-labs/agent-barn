@@ -62,37 +62,44 @@ export class AgentScheduleDataSupport {
   }) {
     const current = schedules.map((schedule) => ({ ...schedule }));
     const changes: string[] = [];
-    const listed = sources ?? [{ agent_id: agentId, agent_name: "Sprint Helper", captured_at: new Date().toISOString(), stale: false }];
+    const listed = sources ?? [
+      { agent_id: agentId, agent_name: "Sprint Helper", captured_at: new Date().toISOString(), stale: false },
+    ];
 
     await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/schedules`, (route) =>
       route.fulfill({ json: { schedules: current, sources: listed } }),
     );
-    await this.page.route(/\/api\/v1\/organizations\/[^/]+\/agents\/([^/]+)\/schedules\/([^/]+)(?:\/(pause|resume))?$/, async (route) => {
-      const match = new URL(route.request().url()).pathname.match(/agents\/([^/]+)\/schedules\/([^/]+)(?:\/(pause|resume))?$/);
-      const [, owner, scheduleId, action] = match ?? [];
-      const method = route.request().method();
-      const index = current.findIndex((schedule) => schedule.id === scheduleId && schedule.agent_id === owner);
-      if (method === "PATCH") {
-        const body = route.request().postDataJSON() as Record<string, string>;
-        changes.push(`edit ${owner}/${scheduleId} ${JSON.stringify(body)}`);
-        if (refuseEdits) {
-          await route.fulfill({ status: 400, json: { detail: refuseEdits } });
+    await this.page.route(
+      /\/api\/v1\/organizations\/[^/]+\/agents\/([^/]+)\/schedules\/([^/]+)(?:\/(pause|resume))?$/,
+      async (route) => {
+        const match = new URL(route.request().url()).pathname.match(
+          /agents\/([^/]+)\/schedules\/([^/]+)(?:\/(pause|resume))?$/,
+        );
+        const [, owner, scheduleId, action] = match ?? [];
+        const method = route.request().method();
+        const index = current.findIndex((schedule) => schedule.id === scheduleId && schedule.agent_id === owner);
+        if (method === "PATCH") {
+          const body = route.request().postDataJSON() as Record<string, string>;
+          changes.push(`edit ${owner}/${scheduleId} ${JSON.stringify(body)}`);
+          if (refuseEdits) {
+            await route.fulfill({ status: 400, json: { detail: refuseEdits } });
+            return;
+          }
+          // OpenClaw lists a zoned cron with its zone after it.
+          const { timezone, tools: limit, ...fields } = body as Record<string, unknown>;
+          if (timezone) fields.schedule = `${fields.schedule} (${timezone})`;
+          if (limit !== undefined) fields.tools = limit === "all" ? null : limit;
+          current[index] = { ...current[index], ...fields };
+          await route.fulfill({ status: 204, body: "" });
           return;
         }
-        // OpenClaw lists a zoned cron with its zone after it.
-        const { timezone, tools: limit, ...fields } = body as Record<string, unknown>;
-        if (timezone) fields.schedule = `${fields.schedule} (${timezone})`;
-        if (limit !== undefined) fields.tools = limit === "all" ? null : limit;
-        current[index] = { ...current[index], ...fields };
+        const verb = method === "DELETE" ? "remove" : action;
+        changes.push(`${verb} ${owner}/${scheduleId}`);
+        if (verb === "remove") current.splice(index, 1);
+        else current[index] = { ...current[index], state: verb === "pause" ? "paused" : "active" };
         await route.fulfill({ status: 204, body: "" });
-        return;
-      }
-      const verb = method === "DELETE" ? "remove" : action;
-      changes.push(`${verb} ${owner}/${scheduleId}`);
-      if (verb === "remove") current.splice(index, 1);
-      else current[index] = { ...current[index], state: verb === "pause" ? "paused" : "active" };
-      await route.fulfill({ status: 204, body: "" });
-    });
+      },
+    );
     // Registered last so it wins over the schedule-id route above.
     await this.page.route(`**/api/v1/organizations/*/agents/*/schedules/skills`, (route) =>
       route.fulfill({ json: { skills } }),

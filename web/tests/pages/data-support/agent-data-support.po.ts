@@ -547,12 +547,11 @@ export const mockTemplates = [
 
 // Two versions (latest first) for any lineage — used by version dropdowns.
 export function mockVersionsForKey(templateKey: string) {
-  const base =
-    mockTemplates.find((t) => t.template_key === templateKey) ?? {
-      ...mockAgentTemplate,
-      template_key: templateKey,
-      template_name: templateKey,
-    };
+  const base = mockTemplates.find((t) => t.template_key === templateKey) ?? {
+    ...mockAgentTemplate,
+    template_key: templateKey,
+    template_name: templateKey,
+  };
   return [
     {
       ...base,
@@ -687,14 +686,21 @@ export class AgentDataSupport {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ page, page_size: pageSize, total: items.length, items: items.slice((page - 1) * pageSize, page * pageSize) }),
+        body: JSON.stringify({
+          page,
+          page_size: pageSize,
+          total: items.length,
+          items: items.slice((page - 1) * pageSize, page * pageSize),
+        }),
       });
     });
     return requestedPages;
   }
 
   async interceptGetCustomApiConnectionsRequest(agentId = MOCK_AGENT_ID) {
-    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/custom-api-connections`, (route) => route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback());
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/custom-api-connections`, (route) =>
+      route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback(),
+    );
   }
 
   async interceptGetAgentRequest({
@@ -717,9 +723,7 @@ export class AgentDataSupport {
       await route.fulfill({
         status,
         contentType: "application/json",
-        body: JSON.stringify(
-          status >= 400 ? { detail } : (body ?? { ...mockAgent, id: agentId }),
-        ),
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? { ...mockAgent, id: agentId })),
       });
     });
   }
@@ -737,22 +741,17 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/template/${version}`,
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(
-            status >= 400 ? { detail } : (body ?? mockAgentTemplate),
-          ),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/template/${version}`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockAgentTemplate)),
+      });
+    });
   }
 
   /** Serves the Agent's spend limit and captures what a PUT sent. The PUT answers
@@ -824,20 +823,17 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/configuration`,
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockAgentConfiguration)),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/configuration`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockAgentConfiguration)),
+      });
+    });
   }
 
   async interceptStartAgentOverrideDraftRequest({
@@ -851,20 +847,17 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/configuration/draft`,
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockAgentOverrideDraft)),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/configuration/draft`, async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockAgentOverrideDraft)),
+      });
+    });
   }
 
   async interceptAgentDraftCheck(answer: () => unknown) {
@@ -884,20 +877,17 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/configuration/draft`,
-      async (route) => {
-        if (route.request().method() !== "PATCH") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockAgentOverrideDraft)),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/configuration/draft`, async (route) => {
+      if (route.request().method() !== "PATCH") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockAgentOverrideDraft)),
+      });
+    });
   }
 
   async interceptPublishAgentOverrideRequest({
@@ -911,20 +901,17 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/configuration/draft/publish`,
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockAgentOverrideVersion)),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/configuration/draft/publish`, async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockAgentOverrideVersion)),
+      });
+    });
   }
 
   async interceptSelectAgentTemplateRequest({
@@ -938,31 +925,43 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/configuration/select`,
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(status >= 400 ? { detail } : (body ?? { ...mockAgent, template_pin_type: "override", override_version: 1 })),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/configuration/select`, async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(
+          status >= 400 ? { detail } : (body ?? { ...mockAgent, template_pin_type: "override", override_version: 1 }),
+        ),
+      });
+    });
   }
 
   async interceptGetAgentDiagnosticsRequest({ status = 200, body = {} }: { status?: number; body?: object } = {}) {
     await this.page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/diagnostics`, async (route) => {
-      await route.fulfill({ status, contentType: "application/json", body: JSON.stringify({
-        observed_at: "2026-09-17T12:30:00Z", available: true, pod_created_at: "2026-09-17T11:59:00Z",
-        restart_count: 21, ready: false, waiting_reason: "CrashLoopBackOff", termination_reason: "Error",
-        exit_code: 1, finished_at: "2026-09-17T12:28:00Z", current_logs: ["Starting gateway"],
-        previous_logs: ["Legacy workspace setup state requires migration"],
-        current_logs_available: true, previous_logs_available: true, ...body,
-      }) });
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify({
+          observed_at: "2026-09-17T12:30:00Z",
+          available: true,
+          pod_created_at: "2026-09-17T11:59:00Z",
+          restart_count: 21,
+          ready: false,
+          waiting_reason: "CrashLoopBackOff",
+          termination_reason: "Error",
+          exit_code: 1,
+          finished_at: "2026-09-17T12:28:00Z",
+          current_logs: ["Starting gateway"],
+          previous_logs: ["Legacy workspace setup state requires migration"],
+          current_logs_available: true,
+          previous_logs_available: true,
+          ...body,
+        }),
+      });
     });
   }
 
@@ -1053,20 +1052,17 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/conversations/channels`,
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(status >= 400 ? { detail } : (body ?? [])),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/conversations/channels`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? [])),
+      });
+    });
   }
 
   async interceptGetModelsRequest({
@@ -1132,9 +1128,7 @@ export class AgentDataSupport {
       await route.fulfill({
         status,
         contentType: "application/json",
-        body: JSON.stringify(
-          status >= 400 ? { detail } : (body ?? mockShareSettingsRestricted),
-        ),
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockShareSettingsRestricted)),
       });
     });
   }
@@ -1158,18 +1152,21 @@ export class AgentDataSupport {
       await route.fulfill({
         status,
         contentType: "application/json",
-        body: JSON.stringify(
-          status >= 400 ? { detail } : (body ?? mockShareSettingsRestricted),
-        ),
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockShareSettingsRestricted)),
       });
     });
   }
 
-  async interceptNameSuggestionRequest({ firstName = "Brandon", status = 200 }: { firstName?: string; status?: number } = {}) {
+  async interceptNameSuggestionRequest({
+    firstName = "Brandon",
+    status = 200,
+  }: { firstName?: string; status?: number } = {}) {
     await this.page.route("**/api/v1/organizations/*/agents/name-suggestion", async (route) => {
-      await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(
-        status === 200 ? { first_name: firstName } : { detail: "Suggestion unavailable" },
-      ) });
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status === 200 ? { first_name: firstName } : { detail: "Suggestion unavailable" }),
+      });
     });
   }
 
@@ -1234,28 +1231,21 @@ export class AgentDataSupport {
     body?: unknown;
     networkError?: boolean;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/start`,
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        if (networkError) {
-          await route.abort("failed");
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(
-            status >= 400
-              ? { detail }
-              : (body ?? { ...mockAgent, id: agentId, status: "RUNNING" }),
-          ),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/start`, async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      if (networkError) {
+        await route.abort("failed");
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? { ...mockAgent, id: agentId, status: "RUNNING" })),
+      });
+    });
   }
 
   async interceptStopAgentRequest({
@@ -1269,24 +1259,17 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/stop`,
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(
-            status >= 400
-              ? { detail }
-              : (body ?? { ...mockAgent, id: agentId, status: "STOPPED" }),
-          ),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/stop`, async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? { ...mockAgent, id: agentId, status: "STOPPED" })),
+      });
+    });
   }
 
   async interceptPairAgentRequest({
@@ -1300,24 +1283,27 @@ export class AgentDataSupport {
     detail?: string;
     message?: string;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/pair`,
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(status >= 400 ? { detail } : { message }),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/pair`, async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail } : { message }),
+      });
+    });
   }
 
-  async interceptApplyIntegrationsRequest({ status = 200, detail = "Could not apply integrations", body = mockAgent }: {
-    status?: number; detail?: string; body?: unknown;
+  async interceptApplyIntegrationsRequest({
+    status = 200,
+    detail = "Could not apply integrations",
+    body = mockAgent,
+  }: {
+    status?: number;
+    detail?: string;
+    body?: unknown;
   } = {}) {
     const requests: Record<string, unknown>[] = [];
     await this.page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}`, async (route) => {
@@ -1347,9 +1333,7 @@ export class AgentDataSupport {
       await route.fulfill({
         status,
         contentType: "application/json",
-        body: JSON.stringify(
-          status >= 400 ? { detail } : (body ?? { ...mockAgent, id: agentId }),
-        ),
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? { ...mockAgent, id: agentId })),
       });
     });
   }
@@ -1363,25 +1347,22 @@ export class AgentDataSupport {
     status?: number;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/slack/channels*`,
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(
-            body ?? [
-              { id: "C001", name: "general" },
-              { id: "C002", name: "engineering" },
-            ],
-          ),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/slack/channels*`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(
+          body ?? [
+            { id: "C001", name: "general" },
+            { id: "C002", name: "engineering" },
+          ],
+        ),
+      });
+    });
   }
 
   async interceptSlackUsersRequest({
@@ -1393,25 +1374,22 @@ export class AgentDataSupport {
     status?: number;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/slack/users*`,
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(
-            body ?? [
-              { id: "U001", name: "alice", real_name: "Alice Smith" },
-              { id: "U002", name: "bob", real_name: "Bob Jones" },
-            ],
-          ),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/slack/users*`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(
+          body ?? [
+            { id: "U001", name: "alice", real_name: "Alice Smith" },
+            { id: "U002", name: "bob", real_name: "Bob Jones" },
+          ],
+        ),
+      });
+    });
   }
 
   async interceptGetTemplatesRequest({
@@ -1441,9 +1419,7 @@ export class AgentDataSupport {
       let items = catalog ?? mockTemplates;
       if (search) {
         items = items.filter(
-          (t) =>
-            t.template_name.toLowerCase().includes(search) ||
-            t.template_key.toLowerCase().includes(search),
+          (t) => t.template_name.toLowerCase().includes(search) || t.template_key.toLowerCase().includes(search),
         );
       }
       if (source) {
@@ -1484,8 +1460,7 @@ export class AgentDataSupport {
         await route.fallback();
         return;
       }
-      const fallback =
-        mockTemplates.find((t) => t.template_key === templateKey) ?? mockAgentTemplate;
+      const fallback = mockTemplates.find((t) => t.template_key === templateKey) ?? mockAgentTemplate;
       await route.fulfill({
         status,
         contentType: "application/json",
@@ -1508,16 +1483,12 @@ export class AgentDataSupport {
         await route.fallback();
         return;
       }
-      const match = new URL(route.request().url()).pathname.match(
-        /\/templates\/([^/]+)\/versions$/,
-      );
+      const match = new URL(route.request().url()).pathname.match(/\/templates\/([^/]+)\/versions$/);
       const templateKey = match ? match[1] : MOCK_TEMPLATE_KEY;
       await route.fulfill({
         status,
         contentType: "application/json",
-        body: JSON.stringify(
-          status >= 400 ? { detail } : (body ?? mockVersionsForKey(templateKey)),
-        ),
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockVersionsForKey(templateKey))),
       });
     });
   }
@@ -1539,9 +1510,7 @@ export class AgentDataSupport {
       await route.fulfill({
         status,
         contentType: "application/json",
-        body: JSON.stringify(
-          status >= 400 ? { detail } : (body ?? mockAgentTemplate),
-        ),
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockAgentTemplate)),
       });
     });
   }
@@ -1562,14 +1531,11 @@ export class AgentDataSupport {
         await route.fallback();
         return;
       }
-      const fallback =
-        mockTemplates.find((t) => t.template_key === templateKey) ?? mockAgentTemplate;
+      const fallback = mockTemplates.find((t) => t.template_key === templateKey) ?? mockAgentTemplate;
       await route.fulfill({
         status,
         contentType: "application/json",
-        body: JSON.stringify(
-          status >= 400 ? { detail } : (body ?? { ...fallback, version: fallback.version + 1 }),
-        ),
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? { ...fallback, version: fallback.version + 1 })),
       });
     });
   }
@@ -1585,26 +1551,22 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/templates/${templateKey}/platform-update`,
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        const fallback =
-          mockTemplates.find((t) => t.template_key === templateKey) ?? mockAgentTemplate;
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(
-            status >= 400
-              ? { detail }
-              : (body ?? { ...fallback, version: fallback.version + 1, platform_update_available: false }),
-          ),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/templates/${templateKey}/platform-update`, async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      const fallback = mockTemplates.find((t) => t.template_key === templateKey) ?? mockAgentTemplate;
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(
+          status >= 400
+            ? { detail }
+            : (body ?? { ...fallback, version: fallback.version + 1, platform_update_available: false }),
+        ),
+      });
+    });
   }
 
   async interceptGetToolCallsRequest({
@@ -1618,29 +1580,26 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/tool-calls*`,
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(
-            status >= 400
-              ? { detail }
-              : (body ?? {
-                  page: 1,
-                  page_size: 20,
-                  total: 1,
-                  items: [mockToolCall],
-                }),
-          ),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/tool-calls*`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(
+          status >= 400
+            ? { detail }
+            : (body ?? {
+                page: 1,
+                page_size: 20,
+                total: 1,
+                items: [mockToolCall],
+              }),
+        ),
+      });
+    });
   }
 
   async interceptValidateIntegrationRequest({
@@ -1690,24 +1649,20 @@ export class AgentDataSupport {
     body?: unknown | (() => unknown);
     secondPageBody?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/restore-points*`,
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        const requestedPage = Number(new URL(route.request().url()).searchParams.get("page") ?? 1);
-        const firstPage =
-          typeof body === "function" ? (body as () => unknown)() : (body ?? mockRestorePointsPage());
-        const payload = requestedPage > 1 && secondPageBody ? secondPageBody : firstPage;
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(status >= 400 ? { detail } : payload),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/restore-points*`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      const requestedPage = Number(new URL(route.request().url()).searchParams.get("page") ?? 1);
+      const firstPage = typeof body === "function" ? (body as () => unknown)() : (body ?? mockRestorePointsPage());
+      const payload = requestedPage > 1 && secondPageBody ? secondPageBody : firstPage;
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail } : payload),
+      });
+    });
   }
 
   async interceptCreateRestorePointRequest({
@@ -1721,22 +1676,17 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      `**/api/v1/organizations/*/agents/${agentId}/restore-points`,
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(
-            status >= 400 ? { detail } : (body ?? mockCapturingRestorePoint),
-          ),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/restore-points`, async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockCapturingRestorePoint)),
+      });
+    });
   }
 
   async interceptRestoreRestorePointRequest({
@@ -1762,9 +1712,7 @@ export class AgentDataSupport {
         await route.fulfill({
           status,
           contentType: "application/json",
-          body: JSON.stringify(
-            status >= 400 ? { detail } : (body ?? { ...mockRestorePoint, status: "RESTORING" }),
-          ),
+          body: JSON.stringify(status >= 400 ? { detail } : (body ?? { ...mockRestorePoint, status: "RESTORING" })),
         });
       },
     );
@@ -1810,20 +1758,17 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route(
-      new RegExp(`/agents/${agentId}/activity(\\?|$)`),
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status,
-          contentType: "application/json",
-          body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockAgentActivitySummary)),
-        });
-      },
-    );
+    await this.page.route(new RegExp(`/agents/${agentId}/activity(\\?|$)`), async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status >= 400 ? { detail } : (body ?? mockAgentActivitySummary)),
+      });
+    });
   }
 
   async interceptGetAgentWakesRequest({
@@ -1845,9 +1790,7 @@ export class AgentDataSupport {
       const url = new URL(route.request().url());
       onRequest?.(url);
       const trigger = url.searchParams.get("trigger");
-      const matching = trigger
-        ? items.filter((item) => (item as { trigger: string }).trigger === trigger)
-        : items;
+      const matching = trigger ? items.filter((item) => (item as { trigger: string }).trigger === trigger) : items;
       await route.fulfill({
         status,
         contentType: "application/json",

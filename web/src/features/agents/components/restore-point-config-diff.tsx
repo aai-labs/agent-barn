@@ -1,8 +1,4 @@
-import type {
-  Agent,
-  AgentConfigurationVersion,
-  RestorePointConfigManifest,
-} from "../schemas";
+import type { Agent, AgentConfigurationVersion, RestorePointConfigManifest } from "../schemas";
 import { diffConfigManifest, hasConfigChanges } from "./restore-point-utils";
 
 export function RestorePointConfigDiff({
@@ -18,18 +14,13 @@ export function RestorePointConfigDiff({
   const changed = hasConfigChanges(rows);
 
   return (
-    <div
-      className="mt-3 rounded-xl p-3"
-      style={{ background: "var(--bg-soft)", border: "1px solid var(--line)" }}
-    >
+    <div className="mt-3 rounded-xl p-3" style={{ background: "var(--bg-soft)", border: "1px solid var(--line)" }}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <span className="text-[0.78rem] font-semibold" style={{ color: "var(--ink-2)" }}>
           Captured configuration
         </span>
         <span className="text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
-          {changed
-            ? "Differs from the Agent's configuration now"
-            : "Matches the Agent's configuration now"}
+          {changed ? "Differs from the Agent's configuration now" : "Matches the Agent's configuration now"}
         </span>
       </div>
 
@@ -53,17 +44,11 @@ export function RestorePointConfigDiff({
             <dt className="text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
               {row.label}
             </dt>
-            <dd
-              className="m-0 text-[0.8rem]"
-              style={{ color: row.changed ? "var(--ink)" : "var(--ink-3)" }}
-            >
+            <dd className="m-0 text-[0.8rem]" style={{ color: row.changed ? "var(--ink)" : "var(--ink-3)" }}>
               <span className="sr-only">Captured: </span>
               {row.recorded}
             </dd>
-            <dd
-              className="m-0 text-[0.8rem]"
-              style={{ color: row.changed ? "var(--ink)" : "var(--ink-3)" }}
-            >
+            <dd className="m-0 text-[0.8rem]" style={{ color: row.changed ? "var(--ink)" : "var(--ink-3)" }}>
               <span className="sr-only">Now: </span>
               {row.changed ? row.current : <span style={{ color: "var(--ink-4)" }}>Unchanged</span>}
             </dd>

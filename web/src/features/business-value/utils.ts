@@ -31,10 +31,7 @@ export type AgentKpiRow = {
   activity: AgentActivity | null;
 };
 
-export function mergeAgentRows(
-  valueAgents: AgentValue[],
-  activityAgents: AgentActivity[],
-): AgentKpiRow[] {
+export function mergeAgentRows(valueAgents: AgentValue[], activityAgents: AgentActivity[]): AgentKpiRow[] {
   const rows = new Map<string, AgentKpiRow>();
   const rowFor = (agentId: string | null) => {
     const key = agentId ?? UNATTRIBUTED_ROW_KEY;

@@ -154,11 +154,10 @@ export function CapacityLimitsDialog({
         <DialogHeader>
           <DialogTitle>Namespace quota</DialogTitle>
           <DialogDescription>
-            Enter the namespace ResourceQuota values, the Hard column of{" "}
-            <code>kubectl describe quota</code>. Anything new is refused when any one line would go
-            over, so enter every line the quota has. We can&apos;t read them ourselves, so the page
-            compares what you enter with what the namespace has committed. Leave a field blank for no
-            quota.
+            Enter the namespace ResourceQuota values, the Hard column of <code>kubectl describe quota</code>. Anything
+            new is refused when any one line would go over, so enter every line the quota has. We can&apos;t read them
+            ourselves, so the page compares what you enter with what the namespace has committed. Leave a field blank
+            for no quota.
           </DialogDescription>
         </DialogHeader>
 

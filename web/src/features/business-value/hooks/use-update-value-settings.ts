@@ -5,11 +5,7 @@ import { useOrganizationContext } from "@/features/organizations/providers/organ
 import { api } from "@/shared/api";
 import { toastError } from "@/shared/toast";
 
-import {
-  ValueSettingsSchema,
-  type ValueSettings,
-  type ValueSettingsUpdate,
-} from "../schemas";
+import { ValueSettingsSchema, type ValueSettings, type ValueSettingsUpdate } from "../schemas";
 import { organizationValueKey, valueSettingsKey } from "../utils";
 
 export function useUpdateValueSettings() {

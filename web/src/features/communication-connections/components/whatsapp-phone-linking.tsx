@@ -28,15 +28,17 @@ function PairingBody({ state, restartAfterLink }: { state: WhatsAppPairingState;
     case "replace":
       return (
         <p className="mt-4 mb-0 text-sm" role="status" style={{ color: "var(--ink-2)" }}>
-          {state.phone ?? "A phone"} is linked to this Agent now. Linking a new phone unlinks it straight away, and
-          the Agent stops answering on WhatsApp until the new one is scanned.
+          {state.phone ?? "A phone"} is linked to this Agent now. Linking a new phone unlinks it straight away, and the
+          Agent stops answering on WhatsApp until the new one is scanned.
         </p>
       );
     case "linked":
       return (
         <p className="mt-4 mb-0 text-sm" role="status" style={{ color: "var(--ink-2)" }}>
           {state.phone ? `${state.phone} is linked.` : "The phone is linked."}{" "}
-          {restartAfterLink ? "Restart the Agent to start answering on WhatsApp." : "The Agent answers on WhatsApp now."}
+          {restartAfterLink
+            ? "Restart the Agent to start answering on WhatsApp."
+            : "The Agent answers on WhatsApp now."}
         </p>
       );
     case "expired":
@@ -55,9 +57,7 @@ function PairingBody({ state, restartAfterLink }: { state: WhatsAppPairingState;
       return (
         <p className="mt-4 mb-0 flex items-center gap-2 text-sm" role="status" style={{ color: "var(--ink-3)" }}>
           <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-          {state.phase === "connecting"
-            ? `Linking ${state.phone ?? "the phone"}…`
-            : "Asking the Agent for a QR code…"}
+          {state.phase === "connecting" ? `Linking ${state.phone ?? "the phone"}…` : "Asking the Agent for a QR code…"}
         </p>
       );
   }
@@ -150,7 +150,13 @@ export function WhatsAppPhoneLinking({
             : "Link the phone this Agent answers as on WhatsApp."
         }
         cancelLabel={
-          state.phase === "replace" ? "Keep it" : linkedPhase ? (restartAfterLink ? "Restart later" : "Close") : "Cancel"
+          state.phase === "replace"
+            ? "Keep it"
+            : linkedPhase
+              ? restartAfterLink
+                ? "Restart later"
+                : "Close"
+              : "Cancel"
         }
         confirmLabel={confirmLabel}
         variant={state.phase === "replace" ? "destructive" : "default"}

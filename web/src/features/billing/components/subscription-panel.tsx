@@ -36,7 +36,8 @@ export function SubscriptionPanel({
 
   const describeChange = (tier: PublicTier) => {
     const cost = `${tier.name} costs ${formatUsd(Number(tier.priceUsd), 2)} ${tier.priceNote ?? ""}.`;
-    if (!subscription) return stripe ? `${cost} You'll pay on Stripe's secure page.` : `${cost} It applies straight away.`;
+    if (!subscription)
+      return stripe ? `${cost} You'll pay on Stripe's secure page.` : `${cost} It applies straight away.`;
     if (downgrade(tier)) {
       return `${cost} You keep ${subscription.tier.name} until ${formatDate(subscription.currentPeriodEnd)}, then move to ${tier.name}.`;
     }
@@ -89,8 +90,8 @@ export function SubscriptionPanel({
                   : subscription.status === "past_due"
                     ? `${formatUsd(subscription.allowanceRemainingUsd, 2)} of this month's ${formatUsd(subscription.allowanceUsd, 2)} usage left.`
                     : scheduled
-                    ? `Moves to ${scheduled.name} on ${formatDate(subscription.currentPeriodEnd)}. Until then you keep ${subscription.tier.name}. ${formatUsd(subscription.allowanceRemainingUsd, 2)} of this month's ${formatUsd(subscription.allowanceUsd, 2)} usage left.`
-                    : `Renews on ${formatDate(subscription.currentPeriodEnd)}. ${formatUsd(subscription.allowanceRemainingUsd, 2)} of this month's ${formatUsd(subscription.allowanceUsd, 2)} usage left.`
+                      ? `Moves to ${scheduled.name} on ${formatDate(subscription.currentPeriodEnd)}. Until then you keep ${subscription.tier.name}. ${formatUsd(subscription.allowanceRemainingUsd, 2)} of this month's ${formatUsd(subscription.allowanceUsd, 2)} usage left.`
+                      : `Renews on ${formatDate(subscription.currentPeriodEnd)}. ${formatUsd(subscription.allowanceRemainingUsd, 2)} of this month's ${formatUsd(subscription.allowanceUsd, 2)} usage left.`
                 : billing.tierAssignedByPlatform
                   ? "Set by a platform administrator."
                   : billing.upgradeRequired

@@ -86,12 +86,34 @@ test.describe("Settings · Models", () => {
   });
 
   test("shows model cards with catalog information", async ({ page }) => {
-    await dataSupport.agents.interceptGetModelsRequest({ body: [
-      { value: "litellm/openrouter/openai/gpt-5-mini", label: "GPT-5 mini", context_length: 128000, pricing: { prompt: "0.0000025", completion: "0.00001" } },
-      { value: "litellm/openrouter/anthropic/claude-sonnet", label: "Claude Sonnet", context_length: 200000, pricing: { prompt: "0.000003", completion: "0.000015" } },
-      { value: "litellm/openrouter/google/gemini-pro", label: "Gemini Pro", context_length: 1000000, pricing: { prompt: "0.00000125", completion: "0.000005" } },
-      { value: "litellm/openrouter/deepseek/deepseek-chat", label: "DeepSeek Chat", context_length: 64000, pricing: { prompt: "0.0000002", completion: "0.0000004" } },
-    ] });
+    await dataSupport.agents.interceptGetModelsRequest({
+      body: [
+        {
+          value: "litellm/openrouter/openai/gpt-5-mini",
+          label: "GPT-5 mini",
+          context_length: 128000,
+          pricing: { prompt: "0.0000025", completion: "0.00001" },
+        },
+        {
+          value: "litellm/openrouter/anthropic/claude-sonnet",
+          label: "Claude Sonnet",
+          context_length: 200000,
+          pricing: { prompt: "0.000003", completion: "0.000015" },
+        },
+        {
+          value: "litellm/openrouter/google/gemini-pro",
+          label: "Gemini Pro",
+          context_length: 1000000,
+          pricing: { prompt: "0.00000125", completion: "0.000005" },
+        },
+        {
+          value: "litellm/openrouter/deepseek/deepseek-chat",
+          label: "DeepSeek Chat",
+          context_length: 64000,
+          pricing: { prompt: "0.0000002", completion: "0.0000004" },
+        },
+      ],
+    });
     await settings.open();
     const section = page.getByRole("region", { name: "Allowed models" });
     await section.getByRole("button", { name: "Edit" }).click();
@@ -115,11 +137,25 @@ test.describe("Settings · Models", () => {
   });
 
   test("keeps unavailable models visible and removable", async ({ page }) => {
-    await dataSupport.organizations.interceptGetOrganization({ organization: org({ allowed_models: ["openrouter/openai/gpt-5-mini", "openrouter/nex-agi/nex-n2-pro"] }) });
-    await dataSupport.agents.interceptGetModelsRequest({ body: [
-      { value: "litellm/openrouter/openai/gpt-5-mini", label: "GPT-5 mini", context_length: 128000, pricing: { prompt: "0.0000025", completion: "0.00001" } },
-      { value: "litellm/openrouter/anthropic/claude-sonnet", label: "Claude Sonnet", context_length: 200000, pricing: { prompt: "0.000003", completion: "0.000015" } },
-    ] });
+    await dataSupport.organizations.interceptGetOrganization({
+      organization: org({ allowed_models: ["openrouter/openai/gpt-5-mini", "openrouter/nex-agi/nex-n2-pro"] }),
+    });
+    await dataSupport.agents.interceptGetModelsRequest({
+      body: [
+        {
+          value: "litellm/openrouter/openai/gpt-5-mini",
+          label: "GPT-5 mini",
+          context_length: 128000,
+          pricing: { prompt: "0.0000025", completion: "0.00001" },
+        },
+        {
+          value: "litellm/openrouter/anthropic/claude-sonnet",
+          label: "Claude Sonnet",
+          context_length: 200000,
+          pricing: { prompt: "0.000003", completion: "0.000015" },
+        },
+      ],
+    });
     await settings.open();
     const section = page.getByRole("region", { name: "Allowed models" });
     await expect(section.getByText("Not in the OpenRouter catalog")).toHaveCount(1);
@@ -145,11 +181,25 @@ test.describe("Settings · Models", () => {
   });
 
   test("an OpenRouter glob still expands to the catalog's models", async ({ page }) => {
-    await dataSupport.organizations.interceptGetOrganization({ organization: org({ allowed_models: ["openrouter/openai/*"] }) });
-    await dataSupport.agents.interceptGetModelsRequest({ body: [
-      { value: "litellm/openrouter/openai/gpt-5-mini", label: "GPT-5 mini", context_length: 128000, pricing: { prompt: "0.0000025", completion: "0.00001" } },
-      { value: "litellm/openrouter/anthropic/claude-sonnet", label: "Claude Sonnet", context_length: 200000, pricing: { prompt: "0.000003", completion: "0.000015" } },
-    ] });
+    await dataSupport.organizations.interceptGetOrganization({
+      organization: org({ allowed_models: ["openrouter/openai/*"] }),
+    });
+    await dataSupport.agents.interceptGetModelsRequest({
+      body: [
+        {
+          value: "litellm/openrouter/openai/gpt-5-mini",
+          label: "GPT-5 mini",
+          context_length: 128000,
+          pricing: { prompt: "0.0000025", completion: "0.00001" },
+        },
+        {
+          value: "litellm/openrouter/anthropic/claude-sonnet",
+          label: "Claude Sonnet",
+          context_length: 200000,
+          pricing: { prompt: "0.000003", completion: "0.000015" },
+        },
+      ],
+    });
     await settings.open();
     const section = page.getByRole("region", { name: "Allowed models" });
     await expect(section.getByText("GPT-5 mini", { exact: true })).toBeVisible();
@@ -177,7 +227,8 @@ test.describe("Settings · Models", () => {
   test("shows the reason when an allowed model cannot be removed", async ({ page }) => {
     await dataSupport.organizations.interceptRenameOrganization({
       status: 409,
-      detail: "1 Agent is still pinned to 'openai/gpt-5-mini': Staging. Point them at an allowed model before removing it.",
+      detail:
+        "1 Agent is still pinned to 'openai/gpt-5-mini': Staging. Point them at an allowed model before removing it.",
     });
     await dataSupport.agents.interceptGetModelsRequest({ body: OFFERED_MODELS });
     await settings.open();
@@ -194,27 +245,48 @@ test.describe("Settings · Models", () => {
   });
 
   test("the default picker lists a value it no longer offers on top, then each connection", async ({ page }) => {
-    await dataSupport.agents.interceptGetModelsRequest({ body: [
-      { value: "litellm/openrouter/openai/gpt-5-mini", label: "GPT-5 mini", connection: "OpenRouter" },
-      ANTHROPIC_SONNET,
-    ] });
+    await dataSupport.agents.interceptGetModelsRequest({
+      body: [
+        { value: "litellm/openrouter/openai/gpt-5-mini", label: "GPT-5 mini", connection: "OpenRouter" },
+        ANTHROPIC_SONNET,
+      ],
+    });
     await settings.open();
     await settings.editDefaultModel();
     await page.getByRole("button", { name: "Default model" }).click();
 
     const menu = page.getByRole("listbox");
     await expect(menu.locator(":scope > [role=option]")).toHaveText(["litellm/openrouter/z-ai/glm-5.2"]);
-    expect(await menu.getByRole("group").evaluateAll((groups) => groups.map((group) => group.getAttribute("aria-label")))).toEqual(["OpenRouter", "Anthropic"]);
+    expect(
+      await menu.getByRole("group").evaluateAll((groups) => groups.map((group) => group.getAttribute("aria-label"))),
+    ).toEqual(["OpenRouter", "Anthropic"]);
   });
 
-  test("an allowed model of another connection shows its provider and prices, and the catalog groups by connection", async ({ page }) => {
+  test("an allowed model of another connection shows its provider and prices, and the catalog groups by connection", async ({
+    page,
+  }) => {
     const saved = await dataSupport.organizations.interceptRenameOrganization();
-    await dataSupport.organizations.interceptGetOrganization({ organization: org({ allowed_models: ["openrouter/openai/gpt-5-mini", "anthropic/claude-sonnet-4-5"] }) });
-    await dataSupport.agents.interceptGetModelsRequest({ body: [
-      { value: "litellm/openrouter/openai/gpt-5-mini", label: "GPT-5 mini", connection: "OpenRouter", context_length: 128000, pricing: { prompt: "0.0000025", completion: "0.00001" } },
-      ANTHROPIC_SONNET,
-      { value: "litellm/anthropic/claude-haiku-4-5", label: "claude-haiku-4-5", connection: "Anthropic", pricing: { prompt: "0.000001000000000000", completion: "0.000005000000000000" } },
-    ] });
+    await dataSupport.organizations.interceptGetOrganization({
+      organization: org({ allowed_models: ["openrouter/openai/gpt-5-mini", "anthropic/claude-sonnet-4-5"] }),
+    });
+    await dataSupport.agents.interceptGetModelsRequest({
+      body: [
+        {
+          value: "litellm/openrouter/openai/gpt-5-mini",
+          label: "GPT-5 mini",
+          connection: "OpenRouter",
+          context_length: 128000,
+          pricing: { prompt: "0.0000025", completion: "0.00001" },
+        },
+        ANTHROPIC_SONNET,
+        {
+          value: "litellm/anthropic/claude-haiku-4-5",
+          label: "claude-haiku-4-5",
+          connection: "Anthropic",
+          pricing: { prompt: "0.000001000000000000", completion: "0.000005000000000000" },
+        },
+      ],
+    });
     await settings.open();
     const section = page.getByRole("region", { name: "Allowed models" });
     const card = section.locator("[data-slot=card]").filter({ hasText: "claude-sonnet-4-5" });
@@ -226,16 +298,20 @@ test.describe("Settings · Models", () => {
     await section.getByRole("button", { name: "Edit" }).click();
     await section.getByRole("button", { name: "Add models" }).click();
     const dialog = page.getByRole("dialog", { name: "Add models" });
-    expect(await dialog.getByRole("group").evaluateAll((groups) => groups.map((group) => group.getAttribute("aria-label")))).toEqual(["OpenRouter", "Anthropic"]);
+    expect(
+      await dialog.getByRole("group").evaluateAll((groups) => groups.map((group) => group.getAttribute("aria-label"))),
+    ).toEqual(["OpenRouter", "Anthropic"]);
     await dialog.getByLabel("Search catalog").fill("claude");
     await expect(dialog.getByRole("group")).toHaveCount(1);
     await dialog.getByRole("group", { name: "Anthropic" }).getByRole("checkbox", { name: "claude-haiku-4-5" }).check();
     await dialog.getByRole("button", { name: "Add 1 model" }).click();
     await section.getByRole("button", { name: "Save models" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Save models" }).click();
-    await expect.poll(() => saved.payload).toEqual({
-      allowed_models: ["openrouter/openai/gpt-5-mini", "anthropic/claude-sonnet-4-5", "anthropic/claude-haiku-4-5"],
-    });
+    await expect
+      .poll(() => saved.payload)
+      .toEqual({
+        allowed_models: ["openrouter/openai/gpt-5-mini", "anthropic/claude-sonnet-4-5", "anthropic/claude-haiku-4-5"],
+      });
   });
 
   test("a member never sees the Models tab", async ({ page }) => {

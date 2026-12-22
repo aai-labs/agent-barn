@@ -267,9 +267,9 @@ test.describe("Settings → Shared chats", () => {
     await expect(page.getByRole("tab", { name: "Live 1" })).toBeVisible();
     await page.getByRole("tab", { name: "Live 1" }).click();
     await expect(page.getByRole("button", { name: "Copy link to Rotating API keys" })).toBeVisible();
-    expect(changes.map(({ method, url }) => `${method} ${new URL(url).pathname.split("/").slice(-2).join("/")}`)).toEqual([
-      `POST ${LIVE_ID}/restore`,
-    ]);
+    expect(
+      changes.map(({ method, url }) => `${method} ${new URL(url).pathname.split("/").slice(-2).join("/")}`),
+    ).toEqual([`POST ${LIVE_ID}/restore`]);
   });
 
   test("a Member who lost access to the Agent can't restore their share", async ({ page }) => {

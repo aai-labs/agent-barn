@@ -27,11 +27,7 @@ export function PlatformTemplateSkillCheckbox({
   scope?: SkillScopeRef;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
-  const { versions, isLoading } = useSkillVersions(
-    skill.id,
-    scope,
-    showVersionPicker && pickerOpen && checked,
-  );
+  const { versions, isLoading } = useSkillVersions(skill.id, scope, showVersionPicker && pickerOpen && checked);
   const selectedVersion = version ?? skill.version;
   const options =
     showVersionPicker && pickerOpen && versions.length > 0
@@ -46,7 +42,9 @@ export function PlatformTemplateSkillCheckbox({
       className={`flex items-center gap-3 rounded-xl px-3 py-2.5 ${disabled || unavailable ? "cursor-not-allowed opacity-60" : ""}`}
       style={{ border: "1px solid var(--line)" }}
     >
-      <label className={`flex items-center gap-3 flex-1 min-w-0 ${disabled || unavailable ? "cursor-not-allowed" : "cursor-pointer"}`}>
+      <label
+        className={`flex items-center gap-3 flex-1 min-w-0 ${disabled || unavailable ? "cursor-not-allowed" : "cursor-pointer"}`}
+      >
         <input
           type="checkbox"
           checked={checked}
@@ -55,10 +53,7 @@ export function PlatformTemplateSkillCheckbox({
           className="accent-[var(--accent-color)]"
         />
         <span className="flex-1 min-w-0">
-          <span
-            className="block text-[13px] font-medium truncate"
-            style={{ color: "var(--ink-2)" }}
-          >
+          <span className="block text-[13px] font-medium truncate" style={{ color: "var(--ink-2)" }}>
             {skill.name}
           </span>
           <span className="block text-[11.5px]" style={{ color: "var(--ink-4)" }}>

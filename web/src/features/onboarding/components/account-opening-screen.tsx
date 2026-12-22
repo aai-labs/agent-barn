@@ -22,12 +22,18 @@ export function AccountOpeningScreen({ opening = false }: { opening?: boolean })
   return (
     <main className={styles.screen}>
       <div className={styles.content}>
-        <div className={styles.brand}><LogoMark size={24} /> Agent Barn</div>
+        <div className={styles.brand}>
+          <LogoMark size={24} /> Agent Barn
+        </div>
         <div className={styles.illustration} aria-hidden="true">
           <div className={styles.orbit} />
           <div className={styles.orbitInner} />
-          <div className={styles.mark}><LogoMark size={64} /></div>
-          <span className={styles.spark}><Sparkles size={20} /></span>
+          <div className={styles.mark}>
+            <LogoMark size={64} />
+          </div>
+          <span className={styles.spark}>
+            <Sparkles size={20} />
+          </span>
           <span className={styles.dot} />
         </div>
         <div role="status" aria-live="polite" aria-atomic="true">
@@ -38,12 +44,20 @@ export function AccountOpeningScreen({ opening = false }: { opening?: boolean })
               : "We're loading your account and checking where you left off."}
           </p>
         </div>
-        <div className={styles.activity} aria-hidden="true"><span /><span /><span /></div>
+        <div className={styles.activity} aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </div>
         <div className={styles.next}>
           <span className={styles.kicker}>Make it yours</span>
-          <p key={preview} className={styles.preview}>{PREVIEWS[preview]}</p>
+          <p key={preview} className={styles.preview}>
+            {PREVIEWS[preview]}
+          </p>
         </div>
-        <p className={styles.signedIn}><Check size={14} aria-hidden="true" /> Signed in. We&apos;ll take it from here.</p>
+        <p className={styles.signedIn}>
+          <Check size={14} aria-hidden="true" /> Signed in. We&apos;ll take it from here.
+        </p>
       </div>
     </main>
   );

@@ -42,8 +42,8 @@ export function AgentsMdLimitBanner({
         <p className="m-0 text-[0.844rem] leading-relaxed" style={{ color: "var(--warn)" }}>
           <span className="font-semibold">Instructions too long.</span> {agent.name}&apos;s AGENTS.md is{" "}
           {overLimit.characters.toLocaleString("en-US")} characters, but its runtime reads only{" "}
-          {overLimit.limit.toLocaleString("en-US")}. It keeps the beginning and end and only a summary of the middle,
-          so some of the Template&apos;s rules don&apos;t reach the model. Shorten the Template&apos;s AGENTS.md, then
+          {overLimit.limit.toLocaleString("en-US")}. It keeps the beginning and end and only a summary of the middle, so
+          some of the Template&apos;s rules don&apos;t reach the model. Shorten the Template&apos;s AGENTS.md, then
           restart.
         </p>
       </div>

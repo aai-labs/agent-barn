@@ -74,9 +74,7 @@ test.describe("Platform organization spend limit", () => {
     });
     await page.goto(DETAIL_URL);
 
-    await expect(
-      page.getByText(/set its own lower limit of \$20\.00, which is the one in force/i),
-    ).toBeVisible();
+    await expect(page.getByText(/set its own lower limit of \$20\.00, which is the one in force/i)).toBeVisible();
     // Spend is measured against the limit in force, not the ceiling.
     await expect(page.getByText(/\$12\.50 of \$20\.00 used/i)).toBeVisible();
   });
@@ -135,9 +133,7 @@ test.describe("Platform organization spend limit", () => {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify(
-          reads === 1
-            ? organization({ usd: 20, duration: "30d" })
-            : organization({ usd: 50, duration: "30d" }),
+          reads === 1 ? organization({ usd: 20, duration: "30d" }) : organization({ usd: 50, duration: "30d" }),
         ),
       });
     });
@@ -197,38 +193,30 @@ test.describe("Agents a limit does not cover yet", () => {
 
   test("enrolling them clears the notice", async ({ page }) => {
     let covered = false;
-    await page.route(
-      `**/api/v1/platform/organizations/${ORG_A_ID}/llm-budget/coverage`,
-      async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(
-            covered
-              ? { total_agents: 3, enrolled_agents: 3, uncovered: [], newly_enrolled: 0 }
-              : PARTIAL,
-          ),
-        });
-      },
-    );
+    await page.route(`**/api/v1/platform/organizations/${ORG_A_ID}/llm-budget/coverage`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          covered ? { total_agents: 3, enrolled_agents: 3, uncovered: [], newly_enrolled: 0 } : PARTIAL,
+        ),
+      });
+    });
     // Flipped inside the handler, not after the click: the refetch that follows the
     // mutation can land before a statement after click() runs.
-    await page.route(
-      `**/api/v1/platform/organizations/${ORG_A_ID}/llm-budget/enroll`,
-      async (route) => {
-        covered = true;
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            total_agents: 3,
-            enrolled_agents: 3,
-            uncovered: [],
-            newly_enrolled: 2,
-          }),
-        });
-      },
-    );
+    await page.route(`**/api/v1/platform/organizations/${ORG_A_ID}/llm-budget/enroll`, async (route) => {
+      covered = true;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          total_agents: 3,
+          enrolled_agents: 3,
+          uncovered: [],
+          newly_enrolled: 2,
+        }),
+      });
+    });
     await page.goto(DETAIL_URL);
 
     await page.getByRole("button", { name: /enroll agents/i }).click();

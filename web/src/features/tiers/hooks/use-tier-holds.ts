@@ -51,9 +51,15 @@ export function useTierHoldActions(organizationId: string) {
   const reEnable = useMutation({
     mutationFn: async ({ kind, item }: Release) => {
       if (kind === "connection") {
-        await api.patch(`${base}/agents/${item.agentId}/connections/${item.id}`, { enabled: true, revision: item.revision });
+        await api.patch(`${base}/agents/${item.agentId}/connections/${item.id}`, {
+          enabled: true,
+          revision: item.revision,
+        });
       } else if (kind === "webhook") {
-        await api.patch(`${base}/agents/${item.agentId}/webhooks/${item.id}`, { enabled: true, revision: item.revision });
+        await api.patch(`${base}/agents/${item.agentId}/webhooks/${item.id}`, {
+          enabled: true,
+          revision: item.revision,
+        });
       } else {
         await api.put(`${base}/agents/${item.agentId}/memory`, { enabled: true });
       }

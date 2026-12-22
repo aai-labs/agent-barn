@@ -2,13 +2,7 @@ import { useState } from "react";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { MAX_TURNS_MAX, MAX_TURNS_MIN, currentModelOf, formatModelName, turnLimitLabel } from "../utils";
 import { useAgentApplyAndRestart } from "../hooks/use-agent-apply-and-restart";
@@ -62,13 +56,15 @@ export function AgentProfileSettings({
 
   async function applyChanges() {
     await applyAndRestart(() =>
-      updateAgent.mutateAsync({
-        agentId: agent.id,
-        name: name.trim(),
-        model,
-        ...(agent.agentType === "hermes" ? { approvalMode, verboseMode } : {}),
-        ...(agent.agentType === "hermes" && !isBot ? { maxTurns: parsedMaxTurns } : {}),
-      }).then(() => undefined),
+      updateAgent
+        .mutateAsync({
+          agentId: agent.id,
+          name: name.trim(),
+          model,
+          ...(agent.agentType === "hermes" ? { approvalMode, verboseMode } : {}),
+          ...(agent.agentType === "hermes" && !isBot ? { maxTurns: parsedMaxTurns } : {}),
+        })
+        .then(() => undefined),
     );
   }
 
@@ -105,11 +101,7 @@ export function AgentProfileSettings({
             <legend className="mb-1.5 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
               Model
             </legend>
-            <ModelChoice
-              value={model}
-              effectiveDefaultModel={organizationDefaultModel}
-              onChange={setModel}
-            />
+            <ModelChoice value={model} effectiveDefaultModel={organizationDefaultModel} onChange={setModel} />
           </fieldset>
           {agent.agentType === "hermes" && (
             <label className="flex flex-col gap-1.5 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
@@ -128,10 +120,7 @@ export function AgentProfileSettings({
           )}
           {agent.agentType === "hermes" && (
             <Label className="flex items-center gap-2 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
-              <Checkbox
-                checked={verboseMode}
-                onCheckedChange={(checked) => setVerboseMode(checked === true)}
-              />
+              <Checkbox checked={verboseMode} onCheckedChange={(checked) => setVerboseMode(checked === true)} />
               Verbose mode — show progress while the Agent is working
             </Label>
           )}
@@ -145,7 +134,11 @@ export function AgentProfileSettings({
                 min={MAX_TURNS_MIN}
                 max={MAX_TURNS_MAX}
                 step={1}
-                placeholder={platformDefaultMaxTurns === null ? "Platform default" : `Platform default (${platformDefaultMaxTurns})`}
+                placeholder={
+                  platformDefaultMaxTurns === null
+                    ? "Platform default"
+                    : `Platform default (${platformDefaultMaxTurns})`
+                }
                 value={maxTurns}
                 aria-invalid={!maxTurnsValid}
                 onChange={(event) => setMaxTurns(event.target.value)}
@@ -166,28 +159,50 @@ export function AgentProfileSettings({
       ) : (
         <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
           <div>
-            <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>Agent name</dt>
-            <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>{agent.name}</dd>
+            <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
+              Agent name
+            </dt>
+            <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>
+              {agent.name}
+            </dd>
           </div>
           <div>
-            <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>Model</dt>
-            <dd className="mb-0 mt-1 flex flex-wrap items-center gap-2 font-mono text-[0.84rem]" style={{ color: "var(--ink-2)" }}>
+            <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
+              Model
+            </dt>
+            <dd
+              className="mb-0 mt-1 flex flex-wrap items-center gap-2 font-mono text-[0.84rem]"
+              style={{ color: "var(--ink-2)" }}
+            >
               {formatModelName(currentModelOf(agent)) || "—"}
               <ModelSourceBadge source={agent.modelSource} />
             </dd>
             <PendingModelNote pendingModel={agent.pendingModel} />
           </div>
           <div>
-            <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>Runtime</dt>
-            <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>{agent.agentType === "hermes" ? "Hermes" : "OpenClaw"}</dd>
+            <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
+              Runtime
+            </dt>
+            <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>
+              {agent.agentType === "hermes" ? "Hermes" : "OpenClaw"}
+            </dd>
           </div>
           <div>
-            <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>Command approval</dt>
-            <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>{approvalLabel}</dd>
+            <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
+              Command approval
+            </dt>
+            <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>
+              {approvalLabel}
+            </dd>
           </div>
           {agent.agentType === "hermes" && (
             <div>
-              <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>Verbose mode</dt>
+              <dt
+                className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]"
+                style={{ color: "var(--ink-4)" }}
+              >
+                Verbose mode
+              </dt>
               <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>
                 {agent.verboseMode ? "Shown while the Agent is working" : "Hidden — only the final reply is sent"}
               </dd>
@@ -195,8 +210,15 @@ export function AgentProfileSettings({
           )}
           {agent.agentType === "hermes" && (
             <div>
-              <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>Turn limit</dt>
-              <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>{turnLimitLabel(agent)}</dd>
+              <dt
+                className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]"
+                style={{ color: "var(--ink-4)" }}
+              >
+                Turn limit
+              </dt>
+              <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>
+                {turnLimitLabel(agent)}
+              </dd>
             </div>
           )}
         </dl>
@@ -212,24 +234,46 @@ export function AgentProfileSettings({
           These operational facts are managed by the platform and reconciled whenever the Agent starts or stops.
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl px-3.5 py-3" style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}>
-            <div className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>Lifecycle</div>
-            <div className="mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>{agent.status}</div>
+          <div
+            className="rounded-xl px-3.5 py-3"
+            style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}
+          >
+            <div className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
+              Lifecycle
+            </div>
+            <div className="mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>
+              {agent.status}
+            </div>
           </div>
-          <div className="rounded-xl px-3.5 py-3" style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}>
-            <div className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>Runtime</div>
-            <div className="mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>{agent.agentType === "hermes" ? "Hermes" : "OpenClaw"}</div>
+          <div
+            className="rounded-xl px-3.5 py-3"
+            style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}
+          >
+            <div className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
+              Runtime
+            </div>
+            <div className="mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>
+              {agent.agentType === "hermes" ? "Hermes" : "OpenClaw"}
+            </div>
           </div>
-          <div className="rounded-xl px-3.5 py-3" style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}>
-            <div className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>Communications</div>
-            <div className="mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>Managed as independent connections</div>
+          <div
+            className="rounded-xl px-3.5 py-3"
+            style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}
+          >
+            <div className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
+              Communications
+            </div>
+            <div className="mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>
+              Managed as independent connections
+            </div>
           </div>
           {!isBot && <AgentSizeTile agent={agent} />}
           {!isBot && <AgentStorageTile agent={agent} />}
           {!isBot && <AgentBrowserTile agent={agent} />}
         </div>
         <p className="mb-0 mt-4 text-[0.8rem]" style={{ color: "var(--ink-4)" }}>
-          Live deployment inventory is intentionally not editable from this page. Starting the Agent reconciles its deployment, service, storage, secrets, and configuration resources.
+          Live deployment inventory is intentionally not editable from this page. Starting the Agent reconciles its
+          deployment, service, storage, secrets, and configuration resources.
         </p>
       </div>
     </AgentConfigurationSection>

@@ -166,15 +166,9 @@ export const PaginatedPlatformOrganizationMembersSchema = z.object({
 });
 
 export type PlatformOrganization = z.infer<typeof PlatformOrganizationSchema>;
-export type PaginatedPlatformOrganizations = z.infer<
-  typeof PaginatedPlatformOrganizationsSchema
->;
-export type PlatformOrganizationMember = z.infer<
-  typeof PlatformOrganizationMemberSchema
->;
-export type PaginatedPlatformOrganizationMembers = z.infer<
-  typeof PaginatedPlatformOrganizationMembersSchema
->;
+export type PaginatedPlatformOrganizations = z.infer<typeof PaginatedPlatformOrganizationsSchema>;
+export type PlatformOrganizationMember = z.infer<typeof PlatformOrganizationMemberSchema>;
+export type PaginatedPlatformOrganizationMembers = z.infer<typeof PaginatedPlatformOrganizationMembersSchema>;
 
 export type Organization = z.infer<typeof OrganizationSchema>;
 export type OrganizationCreate = z.infer<typeof OrganizationCreateSchema>;
@@ -186,9 +180,7 @@ export type InviteLinkResult = z.infer<typeof InviteLinkResultSchema>;
 export type AddMemberFormData = z.infer<typeof AddMemberFormSchema>;
 
 export const RenameOrganizationFormSchema = z.object({
-  name: z.string().trim()
-    .min(3, "Name must be at least 3 characters")
-    .max(255, "Name must be at most 255 characters"),
+  name: z.string().trim().min(3, "Name must be at least 3 characters").max(255, "Name must be at most 255 characters"),
 });
 
 export type RenameOrganizationFormData = z.infer<typeof RenameOrganizationFormSchema>;

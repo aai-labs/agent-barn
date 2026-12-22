@@ -257,9 +257,7 @@ export function AzureDeploymentsEditor({
                       type="button"
                       className="af-btn af-btn-sm"
                       aria-label={`Remove ${rowName}`}
-                      onClick={() =>
-                        setDeployments((current) => current.filter((row) => row.key !== deployment.key))
-                      }
+                      onClick={() => setDeployments((current) => current.filter((row) => row.key !== deployment.key))}
                     >
                       Remove
                     </button>

@@ -13,7 +13,11 @@ import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 
 import { BASE_URL_HINTS, BASE_URL_PROVIDER_TYPES, PROVIDER_TYPE_LABELS } from "../constants";
 import type { NewLlmProviderConnection, ProviderType } from "../schemas";
-import { OrganizationAccessFields, PlatformFeaturesField, useOrganizationAccess } from "./provider-organizations-dialog";
+import {
+  OrganizationAccessFields,
+  PlatformFeaturesField,
+  useOrganizationAccess,
+} from "./provider-organizations-dialog";
 
 const EMPTY_KEY_MESSAGE = "Paste the provider's API key.";
 const LABEL_CLASS = "text-[0.8rem] font-medium";
@@ -73,8 +77,8 @@ export function AddLlmProviderDialog({
         <DialogHeader>
           <DialogTitle>Add {PROVIDER_TYPE_LABELS[providerType]}</DialogTitle>
           <DialogDescription>
-            The provider checks the key before it is saved. Afterwards only its last four characters are shown.
-            Agents can&apos;t use providers other than OpenRouter yet.
+            The provider checks the key before it is saved. Afterwards only its last four characters are shown. Agents
+            can&apos;t use providers other than OpenRouter yet.
           </DialogDescription>
         </DialogHeader>
         <form

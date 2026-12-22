@@ -49,21 +49,9 @@ export function MessagesChart({ series, granularity }: MessagesChartProps) {
           interval={0}
           tick={{ fontSize: 11 }}
         />
-        <YAxis
-          tickLine={false}
-          axisLine={false}
-          width={48}
-          allowDecimals={false}
-          tick={{ fontSize: 11 }}
-        />
+        <YAxis tickLine={false} axisLine={false} width={48} allowDecimals={false} tick={{ fontSize: 11 }} />
         <ChartTooltip
-          content={
-            <ChartTooltipContent
-              labelFormatter={(value) =>
-                formatBucketLong(String(value), granularity)
-              }
-            />
-          }
+          content={<ChartTooltipContent labelFormatter={(value) => formatBucketLong(String(value), granularity)} />}
         />
         <ChartLegend content={<ChartLegendContent />} verticalAlign="top" />
         <Bar

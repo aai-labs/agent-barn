@@ -76,14 +76,22 @@ test("the preview follows the chosen period and session bound", async ({ page })
     .poll(() =>
       mock.requests
         .filter((request) => request.url.pathname.endsWith("/preview"))
-        .map((request) => `${request.url.searchParams.get("window_days")}/${request.url.searchParams.get("max_sessions")}`),
+        .map(
+          (request) => `${request.url.searchParams.get("window_days")}/${request.url.searchParams.get("max_sessions")}`,
+        ),
     )
     .toContain("90/50");
 });
 
 test("a run cannot start when the period has no conversations", async ({ page }) => {
   const { playbooks } = await open(page, {
-    preview: { session_count: 0, message_count: 0, tool_call_count: 0, estimated_input_tokens: 0, estimated_output_tokens: 0 },
+    preview: {
+      session_count: 0,
+      message_count: 0,
+      tool_call_count: 0,
+      estimated_input_tokens: 0,
+      estimated_output_tokens: 0,
+    },
   });
 
   await expect(playbooks.form()).toContainText("There are no conversations in this period.");
@@ -227,7 +235,12 @@ test("a run that proposed no conventions offers no review", async ({ page }) => 
 
   await expect(playbooks.runs().first()).toContainText("Ready to review");
   await expect(playbooks.runs().first()).toContainText("None found in these conversations.");
-  await expect(playbooks.runs().first().getByRole("button", { name: /Review conventions/ })).toHaveCount(0);
+  await expect(
+    playbooks
+      .runs()
+      .first()
+      .getByRole("button", { name: /Review conventions/ }),
+  ).toHaveCount(0);
 });
 
 function manyTemplates() {
@@ -246,7 +259,9 @@ function manyTemplates() {
     lineage("tpl-sales", "Pipedrive Sales Analyst", 17, true),
     lineage("tpl-metrics-1", "Sales Metrics Tracker", 1, true),
     lineage("tpl-metrics-2", "Sales Metrics Tracker", 2, false),
-    ...Array.from({ length: 30 }, (_, i) => lineage(`tpl-old-${i}`, `tommy-019e49${String(i).padStart(2, "0")}`, 1, false)),
+    ...Array.from({ length: 30 }, (_, i) =>
+      lineage(`tpl-old-${i}`, `tommy-019e49${String(i).padStart(2, "0")}`, 1, false),
+    ),
   ];
 }
 
@@ -317,7 +332,9 @@ test("a playbook with an unpublished draft cannot take the next draft until it i
   await playbooks.writeToExistingPlaybook();
   await expect(playbooks.form().getByRole("combobox", { name: "Playbook" })).toContainText("Billing playbook");
   await playbooks.form().getByRole("combobox", { name: "Playbook" }).click();
-  await expect(page.getByRole("option", { name: /Refunds playbook \(publish or discard its draft first\)/ })).toBeDisabled();
+  await expect(
+    page.getByRole("option", { name: /Refunds playbook \(publish or discard its draft first\)/ }),
+  ).toBeDisabled();
   await page.keyboard.press("Escape");
   await playbooks.create();
 

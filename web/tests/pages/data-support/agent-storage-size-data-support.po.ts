@@ -62,21 +62,25 @@ export class AgentStorageSizeDataSupport {
     const writes: { method: string; id?: string; body?: Record<string, unknown> }[] = [];
     let created = 0;
 
-    await this.page.route((url) => url.pathname.endsWith("/api/v1/platform/agent-storage-sizes"), async (route) => {
-      const method = route.request().method();
-      if (method === "GET") return failToLoad ? reply(route, 500, { detail: "Internal Server Error" }) : reply(route, 200, catalog);
-      const body = route.request().postDataJSON() as Record<string, unknown>;
-      writes.push({ method, body });
-      if (failWith) return reply(route, failWith.status, { detail: failWith.detail });
-      created += 1;
-      const size = mockStorageSize({
-        ...(body as Partial<StorageSize>),
-        id: `33333333-3333-4333-8333-${String(created).padStart(12, "0")}`,
-        is_default: false,
-      });
-      catalog.push(size);
-      return reply(route, 201, size);
-    });
+    await this.page.route(
+      (url) => url.pathname.endsWith("/api/v1/platform/agent-storage-sizes"),
+      async (route) => {
+        const method = route.request().method();
+        if (method === "GET")
+          return failToLoad ? reply(route, 500, { detail: "Internal Server Error" }) : reply(route, 200, catalog);
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        writes.push({ method, body });
+        if (failWith) return reply(route, failWith.status, { detail: failWith.detail });
+        created += 1;
+        const size = mockStorageSize({
+          ...(body as Partial<StorageSize>),
+          id: `33333333-3333-4333-8333-${String(created).padStart(12, "0")}`,
+          is_default: false,
+        });
+        catalog.push(size);
+        return reply(route, 201, size);
+      },
+    );
 
     await this.page.route("**/api/v1/platform/agent-storage-sizes/*", async (route) => {
       const method = route.request().method();
@@ -117,15 +121,12 @@ export class AgentStorageSizeDataSupport {
   /** The platform setting an Organization's allowed set; answers with the Organization as saved. */
   async interceptSetOrganizationStorageSizes(organization: Record<string, unknown>) {
     const writes: { agent_storage_size_ids: string[] }[] = [];
-    await this.page.route(
-      `**/api/v1/platform/organizations/${organization.id}/agent-storage-sizes`,
-      async (route) => {
-        const body = route.request().postDataJSON() as { agent_storage_size_ids: string[] };
-        writes.push(body);
-        Object.assign(organization, { agent_storage_size_ids: body.agent_storage_size_ids });
-        await reply(route, 200, organization);
-      },
-    );
+    await this.page.route(`**/api/v1/platform/organizations/${organization.id}/agent-storage-sizes`, async (route) => {
+      const body = route.request().postDataJSON() as { agent_storage_size_ids: string[] };
+      writes.push(body);
+      Object.assign(organization, { agent_storage_size_ids: body.agent_storage_size_ids });
+      await reply(route, 200, organization);
+    });
     return { writes };
   }
 
@@ -192,7 +193,10 @@ export class AgentStorageSizeDataSupport {
     const finishes: string[] = [];
     await this.page.route(`**/api/v1/organizations/*/agents/${agent.id}/storage-move/finish`, async (route) => {
       finishes.push(route.request().method());
-      await reply(route, 202, { ...agent, storage_move: { ...agent.storage_move, in_progress: true, interrupted: false } });
+      await reply(route, 202, {
+        ...agent,
+        storage_move: { ...agent.storage_move, in_progress: true, interrupted: false },
+      });
     });
     return { finishes };
   }

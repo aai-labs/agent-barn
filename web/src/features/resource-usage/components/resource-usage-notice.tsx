@@ -14,10 +14,7 @@ interface Message {
  * down is retried, an Agent on an older script is restarted, and an unconfigured
  * environment has nothing to do.
  */
-export function noticeFor(
-  availability: ResourceUsageAvailability,
-  state: ResourceUsageState | null,
-): Message | null {
+export function noticeFor(availability: ResourceUsageAvailability, state: ResourceUsageState | null): Message | null {
   if (availability === "not_configured") {
     return {
       title: "Resource usage isn't set up here",

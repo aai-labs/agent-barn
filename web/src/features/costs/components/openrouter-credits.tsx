@@ -10,16 +10,11 @@ import { StatCard } from "./cost-summary-cards";
 // and the pager cannot disagree about what "low" means.
 export const CREDITS_LOW_USD = 5;
 
-type Credits = Pick<
-  PlatformCostSummary,
-  "creditsStatus" | "creditsRemaining" | "creditsLimit"
->;
+type Credits = Pick<PlatformCostSummary, "creditsStatus" | "creditsRemaining" | "creditsLimit">;
 
 export function isCreditsLow(summary: Credits): boolean {
   return (
-    summary.creditsStatus === "ok" &&
-    summary.creditsRemaining !== null &&
-    summary.creditsRemaining < CREDITS_LOW_USD
+    summary.creditsStatus === "ok" && summary.creditsRemaining !== null && summary.creditsRemaining < CREDITS_LOW_USD
   );
 }
 
@@ -78,9 +73,7 @@ export function OpenRouterCreditsWarning({ summary }: { summary: Credits }) {
         <AlertDescription>
           <span className="block">
             {formatSpend(summary.creditsRemaining ?? 0)} left
-            {summary.creditsLimit !== null &&
-              ` of the key's ${formatSpend(summary.creditsLimit)} limit`}
-            .{" "}
+            {summary.creditsLimit !== null && ` of the key's ${formatSpend(summary.creditsLimit)} limit`}.{" "}
             {spentOut
               ? "Agents cannot make model calls until the key's limit is raised, or until it resets if a reset period is set. This is the key's own cap: adding credit to the account does not lift it."
               : "Agents stop making model calls when it reaches zero."}
@@ -100,15 +93,12 @@ export function OpenRouterCreditsWarning({ summary }: { summary: Credits }) {
 
   if (summary.creditsStatus === "unavailable") {
     return (
-      <Alert
-        className="mb-6 items-start px-4 py-3"
-        data-testid="cost-credits-warning"
-      >
+      <Alert className="mb-6 items-start px-4 py-3" data-testid="cost-credits-warning">
         <TriangleAlert aria-hidden />
         <AlertTitle>OpenRouter credits could not be read</AlertTitle>
         <AlertDescription>
-          The balance shown on this page is unknown, not healthy. Check that
-          a valid OpenRouter key is saved in Platform Admin settings.
+          The balance shown on this page is unknown, not healthy. Check that a valid OpenRouter key is saved in Platform
+          Admin settings.
         </AlertDescription>
       </Alert>
     );

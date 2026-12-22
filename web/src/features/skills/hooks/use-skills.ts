@@ -42,7 +42,10 @@ export function useSkills(filters: SkillsFilters) {
   });
 
   const tenantQuery = useQuery({
-    queryKey: skillsKey.list({ scope: { scope: skillScopeCacheKey(scope) }, filters: { search, source, page, pageSize } }),
+    queryKey: skillsKey.list({
+      scope: { scope: skillScopeCacheKey(scope) },
+      filters: { search, source, page, pageSize },
+    }),
     enabled: !isPlatform,
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -95,9 +98,7 @@ export function useSkills(filters: SkillsFilters) {
  * reaches the end. The platform catalogue still uses `useSkills` because its
  * endpoint intentionally returns the complete global list.
  */
-export function useInfiniteSkills(
-  filters: Omit<SkillsFilters, "page">,
-) {
+export function useInfiniteSkills(filters: Omit<SkillsFilters, "page">) {
   const { scope, search, source, pageSize = SKILLS_PAGE_SIZE } = filters;
   const basePath = useSkillsBasePath(scope);
   const normalizedSearch = search?.trim() ?? "";
@@ -114,10 +115,9 @@ export function useInfiniteSkills(
       if (normalizedSearch) params.set("search", normalizedSearch);
       if (source) params.set("source", source);
 
-      const response = await api.get<PaginatedSkills>(
-        `${basePath}?${params.toString()}`,
-        { schema: PaginatedSkillsSchema },
-      );
+      const response = await api.get<PaginatedSkills>(`${basePath}?${params.toString()}`, {
+        schema: PaginatedSkillsSchema,
+      });
       return response.data;
     },
     initialPageParam: 1,

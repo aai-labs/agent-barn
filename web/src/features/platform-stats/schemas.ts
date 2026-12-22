@@ -4,11 +4,7 @@ import { z } from "zod";
 // carries no message content, sender/channel/session identity, or any other
 // tenant data, so there is nothing here to widen.
 
-export const StatsPeriodSchema = z.enum([
-  "SEVEN_DAYS",
-  "THIRTY_DAYS",
-  "NINETY_DAYS",
-]);
+export const StatsPeriodSchema = z.enum(["SEVEN_DAYS", "THIRTY_DAYS", "NINETY_DAYS"]);
 
 export const GranularitySchema = z.enum(["minute", "hour", "day", "week"]);
 
@@ -74,13 +70,9 @@ export type StatsRange = {
 
 export type AgentPlatform = z.infer<typeof AgentPlatformSchema>;
 export type MessageDirection = z.infer<typeof MessageDirectionSchema>;
-export type PlatformAgentSeriesPoint = z.infer<
-  typeof PlatformAgentSeriesPointSchema
->;
+export type PlatformAgentSeriesPoint = z.infer<typeof PlatformAgentSeriesPointSchema>;
 export type Granularity = z.infer<typeof GranularitySchema>;
 export type StatsPeriod = z.infer<typeof StatsPeriodSchema>;
-export type PlatformMessageSeriesPoint = z.infer<
-  typeof PlatformMessageSeriesPointSchema
->;
+export type PlatformMessageSeriesPoint = z.infer<typeof PlatformMessageSeriesPointSchema>;
 export type PlatformMessageStats = z.infer<typeof PlatformMessageStatsSchema>;
 export type PlatformAgentStats = z.infer<typeof PlatformAgentStatsSchema>;

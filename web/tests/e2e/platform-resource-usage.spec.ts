@@ -83,9 +83,7 @@ test.describe("Platform resource usage (platform_admin)", () => {
     await expect(page.getByTestId("platform-usage-cpu-chart")).toHaveCount(0);
   });
 
-  test("lists the top five organizations, keeps the no-live-agent row, and says how many more", async ({
-    page,
-  }) => {
+  test("lists the top five organizations, keeps the no-live-agent row, and says how many more", async ({ page }) => {
     // Seven organizations, heaviest first, then the container nobody owns: the order the
     // API sends them in.
     const named = Array.from({ length: 7 }, (_, index) => ({
@@ -117,9 +115,7 @@ test.describe("Platform resource usage (platform_admin)", () => {
     await expect(usagePage.organizationRows().nth(4)).toContainText("Org 4");
     await expect(usagePage.organizationRows().nth(5)).toContainText("No live agent");
     await expect(page.getByText("Org 5")).toHaveCount(0);
-    await expect(page.getByTestId("organizations-by-usage-note")).toContainText(
-      "Showing the top 5 of 7 organizations",
-    );
+    await expect(page.getByTestId("organizations-by-usage-note")).toContainText("Showing the top 5 of 7 organizations");
   });
 
   test("keeps each organization on one compact line, with its reporting count", async () => {
@@ -347,9 +343,7 @@ test.describe("Platform resource usage (platform_admin)", () => {
     await expect(page.getByTestId("platform-agents-need-update")).toHaveCount(0);
   });
 
-  test("shows what the pods request beside what the agents use, on each row and by organization", async ({
-    page,
-  }) => {
+  test("shows what the pods request beside what the agents use, on each row and by organization", async ({ page }) => {
     const base = mockPlatformUsage();
     const requests: Record<string, { memory: number; cpu: number }> = {
       [PLATFORM_CY_ID]: { memory: 0.5 * GIB, cpu: 0.1 },
@@ -359,11 +353,17 @@ test.describe("Platform resource usage (platform_admin)", () => {
         ...base,
         totals: { ...base.totals, memory_request_bytes: 1.5 * GIB, cpu_request_cores: 0.35 },
         organizations: base.organizations.map((row) =>
-          row.organization_name === "Globex" ? { ...row, memory_request_bytes: 0.5 * GIB, cpu_request_cores: 0.1 } : row,
+          row.organization_name === "Globex"
+            ? { ...row, memory_request_bytes: 0.5 * GIB, cpu_request_cores: 0.1 }
+            : row,
         ),
         agents: base.agents.map((agent) =>
           requests[agent.agent_id]
-            ? { ...agent, memory_request_bytes: requests[agent.agent_id].memory, cpu_request_cores: requests[agent.agent_id].cpu }
+            ? {
+                ...agent,
+                memory_request_bytes: requests[agent.agent_id].memory,
+                cpu_request_cores: requests[agent.agent_id].cpu,
+              }
             : agent,
         ),
       },
@@ -443,7 +443,9 @@ test.describe("Platform resource usage (platform_admin)", () => {
 
     await usagePage.gotoAgentResourceUsage();
 
-    await expect(page.getByTestId("platform-agents-empty")).toContainText("No agent is reporting CPU or memory right now.");
+    await expect(page.getByTestId("platform-agents-empty")).toContainText(
+      "No agent is reporting CPU or memory right now.",
+    );
     await expect(page.getByTestId("platform-agents-need-update")).toContainText(
       "3 agents are running an older version. Their owners can update them from the agent page to start reporting.",
     );
@@ -517,17 +519,13 @@ test.describe("Platform resource usage (non platform_admin)", () => {
     await new PlatformResourceUsagePage(page).goto();
 
     await expect(page.getByText(/platform admin access required/i)).toBeVisible();
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Platform Resource Usage" }),
-    ).not.toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Platform Resource Usage" })).not.toBeVisible();
     // The page never mounted, so nothing asked for cross-organization figures.
     await new PlatformResourceUsagePage(page).gotoAgentResourceUsage();
     await expect(page.getByText(/platform admin access required/i)).toBeVisible();
     expect(requests).toHaveLength(0);
   });
 });
-
-
 
 test.describe("Platform namespace quota (platform_admin)", () => {
   let usagePage: PlatformResourceUsagePage;
@@ -747,7 +745,12 @@ test.describe("Platform namespace quota (platform_admin)", () => {
     await expect(usagePage.dialog()).toBeHidden();
     // 62.5 GiB, as a whole number of bytes.
     expect(sent).toEqual([
-      { limits_memory_bytes: 67_108_864_000, limits_cpu_cores: 16, requests_memory_bytes: null, requests_cpu_cores: null },
+      {
+        limits_memory_bytes: 67_108_864_000,
+        limits_cpu_cores: 16,
+        requests_memory_bytes: null,
+        requests_cpu_cores: null,
+      },
     ]);
     await expect.poll(() => requests.length).toBeGreaterThan(before);
     await expect(page.getByText("Namespace quota saved")).toBeVisible();
@@ -874,7 +877,9 @@ test.describe("Platform opened agent rows (platform_admin)", () => {
     expect(asked).toHaveLength(1);
 
     await page.evaluate(() => window.scrollTo(0, 0));
-    const belowTheFold = await usagePage.agentDetails().evaluate((el) => el.getBoundingClientRect().top - window.innerHeight);
+    const belowTheFold = await usagePage
+      .agentDetails()
+      .evaluate((el) => el.getBoundingClientRect().top - window.innerHeight);
     expect(belowTheFold).toBeGreaterThan(200);
     await page.clock.runFor(130_000);
     expect(asked).toHaveLength(1);
@@ -1036,9 +1041,7 @@ test.describe("Platform opened agent rows (platform_admin)", () => {
   test("a container with no live agent has nothing to open", async ({ page }) => {
     const asked = await data.resourceUsage.interceptPlatformAgentDetails();
     await usagePage.gotoAgentResourceUsage();
-    const orphan = page.locator(
-      `[data-testid="platform-agent-usage-row"][data-agent-id="${PLATFORM_ORPHAN_ID}"]`,
-    );
+    const orphan = page.locator(`[data-testid="platform-agent-usage-row"][data-agent-id="${PLATFORM_ORPHAN_ID}"]`);
 
     await expect(orphan.getByRole("button")).toHaveCount(0);
     await orphan.getByText("agent-99999999").click();

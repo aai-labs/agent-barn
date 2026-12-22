@@ -18,45 +18,31 @@ import {
 export const customApiKey = createQueryKeyStructure("custom-api-connections");
 export function useCustomApi(agentId: string, running: boolean) {
   const base = useOrganizationApiBase();
-  const organizationId =
-    useOrganizationContext().selectedOrganization?.id ?? "";
+  const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
   const queryClient = useQueryClient();
   const url = `${base}/agents/${agentId}/custom-api-connections`;
   const polling = useRef<{ scope: string; startedAt: number } | null>(null);
   const queryKey = customApiKey.list({ organizationId, agentId, running });
-  const readConnections = async () => (
-    await api.get<CustomApiConnection[]>(url, { schema: z.array(CustomApiConnectionSchema) })
-  ).data;
+  const readConnections = async () =>
+    (await api.get<CustomApiConnection[]>(url, { schema: z.array(CustomApiConnectionSchema) })).data;
   const query = useQuery({
     queryKey,
     enabled: Boolean(agentId && organizationId),
     queryFn: readConnections,
     refetchInterval: (query) => {
-      if (
-        !running ||
-        !query.state.data?.some((connection) => connection.pendingApply)
-      ) {
+      if (!running || !query.state.data?.some((connection) => connection.pendingApply)) {
         polling.current = null;
         return false;
       }
       const scope = `${organizationId}:${agentId}`;
-      if (polling.current?.scope !== scope)
-        polling.current = { scope, startedAt: Date.now() };
+      if (polling.current?.scope !== scope) polling.current = { scope, startedAt: Date.now() };
       return Date.now() - polling.current.startedAt < 180_000 ? 5_000 : false;
     },
   });
   const mutation = useMutation({
-    mutationFn: async (action: {
-      id?: string;
-      data?: CustomApiWrite;
-      remove?: boolean;
-      restart?: boolean;
-    }) => {
+    mutationFn: async (action: { id?: string; data?: CustomApiWrite; remove?: boolean; restart?: boolean }) => {
       if (action.remove)
-        return api.delete(
-          `${url}/${action.id}${action.restart ? "?restart=true" : ""}`,
-          { timeout: 120_000 },
-        );
+        return api.delete(`${url}/${action.id}${action.restart ? "?restart=true" : ""}`, { timeout: 120_000 });
       if (action.id && action.restart === undefined)
         return api.patch(`${url}/${action.id}`, action.data, {
           schema: CustomApiConnectionSchema,
@@ -86,10 +72,14 @@ export function useCustomApi(agentId: string, running: boolean) {
     },
   });
   const batchMutation = useMutation({
-    mutationFn: (data: CustomApiBatch) => api.post(`${url}/apply`, data, {
-      schema: z.array(CustomApiConnectionSchema), timeout: 120_000,
-    }),
-    onMutate: () => { polling.current = null; },
+    mutationFn: (data: CustomApiBatch) =>
+      api.post(`${url}/apply`, data, {
+        schema: z.array(CustomApiConnectionSchema),
+        timeout: 120_000,
+      }),
+    onMutate: () => {
+      polling.current = null;
+    },
     onSettled: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: customApiKey.all }),

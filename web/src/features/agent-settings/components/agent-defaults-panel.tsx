@@ -15,8 +15,7 @@ export function AgentDefaultsPanel({ canEdit }: { canEdit: boolean }) {
   // One section edits at a time, matching the Agent configuration page.
   const [editing, setEditing] = useState<SectionKey | null>(null);
 
-  const toggle = (section: SectionKey) => () =>
-    setEditing((current) => (current === section ? null : section));
+  const toggle = (section: SectionKey) => () => setEditing((current) => (current === section ? null : section));
 
   return (
     <div className="flex flex-col gap-5">

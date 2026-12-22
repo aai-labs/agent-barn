@@ -7,11 +7,7 @@ interface SharedCredentialPickerProps {
   onChange: (brief: SharedCredentialBrief | null) => void;
 }
 
-export function SharedCredentialPicker({
-  provider,
-  value,
-  onChange,
-}: SharedCredentialPickerProps) {
+export function SharedCredentialPicker({ provider, value, onChange }: SharedCredentialPickerProps) {
   const { briefs, isLoading } = useSharedCredentialBriefs();
   const filtered = briefs.filter((b) => b.provider === provider);
 

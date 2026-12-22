@@ -2,7 +2,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
 
-import { SkillDetailSchema, SkillDraftSchema, SkillSchema, type Skill, type SkillDetail, type SkillDraft } from "../schemas";
+import {
+  SkillDetailSchema,
+  SkillDraftSchema,
+  SkillSchema,
+  type Skill,
+  type SkillDetail,
+  type SkillDraft,
+} from "../schemas";
 import { useSkillsBasePath, type SkillScopeRef } from "../scope";
 import { skillDraftKey, skillsKey } from "../utils";
 
@@ -71,7 +78,11 @@ export function useApplySkillSourceUpdate(scope: SkillScopeRef) {
 
   return useMutation({
     mutationFn: async (skillId: string) => {
-      const response = await api.post<SkillDetail>(`${basePath}/${skillId}/source-update`, {}, { schema: SkillDetailSchema });
+      const response = await api.post<SkillDetail>(
+        `${basePath}/${skillId}/source-update`,
+        {},
+        { schema: SkillDetailSchema },
+      );
       return response.data;
     },
     onSuccess: () => {
@@ -126,9 +137,13 @@ export function useUpdateSkillDraft(scope: SkillScopeRef) {
 
   return useMutation({
     mutationFn: async ({ skillId, files, ...metadata }: SkillDraftUpdatePayload) => {
-      const response = await api.patch<SkillDraft>(`${basePath}/${skillId}/draft`, { files, ...metadata }, {
-        schema: SkillDraftSchema,
-      });
+      const response = await api.patch<SkillDraft>(
+        `${basePath}/${skillId}/draft`,
+        { files, ...metadata },
+        {
+          schema: SkillDraftSchema,
+        },
+      );
       return response.data;
     },
     onSuccess: (draft) => {

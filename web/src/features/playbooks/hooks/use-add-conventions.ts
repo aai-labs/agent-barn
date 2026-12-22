@@ -10,8 +10,7 @@ import { ConventionsAppliedSchema, type ConventionsApplied } from "../schemas";
 const ORGANIZATION_TEMPLATES = { kind: "organization" } as const;
 
 export type TemplateConventionsResult =
-  | ({ ok: true } & ConventionsApplied)
-  | { ok: false; templateKey: string; message: string };
+  ({ ok: true } & ConventionsApplied) | { ok: false; templateKey: string; message: string };
 
 /**
  * Add reviewed Organization Conventions to each chosen Template's draft AGENTS.md.

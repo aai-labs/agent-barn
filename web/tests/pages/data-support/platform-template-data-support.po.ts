@@ -97,10 +97,7 @@ export const mockPlatformTemplatePublishedV1 = {
   updated_at: "2026-07-03T00:00:00Z",
 };
 
-export const mockPlatformTemplateVersions = [
-  mockPlatformTemplatePublished,
-  mockPlatformTemplatePublishedV1,
-];
+export const mockPlatformTemplateVersions = [mockPlatformTemplatePublished, mockPlatformTemplatePublishedV1];
 
 export const mockTemplateCheck = {
   status: "SUCCEEDED",
@@ -138,31 +135,26 @@ export class PlatformTemplateDataSupport {
   }) {
     let read = 0;
     let failed = 0;
-    await this.page.route(
-      `**/api/v1/platform/templates/${templateKey}/check?source=${source}`,
-      async (route) => {
-        const starting = route.request().method() === "POST";
-        if (starting && failed++ < failedStarts) {
-          await route.fulfill({ status: 503, json: { detail: "No model is available for checking Templates." } });
-          return;
-        }
-        const body = starting ? started : answers[Math.min(read++, answers.length - 1)];
-        await route.fulfill({
-          status: starting ? 202 : 200,
-          contentType: "application/json",
-          body: JSON.stringify(body),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/platform/templates/${templateKey}/check?source=${source}`, async (route) => {
+      const starting = route.request().method() === "POST";
+      if (starting && failed++ < failedStarts) {
+        await route.fulfill({ status: 503, json: { detail: "No model is available for checking Templates." } });
+        return;
+      }
+      const body = starting ? started : answers[Math.min(read++, answers.length - 1)];
+      await route.fulfill({
+        status: starting ? 202 : 200,
+        contentType: "application/json",
+        body: JSON.stringify(body),
+      });
+    });
   }
 
   async interceptDismissals({ status = 204 }: { status?: number } = {}) {
     await this.page.route(
       `**/api/v1/platform/templates/${MOCK_PLATFORM_TEMPLATE_KEY}/check/dismissals/${mockTemplateConflict.id}?source=*`,
       (route) =>
-        status === 204
-          ? route.fulfill({ status })
-          : route.fulfill({ status, json: { detail: "Conflict not found" } }),
+        status === 204 ? route.fulfill({ status }) : route.fulfill({ status, json: { detail: "Conflict not found" } }),
     );
   }
 
@@ -198,96 +190,78 @@ export class PlatformTemplateDataSupport {
     templateKey = MOCK_PLATFORM_TEMPLATE_KEY,
     body = mockPlatformTemplatePublished,
   }: { templateKey?: string; body?: unknown } = {}) {
-    await this.page.route(
-      `**/api/v1/platform/templates/${templateKey}`,
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
-      },
-    );
+    await this.page.route(`**/api/v1/platform/templates/${templateKey}`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    });
   }
 
   async interceptGetVersions({
     templateKey = MOCK_PLATFORM_TEMPLATE_KEY,
     body = mockPlatformTemplateVersions,
   }: { templateKey?: string; body?: unknown } = {}) {
-    await this.page.route(
-      `**/api/v1/platform/templates/${templateKey}/versions`,
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
-      },
-    );
+    await this.page.route(`**/api/v1/platform/templates/${templateKey}/versions`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    });
   }
 
   async interceptGetDraft({ body = mockPlatformTemplateDraft }: { body?: unknown } = {}) {
-    await this.page.route(
-      `**/api/v1/platform/templates/${MOCK_PLATFORM_TEMPLATE_KEY}/draft`,
-      async (route) => {
-        if (route.request().method() !== "GET") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
-      },
-    );
+    await this.page.route(`**/api/v1/platform/templates/${MOCK_PLATFORM_TEMPLATE_KEY}/draft`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    });
   }
 
   async interceptUpdateDraft() {
-    await this.page.route(
-      `**/api/v1/platform/templates/${MOCK_PLATFORM_TEMPLATE_KEY}/draft`,
-      async (route) => {
-        if (route.request().method() !== "PATCH") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status: 200,
-          json: { ...mockPlatformTemplateDraft, updated_at: "2026-08-04T00:00:00Z" },
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/platform/templates/${MOCK_PLATFORM_TEMPLATE_KEY}/draft`, async (route) => {
+      if (route.request().method() !== "PATCH") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        json: { ...mockPlatformTemplateDraft, updated_at: "2026-08-04T00:00:00Z" },
+      });
+    });
   }
 
   async interceptPublishDraft({
     templateKey = MOCK_PLATFORM_TEMPLATE_KEY,
     body = mockPlatformTemplatePublished,
   }: { templateKey?: string; body?: unknown } = {}) {
-    await this.page.route(
-      `**/api/v1/platform/templates/${templateKey}/draft/publish`,
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(body),
-        });
-      },
-    );
+    await this.page.route(`**/api/v1/platform/templates/${templateKey}/draft/publish`, async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(body),
+      });
+    });
   }
 
   async interceptStartDraft({
     templateKey = MOCK_PLATFORM_TEMPLATE_KEY,
     body = mockPlatformTemplateDraft,
   }: { templateKey?: string; body?: unknown } = {}) {
-    await this.page.route(
-      `**/api/v1/platform/templates/${templateKey}/draft*`,
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(body) });
-      },
-    );
+    await this.page.route(`**/api/v1/platform/templates/${templateKey}/draft*`, async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(body) });
+    });
   }
 }

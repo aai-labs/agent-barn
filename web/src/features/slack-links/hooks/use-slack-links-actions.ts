@@ -12,8 +12,7 @@ export function useSlackLinksActions(organizationId: string | null) {
   // The link's secret goes in the body, never in a URL.
   const lookup = useMutation({
     mutationFn: async (token: string) =>
-      (await api.post<SlackLinkRequest>(`${path}/requests/lookup`, { token }, { schema: SlackLinkRequestSchema }))
-        .data,
+      (await api.post<SlackLinkRequest>(`${path}/requests/lookup`, { token }, { schema: SlackLinkRequestSchema })).data,
   });
 
   const confirm = useMutation({

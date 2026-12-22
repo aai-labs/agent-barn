@@ -9,10 +9,9 @@ export function useOrganizationMembers(organizationId: string) {
   const query = useQuery({
     queryKey: organizationMembersKey.list({ scope: { organizationId } }),
     queryFn: async () => {
-      const response = await api.get<OrganizationMember[]>(
-        `/api/v1/organizations/${organizationId}/members`,
-        { schema: OrganizationMembersSchema },
-      );
+      const response = await api.get<OrganizationMember[]>(`/api/v1/organizations/${organizationId}/members`, {
+        schema: OrganizationMembersSchema,
+      });
       return response.data;
     },
     enabled: !!organizationId,

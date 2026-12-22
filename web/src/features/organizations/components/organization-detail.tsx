@@ -1,12 +1,6 @@
 import { useState } from "react";
 import { useRouter } from "@/shared/navigation";
-import {
-  CalendarDays,
-  Loader2,
-  Trash2,
-  UserRound,
-  Users,
-} from "lucide-react";
+import { CalendarDays, Loader2, Trash2, UserRound, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
@@ -36,20 +30,15 @@ export function OrganizationDetail({ organizationId }: { organizationId: string 
   const router = useRouter();
   const { user, userContext } = useCurrentUser();
   const { organization, isLoading } = useOrganization(organizationId);
-  const { members, isLoading: membersLoading } =
-    useOrganizationMembers(organizationId);
+  const { members, isLoading: membersLoading } = useOrganizationMembers(organizationId);
   const deleteOrganization = useDeleteOrganization();
-  const setDeletingOrganizationId = useOrgStore(
-    (state) => state.setDeletingOrganizationId,
-  );
+  const setDeletingOrganizationId = useOrgStore((state) => state.setDeletingOrganizationId);
 
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmName, setConfirmName] = useState("");
 
-  const currentRole = userContext.organizationUsers?.find(
-    (m) => m.organizationId === organizationId,
-  )?.role;
+  const currentRole = userContext.organizationUsers?.find((m) => m.organizationId === organizationId)?.role;
   const canDelete = !!organization && (user.isPlatformAdmin || currentRole === "OWNER");
 
   const onDelete = () => {
@@ -75,12 +64,8 @@ export function OrganizationDetail({ organizationId }: { organizationId: string 
   if (isLoading) {
     return (
       <div>
-        <div
-          className="flex items-center gap-2 py-10 text-[13.5px]"
-          style={{ color: "var(--ink-3)" }}
-        >
-          <Loader2 width={15} height={15} className="animate-spin" /> Loading
-          organization…
+        <div className="flex items-center gap-2 py-10 text-[13.5px]" style={{ color: "var(--ink-3)" }}>
+          <Loader2 width={15} height={15} className="animate-spin" /> Loading organization…
         </div>
       </div>
     );
@@ -112,10 +97,7 @@ export function OrganizationDetail({ organizationId }: { organizationId: string 
 
         <div className="min-w-0 flex-1 pt-0.5">
           <div className="flex items-center gap-2">
-            <h1
-              className="m-0 truncate text-[26px] font-semibold tracking-tight"
-              style={{ color: "var(--ink)" }}
-            >
+            <h1 className="m-0 truncate text-[26px] font-semibold tracking-tight" style={{ color: "var(--ink)" }}>
               {organization.name}
             </h1>
           </div>
@@ -147,9 +129,7 @@ export function OrganizationDetail({ organizationId }: { organizationId: string 
       {/* Stat row */}
       <div className="grid gap-3 sm:grid-cols-3 mb-9">
         <DetailStatTile icon={<Users width={14} height={14} />} label="Members">
-          {memberCount === null
-            ? "—"
-            : `${memberCount} ${memberCount === 1 ? "member" : "members"}`}
+          {memberCount === null ? "—" : `${memberCount} ${memberCount === 1 ? "member" : "members"}`}
         </DetailStatTile>
         <DetailStatTile icon={<UserRound width={14} height={14} />} label="Owner">
           <span title={organization.ownerEmail ?? undefined}>
@@ -166,10 +146,7 @@ export function OrganizationDetail({ organizationId }: { organizationId: string 
       </div>
 
       <div style={{ borderTop: "1px solid var(--line)" }} className="pt-8">
-        <MembersSection
-          organizationId={organizationId}
-          organizationName={organization.name}
-        />
+        <MembersSection organizationId={organizationId} organizationName={organization.name} />
       </div>
 
       {renameOpen && (
@@ -185,15 +162,14 @@ export function OrganizationDetail({ organizationId }: { organizationId: string 
           <DialogHeader>
             <DialogTitle>Delete organization</DialogTitle>
             <DialogDescription>
-              This permanently deletes <strong>{organization.name}</strong>{" "}
-              and all its agents, templates, skills, and memberships. This
-              can&apos;t be undone. Type the organization name to confirm.
+              This permanently deletes <strong>{organization.name}</strong> and all its agents, templates, skills, and
+              memberships. This can&apos;t be undone. Type the organization name to confirm.
               {organization.isTrial && (
                 <>
                   <br />
                   <br />
-                  This also ends your free trial for good: this account can&apos;t start another trial or create
-                  an organization of its own afterwards.
+                  This also ends your free trial for good: this account can&apos;t start another trial or create an
+                  organization of its own afterwards.
                 </>
               )}
             </DialogDescription>
@@ -214,9 +190,7 @@ export function OrganizationDetail({ organizationId }: { organizationId: string 
             <button
               className="af-btn af-btn-primary"
               style={{ background: "var(--err)", borderColor: "var(--err)" }}
-              disabled={
-                confirmName !== organization.name || deleteOrganization.isPending
-              }
+              disabled={confirmName !== organization.name || deleteOrganization.isPending}
               onClick={onDelete}
             >
               {deleteOrganization.isPending ? "Deleting…" : "Delete organization"}

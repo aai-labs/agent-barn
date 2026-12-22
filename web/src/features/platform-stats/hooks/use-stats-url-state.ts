@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "@/shared/navigation";
 
-import {
-  type AgentPlatform,
-  AgentPlatformSchema,
-  type MessageDirection,
-  MessageDirectionSchema,
-} from "../schemas";
+import { type AgentPlatform, AgentPlatformSchema, type MessageDirection, MessageDirectionSchema } from "../schemas";
 
 const DEFAULT_WINDOW_DAYS = 30;
 
@@ -84,10 +79,7 @@ export function useStatsUrlState() {
     window.history.replaceState(null, "", `${pathname}?${toQuery(state)}`);
   }, [pathname, state]);
 
-  const write = useCallback(
-    (next: Partial<StatsUrlState>) => setState((prev) => ({ ...prev, ...next })),
-    [],
-  );
+  const write = useCallback((next: Partial<StatsUrlState>) => setState((prev) => ({ ...prev, ...next })), []);
 
   return { state, write };
 }

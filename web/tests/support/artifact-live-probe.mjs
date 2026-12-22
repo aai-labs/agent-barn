@@ -10,7 +10,9 @@ try {
   await page.locator('input[name="password"]').fill("StrongPass123");
   await page.getByRole("button", { name: /log in/i }).click();
   await page.waitForURL(/dashboard/, { timeout: 60000 });
-  await page.goto(`${process.env.ARTIFACT_LIVE_UI}/dashboard/${process.env.ARTIFACT_LIVE_ORG}/agents/${process.env.ARTIFACT_LIVE_AGENT}?tab=files`);
+  await page.goto(
+    `${process.env.ARTIFACT_LIVE_UI}/dashboard/${process.env.ARTIFACT_LIVE_ORG}/agents/${process.env.ARTIFACT_LIVE_AGENT}?tab=files`,
+  );
   const files = page.getByRole("region", { name: "Agent artifacts", exact: true });
   await expect(files).toContainText("hermes-live.csv", { timeout: 60000 });
   await expect(files).toContainText("openclaw-live.csv");
@@ -23,7 +25,8 @@ try {
     expect(download.suggestedFilename()).toBe(name);
     expect(await readFile(await download.path())).toEqual(Buffer.from(process.env.ARTIFACT_LIVE_CONTENT, "base64"));
   }
-  if (process.env.ARTIFACT_LIVE_SCREENSHOT) await page.screenshot({ path: process.env.ARTIFACT_LIVE_SCREENSHOT, fullPage: true });
+  if (process.env.ARTIFACT_LIVE_SCREENSHOT)
+    await page.screenshot({ path: process.env.ARTIFACT_LIVE_SCREENSHOT, fullPage: true });
   console.log("Real sign-in, Agent Files and three verified Garage downloads passed");
 } finally {
   await browser.close();

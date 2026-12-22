@@ -93,9 +93,7 @@ export function workflowPaginationFixtures() {
   });
 }
 
-export function workflowHistoryFixtures(
-  workflow: ReturnType<typeof workflowFixture>,
-) {
+export function workflowHistoryFixtures(workflow: ReturnType<typeof workflowFixture>) {
   return Array.from({ length: workflow.version.number }, (_, index) => ({
     ...structuredClone(workflow.version),
     id: `${String(index + 1).padStart(8, "0")}-eeee-4eee-8eee-eeeeeeeeeeee`,

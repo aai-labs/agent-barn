@@ -72,8 +72,9 @@ export function connectionLinksIn(
 export function withoutConnectionLinkLines(text: string, links: ConnectionChatLink[]): string {
   if (!links.length) return text;
   const urls = new Set(links.map((link) => link.url));
-  const kept = text
-    .split("\n")
-    .filter((line) => !urls.has(line.trim().replace(/^<(.*)>$/, "$1")));
-  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const kept = text.split("\n").filter((line) => !urls.has(line.trim().replace(/^<(.*)>$/, "$1")));
+  return kept
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }

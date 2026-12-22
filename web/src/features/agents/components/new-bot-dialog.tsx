@@ -1,12 +1,5 @@
 import { XIcon } from "@/components/icons";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { useHireAgentForm, type HiredAgent } from "../hooks/use-hire-agent-form";
 import type { Agent } from "../schemas";
@@ -77,7 +70,8 @@ export function NewBotDialog({
           </div>
           <h2 className="m-0 text-xl font-semibold tracking-tight">Add a bot</h2>
           <p className="mb-0 mt-1 text-sm" style={{ color: "var(--ink-3)" }}>
-            It runs inside {parent.name}&apos;s gateway. Chat with it on the web, then connect its own Slack or Telegram.
+            It runs inside {parent.name}&apos;s gateway. Chat with it on the web, then connect its own Slack or
+            Telegram.
           </p>
           <p className="mb-0 mt-2 text-[12.5px]" style={{ color: "var(--ink-3)" }} data-testid="bot-allowance">
             Bot {botCount + 1} of {botLimit}. Bots don&apos;t count toward your agent limit, but they share{" "}
@@ -186,7 +180,11 @@ export function NewBotDialog({
           </p>
         )}
         {provisioningFailure && (
-          <AgentErrorBanner failure={provisioningFailure} className="sm:col-span-2" testId="new-bot-provisioning-error" />
+          <AgentErrorBanner
+            failure={provisioningFailure}
+            className="sm:col-span-2"
+            testId="new-bot-provisioning-error"
+          />
         )}
         {error && (!template?.requiredSkills.length || skillCredentials.length === 0) && (
           <CredentialErrorAlert title="Could not add the bot" message={error} />

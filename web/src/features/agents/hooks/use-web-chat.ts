@@ -49,14 +49,14 @@ function withOlderPage(current: MessagePages | undefined, beforeId: string, page
 
 function sameMessageState(a: WebChatMessage, b: WebChatMessage) {
   return (
-    a.deliveryStatus === b.deliveryStatus
-    && a.cancelRequestedAt === b.cancelRequestedAt
-    && a.approval?.approvalId === b.approval?.approvalId
-    && a.errorMessage === b.errorMessage
-    && a.liveText === b.liveText
-    && a.liveStatus === b.liveStatus
-    && a.attachments.length === b.attachments.length
-    && a.attachments.every((file, i) => file.available === b.attachments[i]?.available)
+    a.deliveryStatus === b.deliveryStatus &&
+    a.cancelRequestedAt === b.cancelRequestedAt &&
+    a.approval?.approvalId === b.approval?.approvalId &&
+    a.errorMessage === b.errorMessage &&
+    a.liveText === b.liveText &&
+    a.liveStatus === b.liveStatus &&
+    a.attachments.length === b.attachments.length &&
+    a.attachments.every((file, i) => file.available === b.attachments[i]?.available)
   );
 }
 
@@ -79,17 +79,14 @@ function withMessage(current: MessagePages | undefined, message: CachedMessage):
 }
 
 async function fetchMessages(orgApiBase: string, agentId: string, threadId: string, beforeId: string | null) {
-  const response = await api.get<WebChatMessage[]>(
-    `${orgApiBase}/agents/${agentId}/web-chat/messages`,
-    {
-      params: {
-        thread_id: threadId,
-        limit: WEB_CHAT_MESSAGE_PAGE_SIZE,
-        ...(beforeId ? { before_id: beforeId } : {}),
-      },
-      schema: MessagesListSchema,
+  const response = await api.get<WebChatMessage[]>(`${orgApiBase}/agents/${agentId}/web-chat/messages`, {
+    params: {
+      thread_id: threadId,
+      limit: WEB_CHAT_MESSAGE_PAGE_SIZE,
+      ...(beforeId ? { before_id: beforeId } : {}),
     },
-  );
+    schema: MessagesListSchema,
+  });
   return response.data;
 }
 
@@ -99,26 +96,18 @@ export function webChatHistoryQuery(orgApiBase: string, agentId: string, threadI
     queryKey: agentsKey.webChatMessages(agentId, threadId),
     queryFn: ({ pageParam }): Promise<CachedMessage[]> => fetchMessages(orgApiBase, agentId, threadId, pageParam),
     initialPageParam: null as string | null,
-    getNextPageParam: (page) =>
-      page.length < WEB_CHAT_MESSAGE_PAGE_SIZE ? undefined : page[0]?.id,
+    getNextPageParam: (page) => (page.length < WEB_CHAT_MESSAGE_PAGE_SIZE ? undefined : page[0]?.id),
     staleTime: Infinity,
   });
 }
 
-export function useWebChat(
-  agentId: string,
-  threadId: string,
-  enabled: boolean,
-) {
+export function useWebChat(agentId: string, threadId: string, enabled: boolean) {
   const orgApiBase = useOrganizationApiBase();
   const queryClient = useQueryClient();
   // Stable identity across renders — appendMessage (below) closes over this
   // and is itself an effect dependency; a fresh array here every render was
   // tearing down and reopening the SSE connection on every render.
-  const queryKey = useMemo(
-    () => agentsKey.webChatMessages(agentId, threadId),
-    [agentId, threadId],
-  );
+  const queryKey = useMemo(() => agentsKey.webChatMessages(agentId, threadId), [agentId, threadId]);
 
   const historyQuery = useInfiniteQuery({
     ...webChatHistoryQuery(orgApiBase, agentId, threadId),
@@ -126,10 +115,7 @@ export function useWebChat(
     enabled: enabled && !!agentId && !!threadId,
   });
 
-  const messages = useMemo(
-    () => [...(historyQuery.data?.pages ?? [])].reverse().flat(),
-    [historyQuery.data],
-  );
+  const messages = useMemo(() => [...(historyQuery.data?.pages ?? [])].reverse().flat(), [historyQuery.data]);
 
   const appendMessage = useCallback(
     (message: CachedMessage) => {
@@ -143,7 +129,11 @@ export function useWebChat(
       text,
       approvalId,
       attachmentIds,
-    }: { text: string; approvalId?: string; attachmentIds?: string[] }) => {
+    }: {
+      text: string;
+      approvalId?: string;
+      attachmentIds?: string[];
+    }) => {
       const response = await api.post<WebChatMessage>(
         `${orgApiBase}/agents/${agentId}/web-chat/messages`,
         {
@@ -169,9 +159,7 @@ export function useWebChat(
 
   const stopMutation = useMutation({
     mutationFn: async () => {
-      await api.post(
-        `${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}/stop`,
-      );
+      await api.post(`${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}/stop`);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey, exact: true });

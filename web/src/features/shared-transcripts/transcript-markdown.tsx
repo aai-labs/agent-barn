@@ -18,7 +18,12 @@ export function TranscriptMarkdown({ content }: { content: string }) {
   return (
     <Markdown
       remarkPlugins={[remarkGfm, remarkHtmlAsText]}
-      rehypePlugins={[rehypeTrimListItems, rehypeAlignAsClass, rehypeSkipLongCode, [rehypeHighlight, { detect: false }]]}
+      rehypePlugins={[
+        rehypeTrimListItems,
+        rehypeAlignAsClass,
+        rehypeSkipLongCode,
+        [rehypeHighlight, { detect: false }],
+      ]}
       urlTransform={safeUrl}
       components={COMPONENTS}
     >
@@ -63,7 +68,9 @@ type HastNode = {
 /** Marks code blocks longer than MAX_HIGHLIGHTED_CHARACTERS `no-highlight`, which rehype-highlight skips. */
 function rehypeSkipLongCode() {
   const length = (node: HastNode): number =>
-    node.type === "text" ? (node.value?.length ?? 0) : (node.children ?? []).reduce((sum, child) => sum + length(child), 0);
+    node.type === "text"
+      ? (node.value?.length ?? 0)
+      : (node.children ?? []).reduce((sum, child) => sum + length(child), 0);
   return (tree: HastNode) => {
     const visit = (node: HastNode, parent: HastNode | null) => {
       if (node.tagName === "code" && parent?.tagName === "pre" && length(node) > MAX_HIGHLIGHTED_CHARACTERS) {
@@ -96,7 +103,11 @@ function rehypeTrimListItems() {
         const children = node.children;
         node.children = children.filter(
           (child, index) =>
-            !(child.type === "text" && !child.value?.trim() && (isBlock(children[index - 1]) || isBlock(children[index + 1]))),
+            !(
+              child.type === "text" &&
+              !child.value?.trim() &&
+              (isBlock(children[index - 1]) || isBlock(children[index + 1]))
+            ),
         );
       }
       node.children?.forEach(visit);

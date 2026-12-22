@@ -10,12 +10,54 @@ type GroupedEvents = { label: string; events: (ActivityEvent & { id: string })[]
 let evCounter = 0;
 const EVENT_SAMPLES: Omit<ActivityEvent & { id: string }, "id">[] = [
   { t: "now", icon: "slack", agent: "maya", text: "Replied in #eng-standups", channel: "#eng-standups", tone: "info" },
-  { t: "now", icon: "github", agent: "rex", text: "Approved PR #4822 in auth-svc", channel: "github · auth-svc", tone: "ok" },
-  { t: "now", icon: "data", agent: "orin", text: "Ran a query against weekly_retention_v3", channel: "bigquery", tone: "info" },
-  { t: "now", icon: "browser", agent: "finch", text: "Enriched a lead from LinkedIn", channel: "hubspot", tone: "info" },
-  { t: "now", icon: "github", agent: "atlas", text: "Drafted release notes for v4.19", channel: "github · web", tone: "info" },
-  { t: "now", icon: "jira", agent: "nova", text: "Created JIRA SUP-1145 from a Slack DM", channel: "jira", tone: "info" },
-  { t: "now", icon: "slack", agent: "maya", text: "DM'd Raj — gentle standup nudge", channel: "slack-dm", tone: "info" },
+  {
+    t: "now",
+    icon: "github",
+    agent: "rex",
+    text: "Approved PR #4822 in auth-svc",
+    channel: "github · auth-svc",
+    tone: "ok",
+  },
+  {
+    t: "now",
+    icon: "data",
+    agent: "orin",
+    text: "Ran a query against weekly_retention_v3",
+    channel: "bigquery",
+    tone: "info",
+  },
+  {
+    t: "now",
+    icon: "browser",
+    agent: "finch",
+    text: "Enriched a lead from LinkedIn",
+    channel: "hubspot",
+    tone: "info",
+  },
+  {
+    t: "now",
+    icon: "github",
+    agent: "atlas",
+    text: "Drafted release notes for v4.19",
+    channel: "github · web",
+    tone: "info",
+  },
+  {
+    t: "now",
+    icon: "jira",
+    agent: "nova",
+    text: "Created JIRA SUP-1145 from a Slack DM",
+    channel: "jira",
+    tone: "info",
+  },
+  {
+    t: "now",
+    icon: "slack",
+    agent: "maya",
+    text: "DM'd Raj — gentle standup nudge",
+    channel: "slack-dm",
+    tone: "info",
+  },
 ];
 
 function makeEvent(): ActivityEvent & { id: string } {
@@ -63,7 +105,7 @@ function ActivityPage() {
   const orgId = typeof params?.orgId === "string" ? params.orgId : "";
   const { agents } = useAgents();
   const [events, setEvents] = useState<(ActivityEvent & { id: string })[]>(() =>
-    EVENT_SAMPLES.map((e, i) => ({ ...e, id: "init_" + i }))
+    EVENT_SAMPLES.map((e, i) => ({ ...e, id: "init_" + i })),
   );
   const [filterAgent, setFilterAgent] = useState("all");
 
@@ -77,8 +119,7 @@ function ActivityPage() {
     return () => clearInterval(id);
   }, []);
 
-  const filtered =
-    filterAgent === "all" ? events : events.filter((e) => e.agent === filterAgent);
+  const filtered = filterAgent === "all" ? events : events.filter((e) => e.agent === filterAgent);
   const groups = groupEvents(filtered);
 
   return (
@@ -110,10 +151,7 @@ function ActivityPage() {
       <div className="flex flex-col gap-6">
         {groups.map((g, gi) => (
           <div key={gi}>
-            <div
-              className="text-xs uppercase tracking-[0.08em] font-semibold mb-3"
-              style={{ color: "var(--ink-4)" }}
-            >
+            <div className="text-xs uppercase tracking-[0.08em] font-semibold mb-3" style={{ color: "var(--ink-4)" }}>
               {g.label}
             </div>
             <div className="af-card overflow-hidden">
@@ -134,9 +172,7 @@ function ActivityPage() {
                       (el.currentTarget as HTMLElement).style.background = "var(--bg-soft)";
                     }}
                     onMouseLeave={(el) => {
-                      (el.currentTarget as HTMLElement).style.background = isNew
-                        ? "var(--bg-soft)"
-                        : "transparent";
+                      (el.currentTarget as HTMLElement).style.background = isNew ? "var(--bg-soft)" : "transparent";
                     }}
                   >
                     <AgentAvatar agent={avatarAgent} size="sm" />
@@ -146,7 +182,9 @@ function ActivityPage() {
                         {e.text.charAt(0).toLowerCase() + e.text.slice(1)}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-xs" style={{ color: "var(--ink-4)" }}>{e.t}</span>
+                        <span className="text-xs" style={{ color: "var(--ink-4)" }}>
+                          {e.t}
+                        </span>
                         <span style={{ color: "var(--ink-5)" }}>·</span>
                         <span className="font-mono text-xs" style={{ color: "var(--ink-4)" }}>
                           {e.channel}
@@ -167,17 +205,9 @@ function ActivityPage() {
 
 function ToneDot({ tone }: { tone: ActivityEvent["tone"] }) {
   const color =
-    tone === "ok"
-      ? "var(--ok)"
-      : tone === "warn"
-      ? "var(--warn)"
-      : tone === "err"
-      ? "var(--err)"
-      : "transparent";
+    tone === "ok" ? "var(--ok)" : tone === "warn" ? "var(--warn)" : tone === "err" ? "var(--err)" : "transparent";
   if (tone === "info") return null;
-  return (
-    <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: color }} />
-  );
+  return <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: color }} />;
 }
 
 export const Route = createFileRoute("/dashboard/$orgId/activity")({

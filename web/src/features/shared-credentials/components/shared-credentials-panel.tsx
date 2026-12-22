@@ -17,11 +17,7 @@ import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlement
 
 import type { SharedCredentialRead } from "../schemas";
 import { useSharedCredentials } from "../hooks/use-shared-credentials";
-import {
-  SHARED_CREDENTIALS_PAGE_SIZE,
-  SHARED_CREDENTIAL_PROVIDER_LABELS,
-  SHARED_CREDENTIAL_PROVIDERS,
-} from "../utils";
+import { SHARED_CREDENTIALS_PAGE_SIZE, SHARED_CREDENTIAL_PROVIDER_LABELS, SHARED_CREDENTIAL_PROVIDERS } from "../utils";
 import { SharedCredentialDrawer } from "./shared-credential-drawer";
 
 const PROVIDER_FILTERS: Array<{ value: string; label: string }> = [
@@ -29,9 +25,7 @@ const PROVIDER_FILTERS: Array<{ value: string; label: string }> = [
   ...SHARED_CREDENTIAL_PROVIDERS,
 ];
 
-type DrawerMode =
-  | { kind: "create" }
-  | { kind: "view"; credential: SharedCredentialRead };
+type DrawerMode = { kind: "create" } | { kind: "view"; credential: SharedCredentialRead };
 
 function ProviderBadge({ provider }: { provider: string }) {
   return (
@@ -57,17 +51,13 @@ export function SharedCredentialsPanel() {
   const { tier, hasFeature } = useTierEntitlements();
   const canAdd = hasFeature("integrations");
 
-  const { credentials, total, isLoading, error, refetch } =
-    useSharedCredentials({
-      search: search || undefined,
-      provider: providerFilter || undefined,
-      page,
-    });
+  const { credentials, total, isLoading, error, refetch } = useSharedCredentials({
+    search: search || undefined,
+    provider: providerFilter || undefined,
+    page,
+  });
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(total / SHARED_CREDENTIALS_PAGE_SIZE),
-  );
+  const totalPages = Math.max(1, Math.ceil(total / SHARED_CREDENTIALS_PAGE_SIZE));
 
   function handleSearchChange(value: string) {
     setSearch(value);
@@ -86,8 +76,8 @@ export function SharedCredentialsPanel() {
         style={{ background: "var(--bg-soft)", color: "var(--ink-3)" }}
       >
         <KeyIcon style={{ flexShrink: 0, marginTop: 1 }} />
-        Shared credentials are org-wide integration keys that admins create once.
-        Any member can attach them to their agents instead of entering credentials manually.
+        Shared credentials are org-wide integration keys that admins create once. Any member can attach them to their
+        agents instead of entering credentials manually.
       </div>
 
       <div className="mb-4 flex items-center gap-2.5">
@@ -107,19 +97,12 @@ export function SharedCredentialsPanel() {
                 className="af-input w-full flex items-center gap-2 whitespace-nowrap"
                 aria-label="Filter by provider"
               >
-                {PROVIDER_FILTERS.find((f) => f.value === providerFilter)
-                  ?.label ?? "All providers"}
-                <ChevronDownIcon
-                  size={13}
-                  className="opacity-50 flex-shrink-0"
-                />
+                {PROVIDER_FILTERS.find((f) => f.value === providerFilter)?.label ?? "All providers"}
+                <ChevronDownIcon size={13} className="opacity-50 flex-shrink-0" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent>
-              <DropdownMenuRadioGroup
-                value={providerFilter}
-                onValueChange={handleProviderChange}
-              >
+              <DropdownMenuRadioGroup value={providerFilter} onValueChange={handleProviderChange}>
                 {PROVIDER_FILTERS.map((f) => (
                   <DropdownMenuRadioItem key={f.value} value={f.value}>
                     {f.label}
@@ -130,21 +113,19 @@ export function SharedCredentialsPanel() {
           </DropdownMenu>
         </div>
         {canManage && canAdd && (
-          <button
-            className="af-btn af-btn-primary ml-auto"
-            onClick={() => setDrawer({ kind: "create" })}
-          >
+          <button className="af-btn af-btn-primary ml-auto" onClick={() => setDrawer({ kind: "create" })}>
             <PlusIcon /> Connect credential
           </button>
         )}
-        {canManage && !canAdd && <div className="ml-auto"><TierLockedNote tierName={tier?.name} what="integrations" /></div>}
+        {canManage && !canAdd && (
+          <div className="ml-auto">
+            <TierLockedNote tierName={tier?.name} what="integrations" />
+          </div>
+        )}
       </div>
 
       {isLoading && (
-        <div
-          className="py-8 text-center text-[13px]"
-          style={{ color: "var(--ink-3)" }}
-        >
+        <div className="py-8 text-center text-[13px]" style={{ color: "var(--ink-3)" }}>
           Loading credentials…
         </div>
       )}
@@ -159,43 +140,29 @@ export function SharedCredentialsPanel() {
           retryLabel="Retry"
         />
       )}
-      {!isLoading &&
-        !error &&
-        credentials.length === 0 &&
-        total === 0 &&
-        !search &&
-        !providerFilter && (
-          <div
-            className="flex flex-col items-center justify-center text-center py-10 rounded-2xl"
-            style={{
-              border: "1px dashed var(--line-strong)",
-              color: "var(--ink-3)",
-            }}
-          >
-            <div
-              className="font-medium text-[0.9375rem] mb-1"
-              style={{ color: "var(--ink)" }}
-            >
-              No shared credentials yet
-            </div>
-            <div className="text-[0.844rem]">
-              {canManage
-                ? "Create your first shared credential to get started."
-                : "An admin can create shared credentials for this organization."}
-            </div>
+      {!isLoading && !error && credentials.length === 0 && total === 0 && !search && !providerFilter && (
+        <div
+          className="flex flex-col items-center justify-center text-center py-10 rounded-2xl"
+          style={{
+            border: "1px dashed var(--line-strong)",
+            color: "var(--ink-3)",
+          }}
+        >
+          <div className="font-medium text-[0.9375rem] mb-1" style={{ color: "var(--ink)" }}>
+            No shared credentials yet
           </div>
-        )}
-      {!isLoading &&
-        !error &&
-        credentials.length === 0 &&
-        (search || providerFilter) && (
-          <div
-            className="py-8 text-center text-[13px]"
-            style={{ color: "var(--ink-3)" }}
-          >
-            No credentials match.
+          <div className="text-[0.844rem]">
+            {canManage
+              ? "Create your first shared credential to get started."
+              : "An admin can create shared credentials for this organization."}
           </div>
-        )}
+        </div>
+      )}
+      {!isLoading && !error && credentials.length === 0 && (search || providerFilter) && (
+        <div className="py-8 text-center text-[13px]" style={{ color: "var(--ink-3)" }}>
+          No credentials match.
+        </div>
+      )}
 
       {credentials.map((cred) => (
         <div
@@ -204,10 +171,7 @@ export function SharedCredentialsPanel() {
           style={{ borderBottom: "1px solid var(--line)" }}
         >
           <div className="flex-1 min-w-0">
-            <div
-              className="font-medium text-[14px] flex items-center gap-2"
-              style={{ color: "var(--ink)" }}
-            >
+            <div className="font-medium text-[14px] flex items-center gap-2" style={{ color: "var(--ink)" }}>
               <span>{cred.name}</span>
               <ProviderBadge provider={cred.provider} />
             </div>
@@ -232,12 +196,7 @@ export function SharedCredentialsPanel() {
         <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
       </div>
 
-      {drawer && (
-        <SharedCredentialDrawer
-          mode={drawer}
-          onClose={() => setDrawer(null)}
-        />
-      )}
+      {drawer && <SharedCredentialDrawer mode={drawer} onClose={() => setDrawer(null)} />}
     </>
   );
 }

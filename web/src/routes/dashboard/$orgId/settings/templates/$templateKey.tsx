@@ -10,13 +10,7 @@ function OrganizationTemplateDetailRoute() {
   const { canManage } = useActiveOrgRole();
 
   if (!templateKey) return null;
-  return (
-    <TemplateEditorPage
-      scope={{ kind: "organization" }}
-      templateKey={templateKey}
-      canManage={canManage}
-    />
-  );
+  return <TemplateEditorPage scope={{ kind: "organization" }} templateKey={templateKey} canManage={canManage} />;
 }
 
 export const Route = createFileRoute("/dashboard/$orgId/settings/templates/$templateKey")({

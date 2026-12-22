@@ -65,7 +65,10 @@ export function PlatformTrialSettings() {
   const noSignupTier = trialSettings.signupTierAvailable === false;
   const signupLocked = noSignupTier && !trialSettings.selfSignupEnabled;
   const unchanged =
-    draft?.selfSignupEnabled === trialSettings.selfSignupEnabled && credit === trialSettings.creditUsd && agentLimit === trialSettings.agentLimit && cap === savedCap;
+    draft?.selfSignupEnabled === trialSettings.selfSignupEnabled &&
+    credit === trialSettings.creditUsd &&
+    agentLimit === trialSettings.agentLimit &&
+    cap === savedCap;
 
   function change(next: Partial<Draft>) {
     setDraft((current) => (current ? { ...current, ...next } : current));
@@ -74,9 +77,15 @@ export function PlatformTrialSettings() {
   }
 
   async function submit() {
-    if (draft === null || creditInvalid || signupCreditInvalid || credit === null || agentLimit === null || capInvalid) return;
+    if (draft === null || creditInvalid || signupCreditInvalid || credit === null || agentLimit === null || capInvalid)
+      return;
     try {
-      await saveSettings({ selfSignupEnabled: draft.selfSignupEnabled, creditUsd: credit, agentLimit, maxActiveTrials: cap });
+      await saveSettings({
+        selfSignupEnabled: draft.selfSignupEnabled,
+        creditUsd: credit,
+        agentLimit,
+        maxActiveTrials: cap,
+      });
       setDraft(null);
       setSaved(true);
     } catch {
@@ -86,7 +95,10 @@ export function PlatformTrialSettings() {
 
   return (
     <section className="af-card overflow-hidden" aria-label="Signup and trial settings">
-      <p className="m-0 border-b px-5 py-3 text-[0.84rem]" style={{ borderColor: "var(--line)", color: "var(--ink-3)" }}>
+      <p
+        className="m-0 border-b px-5 py-3 text-[0.84rem]"
+        style={{ borderColor: "var(--line)", color: "var(--ink-3)" }}
+      >
         A trial is the Free tier: its credit and agent limit are Free&apos;s, also editable under Tiers.
         {!noSignupTier && trialSettings.freeTierOffered === false && " Free trials are unavailable."}
       </p>
@@ -96,7 +108,8 @@ export function PlatformTrialSettings() {
           data-testid="no-signup-tier"
           style={{ borderColor: "var(--line)", background: "var(--warn-soft)", color: "var(--warn)" }}
         >
-          No tier is available for self-signup. Offer Free with Agent Barn Telegram configured, or a purchasable paid tier.
+          No tier is available for self-signup. Offer Free with Agent Barn Telegram configured, or a purchasable paid
+          tier.
           {trialSettings.selfSignupEnabled && " Until then, new users will be turned away."}
         </p>
       )}
@@ -105,7 +118,9 @@ export function PlatformTrialSettings() {
           <div className="flex flex-col gap-5">
             <div>
               <div className="flex items-center justify-between gap-4">
-                <label htmlFor="self-signup" className="text-sm font-medium">Allow self-signup</label>
+                <label htmlFor="self-signup" className="text-sm font-medium">
+                  Allow self-signup
+                </label>
                 <button
                   id="self-signup"
                   type="button"
@@ -117,7 +132,10 @@ export function PlatformTrialSettings() {
                   className="relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50"
                   style={{ backgroundColor: draft.selfSignupEnabled ? "var(--ink)" : "var(--line)" }}
                 >
-                  <span aria-hidden className={`absolute left-1 top-1 h-4 w-4 rounded-full bg-white transition-transform ${draft.selfSignupEnabled ? "translate-x-5" : ""}`} />
+                  <span
+                    aria-hidden
+                    className={`absolute left-1 top-1 h-4 w-4 rounded-full bg-white transition-transform ${draft.selfSignupEnabled ? "translate-x-5" : ""}`}
+                  />
                 </button>
               </div>
               <p id="self-signup-description" className="mb-0 mt-2 text-sm" style={{ color: "var(--ink-3)" }}>
@@ -147,8 +165,8 @@ export function PlatformTrialSettings() {
                 </p>
               )}
               <p className="mb-0 mt-2 text-sm" style={{ color: "var(--ink-3)" }}>
-                New trials start with this much to spend on their agents. It is granted once and doesn&apos;t
-                renew; when it runs out, their agents stop replying. Trials that already exist keep theirs.
+                New trials start with this much to spend on their agents. It is granted once and doesn&apos;t renew;
+                when it runs out, their agents stop replying. Trials that already exist keep theirs.
               </p>
             </div>
             <div>
@@ -169,8 +187,8 @@ export function PlatformTrialSettings() {
                 </p>
               )}
               <p className="mb-0 mt-2 text-sm" style={{ color: "var(--ink-3)" }}>
-                Applies to every trial straight away. A trial already over a lower limit keeps its agents but
-                can&apos;t hire more.
+                Applies to every trial straight away. A trial already over a lower limit keeps its agents but can&apos;t
+                hire more.
               </p>
             </div>
             <div>
@@ -200,7 +218,10 @@ export function PlatformTrialSettings() {
         ) : (
           <dl className="m-0 grid gap-x-8 gap-y-5 sm:grid-cols-2">
             <div>
-              <dt className="mb-2 text-[0.7rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
+              <dt
+                className="mb-2 text-[0.7rem] font-semibold uppercase tracking-[0.08em]"
+                style={{ color: "var(--ink-4)" }}
+              >
                 Self-signup
               </dt>
               <dd className="m-0 text-[0.9rem]" data-testid="saved-self-signup">
@@ -271,7 +292,9 @@ export function PlatformTrialSettings() {
             </button>
             <button
               className="af-btn af-btn-primary"
-              disabled={creditInvalid || signupCreditInvalid || agentLimitInvalid || capInvalid || isSaving || unchanged}
+              disabled={
+                creditInvalid || signupCreditInvalid || agentLimitInvalid || capInvalid || isSaving || unchanged
+              }
               onClick={() => void submit()}
             >
               {isSaving ? "Saving…" : "Save"}

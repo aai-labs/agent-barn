@@ -3,11 +3,7 @@ import { Link } from "@/shared/navigation";
 import { useParams, useRouter } from "@/shared/navigation";
 import { ArrowLeft, Loader2, Plus } from "lucide-react";
 
-import {
-  type SkillCreatePayload,
-  type SkillFilePayload,
-  useCreateSkill,
-} from "../hooks/use-skill-mutations";
+import { type SkillCreatePayload, type SkillFilePayload, useCreateSkill } from "../hooks/use-skill-mutations";
 import { skillDetailHref, skillsListHref, type SkillScopeRef } from "../scope";
 import { DEFAULT_ENTRY_PATH, NEW_SKILL_TEMPLATE } from "../utils";
 import { SkillFileBrowser } from "./skill-file-browser";
@@ -24,17 +20,13 @@ export function SkillNewPage({ scope }: { scope: SkillScopeRef }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [selectedProviders, setSelectedProviders] = useState<string[]>([]);
-  const [files, setFiles] = useState<SkillFilePayload[]>([
-    { path: DEFAULT_ENTRY_PATH, content: NEW_SKILL_TEMPLATE },
-  ]);
+  const [files, setFiles] = useState<SkillFilePayload[]>([{ path: DEFAULT_ENTRY_PATH, content: NEW_SKILL_TEMPLATE }]);
   const [fileError, setFileError] = useState<string | null>(null);
 
   const createSkill = useCreateSkill(scope);
 
   function toggleProvider(value: string) {
-    setSelectedProviders((prev) =>
-      prev.includes(value) ? prev.filter((p) => p !== value) : [...prev, value],
-    );
+    setSelectedProviders((prev) => (prev.includes(value) ? prev.filter((p) => p !== value) : [...prev, value]));
   }
 
   async function handleCreate() {

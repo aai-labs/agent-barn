@@ -28,7 +28,9 @@ test("unusual activity checks are off for the platform until a Platform Administ
 }) => {
   const mock = await platformAdmin(page);
 
-  await expect(page.getByRole("complementary").getByRole("link", { name: "Unusual activity", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("complementary").getByRole("link", { name: "Unusual activity", exact: true }),
+  ).toBeVisible();
   await expect(toggle(page)).toHaveAttribute("aria-checked", "false");
   await toggle(page).click();
 

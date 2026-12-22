@@ -35,20 +35,17 @@ export const workflowKeys = {
   list: (scope: WorkflowScope, page: number, filter: WorkflowListFilter) =>
     workflowsKey.list({ scope, filters: { page, filter } }),
   /** Prefix of a definition and its version history. */
-  detail: (scope: WorkflowScope, workflowId: string) =>
-    [...workflowsKey.details(), scope, workflowId] as const,
+  detail: (scope: WorkflowScope, workflowId: string) => [...workflowsKey.details(), scope, workflowId] as const,
   versions: (scope: WorkflowScope, workflowId: string) =>
     [...workflowKeys.detail(scope, workflowId), "versions"] as const,
   versionPage: (scope: WorkflowScope, workflowId: string, page: number) =>
     [...workflowKeys.versions(scope, workflowId), page] as const,
-  capabilities: (scope: WorkflowScope) =>
-    [...workflowsKey.all, "capabilities", scope] as const,
+  capabilities: (scope: WorkflowScope) => [...workflowsKey.all, "capabilities", scope] as const,
 };
 
 /** Workflows belong to the Organization, so its id alone scopes every read and key. */
 function useScope() {
-  const organizationId =
-    useOrganizationContext().selectedOrganization?.id ?? "";
+  const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
   return {
     key: { organizationId },
     // Not useOrganizationApiBase, which throws: navigation also asks with no Organization.
@@ -64,11 +61,7 @@ const FILTER_QUERY: Record<WorkflowListFilter, string> = {
 };
 
 /** Saved definitions as card summaries; pass `enabled` only while the list is visible. */
-export function useWorkflows(
-  page: number,
-  filter: WorkflowListFilter = "all",
-  enabled = true,
-) {
+export function useWorkflows(page: number, filter: WorkflowListFilter = "all", enabled = true) {
   const scope = useScope();
   return useQuery({
     queryKey: workflowKeys.list(scope.key, page, filter),
@@ -76,10 +69,9 @@ export function useWorkflows(
     staleTime: WORKFLOW_STALE_TIME,
     queryFn: async () =>
       (
-        await api.get<WorkflowList>(
-          `${scope.base}/workflows?page=${page}&${FILTER_QUERY[filter]}`,
-          { schema: WorkflowListSchema },
-        )
+        await api.get<WorkflowList>(`${scope.base}/workflows?page=${page}&${FILTER_QUERY[filter]}`, {
+          schema: WorkflowListSchema,
+        })
       ).data,
   });
 }
@@ -105,10 +97,9 @@ export function useWorkflowVersions(workflowId: string, page: number) {
     staleTime: WORKFLOW_STALE_TIME,
     queryFn: async () =>
       (
-        await api.get<WorkflowVersionList>(
-          `${scope.base}/workflows/${workflowId}/versions?page=${page}`,
-          { schema: WorkflowVersionListSchema },
-        )
+        await api.get<WorkflowVersionList>(`${scope.base}/workflows/${workflowId}/versions?page=${page}`, {
+          schema: WorkflowVersionListSchema,
+        })
       ).data,
   });
 }
@@ -121,22 +112,19 @@ export function useWorkflowCapabilities(enabled = true) {
     staleTime: WORKFLOW_STALE_TIME,
     queryFn: async () =>
       (
-        await api.get<WorkflowCapabilities>(
-          `${scope.base}/workflow-capabilities`,
-          { schema: WorkflowCapabilitiesSchema },
-        )
+        await api.get<WorkflowCapabilities>(`${scope.base}/workflow-capabilities`, {
+          schema: WorkflowCapabilitiesSchema,
+        })
       ).data,
   });
 }
 export function useWorkflowActions() {
   const scope = useScope();
   const client = useQueryClient();
-  const invalidateLists = () =>
-    client.invalidateQueries({ queryKey: workflowKeys.lists(scope.key) });
+  const invalidateLists = () => client.invalidateQueries({ queryKey: workflowKeys.lists(scope.key) });
   // Lost authority, archive or another save means cached reads may be wrong.
   const refreshAfterFailure = (error: unknown, workflowId?: string) => {
-    if (!(error instanceof ApiError) || ![403, 404, 409].includes(error.status))
-      return;
+    if (!(error instanceof ApiError) || ![403, 404, 409].includes(error.status)) return;
     void invalidateLists();
     void client.invalidateQueries({
       queryKey: workflowKeys.capabilities(scope.key),
@@ -175,12 +163,8 @@ export function useWorkflowActions() {
     }) => {
       return (
         await api.post<Workflow>(
-          workflowId
-            ? `${scope.base}/workflows/${workflowId}/versions`
-            : `${scope.base}/workflows`,
-          workflowId
-            ? { draft, expectedRevision: revision }
-            : { draft, defaultAgentId, approvalNotice },
+          workflowId ? `${scope.base}/workflows/${workflowId}/versions` : `${scope.base}/workflows`,
+          workflowId ? { draft, expectedRevision: revision } : { draft, defaultAgentId, approvalNotice },
           { schema: WorkflowSchema },
         )
       ).data;
@@ -214,13 +198,7 @@ export function useWorkflowActions() {
     onError: (error, { workflowId }) => refreshAfterFailure(error, workflowId),
   });
   const archive = useMutation({
-    mutationFn: async ({
-      workflowId,
-      revision,
-    }: {
-      workflowId: string;
-      revision: number;
-    }) => {
+    mutationFn: async ({ workflowId, revision }: { workflowId: string; revision: number }) => {
       await api.post(`${scope.base}/workflows/${workflowId}/archive`, {
         expectedRevision: revision,
       });

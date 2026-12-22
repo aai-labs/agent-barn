@@ -51,9 +51,7 @@ export function AgentNotices({
 
   return (
     <>
-      {!combined && !agent.updateInProgress && (
-        <PendingChangesBanner agent={agent} canRestart={canManageLifecycle} />
-      )}
+      {!combined && !agent.updateInProgress && <PendingChangesBanner agent={agent} canRestart={canManageLifecycle} />}
 
       {!agent.parentAgentId && <AgentStorageMoveNotice agent={agent} />}
 
@@ -159,8 +157,8 @@ function MessagingSetupCard({
               Bring {agent.name} to your messaging tools
             </div>
             <p className="mb-0 mt-1 text-[0.844rem] leading-relaxed" style={{ color: "var(--ink-3)" }}>
-              {agent.name} is available in Web Chat. Add a connection so your team can also message{" "}
-              {agent.name} from Slack, Teams, Telegram, or Discord.
+              {agent.name} is available in Web Chat. Add a connection so your team can also message {agent.name} from
+              Slack, Teams, Telegram, or Discord.
             </p>
           </div>
         </div>

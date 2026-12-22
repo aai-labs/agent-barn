@@ -1,12 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { TEST_ORG_ID } from "../constants";
-import {
-  AGENT_A_ID,
-  costRecord,
-  costSummary,
-  monthlyCosts,
-} from "../pages/data-support/cost-data-support.po";
+import { AGENT_A_ID, costRecord, costSummary, monthlyCosts } from "../pages/data-support/cost-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { COSTS_REFRESH_INTERVAL_MS } from "@/features/costs/utils";
 
@@ -36,9 +31,7 @@ test.describe("Organization costs", () => {
     await data.costs.interceptOrgMonthly();
   });
 
-  test("shows monthly spend under the page's filters but not its date range", async ({
-    page,
-  }) => {
+  test("shows monthly spend under the page's filters but not its date range", async ({ page }) => {
     await data.costs.interceptOrgSummary();
     await data.costs.interceptOrgList({ items: [costRecord()], total: 1 });
     const monthlyRequests: URLSearchParams[] = [];
@@ -48,9 +41,7 @@ test.describe("Organization costs", () => {
       }
     });
 
-    await page.goto(
-      `${COSTS_URL}?agentId=${AGENT_A_ID}&from=2026-08-01T00:00:00.000Z&to=2026-08-31T00:00:00.000Z`,
-    );
+    await page.goto(`${COSTS_URL}?agentId=${AGENT_A_ID}&from=2026-08-01T00:00:00.000Z&to=2026-08-31T00:00:00.000Z`);
 
     const monthly = page.getByTestId("monthly-costs");
     await expect(monthly.getByRole("heading", { name: "Monthly spend" })).toBeVisible();
@@ -67,9 +58,7 @@ test.describe("Organization costs", () => {
     expect(monthlyRequests.at(-1)?.get("to_date")).toBeNull();
   });
 
-  test("months before the first call are left out rather than averaged as $0", async ({
-    page,
-  }) => {
+  test("months before the first call are left out rather than averaged as $0", async ({ page }) => {
     // Eleven empty months and then spend: the case that used to report a $0.00
     // average "over 11 full months" beside a busy current month.
     const [, , current] = monthlyCosts();
@@ -110,12 +99,7 @@ test.describe("Organization costs", () => {
     await data.costs.interceptOrgSummary();
     await data.costs.interceptOrgList({ items: [costRecord()], total: 1 });
     await data.costs.interceptOrgMonthly({
-      months: [
-        { ...july, month: "2026-06-01T00:00:00Z", ...quiet },
-        july,
-        { ...august, ...quiet },
-        september,
-      ],
+      months: [{ ...july, month: "2026-06-01T00:00:00Z", ...quiet }, july, { ...august, ...quiet }, september],
     });
 
     await page.goto(COSTS_URL);
@@ -194,13 +178,10 @@ test.describe("Organization costs", () => {
       const entry = entries.nth(i);
       await expect(entry).toHaveText(new RegExp(names[i]));
       const box = (await entry.boundingBox())!;
-      expect(box.x, `"${names[i]}" starts left of the card`).toBeGreaterThanOrEqual(
-        cardBox.x,
+      expect(box.x, `"${names[i]}" starts left of the card`).toBeGreaterThanOrEqual(cardBox.x);
+      expect(box.x + box.width, `"${names[i]}" runs past the right of the card`).toBeLessThanOrEqual(
+        cardBox.x + cardBox.width,
       );
-      expect(
-        box.x + box.width,
-        `"${names[i]}" runs past the right of the card`,
-      ).toBeLessThanOrEqual(cardBox.x + cardBox.width);
     }
   });
 
@@ -227,9 +208,7 @@ test.describe("Organization costs", () => {
     await expect(page.getByTestId("cost-list")).toBeVisible();
 
     const listRequest = page.waitForRequest(
-      (request) =>
-        request.url().includes("/costs?") &&
-        request.url().includes(`agent_id=${AGENT_A_ID}`),
+      (request) => request.url().includes("/costs?") && request.url().includes(`agent_id=${AGENT_A_ID}`),
     );
 
     await page.getByTestId("cost-agent-filter").click();
@@ -239,9 +218,7 @@ test.describe("Organization costs", () => {
     await expect(page).toHaveURL(new RegExp(`agentId=${AGENT_A_ID}`));
   });
 
-  test("a chosen date range lands in the URL and bounds the request", async ({
-    page,
-  }) => {
+  test("a chosen date range lands in the URL and bounds the request", async ({ page }) => {
     await data.costs.interceptOrgSummary();
     await data.costs.interceptOrgList({ items: [costRecord()], total: 1 });
 
@@ -252,9 +229,7 @@ test.describe("Organization costs", () => {
     // update, so a half-applied range would show up here as a missing param.
     const boundedRequest = page.waitForRequest(
       (request) =>
-        request.url().includes("/costs?") &&
-        request.url().includes("from_date=") &&
-        request.url().includes("to_date="),
+        request.url().includes("/costs?") && request.url().includes("from_date=") && request.url().includes("to_date="),
     );
 
     await page.getByLabel("Date range").click();
@@ -277,18 +252,14 @@ test.describe("Organization costs", () => {
     await expect(page.getByTestId("cost-model-filter")).toContainText("glm-5.2");
   });
 
-  test("scrolling to the end loads the next page without repeating a row", async ({
-    page,
-  }) => {
+  test("scrolling to the end loads the next page without repeating a row", async ({ page }) => {
     const firstPage = Array.from({ length: 50 }, (_, index) =>
       costRecord({
         request_id: `gen-page1-${String(index).padStart(4, "0")}`,
         model: `openrouter/test/model-${index}`,
       }),
     );
-    const secondPage = [
-      costRecord({ request_id: "gen-page2-0000", model: "openrouter/test/model-50" }),
-    ];
+    const secondPage = [costRecord({ request_id: "gen-page2-0000", model: "openrouter/test/model-50" })];
     await data.costs.interceptOrgSummary();
     await data.costs.interceptOrgList({
       pages: [firstPage, secondPage],
@@ -323,12 +294,8 @@ test.describe("Organization costs", () => {
 
     await page.goto(COSTS_URL);
 
-    await expect(page.getByTestId("cost-list-empty")).toContainText(
-      "No LLM calls recorded in this period",
-    );
-    await expect(page.getByTestId("cost-list-empty")).toContainText(
-      "every 15 minutes",
-    );
+    await expect(page.getByTestId("cost-list-empty")).toContainText("No LLM calls recorded in this period");
+    await expect(page.getByTestId("cost-list-empty")).toContainText("every 15 minutes");
   });
 
   test("a failed list shows an error state with a retry", async ({ page }) => {
@@ -382,10 +349,7 @@ test.describe("Organization costs — agents by spend", () => {
   });
 
   const agentColumn = (page: import("@playwright/test").Page) =>
-    page
-      .getByTestId("agents-by-spend")
-      .locator("tbody tr td:first-child")
-      .allInnerTexts();
+    page.getByTestId("agents-by-spend").locator("tbody tr td:first-child").allInnerTexts();
 
   // Scoped to the table: "Agent" alone also matches the "Hire agent" button in the nav.
   const sortBy = (page: import("@playwright/test").Page, column: string) =>
@@ -417,14 +381,13 @@ test.describe("Organization costs — agents by spend", () => {
     await sortBy(page, "Agent");
 
     expect(await agentColumn(page)).toEqual(["Alpha", "Zeta"]);
-    await expect(
-      page.getByTestId("agents-by-spend").getByRole("columnheader", { name: "Agent" }),
-    ).toHaveAttribute("aria-sort", "ascending");
+    await expect(page.getByTestId("agents-by-spend").getByRole("columnheader", { name: "Agent" })).toHaveAttribute(
+      "aria-sort",
+      "ascending",
+    );
   });
 
-  test("selecting a row filters the page to that agent and keeps the table whole", async ({
-    page,
-  }) => {
+  test("selecting a row filters the page to that agent and keeps the table whole", async ({ page }) => {
     await page.goto(COSTS_URL);
     await expect(page.getByTestId("agents-by-spend")).toBeVisible();
 
@@ -450,9 +413,7 @@ test.describe("Organization costs auto-refresh", () => {
     await data.costs.interceptOrgList({ items: [costRecord()], total: 1 });
   });
 
-  test("picks up new spend a minute later without the reader touching anything", async ({
-    page,
-  }) => {
+  test("picks up new spend a minute later without the reader touching anything", async ({ page }) => {
     // Held to the moment the page loads, so the poll fires on command rather
     // than on a real minute passing.
     await page.clock.install();
@@ -475,9 +436,7 @@ test.describe("Organization costs auto-refresh", () => {
     await expect(page.getByTestId("cost-total-spend")).toContainText("$999.99");
   });
 
-  test("a tab brought back from the background updates at once, not on the next tick", async ({
-    page,
-  }) => {
+  test("a tab brought back from the background updates at once, not on the next tick", async ({ page }) => {
     await page.clock.install();
     let calls = 0;
     await page.route("**/organizations/*/costs/summary?*", async (route) => {

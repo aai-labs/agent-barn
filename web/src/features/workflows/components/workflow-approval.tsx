@@ -31,13 +31,7 @@ function useLiveCountdown(run: WorkflowRun, until: string | undefined) {
  * The decision gate for the exact command a step's Agent asked to run: answered live while
  * the session holds it, or after the session paused (parked) and waits for a person.
  */
-export function WorkflowApproval({
-  agentName,
-  run,
-}: {
-  agentName: string;
-  run: WorkflowRun;
-}) {
+export function WorkflowApproval({ agentName, run }: { agentName: string; run: WorkflowRun }) {
   const { decide } = useWorkflowRunActions();
   const [guidance, setGuidance] = useState("");
   const approval = pendingApproval(run);
@@ -78,10 +72,7 @@ export function WorkflowApproval({
             <Icon size={18} aria-hidden />
           </span>
           <div>
-            <p
-              className="text-[11px] font-bold uppercase tracking-widest"
-              style={{ color: "var(--warn)" }}
-            >
+            <p className="text-[11px] font-bold uppercase tracking-widest" style={{ color: "var(--warn)" }}>
               {live ? "Approval required" : "Approval required · session paused"}
             </p>
             <h3 className="text-xl font-semibold">
@@ -93,10 +84,7 @@ export function WorkflowApproval({
         </div>
         {live && (
           <p className="text-right" role="timer" aria-live="off">
-            <span
-              className="block font-mono text-xl font-semibold tabular-nums"
-              style={{ color: "var(--warn)" }}
-            >
+            <span className="block font-mono text-xl font-semibold tabular-nums" style={{ color: "var(--warn)" }}>
               {remaining(left)}
             </span>
             <span className="text-xs text-[var(--ink-3)]">left to answer live</span>
@@ -148,20 +136,15 @@ export function WorkflowApproval({
           </label>
         ) : (
           <p className="text-sm">
-            You can see this request but can’t decide it: approving or declining needs
-            permission to update {agentName} (agent.update). Ask someone who can manage this
-            Agent to approve or decline.
+            You can see this request but can’t decide it: approving or declining needs permission to update {agentName}{" "}
+            (agent.update). Ask someone who can manage this Agent to approve or decline.
           </p>
         )}
       </div>
       {canDecide && (
         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--line)] bg-[var(--bg-soft)] px-6 py-4">
           <div className="flex flex-wrap gap-2">
-            <button
-              className="af-btn af-btn-primary"
-              disabled={decide.isPending}
-              onClick={() => submit("approve")}
-            >
+            <button className="af-btn af-btn-primary" disabled={decide.isPending} onClick={() => submit("approve")}>
               {live ? "Approve once" : "Approve & continue"}
             </button>
             <button
@@ -199,20 +182,14 @@ const outcome = {
 /** The commands this step asked to run and what people decided, oldest first. */
 export function StepApprovals({ run, stepIndex }: { run: WorkflowRun; stepIndex: number }) {
   const { user } = useCurrentUser();
-  const decided = (run.approvals ?? []).filter(
-    (item) => item.stepIndex === stepIndex && item.state in outcome,
-  );
+  const decided = (run.approvals ?? []).filter((item) => item.stepIndex === stepIndex && item.state in outcome);
   if (decided.length === 0) return null;
   return (
     <section aria-label={`Approvals in step ${stepIndex + 1}`} className="mb-5 space-y-3">
       <h5 className="text-sm font-semibold">Approvals in this step</h5>
       {decided.map((item) => {
         const result = outcome[item.state as keyof typeof outcome];
-        const who = item.decidedByUserId
-          ? item.decidedByUserId === user?.id
-            ? "You"
-            : "Another member"
-          : null;
+        const who = item.decidedByUserId ? (item.decidedByUserId === user?.id ? "You" : "Another member") : null;
         return (
           <div key={item.id} className="space-y-2 border-b border-[var(--line)] pb-3 last:border-0">
             <p className="flex flex-wrap justify-between gap-2 text-xs">
@@ -228,9 +205,7 @@ export function StepApprovals({ run, stepIndex }: { run: WorkflowRun; stepIndex:
             <pre className="whitespace-pre-wrap break-all rounded-lg bg-[var(--bg-soft)] px-3 py-2 font-mono text-xs">
               {item.command}
             </pre>
-            {item.guidance && (
-              <p className="rounded-lg bg-[var(--warn-soft)] px-3 py-2 text-sm">“{item.guidance}”</p>
-            )}
+            {item.guidance && <p className="rounded-lg bg-[var(--warn-soft)] px-3 py-2 text-sm">“{item.guidance}”</p>}
           </div>
         );
       })}

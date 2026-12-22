@@ -3,12 +3,7 @@ import { Link } from "@/shared/navigation";
 import { useAssistantDataUI, type DataMessagePartProps } from "@assistant-ui/react";
 import { ListChecks, Workflow as WorkflowIcon } from "lucide-react";
 
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
 import type { WorkflowChatLink } from "../chat-links";
 import { useWorkflowRun } from "../hooks/use-workflow-runs";
@@ -16,12 +11,7 @@ import { useWorkflowProposal } from "../hooks/use-workflow-proposals";
 import { useWorkflow } from "../hooks/use-workflows";
 import { runTitle, waitingStepApproval, type WorkflowRun } from "../run-schemas";
 import { RunStatusBadge, StatusBadge } from "./workflow-run-parts";
-import {
-  ProposalDecision,
-  ProposalDetails,
-  ProposalStatusBadge,
-  proposalTitle,
-} from "./workflow-proposal";
+import { ProposalDecision, ProposalDetails, ProposalStatusBadge, proposalTitle } from "./workflow-proposal";
 import { WorkflowRunDetail } from "./workflow-runs";
 
 /** The message part a chat message carries for each workflow or run page it links to. */
@@ -31,8 +21,7 @@ export const WORKFLOW_LINK_DATA_PART = "workflow-link";
 export function WorkflowChatCardRenderer({ organizationId }: { organizationId: string }) {
   const dataUI = useMemo(() => {
     function WorkflowLinkCard({ data }: DataMessagePartProps<WorkflowChatLink>) {
-      if (data.kind === "proposal")
-        return <ProposalChatCard organizationId={organizationId} proposalId={data.id} />;
+      if (data.kind === "proposal") return <ProposalChatCard organizationId={organizationId} proposalId={data.id} />;
       return data.kind === "run" ? (
         <RunChatCard organizationId={organizationId} runId={data.id} />
       ) : (
@@ -113,8 +102,7 @@ function RunChatCard({ organizationId, runId }: { organizationId: string; runId:
   if (!run.data) return <ChatCardLoading label="workflow run" />;
   const data = run.data;
   const title = runTitle(data);
-  const pendingCommand =
-    data.approval && ["LIVE", "PARKED"].includes(data.approval.state) ? data.approval : null;
+  const pendingCommand = data.approval && ["LIVE", "PARKED"].includes(data.approval.state) ? data.approval : null;
   return (
     <>
       <ChatCard
@@ -145,11 +133,7 @@ function RunChatCard({ organizationId, runId }: { organizationId: string; runId:
           <DialogDescription className="sr-only">Workflow run</DialogDescription>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-12 pb-8">
             {shownRunId && (
-              <WorkflowRunDetail
-                organizationId={organizationId}
-                runId={shownRunId}
-                onOpenRun={setShownRunId}
-              />
+              <WorkflowRunDetail organizationId={organizationId} runId={shownRunId} onOpenRun={setShownRunId} />
             )}
           </div>
         </DialogContent>
@@ -158,13 +142,7 @@ function RunChatCard({ organizationId, runId }: { organizationId: string; runId:
   );
 }
 
-function WorkflowChatCard({
-  organizationId,
-  workflowId,
-}: {
-  organizationId: string;
-  workflowId: string;
-}) {
+function WorkflowChatCard({ organizationId, workflowId }: { organizationId: string; workflowId: string }) {
   const workflow = useWorkflow(workflowId);
   if (workflow.error) return null;
   if (!workflow.data) return <ChatCardLoading label="workflow" />;
@@ -186,10 +164,7 @@ function WorkflowChatCard({
         </>
       }
       action={
-        <Link
-          className="af-btn af-btn-sm"
-          href={`/dashboard/${organizationId}/workflows?workflow=${workflowId}`}
-        >
+        <Link className="af-btn af-btn-sm" href={`/dashboard/${organizationId}/workflows?workflow=${workflowId}`}>
           Open
         </Link>
       }
@@ -201,13 +176,7 @@ function WorkflowChatCard({
  * A proposal an Agent made for the viewer, with what it would do and the buttons to confirm or
  * cancel it. Once confirmed it becomes the new run's or workflow's own card.
  */
-function ProposalChatCard({
-  organizationId,
-  proposalId,
-}: {
-  organizationId: string;
-  proposalId: string;
-}) {
+function ProposalChatCard({ organizationId, proposalId }: { organizationId: string; proposalId: string }) {
   const proposal = useWorkflowProposal(proposalId);
   // Someone else's proposal is not found, and keeps the plain link in the message.
   if (proposal.error) return null;

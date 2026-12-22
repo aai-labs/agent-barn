@@ -62,8 +62,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
   const isDesktop = useIsDesktop();
   const { health } = useAgentHealth(
     agentId,
-    canReadActivity &&
-      (agent?.status === "RUNNING" || agent?.status === "ERROR"),
+    canReadActivity && (agent?.status === "RUNNING" || agent?.status === "ERROR"),
   );
   const [tab, setTab] = useQueryState(
     "tab",
@@ -71,16 +70,13 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
       .withDefault(DEFAULT_AGENT_TAB)
       .withOptions({ scroll: false, history: "replace" }),
   );
-  const [, setChannel] = useQueryState(
-    "channel",
-    parseAsString.withOptions({ history: "replace" }),
-  );
-  const [, setUsageRange] = useQueryState(
-    "range",
-    parseAsString.withOptions({ history: "replace" }),
-  );
+  const [, setChannel] = useQueryState("channel", parseAsString.withOptions({ history: "replace" }));
+  const [, setUsageRange] = useQueryState("range", parseAsString.withOptions({ history: "replace" }));
   const [workflowRun, setWorkflowRun] = useQueryState("workflowRun", parseAsString.withOptions({ history: "replace" }));
-  const [, setWorkflowRunPage] = useQueryState("workflowRunPage", parseAsString.withOptions({ history: "replace", scroll: false }));
+  const [, setWorkflowRunPage] = useQueryState(
+    "workflowRunPage",
+    parseAsString.withOptions({ history: "replace", scroll: false }),
+  );
 
   function selectTab(next: AgentPageTab) {
     void setTab(next);
@@ -144,42 +140,41 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
                 separate rows when they do not fit side by side, so the buttons sit under
                 the name, not over it. */}
             <div hidden={workflowFocus}>
-            <div className="flex flex-wrap items-start gap-x-5.5 gap-y-4 pb-8 lg:hidden">
-              <div className="flex min-w-0 flex-1 basis-[20rem] items-start gap-4 sm:gap-5.5">
-                <AgentAvatar agent={agent} size="xl" />
-                <div className="flex-1 min-w-0">
-                  <h1
-                    className="text-[1.75rem] sm:text-[2.5rem] font-semibold tracking-[-0.028em] m-0 mb-1 leading-[1.1] break-words"
-                    style={{ color: "var(--ink)" }}
-                  >
-                    {agent.name}
-                  </h1>
-                  {currentModelOf(agent) && (
-                    <div className="flex items-center gap-2 text-[0.906rem]" style={{ color: "var(--ink-3)" }}>
-                      <span className="font-mono">{formatModelName(currentModelOf(agent))}</span>
-                      <ModelSourceBadge source={agent.modelSource} />
+              <div className="flex flex-wrap items-start gap-x-5.5 gap-y-4 pb-8 lg:hidden">
+                <div className="flex min-w-0 flex-1 basis-[20rem] items-start gap-4 sm:gap-5.5">
+                  <AgentAvatar agent={agent} size="xl" />
+                  <div className="flex-1 min-w-0">
+                    <h1
+                      className="text-[1.75rem] sm:text-[2.5rem] font-semibold tracking-[-0.028em] m-0 mb-1 leading-[1.1] break-words"
+                      style={{ color: "var(--ink)" }}
+                    >
+                      {agent.name}
+                    </h1>
+                    {currentModelOf(agent) && (
+                      <div className="flex items-center gap-2 text-[0.906rem]" style={{ color: "var(--ink-3)" }}>
+                        <span className="font-mono">{formatModelName(currentModelOf(agent))}</span>
+                        <ModelSourceBadge source={agent.modelSource} />
+                      </div>
+                    )}
+                    <AgentMetaBadges agent={agent} variant="full" className="mt-2" />
+                    <div className="mt-2">
+                      <StatusLine status={agent.status} health={health} />
                     </div>
-                  )}
-                  <AgentMetaBadges agent={agent} variant="full" className="mt-2" />
-                  <div className="mt-2">
-                    <StatusLine status={agent.status} health={health} />
                   </div>
                 </div>
-              </div>
-              {/* Only the actions wait for the width check: the path bar has its own,
+                {/* Only the actions wait for the width check: the path bar has its own,
                   and two copies of the lifecycle and Share dialogs must not coexist. */}
-              {!isDesktop && (
-                <div className="flex flex-wrap gap-2">
-                  {canManageLifecycle && pod && <AgentLifecycleMenu agent={pod} />}
-                  {canManageAccess && (
-                    <button className="af-btn" onClick={() => setShareOpen(true)}>
-                      <ShareIcon /> Share
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-
+                {!isDesktop && (
+                  <div className="flex flex-wrap gap-2">
+                    {canManageLifecycle && pod && <AgentLifecycleMenu agent={pod} />}
+                    {canManageAccess && (
+                      <button className="af-btn" onClick={() => setShareOpen(true)}>
+                        <ShareIcon /> Share
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className={cn(fillsPage && "lg:px-6 lg:pt-4 lg:empty:hidden")}>
@@ -202,45 +197,45 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
             </h2>
 
             <div className={cn(fillsHeight && "lg:min-h-0 lg:flex-1")}>
-            {resolvedTab === "chat" && (
-              <ChatTab agent={agent} isAgentWorking={isAgentWorking} />
-            )}
-            {resolvedTab === "conversations" && (
-              <ConversationsTab agent={agent} />
-            )}
-            {resolvedTab === "shared-chats" && <SharedTranscriptsPanel scope={{ kind: "agent", agentId: agent.id }} />}
-            {resolvedTab === "tool-calls" && <ToolCallsTab agent={agent} />}
-            {resolvedTab === "logs" && <LogsTab agent={agent} />}
-            {resolvedTab === "memory" && canReadActivity && <AgentMemoryTab agent={agent} />}
-            {resolvedTab === "files" && <AgentFiles key={`${orgId}:${agent.id}`} agentId={agent.id} canManageFiles={agent.allowedActions.includes("agent.update")} />}
-            {resolvedTab === "workflows" && orgId && (
-              <AgentWorkflowRuns
-                key={`${orgId}:${agent.id}`}
-                agentId={agent.id}
-                organizationId={orgId}
-                canRun={
-                  canAgent(agent, "agent.update") &&
-                  agent.status === "RUNNING" &&
-                  tierAllowsWorkflows
-                }
-              />
-            )}
-            {resolvedTab === "playbooks" && canExtractPlaybooks && <AgentPlaybooksTab agent={agent} />}
-            {resolvedTab === "tasks" && <AgentTasksTab agent={agent} />}
-            {resolvedTab === "schedules" && canReadActivity && <AgentSchedulesPanel agent={agent} />}
-            {resolvedTab === "file-sync" && canReadActivity && <FileSyncTab agent={agent} />}
-            {resolvedTab === "activity" && <ActivityTab agent={agent} />}
-            {resolvedTab === "costs" && <AgentCostsPanel agentId={agent.id} />}
-            {resolvedTab === "resource-usage" && (
-              <AgentResourceUsageTab
-                agent={agent}
-                onOpenActivity={() => {
-                  selectTab("activity");
-                }}
-              />
-            )}
-            {resolvedTab === "unusual-activity" && <AgentAnomaliesTab key={agent.id} agent={agent} />}
-            {resolvedTab === "about" && <AboutTab agent={agent} />}
+              {resolvedTab === "chat" && <ChatTab agent={agent} isAgentWorking={isAgentWorking} />}
+              {resolvedTab === "conversations" && <ConversationsTab agent={agent} />}
+              {resolvedTab === "shared-chats" && (
+                <SharedTranscriptsPanel scope={{ kind: "agent", agentId: agent.id }} />
+              )}
+              {resolvedTab === "tool-calls" && <ToolCallsTab agent={agent} />}
+              {resolvedTab === "logs" && <LogsTab agent={agent} />}
+              {resolvedTab === "memory" && canReadActivity && <AgentMemoryTab agent={agent} />}
+              {resolvedTab === "files" && (
+                <AgentFiles
+                  key={`${orgId}:${agent.id}`}
+                  agentId={agent.id}
+                  canManageFiles={agent.allowedActions.includes("agent.update")}
+                />
+              )}
+              {resolvedTab === "workflows" && orgId && (
+                <AgentWorkflowRuns
+                  key={`${orgId}:${agent.id}`}
+                  agentId={agent.id}
+                  organizationId={orgId}
+                  canRun={canAgent(agent, "agent.update") && agent.status === "RUNNING" && tierAllowsWorkflows}
+                />
+              )}
+              {resolvedTab === "playbooks" && canExtractPlaybooks && <AgentPlaybooksTab agent={agent} />}
+              {resolvedTab === "tasks" && <AgentTasksTab agent={agent} />}
+              {resolvedTab === "schedules" && canReadActivity && <AgentSchedulesPanel agent={agent} />}
+              {resolvedTab === "file-sync" && canReadActivity && <FileSyncTab agent={agent} />}
+              {resolvedTab === "activity" && <ActivityTab agent={agent} />}
+              {resolvedTab === "costs" && <AgentCostsPanel agentId={agent.id} />}
+              {resolvedTab === "resource-usage" && (
+                <AgentResourceUsageTab
+                  agent={agent}
+                  onOpenActivity={() => {
+                    selectTab("activity");
+                  }}
+                />
+              )}
+              {resolvedTab === "unusual-activity" && <AgentAnomaliesTab key={agent.id} agent={agent} />}
+              {resolvedTab === "about" && <AboutTab agent={agent} />}
             </div>
           </>
         )}

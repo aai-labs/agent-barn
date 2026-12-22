@@ -83,7 +83,10 @@ export function OrganizationAnomaliesPage() {
             label="Severity"
             allLabel="Any severity"
             value={filters.severity}
-            options={SEVERITIES.map((level) => ({ value: level, label: SEVERITY_LABELS[level].replace(" severity", "") }))}
+            options={SEVERITIES.map((level) => ({
+              value: level,
+              label: SEVERITY_LABELS[level].replace(" severity", ""),
+            }))}
             onChange={(next) => void setFilters({ severity: next as AnomalySeverity | null })}
           />
           <TaskFilterSelect

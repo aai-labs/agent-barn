@@ -9,13 +9,7 @@ import { AgentConfigurationSection } from "./agent-configuration-section";
 import type { AgentConfigurationEditHandle } from "./agent-configuration-utils";
 import { AgentSkillsTab } from "./agent-skills-tab";
 
-export function AgentSkillsSettings({
-  agent,
-  canEdit,
-}: {
-  agent: Agent;
-  canEdit: boolean;
-}) {
+export function AgentSkillsSettings({ agent, canEdit }: { agent: Agent; canEdit: boolean }) {
   const panelRef = useRef<AgentConfigurationEditHandle>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [isValid, setIsValid] = useState(true);
@@ -58,7 +52,11 @@ export function AgentSkillsSettings({
       {canEdit ? null : agent.skills.length > 0 ? (
         <div className="flex flex-col gap-2">
           {agent.skills.map((skill) => (
-            <div key={skill.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-3" style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}>
+            <div
+              key={skill.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-3"
+              style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}
+            >
               <div>
                 <Link
                   href={skillDetailHref({ kind: "agent", agentId: agent.id }, agent.organizationId, skill.id)}
@@ -82,16 +80,23 @@ export function AgentSkillsSettings({
                       : "Credentials missing"}
                   </span>
                 )}
-                <div className="text-[0.76rem]" style={{ color: "var(--ink-4)" }}>{skill.source}{skill.required ? " · Required by active template" : ""}</div>
+                <div className="text-[0.76rem]" style={{ color: "var(--ink-4)" }}>
+                  {skill.source}
+                  {skill.required ? " · Required by active template" : ""}
+                </div>
               </div>
               <div className="flex items-center gap-2">
-                <span className="font-mono text-[0.72rem]" style={{ color: "var(--ink-4)" }}>v{skill.version}</span>
+                <span className="font-mono text-[0.72rem]" style={{ color: "var(--ink-4)" }}>
+                  v{skill.version}
+                </span>
               </div>
             </div>
           ))}
         </div>
       ) : (
-        <p className="m-0 text-[0.84rem]" style={{ color: "var(--ink-4)" }}>No skills are assigned to this Agent.</p>
+        <p className="m-0 text-[0.84rem]" style={{ color: "var(--ink-4)" }}>
+          No skills are assigned to this Agent.
+        </p>
       )}
     </AgentConfigurationSection>
   );

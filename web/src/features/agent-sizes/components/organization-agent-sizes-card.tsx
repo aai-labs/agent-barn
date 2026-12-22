@@ -51,7 +51,9 @@ export function OrganizationAgentSizesCard({ organization }: { organization: Pla
             Agent sizes
           </h2>
           <p className="mb-0 mt-1 text-[13.5px] leading-relaxed" style={{ color: "var(--ink-3)" }}>
-            {defaultSize ? `Every agent runs on ${defaultSize.name}, the default, ` : "Every agent runs on the default size "}
+            {defaultSize
+              ? `Every agent runs on ${defaultSize.name}, the default, `
+              : "Every agent runs on the default size "}
             unless this organization may choose. Its owners and admins then pick from the sizes below, and a change
             applies the next time the agent starts.
           </p>
@@ -128,8 +130,8 @@ export function OrganizationAgentSizesCard({ organization }: { organization: Pla
       {dirty && keptOn.length > 0 && (
         <p className="mb-0 mt-4 text-[13px]" data-testid="agent-sizes-withdraw-note" style={{ color: "var(--ink-3)" }}>
           {keptOn.map((size) => `${agentCountLabel(size.agentCount)} on ${size.name}`).join(", ")} stay on{" "}
-          {keptOn.length === 1 ? "it" : "them"} until someone changes their size. Withdrawing only stops a size
-          being chosen again.
+          {keptOn.length === 1 ? "it" : "them"} until someone changes their size. Withdrawing only stops a size being
+          chosen again.
         </p>
       )}
 

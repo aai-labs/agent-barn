@@ -67,9 +67,7 @@ test("Platform Admin replaces the OpenRouter key and sees only its last four cha
   await page.screenshot({ path: test.info().outputPath("platform-llm-providers.png"), fullPage: true });
 });
 
-test("OPENROUTER_API_KEY with no saved key puts OpenRouter under Set by this deployment, in use", async ({
-  page,
-}) => {
+test("OPENROUTER_API_KEY with no saved key puts OpenRouter under Set by this deployment, in use", async ({ page }) => {
   await signIn(page);
   await new PlatformLlmProviderDataSupport(page).intercept({
     connection: ENVIRONMENT_KEY_ONLY,
@@ -158,9 +156,7 @@ test("a saved key with OPENROUTER_API_KEY still set shows both keys, the environ
   await expect(page.getByRole("note")).toHaveCount(0);
 });
 
-test("without OPENROUTER_API_KEY there is no deployment section and OpenRouter is the first card", async ({
-  page,
-}) => {
+test("without OPENROUTER_API_KEY there is no deployment section and OpenRouter is the first card", async ({ page }) => {
   await signIn(page);
   await new PlatformLlmProviderDataSupport(page).intercept({ connections: [ANTHROPIC_CONNECTION] });
   const settings = new PlatformLlmProvidersPage(page);
@@ -426,7 +422,9 @@ test("the Organizations dialog opens on the stored access and its ticked Organiz
 test("a ticked Organization on a later page is listed first, once, and searched like the rest", async ({ page }) => {
   await signIn(page);
   const data = new PlatformLlmProviderDataSupport(page);
-  await data.intercept({ connections: [{ ...ANTHROPIC_CONNECTION, organization_access: "only", organization_count: 1 }] });
+  await data.intercept({
+    connections: [{ ...ANTHROPIC_CONNECTION, organization_access: "only", organization_count: 1 }],
+  });
   await data.interceptOrganizations({ organizations: ORGANIZATIONS, access: "only", listed: [ORGANIZATIONS[13].id] });
   const settings = new PlatformLlmProvidersPage(page);
   await settings.goto();
@@ -645,7 +643,9 @@ test("a key the provider refuses keeps the add dialog open with the API's messag
 
   await settings.addProvider({ provider: "Anthropic", key: PROVIDER_KEY });
 
-  await expect(settings.dialog().getByRole("alert")).toHaveText("Anthropic did not accept this key. Nothing was saved.");
+  await expect(settings.dialog().getByRole("alert")).toHaveText(
+    "Anthropic did not accept this key. Nothing was saved.",
+  );
   await expect(settings.apiKeyInput()).toHaveValue(PROVIDER_KEY);
   await settings.cancelDialog();
   await expect(settings.providerCard("Anthropic")).toContainText("Not connected");
@@ -831,9 +831,7 @@ test("OpenRouter's card has only Manage, offering Organizations and Replace key"
   await expect(settings.manageButton("OpenRouter")).toBeFocused();
 });
 
-test("OpenRouter under Set by this deployment has Manage too, and shows its Organization access", async ({
-  page,
-}) => {
+test("OpenRouter under Set by this deployment has Manage too, and shows its Organization access", async ({ page }) => {
   await signIn(page);
   const data = new PlatformLlmProviderDataSupport(page);
   await data.intercept({ connection: SAVED_AND_ENVIRONMENT_KEYS });
@@ -952,7 +950,9 @@ async function openAnthropicModels(page: Page, models: ModelsOptions = {}) {
   return { mock, settings };
 }
 
-test("Platform Admin ticks a model priced by LiteLLM and saves, keeping the stored models' prices", async ({ page }) => {
+test("Platform Admin ticks a model priced by LiteLLM and saves, keeping the stored models' prices", async ({
+  page,
+}) => {
   const { mock, settings } = await openAnthropicModels(page);
 
   await expect(settings.dialog().getByRole("heading", { name: "Anthropic models" })).toBeVisible();

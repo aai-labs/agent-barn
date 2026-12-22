@@ -64,7 +64,10 @@ test("opening a Task shows its notes and downloads its files", async ({ page }) 
 
 test("the status filter narrows the list", async ({ page }) => {
   const { mock, tasksPage } = await open(page, {
-    tasks: [mockTask(), mockTask({ id: "aaaaaaaa-0000-4000-8000-0000000000a2", title: "Chase late payments", status: "failed" })],
+    tasks: [
+      mockTask(),
+      mockTask({ id: "aaaaaaaa-0000-4000-8000-0000000000a2", title: "Chase late payments", status: "failed" }),
+    ],
   });
   await tasksPage.showList();
   await expect(tasksPage.rows()).toHaveCount(2);

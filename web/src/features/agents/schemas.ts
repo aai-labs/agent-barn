@@ -197,12 +197,16 @@ export const AgentSchema = z.object({
   storageMove: AgentStorageMoveSchema.nullish(),
   restartRequired: z.boolean().default(false),
   restartReasons: z.array(z.enum(["model", "size", "browser", "listen_in_tools", "mcp_servers"])).default([]),
-  runtimeChanges: z.array(z.object({
-    id: z.string(),
-    priority: z.enum(["required", "recommended"]),
-    category: z.string(),
-    summary: z.string(),
-  })).optional(),
+  runtimeChanges: z
+    .array(
+      z.object({
+        id: z.string(),
+        priority: z.enum(["required", "recommended"]),
+        category: z.string(),
+        summary: z.string(),
+      }),
+    )
+    .optional(),
   updateAvailable: z.boolean().default(false),
   /** A managed update is running; lifecycle actions are refused until it ends. */
   updateInProgress: z.boolean().default(false),
@@ -232,11 +236,15 @@ export const AgentSchema = z.object({
   /** Platforms whose Connections this Agent's runtime runs itself; changing one requires a restart. */
   nativePlatformKeys: z.array(z.string()).default([]),
   allowedActions: z.array(AgentPermissionKeySchema).default([]),
-  creator: z.object({
-    id: z.string().uuid(),
-    fullName: z.string().nullable(),
-    email: z.string(),
-  }).nullable().optional().default(null),
+  creator: z
+    .object({
+      id: z.string().uuid(),
+      fullName: z.string().nullable(),
+      email: z.string(),
+    })
+    .nullable()
+    .optional()
+    .default(null),
   lastMessageAt: z.string().datetime({ offset: true }).nullable().optional(),
   lastActivityAt: z.string().datetime({ offset: true }).nullable().optional(),
   createdAt: z.string(),
@@ -380,14 +388,7 @@ export const WebChatMessageSchema = z.object({
   direction: z.enum(["INBOUND", "OUTBOUND"]),
   content: z.string(),
   occurredAt: z.string(),
-  deliveryStatus: z.enum([
-    "PENDING",
-    "PROCESSING",
-    "SUCCEEDED",
-    "DEAD_LETTERED",
-    "CANCELLED",
-    "UNAVAILABLE",
-  ]),
+  deliveryStatus: z.enum(["PENDING", "PROCESSING", "SUCCEEDED", "DEAD_LETTERED", "CANCELLED", "UNAVAILABLE"]),
   cancelRequestedAt: z.string().nullable(),
   approval: WebChatApprovalSchema.nullish(),
   // Additive during a rolling API deployment; new responses include null when
@@ -520,7 +521,6 @@ export const AgentConfigurationSchema = z.object({
   overrideVersions: z.array(AgentOverrideVersionSchema).default([]),
 });
 
-
 export type CommandApprovalMode = "manual" | "auto" | "off";
 export type AgentPermissionKey = z.infer<typeof AgentPermissionKeySchema>;
 export type Agent = z.infer<typeof AgentSchema>;
@@ -574,19 +574,10 @@ export const AgentAccessSettingsUpdateSchema = z.object({
   assignments: z.array(AgentAccessSettingsAssignmentUpdateSchema),
 });
 
-export type AgentAccessSettingsAssignmentUpdate = z.infer<
-  typeof AgentAccessSettingsAssignmentUpdateSchema
->;
+export type AgentAccessSettingsAssignmentUpdate = z.infer<typeof AgentAccessSettingsAssignmentUpdateSchema>;
 export type AgentAccessSettingsUpdate = z.infer<typeof AgentAccessSettingsUpdateSchema>;
 
-export const RestorePointStatusSchema = z.enum([
-  "PENDING",
-  "CAPTURING",
-  "RESTORING",
-  "READY",
-  "FAILED",
-  "DELETING",
-]);
+export const RestorePointStatusSchema = z.enum(["PENDING", "CAPTURING", "RESTORING", "READY", "FAILED", "DELETING"]);
 
 export const RestorePointOriginSchema = z.enum([
   "MANUAL",

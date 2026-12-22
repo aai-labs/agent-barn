@@ -93,7 +93,8 @@ export class WorkflowRunDataSupport {
           type: "agent",
           state: this.state === "QUEUED" ? "PENDING" : "COMPLETED",
           ...stepTimes[0],
-          summary: this.state === "QUEUED" ? null : `Draft round ${this.earlierRounds.length + 1}: **Q3 pipeline** grew 12%.`,
+          summary:
+            this.state === "QUEUED" ? null : `Draft round ${this.earlierRounds.length + 1}: **Q3 pipeline** grew 12%.`,
           artifacts: [],
           round: this.earlierRounds.length + 1,
           earlier_rounds: this.earlierRounds,
@@ -102,7 +103,13 @@ export class WorkflowRunDataSupport {
           id: "00000000-0000-4000-8000-0000000000e2",
           name: "Review the draft",
           type: "approval",
-          state: waiting ? "WAITING" : this.state === "REJECTED" ? "REJECTED" : this.state === "SUCCEEDED" ? "COMPLETED" : "PENDING",
+          state: waiting
+            ? "WAITING"
+            : this.state === "REJECTED"
+              ? "REJECTED"
+              : this.state === "SUCCEEDED"
+                ? "COMPLETED"
+                : "PENDING",
           instructions: "Check the numbers and the tone",
           allowed_decisions: this.allowedDecisions,
           summary: this.state === "SUCCEEDED" ? "A person approved the previous step's result." : null,
@@ -124,23 +131,37 @@ export class WorkflowRunDataSupport {
   constructor(private page: Page) {}
   async intercept(agentId: string) {
     // A deleted Agent's files are gone with it, as the API answers.
-    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/artifacts?**`, route => this.agentArchived ? route.fulfill({status: 404, json: {detail: `Agent ${agentId} not found`}}) : route.fulfill({json: {items: this.fileInputs ? [this.uploaded] : [], total: this.fileInputs ? 1 : 0, page: 1, page_size: 20}}));
-    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/artifacts/storage`, async route => {
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/artifacts?**`, (route) =>
+      this.agentArchived
+        ? route.fulfill({ status: 404, json: { detail: `Agent ${agentId} not found` } })
+        : route.fulfill({
+            json: {
+              items: this.fileInputs ? [this.uploaded] : [],
+              total: this.fileInputs ? 1 : 0,
+              page: 1,
+              page_size: 20,
+            },
+          }),
+    );
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/artifacts/storage`, async (route) => {
       if (route.request().method() === "POST") {
         this.provisionRequests++;
         this.storageState = "PROVISIONING";
       }
-      await route.fulfill({json: {state: this.storageState, max_bytes: this.storageLimit}});
+      await route.fulfill({ json: { state: this.storageState, max_bytes: this.storageLimit } });
     });
     const filesBase = `**/api/v1/organizations/*/agents/${agentId}/artifacts`;
-    await this.page.route(filesBase, async route => {
+    await this.page.route(filesBase, async (route) => {
       this.uploaded = { ...artifactFixture, ...route.request().postDataJSON() };
       await route.fulfill({ status: 201, json: { ...this.uploaded, state: "UPLOADING" } });
     });
-    await this.page.route(`${filesBase}/*/content`, async route => {
+    await this.page.route(`${filesBase}/*/content`, async (route) => {
       this.uploadedBytes = route.request().postDataBuffer();
       await this.uploadGate;
-      await route.fulfill({ status: this.failUpload ? 503 : 200, json: this.failUpload ? { detail: "Storage unavailable" } : this.uploaded });
+      await route.fulfill({
+        status: this.failUpload ? 503 : 200,
+        json: this.failUpload ? { detail: "Storage unavailable" } : this.uploaded,
+      });
     });
     const fixture = workflowFixture(this.defaultAgentId);
     const base = `**/api/v1/organizations/*`;
@@ -155,7 +176,16 @@ export class WorkflowRunDataSupport {
       agent_name: "Maya",
       agent_archived: this.agentArchived,
       initiating_user_id: null,
-      inputs: this.fileInputs ? { period: { artifact_id: this.uploaded.id, checksum: this.uploaded.checksum, filename: this.uploaded.filename, size: this.uploaded.size } } : { period: "This week" },
+      inputs: this.fileInputs
+        ? {
+            period: {
+              artifact_id: this.uploaded.id,
+              checksum: this.uploaded.checksum,
+              filename: this.uploaded.filename,
+              size: this.uploaded.size,
+            },
+          }
+        : { period: "This week" },
       state: this.state,
       revision: this.state === "RUNNING" ? 2 : 3,
       next_step: this.stepStates
@@ -167,13 +197,7 @@ export class WorkflowRunDataSupport {
       steps: this.stepStates
         ? this.stepStates.map((state, index) => ({
             id: `00000000-0000-4000-8000-00000000000${index}`,
-            name: [
-              "Read pipeline",
-              "Score and segment",
-              "Prepare summary",
-              "Review results",
-              "Post summary",
-            ][index],
+            name: ["Read pipeline", "Score and segment", "Prepare summary", "Review results", "Post summary"][index],
             state,
             ...(state === "COMPLETED" ? stepTimes[index] : {}),
             summary:
@@ -193,29 +217,41 @@ export class WorkflowRunDataSupport {
             ...(this.state === "SUCCEEDED" ? stepTimes[index] : {}),
             state: this.state === "SUCCEEDED" ? "COMPLETED" : "PENDING",
             output_description: this.outputDescription,
-            artifacts: this.fileInputs && this.state === "SUCCEEDED" ? [{ artifact_id: artifactFixture.id, checksum: artifactFixture.checksum, filename: artifactFixture.filename, size: artifactFixture.size }] : [],
-            summary:
-              this.state === "SUCCEEDED"
-                ? `Finished ${step.name.toLowerCase()}.`
-                : null,
+            artifacts:
+              this.fileInputs && this.state === "SUCCEEDED"
+                ? [
+                    {
+                      artifact_id: artifactFixture.id,
+                      checksum: artifactFixture.checksum,
+                      filename: artifactFixture.filename,
+                      size: artifactFixture.size,
+                    },
+                  ]
+                : [],
+            summary: this.state === "SUCCEEDED" ? `Finished ${step.name.toLowerCase()}.` : null,
           })),
-      final_artifacts: this.fileInputs && this.state === "SUCCEEDED" ? [{ artifact_id: artifactFixture.id, checksum: artifactFixture.checksum, filename: artifactFixture.filename, size: artifactFixture.size }] : [],
+      final_artifacts:
+        this.fileInputs && this.state === "SUCCEEDED"
+          ? [
+              {
+                artifact_id: artifactFixture.id,
+                checksum: artifactFixture.checksum,
+                filename: artifactFixture.filename,
+                size: artifactFixture.size,
+              },
+            ]
+          : [],
       final_summary:
         this.state === "SUCCEEDED"
           ? "Prepared the **weekly pipeline report** from the supplied period. 2 steps completed."
           : null,
       reason:
-        this.runReason ??
-        (this.state === "CANCELLED"
-          ? "Cancelled; completed step summaries are preserved"
-          : null),
+        this.runReason ?? (this.state === "CANCELLED" ? "Cancelled; completed step summaries are preserved" : null),
       attempt: this.attempt,
       approval: this.approval,
       approvals: this.approvals,
       created_at: "2026-10-17T10:00:00Z",
-      settled_at: ["SUCCEEDED", "CANCELLED", "FAILED", "REJECTED"].includes(this.state)
-        ? "2026-10-17T10:02:18Z"
-        : null,
+      settled_at: ["SUCCEEDED", "CANCELLED", "FAILED", "REJECTED"].includes(this.state) ? "2026-10-17T10:02:18Z" : null,
       rerun_of_run_id: null,
       step_approval: null,
       step_approvals: [],
@@ -262,7 +298,15 @@ export class WorkflowRunDataSupport {
       route.fulfill({
         json: {
           ...fixture,
-          version: { ...fixture.version, draft: { ...fixture.version.draft, inputs: this.fileInputs ? fixture.version.draft.inputs.map(input => ({ ...input, type: "file" })) : fixture.version.draft.inputs } },
+          version: {
+            ...fixture.version,
+            draft: {
+              ...fixture.version.draft,
+              inputs: this.fileInputs
+                ? fixture.version.draft.inputs.map((input) => ({ ...input, type: "file" }))
+                : fixture.version.draft.inputs,
+            },
+          },
           execution_available: true,
           allowed_actions: this.viewer ? [] : fixture.allowed_actions,
         },
@@ -284,8 +328,7 @@ export class WorkflowRunDataSupport {
       }
       // The approvals badge polls on its own schedule; reads count only the runs themselves.
       const awaiting = new URL(route.request().url()).searchParams.has("awaiting_decision");
-      if (route.request().method() === "GET" && !path.endsWith("/history") && !awaiting)
-        this.reads++;
+      if (route.request().method() === "GET" && !path.endsWith("/history") && !awaiting) this.reads++;
       if (this.failRead || !path.includes(`/organizations/${TEST_ORG_ID}/`)) {
         await route.fulfill({ status: 404, json: { detail: "Run not found" } });
         return;
@@ -316,44 +359,44 @@ export class WorkflowRunDataSupport {
       } else if (path.endsWith("/history")) {
         await route.fulfill({
           json: page(
-          [
-            {
-              id: "00000000-0000-4000-8000-0000000000a1",
-              created_at: "2026-10-17T10:00:00Z",
-              revision: 1,
-              kind: "STARTED",
-              detail: "Run started using version 1",
-            },
-            {
-              id: "00000000-0000-4000-8000-0000000000a2",
-              created_at: "2026-10-17T10:01:00Z",
-              revision: 2,
-              kind: "ATTEMPT_FAILED",
-              detail: "Pipedrive is not connected",
-            },
-            ...(this.approval
-              ? [
-                  {
-                    id: "00000000-0000-4000-8000-0000000000a4",
-                    created_at: "2026-10-17T10:01:30Z",
-                    revision: 3,
-                    kind: "APPROVAL_REQUESTED",
-                    detail: `Approval requested to run ${this.approval.command}`,
-                  },
-                ]
-              : []),
-            ...(this.state === "SUCCEEDED"
-              ? [
-                  {
-                    id: "00000000-0000-4000-8000-0000000000a3",
-                    created_at: "2026-10-17T10:02:18Z",
-                    revision: 3,
-                    kind: "STEP_COMPLETED",
-                    detail: "## Final step\n\n[Open the report](https://example.test)",
-                  },
-                ]
-              : []),
-          ].reverse(),
+            [
+              {
+                id: "00000000-0000-4000-8000-0000000000a1",
+                created_at: "2026-10-17T10:00:00Z",
+                revision: 1,
+                kind: "STARTED",
+                detail: "Run started using version 1",
+              },
+              {
+                id: "00000000-0000-4000-8000-0000000000a2",
+                created_at: "2026-10-17T10:01:00Z",
+                revision: 2,
+                kind: "ATTEMPT_FAILED",
+                detail: "Pipedrive is not connected",
+              },
+              ...(this.approval
+                ? [
+                    {
+                      id: "00000000-0000-4000-8000-0000000000a4",
+                      created_at: "2026-10-17T10:01:30Z",
+                      revision: 3,
+                      kind: "APPROVAL_REQUESTED",
+                      detail: `Approval requested to run ${this.approval.command}`,
+                    },
+                  ]
+                : []),
+              ...(this.state === "SUCCEEDED"
+                ? [
+                    {
+                      id: "00000000-0000-4000-8000-0000000000a3",
+                      created_at: "2026-10-17T10:02:18Z",
+                      revision: 3,
+                      kind: "STEP_COMPLETED",
+                      detail: "## Final step\n\n[Open the report](https://example.test)",
+                    },
+                  ]
+                : []),
+            ].reverse(),
           ),
         });
       } else if (path.endsWith("/re-run")) {
@@ -379,14 +422,20 @@ export class WorkflowRunDataSupport {
           note: body.note ?? null,
         };
         this.stepApprovals = [...this.stepApprovals, decided];
-        this.state = { approve: "SUCCEEDED", request_changes: "QUEUED", reject: "REJECTED" }[body.decision as "approve"];
+        this.state = { approve: "SUCCEEDED", request_changes: "QUEUED", reject: "REJECTED" }[
+          body.decision as "approve"
+        ];
         if (this.state === "REJECTED") this.runReason = `Rejected at step 2${body.note ? `: ${body.note}` : ""}`;
         await route.fulfill({ json: run() });
       } else if (path.endsWith("/decision")) {
         const body = route.request().postDataJSON();
         this.decisions.push(body);
         const late = this.approval?.state === "PARKED";
-        this.approval = { ...this.approval, state: body.decision === "approve" ? "APPROVED" : "DECLINED", guidance: body.guidance ?? null };
+        this.approval = {
+          ...this.approval,
+          state: body.decision === "approve" ? "APPROVED" : "DECLINED",
+          guidance: body.guidance ?? null,
+        };
         if (late) this.state = "QUEUED";
         await route.fulfill({ json: run() });
       } else if (path.endsWith("/cancel")) {
@@ -410,14 +459,11 @@ export class WorkflowRunDataSupport {
         const items = [
           ...(this.reruns.length ? [rerunRun()] : []),
           run(),
-          ...(this.otherAgentRun
-            ? [run({ id: OTHER_RUN_ID, ...this.otherAgentRun })]
-            : []),
+          ...(this.otherAgentRun ? [run({ id: OTHER_RUN_ID, ...this.otherAgentRun })] : []),
         ].filter(
           (item) =>
             (!query.get("agent_id") || item.agent_id === query.get("agent_id")) &&
-            (!query.get("status") ||
-              settled.includes(String(item.state)) === (query.get("status") === "settled")),
+            (!query.get("status") || settled.includes(String(item.state)) === (query.get("status") === "settled")),
         );
         await route.fulfill({
           json: { ...page(items), total: this.listTotal ?? items.length },

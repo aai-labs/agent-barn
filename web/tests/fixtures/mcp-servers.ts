@@ -54,9 +54,27 @@ export const mockProbe = {
   server_version: "4.0.2",
   protocol_version: "2025-11-25",
   tools: [
-    { name: "read_wiki_structure", description: "List a repository's wiki pages", openclaw_name: "deepwiki__read_wiki_structure", truncated: false, visible: true },
-    { name: "read_wiki_contents", description: "Read a wiki page", openclaw_name: "deepwiki__read_wiki_contents", truncated: false, visible: true },
-    { name: "ask_wiki_question", description: "Ask about a repository", openclaw_name: "deepwiki__ask_wiki_question", truncated: false, visible: true },
+    {
+      name: "read_wiki_structure",
+      description: "List a repository's wiki pages",
+      openclaw_name: "deepwiki__read_wiki_structure",
+      truncated: false,
+      visible: true,
+    },
+    {
+      name: "read_wiki_contents",
+      description: "Read a wiki page",
+      openclaw_name: "deepwiki__read_wiki_contents",
+      truncated: false,
+      visible: true,
+    },
+    {
+      name: "ask_wiki_question",
+      description: "Ask about a repository",
+      openclaw_name: "deepwiki__ask_wiki_question",
+      truncated: false,
+      visible: true,
+    },
   ],
   warnings: [],
 };

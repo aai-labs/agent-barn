@@ -20,10 +20,7 @@ interface CostChartsPanelProps {
  *  the pages above re-render whenever Next's router context changes — which in
  *  dev is a couple of times a second, with nobody touching the page. With the
  *  summary unchanged there is nothing to redraw, so this skips it. */
-export const CostChartsPanel = memo(function CostChartsPanel({
-  summary,
-  isLoading,
-}: CostChartsPanelProps) {
+export const CostChartsPanel = memo(function CostChartsPanel({ summary, isLoading }: CostChartsPanelProps) {
   if (isLoading || !summary) {
     return (
       <div className="grid gap-4 mb-6 lg:grid-cols-2" data-testid="cost-charts-skeleton">
@@ -40,24 +37,15 @@ export const CostChartsPanel = memo(function CostChartsPanel({
   return (
     <div className="grid gap-4 mb-6 lg:grid-cols-2">
       <ChartCard title="Spend over time">
-        <SpendOverTimeChart
-          series={summary.spendOverTime}
-          granularity={summary.granularity}
-        />
+        <SpendOverTimeChart series={summary.spendOverTime} granularity={summary.granularity} />
       </ChartCard>
 
       <ChartCard title="Spend by agent" testId="spend-by-agent-card">
-        <SpendByAgentChart
-          series={summary.spendByAgentOverTime}
-          granularity={summary.granularity}
-        />
+        <SpendByAgentChart series={summary.spendByAgentOverTime} granularity={summary.granularity} />
       </ChartCard>
 
       <ChartCard title="Average prompt tokens">
-        <PromptTokensChart
-          series={summary.avgPromptTokensOverTime}
-          granularity={summary.granularity}
-        />
+        <PromptTokensChart series={summary.avgPromptTokensOverTime} granularity={summary.granularity} />
       </ChartCard>
 
       <ChartCard
@@ -84,10 +72,7 @@ export function ChartCard({
 }) {
   return (
     <div className="af-card p-4" data-testid={testId}>
-      <h2
-        className="text-[14px] font-semibold m-0 mb-1"
-        style={{ color: "var(--ink)" }}
-      >
+      <h2 className="text-[14px] font-semibold m-0 mb-1" style={{ color: "var(--ink)" }}>
         {title}
       </h2>
       {subtitle && (

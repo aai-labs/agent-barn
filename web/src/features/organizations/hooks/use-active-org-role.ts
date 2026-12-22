@@ -10,13 +10,9 @@ export function useActiveOrgRole() {
   const { user, userContext } = useCurrentUser();
   const { selectedOrganization } = useOrganizationContext();
 
-  const role = userContext.organizationUsers?.find(
-    (m) => m.organizationId === selectedOrganization?.id,
-  )?.role;
+  const role = userContext.organizationUsers?.find((m) => m.organizationId === selectedOrganization?.id)?.role;
 
-  const canManage =
-    !!selectedOrganization &&
-    (user.isPlatformAdmin || role === "OWNER" || role === "ADMIN");
+  const canManage = !!selectedOrganization && (user.isPlatformAdmin || role === "OWNER" || role === "ADMIN");
 
   return { role, canManage, selectedOrganization };
 }

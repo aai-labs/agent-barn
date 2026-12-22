@@ -31,13 +31,7 @@ export const handleError = (error: any): ApiError => {
     if (error.response) {
       const { status, data } = error.response;
 
-      return new ApiError(
-        messageFrom(data, error.message),
-        status,
-        codeFrom(data, status),
-        data,
-        error,
-      );
+      return new ApiError(messageFrom(data, error.message), status, codeFrom(data, status), data, error);
     } else if (error.request) {
       return ApiError.networkError(error.message);
     }
@@ -49,9 +43,5 @@ export const handleError = (error: any): ApiError => {
     });
   }
 
-  return new ApiError(
-    error.message || "Unknown error occurred",
-    500,
-    "UNKNOWN_ERROR",
-  );
+  return new ApiError(error.message || "Unknown error occurred", 500, "UNKNOWN_ERROR");
 };

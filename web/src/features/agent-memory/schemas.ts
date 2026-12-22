@@ -43,7 +43,6 @@ export type MemoryItem = z.infer<typeof MemoryItemSchema>;
 export type MemoryItemType = z.infer<typeof MemoryItemTypeSchema>;
 export type PaginatedMemoryItems = z.infer<typeof PaginatedMemoryItemsSchema>;
 
-
 export const PlatformMemorySettingsSchema = z.object({
   model: z.string(),
   updatedAt: z.string().nullable().optional(),

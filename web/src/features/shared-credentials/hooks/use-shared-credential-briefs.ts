@@ -14,10 +14,9 @@ export function useSharedCredentialBriefs() {
   const query = useQuery({
     queryKey: sharedCredentialsKey.list({ scope: { type: "briefs" } }),
     queryFn: async () => {
-      const response = await api.get<SharedCredentialBrief[]>(
-        `${orgApiBase}/shared-credentials/briefs`,
-        { schema: BriefsArraySchema },
-      );
+      const response = await api.get<SharedCredentialBrief[]>(`${orgApiBase}/shared-credentials/briefs`, {
+        schema: BriefsArraySchema,
+      });
       return response.data;
     },
   });

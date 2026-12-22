@@ -20,12 +20,7 @@ interface UserInviteLinkDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-export function UserInviteLinkDialog({
-  email,
-  inviteLink,
-  open,
-  onOpenChange,
-}: UserInviteLinkDialogProps) {
+export function UserInviteLinkDialog({ email, inviteLink, open, onOpenChange }: UserInviteLinkDialogProps) {
   const copyInvite = async () => {
     await navigator.clipboard.writeText(inviteLink);
     toast.success("Invitation link copied");
@@ -37,23 +32,16 @@ export function UserInviteLinkDialog({
         <DialogHeader>
           <DialogTitle>Invitation resent</DialogTitle>
           <DialogDescription>
-            A new invitation was sent to {email}. Any previous invitation link is now
-            invalid.
+            A new invitation was sent to {email}. Any previous invitation link is now invalid.
           </DialogDescription>
         </DialogHeader>
         <Field>
           <FieldLabel htmlFor="resent-user-invite">Invitation link</FieldLabel>
           <Input id="resent-user-invite" value={inviteLink} readOnly />
-          <FieldDescription>
-            Copy this link if email delivery is unavailable.
-          </FieldDescription>
+          <FieldDescription>Copy this link if email delivery is unavailable.</FieldDescription>
         </Field>
         <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void copyInvite()}
-          >
+          <Button type="button" variant="outline" onClick={() => void copyInvite()}>
             <CopyIcon data-icon="inline-start" />
             Copy link
           </Button>

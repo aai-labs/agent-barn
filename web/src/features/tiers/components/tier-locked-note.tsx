@@ -5,7 +5,9 @@ export function TierLockedNote({ tierName, what }: { tierName?: string | null; w
   return (
     <p className="m-0 flex items-center gap-1.5 text-sm" style={{ color: "var(--ink-3)" }}>
       <Lock size={14} aria-hidden />
-      {tierName ? `Your organization's tier, ${tierName}, doesn't include ${what}.` : `Your organization's tier doesn't include ${what}.`}
+      {tierName
+        ? `Your organization's tier, ${tierName}, doesn't include ${what}.`
+        : `Your organization's tier doesn't include ${what}.`}
     </p>
   );
 }

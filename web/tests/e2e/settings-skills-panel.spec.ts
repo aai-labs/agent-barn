@@ -1,11 +1,7 @@
 import { TEST_ORG_ID } from "../constants";
 import { expect, test } from "@playwright/test";
 
-import {
-  mockCustomSkill,
-  mockPlatformSkill,
-  MOCK_CUSTOM_SKILL_ID,
-} from "../pages/data-support/skill-data-support.po";
+import { mockCustomSkill, mockPlatformSkill, MOCK_CUSTOM_SKILL_ID } from "../pages/data-support/skill-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 
 test.describe("Settings — Skills panel", () => {
@@ -30,9 +26,7 @@ test.describe("Settings — Skills panel", () => {
   });
 
   test("shows built-in skills hint text", async ({ page }) => {
-    await expect(
-      page.getByText(/Built-in skills are provided by AAI Labs/),
-    ).toBeVisible();
+    await expect(page.getByText(/Built-in skills are provided by AAI Labs/)).toBeVisible();
   });
 
   test("does not show an organization avatar in the settings header", async ({ page }) => {
@@ -129,9 +123,7 @@ test.describe("Settings — Skills panel (empty state)", () => {
     await page.getByRole("complementary").getByRole("link", { name: "Skills", exact: true }).click();
 
     await expect(page.getByText("No skills yet")).toBeVisible();
-    await expect(
-      page.getByText("Create your first custom skill to get started."),
-    ).toBeVisible();
+    await expect(page.getByText("Create your first custom skill to get started.")).toBeVisible();
   });
 
   test("shows error state when skills API fails", async ({ page }) => {
@@ -206,9 +198,15 @@ test.describe("Settings — Skills panel (pagination)", () => {
     const page2Skills = [{ ...mockCustomSkill, name: "skill-page2-0" }];
 
     await page.route("**/api/v1/organizations/*/skills*", async (route) => {
-      if (route.request().method() !== "GET") { await route.fallback(); return; }
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
       const url = new URL(route.request().url());
-      if (!/\/api\/v1\/organizations\/[^/]+\/skills$/.test(url.pathname)) { await route.fallback(); return; }
+      if (!/\/api\/v1\/organizations\/[^/]+\/skills$/.test(url.pathname)) {
+        await route.fallback();
+        return;
+      }
       const pageNum = Number(url.searchParams.get("page") ?? "1");
       await route.fulfill({
         status: 200,
@@ -241,16 +239,18 @@ test.describe("Settings — Skills panel (pagination)", () => {
     }));
 
     await page.route("**/api/v1/organizations/*/skills*", async (route) => {
-      if (route.request().method() !== "GET") { await route.fallback(); return; }
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
       const url = new URL(route.request().url());
-      if (!/\/api\/v1\/organizations\/[^/]+\/skills$/.test(url.pathname)) { await route.fallback(); return; }
+      if (!/\/api\/v1\/organizations\/[^/]+\/skills$/.test(url.pathname)) {
+        await route.fallback();
+        return;
+      }
       const search = url.searchParams.get("search")?.toLowerCase();
       const pageNum = Number(url.searchParams.get("page") ?? "1");
-      const items = search
-        ? page1Skills.filter((s) => s.name.includes(search))
-        : pageNum === 1
-          ? page1Skills
-          : [];
+      const items = search ? page1Skills.filter((s) => s.name.includes(search)) : pageNum === 1 ? page1Skills : [];
       await route.fulfill({
         status: 200,
         contentType: "application/json",

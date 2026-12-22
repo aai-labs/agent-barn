@@ -65,7 +65,10 @@ export function linkToken(status: "waiting" | "linked" | "expired", extra: Recor
 export class OnboardingDataSupport {
   private connectionBase: string;
 
-  constructor(private page: Page, { organizationId = TRIAL_ORG_ID, agentId = TRIAL_AGENT_ID, connectionId = TRIAL_CONNECTION_ID } = {}) {
+  constructor(
+    private page: Page,
+    { organizationId = TRIAL_ORG_ID, agentId = TRIAL_AGENT_ID, connectionId = TRIAL_CONNECTION_ID } = {},
+  ) {
     this.connectionBase = `**/api/v1/organizations/${organizationId}/agents/${agentId}/connections/${connectionId}`;
   }
 
@@ -88,7 +91,9 @@ export class OnboardingDataSupport {
 
   async holdOnboardingResponse() {
     let release!: () => void;
-    const ready = new Promise<void>((resolve) => { release = resolve; });
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await this.page.route("**/api/v1/onboarding", async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
       await ready;
@@ -123,7 +128,9 @@ export class OnboardingDataSupport {
       calls.push(Date.now());
       const status = statuses[Math.min(calls.length - 1, statuses.length - 1)];
       if (status === 204 && completedOnboarding) await this.interceptGetOnboarding(completedOnboarding);
-      return status === 204 ? route.fulfill({ status, body: "" }) : route.fulfill({ status, json: { detail: "Could not save progress" } });
+      return status === 204
+        ? route.fulfill({ status, body: "" })
+        : route.fulfill({ status, json: { detail: "Could not save progress" } });
     });
     return calls;
   }

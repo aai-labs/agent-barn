@@ -24,11 +24,7 @@ export function useCreateOrganization() {
 
   return useMutation({
     mutationFn: async (data: CreateOrganizationFormData) => {
-      const response = await api.post(
-        "/api/v1/organizations",
-        data,
-        { schema: OrganizationSchema },
-      );
+      const response = await api.post("/api/v1/organizations", data, { schema: OrganizationSchema });
       return response.data;
     },
     onSuccess: () => {
@@ -72,11 +68,7 @@ export function useUpdateOrganization({ toastOnError = true }: { toastOnError?: 
       organizationId: string;
       data: Partial<{ name: string; description: string; allowedModels: string[] }>;
     }) => {
-      const response = await api.patch(
-        `/api/v1/organizations/${organizationId}`,
-        data,
-        { schema: OrganizationSchema },
-      );
+      const response = await api.patch(`/api/v1/organizations/${organizationId}`, data, { schema: OrganizationSchema });
       return response.data;
     },
     onSuccess: (_, variables) => {
@@ -114,11 +106,9 @@ export function useSetOrganizationLlmBudget(
 
   return useMutation({
     mutationFn: async (budget: { budgetUsd: number; budgetDuration?: string }) => {
-      const response = await api.put(
-        `/api/v1/platform/organizations/${organizationId}/llm-budget`,
-        budget,
-        { schema: PlatformOrganizationSchema },
-      );
+      const response = await api.put(`/api/v1/platform/organizations/${organizationId}/llm-budget`, budget, {
+        schema: PlatformOrganizationSchema,
+      });
       return response.data;
     },
     onSettled: () => {

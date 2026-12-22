@@ -15,8 +15,8 @@ export function PlatformSkillsPage() {
           Platform skills
         </h1>
         <p className="text-[14px] m-0" style={{ color: "var(--ink-3)" }}>
-          Manage the global Skill catalogue — including the bundled aai-cli integrations —
-          available to every organization and agent.
+          Manage the global Skill catalogue — including the bundled aai-cli integrations — available to every
+          organization and agent.
         </p>
       </div>
 

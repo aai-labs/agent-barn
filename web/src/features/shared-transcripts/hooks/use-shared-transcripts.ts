@@ -83,9 +83,7 @@ export function useSharePreview(agentId: string, source: ShareSource, enabled: b
                 connection_id: source.connectionId,
                 channel_id: source.channelId,
                 ...(source.threadRootId ? { thread_root_id: source.threadRootId } : {}),
-                ...(pageParam
-                  ? { before_occurred_at: pageParam.beforeOccurredAt, before_id: pageParam.beforeId }
-                  : {}),
+                ...(pageParam ? { before_occurred_at: pageParam.beforeOccurredAt, before_id: pageParam.beforeId } : {}),
               },
               schema: SharedTranscriptPreviewSchema,
               signal,

@@ -39,12 +39,7 @@ import { AgentSpendLimitSettings } from "./agent-spend-limit-settings";
 import { AgentTemplateSelectionSettings } from "./agent-template-selection-settings";
 
 export function AgentConfigurationPage({ agentId }: { agentId: string }) {
-  const {
-    agent: loadedAgent,
-    isLoading: agentLoading,
-    error: agentError,
-    refetch: refetchAgent,
-  } = useAgent(agentId);
+  const { agent: loadedAgent, isLoading: agentLoading, error: agentError, refetch: refetchAgent } = useAgent(agentId);
   const { agent } = usePodAgent(loadedAgent);
   const {
     configuration,
@@ -86,11 +81,7 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
   if (agentError) {
     return (
       <div>
-        <AppErrorState
-          error={agentError}
-          title="We couldn't load this agent"
-          onRetry={() => void refetchAgent()}
-        />
+        <AppErrorState error={agentError} title="We couldn't load this agent" onRetry={() => void refetchAgent()} />
       </div>
     );
   }
@@ -128,7 +119,6 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
   return (
     <div style={{ background: "var(--bg)" }}>
       <div>
-
         <div className="mb-8 flex flex-wrap items-start gap-4">
           <AgentAvatar agent={agent} size="lg" />
           <div className="min-w-0 flex-1">
@@ -139,10 +129,18 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
               <AgentMetaBadges agent={agent} variant="full" />
             </div>
             <p className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-3)" }}>
-              {agent.name} · {agent.status === "STOPPED" ? "Stopped" : agent.status === "RUNNING" ? "Running · edits restart the Agent" : "Needs attention"}
+              {agent.name} ·{" "}
+              {agent.status === "STOPPED"
+                ? "Stopped"
+                : agent.status === "RUNNING"
+                  ? "Running · edits restart the Agent"
+                  : "Needs attention"}
             </p>
           </div>
-          <div className="rounded-full border px-3 py-1.5 text-[0.78rem]" style={{ borderColor: "var(--line)", color: "var(--ink-3)" }}>
+          <div
+            className="rounded-full border px-3 py-1.5 text-[0.78rem]"
+            style={{ borderColor: "var(--line)", color: "var(--ink-3)" }}
+          >
             {canEdit ? "Editor access" : "Read-only access"}
           </div>
         </div>
@@ -160,19 +158,13 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
               )}
             </AgentErrorBanner>
           ) : (
-            <Alert
-              variant="destructive"
-              className="mb-8 items-start border-destructive/30 bg-destructive/5 px-4 py-3"
-            >
+            <Alert variant="destructive" className="mb-8 items-start border-destructive/30 bg-destructive/5 px-4 py-3">
               <CircleAlert aria-hidden />
               <AlertTitle>Agent needs attention</AlertTitle>
               <AlertDescription>
-                <span className="block">
-                  The Agent could not start with its current configuration.
-                </span>
+                <span className="block">The Agent could not start with its current configuration.</span>
                 <span className="mt-1 block">
-                  {health?.reason ??
-                    "Review the Agent logs, resolve the underlying issue, and start the Agent again."}
+                  {health?.reason ?? "Review the Agent logs, resolve the underlying issue, and start the Agent again."}
                 </span>
                 {canReadActivity && (
                   <Link
@@ -207,11 +199,7 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
             </div>
 
             {activeSection === "template" && (
-              <AgentTemplateSelectionSettings
-                agent={agent}
-                configuration={configuration}
-                canEdit={canEdit}
-              />
+              <AgentTemplateSelectionSettings agent={agent} configuration={configuration} canEdit={canEdit} />
             )}
             {activeSection === "profile" && (
               <AgentProfileSettings
@@ -230,18 +218,9 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
               />
             )}
             {activeSection === "webhooks" && (
-              <AgentWebhookSettings
-                agent={agent}
-                canEdit={canEdit}
-                canManageSecrets={canManageSecrets}
-              />
+              <AgentWebhookSettings agent={agent} canEdit={canEdit} canManageSecrets={canManageSecrets} />
             )}
-            {activeSection === "skills" && (
-              <AgentSkillsSettings
-                agent={agent}
-                canEdit={canEdit}
-              />
-            )}
+            {activeSection === "skills" && <AgentSkillsSettings agent={agent} canEdit={canEdit} />}
             {activeSection === "memory" && (
               <AgentMemorySettings
                 agent={agent}
@@ -252,12 +231,12 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
             )}
             {activeSection === "keys" && (
               <>
-              <AgentKeysSettings
-                agent={agent}
-                canEdit={canEdit && canManageSecrets}
-                editing={editingSection === "keys"}
-                onEdit={() => toggleEditing("keys")}
-              />
+                <AgentKeysSettings
+                  agent={agent}
+                  canEdit={canEdit && canManageSecrets}
+                  editing={editingSection === "keys"}
+                  onEdit={() => toggleEditing("keys")}
+                />
               </>
             )}
             {activeSection === "mcp" && (

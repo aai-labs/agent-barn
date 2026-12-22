@@ -23,27 +23,17 @@ export function ConnectionHeaders({
       {headers.map((header, index) => (
         <div key={index} className="flex flex-wrap items-end gap-2">
           <div className="min-w-40 flex-1">
-            <Label htmlFor={`${prefix}-header-name-${index}`}>
-              Header name
-            </Label>
+            <Label htmlFor={`${prefix}-header-name-${index}`}>Header name</Label>
             <Input
               id={`${prefix}-header-name-${index}`}
               required
               maxLength={128}
               value={header.name}
-              onChange={(e) =>
-                setHeaders(
-                  headers.map((h, i) =>
-                    i === index ? { ...h, name: e.target.value } : h,
-                  ),
-                )
-              }
+              onChange={(e) => setHeaders(headers.map((h, i) => (i === index ? { ...h, name: e.target.value } : h)))}
             />
           </div>
           <div className="min-w-40 flex-1">
-            <Label htmlFor={`${prefix}-header-value-${index}`}>
-              Header value
-            </Label>
+            <Label htmlFor={`${prefix}-header-value-${index}`}>Header value</Label>
             <Input
               id={`${prefix}-header-value-${index}`}
               type={header.secret ? "password" : "text"}
@@ -51,30 +41,16 @@ export function ConnectionHeaders({
               maxLength={8192}
               required={
                 header.secret &&
-                !savedHeaders?.some(
-                  (saved) =>
-                    saved.secret &&
-                    saved.name.toLowerCase() === header.name.toLowerCase(),
-                )
+                !savedHeaders?.some((saved) => saved.secret && saved.name.toLowerCase() === header.name.toLowerCase())
               }
               value={header.value}
               placeholder={
                 header.secret &&
-                savedHeaders?.some(
-                  (saved) =>
-                    saved.secret &&
-                    saved.name.toLowerCase() === header.name.toLowerCase(),
-                )
+                savedHeaders?.some((saved) => saved.secret && saved.name.toLowerCase() === header.name.toLowerCase())
                   ? "Blank keeps saved secret"
                   : ""
               }
-              onChange={(e) =>
-                setHeaders(
-                  headers.map((h, i) =>
-                    i === index ? { ...h, value: e.target.value } : h,
-                  ),
-                )
-              }
+              onChange={(e) => setHeaders(headers.map((h, i) => (i === index ? { ...h, value: e.target.value } : h)))}
             />
           </div>
           <div className="flex items-center gap-2">
@@ -82,11 +58,7 @@ export function ConnectionHeaders({
               id={`${prefix}-header-secret-${index}`}
               checked={header.secret}
               onCheckedChange={(checked) =>
-                setHeaders(
-                  headers.map((h, i) =>
-                    i === index ? { ...h, secret: checked === true } : h,
-                  ),
-                )
+                setHeaders(headers.map((h, i) => (i === index ? { ...h, secret: checked === true } : h)))
               }
             />
             <Label htmlFor={`${prefix}-header-secret-${index}`}>Secret</Label>
@@ -105,9 +77,7 @@ export function ConnectionHeaders({
         type="button"
         variant="outline"
         disabled={headers.length >= 32}
-        onClick={() =>
-          setHeaders([...headers, { name: "", value: "", secret: false }])
-        }
+        onClick={() => setHeaders([...headers, { name: "", value: "", secret: false }])}
       >
         Add header
       </Button>

@@ -34,9 +34,7 @@ export class UserDataSupport {
       await route.fulfill({
         status,
         contentType: "application/json",
-        body: JSON.stringify(
-          status >= 400 ? { detail } : (userContext ?? UserContext),
-        ),
+        body: JSON.stringify(status >= 400 ? { detail } : (userContext ?? UserContext)),
       });
     });
   }
@@ -78,22 +76,24 @@ export class UserDataSupport {
                 page_size: 20,
                 total: 0,
                 items: [],
-            }
+              }
             : (body ?? {
                 page,
                 page_size: 20,
                 total: pages?.flat().length ?? 1,
-                items: pages ? pageItems : [
-                  {
-                    id: "11111111-1111-4111-8111-111111111111",
-                    created_at: "2024-01-01T00:00:00Z",
-                    updated_at: "2024-01-01T00:00:00Z",
-                    full_name: "Ada Lovelace",
-                    email: "ada@example.com",
-                    is_platform_admin: false,
-                    email_verified_at: null,
-                  },
-                ],
+                items: pages
+                  ? pageItems
+                  : [
+                      {
+                        id: "11111111-1111-4111-8111-111111111111",
+                        created_at: "2024-01-01T00:00:00Z",
+                        updated_at: "2024-01-01T00:00:00Z",
+                        full_name: "Ada Lovelace",
+                        email: "ada@example.com",
+                        is_platform_admin: false,
+                        email_verified_at: null,
+                      },
+                    ],
               }),
         ),
       });
@@ -166,31 +166,27 @@ export class UserDataSupport {
     status?: number;
     detail?: string;
   } = {}) {
-    await this.page.route(
-      "**/api/v1/platform/users/*/resend-invite",
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        if (!success) {
-          await route.fulfill({
-            status,
-            contentType: "application/json",
-            body: JSON.stringify({ detail }),
-          });
-          return;
-        }
+    await this.page.route("**/api/v1/platform/users/*/resend-invite", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      if (!success) {
         await route.fulfill({
-          status: 200,
+          status,
           contentType: "application/json",
-          body: JSON.stringify({
-            invite_link:
-              "http://localhost:3000/set-password?token=resent-user-token",
-          }),
+          body: JSON.stringify({ detail }),
         });
-      },
-    );
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          invite_link: "http://localhost:3000/set-password?token=resent-user-token",
+        }),
+      });
+    });
   }
 
   async interceptDeleteUserRequest({
@@ -258,42 +254,38 @@ export class UserDataSupport {
     status?: number;
     detail?: string;
   } = {}) {
-    await this.page.route(
-      "**/api/v1/platform/users/*/platform-privilege",
-      async (route) => {
-        if (route.request().method() !== "PATCH") {
-          await route.fallback();
-          return;
-        }
-        if (!success) {
-          await route.fulfill({
-            status,
-            contentType: "application/json",
-            body: JSON.stringify({ detail }),
-          });
-          return;
-        }
-        const request = route.request().postDataJSON() as {
-          is_platform_admin?: boolean;
-          isPlatformAdmin?: boolean;
-        };
-        const isPlatformAdmin =
-          request.is_platform_admin ?? request.isPlatformAdmin ?? false;
+    await this.page.route("**/api/v1/platform/users/*/platform-privilege", async (route) => {
+      if (route.request().method() !== "PATCH") {
+        await route.fallback();
+        return;
+      }
+      if (!success) {
         await route.fulfill({
-          status: 200,
+          status,
           contentType: "application/json",
-          body: JSON.stringify({
-            id: "11111111-1111-4111-8111-111111111111",
-            created_at: "2024-01-01T00:00:00Z",
-            updated_at: "2024-01-01T00:00:00Z",
-            full_name: "Ada Lovelace",
-            email: "ada@example.com",
-            is_platform_admin: isPlatformAdmin,
-            email_verified_at: "2024-01-01T00:00:00Z",
-          }),
+          body: JSON.stringify({ detail }),
         });
-      },
-    );
+        return;
+      }
+      const request = route.request().postDataJSON() as {
+        is_platform_admin?: boolean;
+        isPlatformAdmin?: boolean;
+      };
+      const isPlatformAdmin = request.is_platform_admin ?? request.isPlatformAdmin ?? false;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "11111111-1111-4111-8111-111111111111",
+          created_at: "2024-01-01T00:00:00Z",
+          updated_at: "2024-01-01T00:00:00Z",
+          full_name: "Ada Lovelace",
+          email: "ada@example.com",
+          is_platform_admin: isPlatformAdmin,
+          email_verified_at: "2024-01-01T00:00:00Z",
+        }),
+      });
+    });
   }
 
   async interceptChangePasswordRequest({

@@ -2,14 +2,7 @@ import { parseAsStringEnum, useQueryState } from "nuqs";
 import { TriangleAlert } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChartCard } from "@/features/costs/components/cost-charts-panel";
 import { formatPercent } from "@/features/costs/format";
@@ -19,13 +12,7 @@ import type { Agent } from "@/features/agents/schemas";
 import { formatBytes, formatCores } from "../format";
 import { useAgentResourceUsage } from "../hooks/use-agent-resource-usage";
 import type { AgentResourceUsage, ResourceUsageRange } from "../schemas";
-import {
-  DEFAULT_USAGE_RANGE,
-  meterTone,
-  RESOURCE_USAGE_RANGES,
-  THROTTLING_WARN_RATIO,
-  usageRatio,
-} from "../utils";
+import { DEFAULT_USAGE_RANGE, meterTone, RESOURCE_USAGE_RANGES, THROTTLING_WARN_RATIO, usageRatio } from "../utils";
 import { CpuChart, MemoryChart, ThrottlingChart } from "./resource-usage-charts";
 import { ResourceUsageNotice } from "./resource-usage-notice";
 import { UsageStatCard } from "./usage-stat-card";
@@ -54,12 +41,8 @@ export function AgentResourceUsageTab({ agent, onOpenActivity }: AgentResourceUs
       .withDefault(DEFAULT_USAGE_RANGE)
       .withOptions({ scroll: false, history: "replace" }),
   );
-  const { usage, isLoadingUsage, isFetching, error, refetch } = useAgentResourceUsage(
-    agent.id,
-    range,
-  );
-  const rangeLabel =
-    RESOURCE_USAGE_RANGES.find((option) => option.value === range)?.label.toLowerCase() ?? range;
+  const { usage, isLoadingUsage, isFetching, error, refetch } = useAgentResourceUsage(agent.id, range);
+  const rangeLabel = RESOURCE_USAGE_RANGES.find((option) => option.value === range)?.label.toLowerCase() ?? range;
   // A stopped Agent has no container, so there is nothing for diagnostics to say.
   const hasContainer = agent.status === "RUNNING" || agent.status === "ERROR";
 
@@ -212,11 +195,7 @@ function UsageStats({ usage, rangeLabel }: { usage: AgentResourceUsage; rangeLab
       <UsageStatCard
         label="Peak memory"
         value={usage.memoryPeakBytes !== null ? formatBytes(usage.memoryPeakBytes) : "—"}
-        hint={
-          peakRatio !== null
-            ? `${formatPercent(peakRatio)} of limit, ${rangeLabel}`
-            : rangeLabel
-        }
+        hint={peakRatio !== null ? `${formatPercent(peakRatio)} of limit, ${rangeLabel}` : rangeLabel}
         tone={meterTone(peakRatio)}
         testId="resource-usage-memory-peak"
       />

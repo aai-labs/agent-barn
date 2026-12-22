@@ -89,9 +89,7 @@ test.describe("Agent sharing", () => {
     await agentDetailPage.shareButton().click();
 
     await expect(agentDetailPage.shareDialog()).toBeVisible();
-    await expect(
-      agentDetailPage.shareDialog().getByText(mockAssignedMember.email),
-    ).toBeVisible();
+    await expect(agentDetailPage.shareDialog().getByText(mockAssignedMember.email)).toBeVisible();
     await expect(agentDetailPage.generalAccessSelect()).toHaveValue("restricted");
     // Nothing changed yet — Save should stay disabled rather than fire a no-op request.
     await expect(agentDetailPage.saveShareButton()).toBeDisabled();
@@ -130,9 +128,7 @@ test.describe("Agent sharing", () => {
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
     await agentDetailPage.shareSearchInput().fill("grace");
-    await expect(
-      agentDetailPage.shareDialog().getByText(GRACE_MEMBER.email),
-    ).toBeVisible();
+    await expect(agentDetailPage.shareDialog().getByText(GRACE_MEMBER.email)).toBeVisible();
 
     await agentDetailPage.addCandidateButton(GRACE_MEMBER.email).click();
     await expect(agentDetailPage.memberRoleSelect(GRACE_MEMBER.email)).toBeVisible();
@@ -161,18 +157,10 @@ test.describe("Agent sharing", () => {
     await agentDetailPage.shareButton().click();
     await agentDetailPage.shareSearchInput().fill("e");
 
-    await expect(
-      agentDetailPage.shareDialog().getByText(/pending invite/i),
-    ).toBeVisible();
-    await expect(
-      agentDetailPage.shareDialog().getByText(/owner .* full access already/i),
-    ).toBeVisible();
-    await expect(
-      agentDetailPage.addCandidateButton(PENDING_MEMBER.email),
-    ).toHaveCount(0);
-    await expect(
-      agentDetailPage.addCandidateButton(ORG_OWNER_MEMBER.email),
-    ).toHaveCount(0);
+    await expect(agentDetailPage.shareDialog().getByText(/pending invite/i)).toBeVisible();
+    await expect(agentDetailPage.shareDialog().getByText(/owner .* full access already/i)).toBeVisible();
+    await expect(agentDetailPage.addCandidateButton(PENDING_MEMBER.email)).toHaveCount(0);
+    await expect(agentDetailPage.addCandidateButton(ORG_OWNER_MEMBER.email)).toHaveCount(0);
   });
 
   test("Searching for a Member who already has direct access shows 'Already has access' instead of a duplicate row", async () => {
@@ -192,12 +180,8 @@ test.describe("Agent sharing", () => {
     await agentDetailPage.shareButton().click();
     await agentDetailPage.shareSearchInput().fill("ada");
 
-    await expect(
-      agentDetailPage.shareDialog().getByText(/already has access/i),
-    ).toBeVisible();
-    await expect(
-      agentDetailPage.addCandidateButton(mockAssignedMember.email),
-    ).toHaveCount(0);
+    await expect(agentDetailPage.shareDialog().getByText(/already has access/i)).toBeVisible();
+    await expect(agentDetailPage.addCandidateButton(mockAssignedMember.email)).toHaveCount(0);
   });
 
   test("Search results are capped so a broad query can't dump the whole Organization into the dialog", async ({
@@ -230,12 +214,8 @@ test.describe("Agent sharing", () => {
     await agentDetailPage.shareButton().click();
     await agentDetailPage.shareSearchInput().fill("member");
 
-    await expect(
-      agentDetailPage.shareDialog().getByText(/showing the first 8 matches/i),
-    ).toBeVisible();
-    await expect(
-      agentDetailPage.addCandidateButton("member0@example.com"),
-    ).toBeVisible();
+    await expect(agentDetailPage.shareDialog().getByText(/showing the first 8 matches/i)).toBeVisible();
+    await expect(agentDetailPage.addCandidateButton("member0@example.com")).toBeVisible();
     // Bounded by a server-side `limit`, not fetched in full and truncated client-side.
     expect(requestedLimit).toBe("9");
   });
@@ -259,24 +239,16 @@ test.describe("Agent sharing", () => {
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
     await agentDetailPage.removeMember(mockAssignedMember.email);
-    await expect(
-      agentDetailPage.memberRoleSelect(mockAssignedMember.email),
-    ).toHaveCount(0);
+    await expect(agentDetailPage.memberRoleSelect(mockAssignedMember.email)).toHaveCount(0);
 
     await agentDetailPage.shareSearchInput().fill("ada");
-    await expect(
-      agentDetailPage.shareDialog().getByText(mockAssignedMember.email),
-    ).toBeVisible();
+    await expect(agentDetailPage.shareDialog().getByText(mockAssignedMember.email)).toBeVisible();
     await agentDetailPage.addCandidateButton(mockAssignedMember.email).click();
 
-    await expect(
-      agentDetailPage.memberRoleSelect(mockAssignedMember.email),
-    ).toBeVisible();
+    await expect(agentDetailPage.memberRoleSelect(mockAssignedMember.email)).toBeVisible();
   });
 
-  test("Owner can change a Member's access role, including an Owner-level (onward sharing) role", async ({
-    page,
-  }) => {
+  test("Owner can change a Member's access role, including an Owner-level (onward sharing) role", async ({ page }) => {
     await data.agents.interceptPutAgentShareRequest();
 
     await agentDetailPage.goto(MOCK_AGENT_ID);
@@ -285,22 +257,16 @@ test.describe("Agent sharing", () => {
     // The role catalogue's capability breakdown (incl. the sensitive-permission
     // callout for Owner) lives behind the "?" help button, not inline per select.
     await agentDetailPage.shareHelpButton().click();
-    await expect(
-      agentDetailPage.shareHelpDialog().getByText(/can delete this agent and manage/i),
-    ).toBeVisible();
+    await expect(agentDetailPage.shareHelpDialog().getByText(/can delete this agent and manage/i)).toBeVisible();
     await agentDetailPage.shareHelpDialog().getByRole("button", { name: "Close" }).click();
 
-    await agentDetailPage
-      .memberRoleSelect(mockAssignedMember.email)
-      .selectOption(MOCK_OWNER_ROLE_ID);
+    await agentDetailPage.memberRoleSelect(mockAssignedMember.email).selectOption(MOCK_OWNER_ROLE_ID);
     await agentDetailPage.saveShareButton().click();
 
     await expect(page.getByText(/sharing updated/i)).toBeVisible();
   });
 
-  test("Removing a direct grant explains the Member keeps General access, then Save applies it", async ({
-    page,
-  }) => {
+  test("Removing a direct grant explains the Member keeps General access, then Save applies it", async ({ page }) => {
     await data.agents.interceptGetAgentShareRequest({ body: mockShareSettingsAll });
     await data.agents.interceptPutAgentShareRequest();
 
@@ -312,20 +278,14 @@ test.describe("Agent sharing", () => {
 
     // Tied to this specific removal via a toast, not a persistent banner — a banner
     // has nothing to anchor to once the list of direct grants is empty.
-    await expect(
-      page.getByText(/still has .* access via general access/i),
-    ).toBeVisible();
-    await expect(
-      agentDetailPage.memberRoleSelect(mockAssignedMember.email),
-    ).toHaveCount(0);
+    await expect(page.getByText(/still has .* access via general access/i)).toBeVisible();
+    await expect(agentDetailPage.memberRoleSelect(mockAssignedMember.email)).toHaveCount(0);
 
     await agentDetailPage.saveShareButton().click();
     await expect(page.getByText(/sharing updated/i)).toBeVisible();
   });
 
-  test("Owner can stage General access as All Organization Members, then Save applies it", async ({
-    page,
-  }) => {
+  test("Owner can stage General access as All Organization Members, then Save applies it", async ({ page }) => {
     await data.agents.interceptPutAgentShareRequest({ body: mockShareSettingsAll });
 
     await agentDetailPage.goto(MOCK_AGENT_ID);
@@ -333,18 +293,14 @@ test.describe("Agent sharing", () => {
     await agentDetailPage.generalAccessSelect().selectOption("all");
 
     await expect(agentDetailPage.generalAccessRoleSelect()).toBeVisible();
-    await expect(
-      page.getByText(/applies automatically to current and future accepted members/i),
-    ).toBeVisible();
+    await expect(page.getByText(/applies automatically to current and future accepted members/i)).toBeVisible();
 
     await agentDetailPage.saveShareButton().click();
 
     await expect(page.getByText(/sharing updated/i)).toBeVisible();
   });
 
-  test("Save errors leave the draft in place for correction, without implying partial success", async ({
-    page,
-  }) => {
+  test("Save errors leave the draft in place for correction, without implying partial success", async ({ page }) => {
     await data.organizations.interceptGetMembers({ members: [GRACE_MEMBER] });
     await data.agents.interceptPutAgentShareRequest({
       status: 409,
@@ -357,9 +313,7 @@ test.describe("Agent sharing", () => {
     await agentDetailPage.addCandidateButton(GRACE_MEMBER.email).click();
     await agentDetailPage.saveShareButton().click();
 
-    await expect(
-      page.getByText(/updated by someone else — reload and retry/i),
-    ).toBeVisible();
+    await expect(page.getByText(/updated by someone else — reload and retry/i)).toBeVisible();
     // The dialog stays open with the staged edit intact so the user can retry.
     await expect(agentDetailPage.shareDialog()).toBeVisible();
     await expect(agentDetailPage.memberRoleSelect(GRACE_MEMBER.email)).toBeVisible();
@@ -374,14 +328,10 @@ test.describe("Agent sharing", () => {
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
 
-    await expect(
-      agentDetailPage.shareDialog().getByText(/couldn't load sharing settings/i),
-    ).toBeVisible();
+    await expect(agentDetailPage.shareDialog().getByText(/couldn't load sharing settings/i)).toBeVisible();
   });
 
-  test("Sharing-relevant Agent data does not leak across Organizations", async ({
-    page,
-  }) => {
+  test("Sharing-relevant Agent data does not leak across Organizations", async ({ page }) => {
     // The share snapshot, share roles, and org-member search all live under the same
     // "agents" (and org-scoped) query-key groups that are dropped wholesale on a
     // genuine in-app org switch (see organization-provider.tsx's ORG_SCOPED_QUERY_KEYS
@@ -424,9 +374,7 @@ test.describe("Agent sharing", () => {
         await route.fallback();
         return;
       }
-      const agent = url.pathname.includes(`/organizations/${ORG_B_ID}/`)
-        ? { ...mockAgent, name: "Aria" }
-        : mockAgent;
+      const agent = url.pathname.includes(`/organizations/${ORG_B_ID}/`) ? { ...mockAgent, name: "Aria" } : mockAgent;
       await route.fulfill({
         status: 200,
         contentType: "application/json",

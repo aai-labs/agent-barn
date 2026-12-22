@@ -24,7 +24,10 @@ export function fileSyncSummary(fileSync: AgentFileSync, agentStatus: string): F
   switch (fileSync.state) {
     case "synced": {
       const checked = fileSync.lastContactAt ? `Last checked ${formatDate(fileSync.lastContactAt)}.` : null;
-      const stopped = agentStatus === "STOPPED" ? `The agent is stopped. Edits made in ${provider} are applied when it starts.` : null;
+      const stopped =
+        agentStatus === "STOPPED"
+          ? `The agent is stopped. Edits made in ${provider} are applied when it starts.`
+          : null;
       return { headline: "Synced", detail: [checked, stopped].filter(Boolean).join(" ") || null };
     }
     case "waiting_for_restart":
@@ -36,7 +39,9 @@ export function fileSyncSummary(fileSync: AgentFileSync, agentStatus: string): F
     case "throttled":
       return {
         headline: `${provider} asked Agent Barn to slow down.`,
-        detail: fileSync.retryAt ? `Edits made there are picked up again around ${formatDate(fileSync.retryAt)}.` : null,
+        detail: fileSync.retryAt
+          ? `Edits made there are picked up again around ${formatDate(fileSync.retryAt)}.`
+          : null,
       };
     case "not_syncing":
       return {

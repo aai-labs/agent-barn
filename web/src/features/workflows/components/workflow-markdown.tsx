@@ -5,8 +5,15 @@ import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 function displaySummary(text: string): string {
   try {
     const value: unknown = JSON.parse(text.replace(/,\s*"\s*"criteria_met"\s*:/, ', "criteria_met":'));
-    if (value && typeof value === "object" && "summary" in value && "criteria_met" in value &&
-        typeof value.summary === "string" && typeof value.criteria_met === "boolean") return value.summary;
+    if (
+      value &&
+      typeof value === "object" &&
+      "summary" in value &&
+      "criteria_met" in value &&
+      typeof value.summary === "string" &&
+      typeof value.criteria_met === "boolean"
+    )
+      return value.summary;
   } catch {
     // Ordinary Markdown is not JSON.
   }

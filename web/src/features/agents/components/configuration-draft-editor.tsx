@@ -32,10 +32,7 @@ export function AgentOverrideDraftEditor({
   draft: AgentOverrideDraft;
   form: DraftForm;
   onChange: (field: DraftTextField, value: string) => void;
-  onRequirementsChange: (
-    skillIds: string[],
-    groups: RequiredSkillGroupDraft[],
-  ) => void;
+  onRequirementsChange: (skillIds: string[], groups: RequiredSkillGroupDraft[]) => void;
   onSave: () => void;
   onCancel: () => void;
   isSaving: boolean;
@@ -48,26 +45,18 @@ export function AgentOverrideDraftEditor({
     TEMPLATE_FILES.some(({ key }) => form[key] !== original[key]) ||
     form.templateName !== original.templateName ||
     form.description !== original.description ||
-    JSON.stringify(form.requiredSkillIds) !==
-      JSON.stringify(original.requiredSkillIds) ||
-    JSON.stringify(form.requiredSkillGroups) !==
-      JSON.stringify(original.requiredSkillGroups);
+    JSON.stringify(form.requiredSkillIds) !== JSON.stringify(original.requiredSkillIds) ||
+    JSON.stringify(form.requiredSkillGroups) !== JSON.stringify(original.requiredSkillGroups);
   const selectedSkillIds = new Set([
     ...form.requiredSkillIds,
     ...form.requiredSkillGroups.flatMap((group) => group.skillIds),
   ]);
   const skillMap = new Map(skills.map((skill) => [skill.id, skill]));
-  const groupedSkillIds = new Set(
-    form.requiredSkillGroups.flatMap((group) => group.skillIds),
-  );
-  const standaloneSkills = skills.filter(
-    (skill) => !groupedSkillIds.has(skill.id),
-  );
+  const groupedSkillIds = new Set(form.requiredSkillGroups.flatMap((group) => group.skillIds));
+  const standaloneSkills = skills.filter((skill) => !groupedSkillIds.has(skill.id));
 
   const toggleSkill = (skillId: string) => {
-    const group = form.requiredSkillGroups.find((item) =>
-      item.skillIds.includes(skillId),
-    );
+    const group = form.requiredSkillGroups.find((item) => item.skillIds.includes(skillId));
     if (group) {
       if (group.skillIds.length <= 1) return;
       onRequirementsChange(
@@ -96,38 +85,24 @@ export function AgentOverrideDraftEditor({
 
   return (
     <section className="af-card overflow-hidden">
-      <div
-        className="border-b px-5 py-4"
-        style={{ borderColor: "var(--line)" }}
-      >
+      <div className="border-b px-5 py-4" style={{ borderColor: "var(--line)" }}>
         <div className="flex items-center gap-2">
           <Pencil size={15} style={{ color: "var(--accent-ink)" }} />
-          <h2
-            className="m-0 text-[1rem] font-semibold"
-            style={{ color: "var(--ink)" }}
-          >
+          <h2 className="m-0 text-[1rem] font-semibold" style={{ color: "var(--ink)" }}>
             Override Draft
           </h2>
         </div>
         <div className="mt-1">
           <ConfigurationSnapshotMeta snapshot={draft} />
         </div>
-        <p
-          className="mb-0 mt-2 text-[0.78rem]"
-          style={{ color: "var(--ink-3)" }}
-        >
-          Drafts are Agent-owned. Publishing creates a new immutable version
-          and does not switch the active pin.
+        <p className="mb-0 mt-2 text-[0.78rem]" style={{ color: "var(--ink-3)" }}>
+          Drafts are Agent-owned. Publishing creates a new immutable version and does not switch the active pin.
         </p>
       </div>
 
       <div className="p-5">
         <div className="mb-4 max-w-xl">
-          <Label
-            htmlFor="override-template-name"
-            className="mb-2"
-            style={{ color: "var(--ink-2)" }}
-          >
+          <Label htmlFor="override-template-name" className="mb-2" style={{ color: "var(--ink-2)" }}>
             Template name
           </Label>
           <Input
@@ -138,11 +113,7 @@ export function AgentOverrideDraftEditor({
           />
         </div>
         <div className="mb-4 max-w-xl">
-          <Label
-            htmlFor="override-description"
-            className="mb-2"
-            style={{ color: "var(--ink-2)" }}
-          >
+          <Label htmlFor="override-description" className="mb-2" style={{ color: "var(--ink-2)" }}>
             Description
           </Label>
           <Input
@@ -203,12 +174,9 @@ export function AgentOverrideDraftEditor({
               </div>
             </div>
           )}
-          <p
-            className="mb-0 mt-2 text-[0.76rem]"
-            style={{ color: "var(--ink-4)" }}
-          >
-            Skills are validated against the Agent&apos;s assignments and
-            configured providers when the draft is published.
+          <p className="mb-0 mt-2 text-[0.76rem]" style={{ color: "var(--ink-4)" }}>
+            Skills are validated against the Agent&apos;s assignments and configured providers when the draft is
+            published.
           </p>
         </div>
         <ConfigurationRequiredSkills snapshot={draft} />
@@ -218,20 +186,10 @@ export function AgentOverrideDraftEditor({
         className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-3"
         style={{ borderColor: "var(--line)" }}
       >
-        <button
-          className="af-btn"
-          type="button"
-          disabled={isSaving}
-          onClick={onCancel}
-        >
+        <button className="af-btn" type="button" disabled={isSaving} onClick={onCancel}>
           Cancel
         </button>
-        <button
-          className="af-btn af-btn-primary"
-          type="button"
-          disabled={!isDirty || isSaving}
-          onClick={onSave}
-        >
+        <button className="af-btn af-btn-primary" type="button" disabled={!isDirty || isSaving} onClick={onSave}>
           {isSaving && <Loader2 size={14} className="animate-spin" />}
           {isSaving ? "Saving…" : "Save draft"}
         </button>

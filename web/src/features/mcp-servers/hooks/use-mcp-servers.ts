@@ -43,10 +43,11 @@ function serversPath(base: string, agentId?: string): string {
 
 function useInvalidateMcpServers() {
   const queryClient = useQueryClient();
-  return () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: mcpServersKey.all }),
-    queryClient.invalidateQueries({ queryKey: agentsKey.all }),
-  ]);
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: mcpServersKey.all }),
+      queryClient.invalidateQueries({ queryKey: agentsKey.all }),
+    ]);
 }
 
 export function useSaveMcpServer(agentId?: string) {

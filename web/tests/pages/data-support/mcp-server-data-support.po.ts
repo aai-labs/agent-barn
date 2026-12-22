@@ -69,7 +69,14 @@ export class McpServerDataSupport {
 
   constructor(private page: Page) {}
 
-  private record(route: { request: () => { method: () => string; url: () => string; postData: () => string | null; postDataJSON: () => unknown } }) {
+  private record(route: {
+    request: () => {
+      method: () => string;
+      url: () => string;
+      postData: () => string | null;
+      postDataJSON: () => unknown;
+    };
+  }) {
     const request = route.request();
     this.requests.push({
       method: request.method(),
@@ -132,13 +139,19 @@ export class McpServerDataSupport {
       const saved = {
         ...mockMcpServer,
         id: request.method() === "POST" ? "6a6a6a6a-3333-4333-8333-333333333333" : mockMcpServer.id,
-        identifier: String(body.name ?? mockMcpServer.name).toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        identifier: String(body.name ?? mockMcpServer.name)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-"),
         ...body,
         auth_type: auth.type ?? mockMcpServer.auth_type,
         auth_header_name: auth.header_name ?? null,
         headers: [],
         ...(auth.type === "oauth"
-          ? { oauth_client_id: auth.client_id ?? "registered-client", oauth_registered: !auth.client_id, sign_in: { status: "not_signed_in", signed_in_at: null } }
+          ? {
+              oauth_client_id: auth.client_id ?? "registered-client",
+              oauth_registered: !auth.client_id,
+              sign_in: { status: "not_signed_in", signed_in_at: null },
+            }
           : {}),
         attachment_count: 0,
         agent_count: 0,
@@ -214,7 +227,13 @@ export class McpServerDataSupport {
         ...current,
         servers: current.servers.map((server) =>
           server.id === MCP_OAUTH_ID
-            ? { ...server, has_agent_credential: true, credential_source: "agent", needs_sign_in: false, needs_tool_filter: true }
+            ? {
+                ...server,
+                has_agent_credential: true,
+                credential_source: "agent",
+                needs_sign_in: false,
+                needs_tool_filter: true,
+              }
             : server,
         ),
       };
@@ -282,7 +301,9 @@ export class McpServerDataSupport {
         const saved = {
           ...mockAgentServer,
           id: "6a6a6a6a-6666-4666-8666-666666666666",
-          identifier: String(body.name).toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          identifier: String(body.name)
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-"),
           ...body,
           auth_type: auth.type ?? "none",
         };
@@ -291,11 +312,22 @@ export class McpServerDataSupport {
         return route.fulfill({ status: 201, json: saved });
       }
       const body = route.request().postDataJSON() as { attached_server_ids: string[]; restart: boolean };
-      const next = { ...agentMcpServers({ attached: body.attached_server_ids.length > 0, agentServers: current.agent_servers, ...shape }), servers: current.servers.map((server) =>
-        server.scope === "selected_agents"
-          ? { ...server, attached: body.attached_server_ids.includes(server.id), active: body.attached_server_ids.includes(server.id) }
-          : server,
-      ) };
+      const next = {
+        ...agentMcpServers({
+          attached: body.attached_server_ids.length > 0,
+          agentServers: current.agent_servers,
+          ...shape,
+        }),
+        servers: current.servers.map((server) =>
+          server.scope === "selected_agents"
+            ? {
+                ...server,
+                attached: body.attached_server_ids.includes(server.id),
+                active: body.attached_server_ids.includes(server.id),
+              }
+            : server,
+        ),
+      };
       current = { ...next, pending_restart: running && !body.restart && body.attached_server_ids.length > 0 };
       return route.fulfill({ json: current });
     });

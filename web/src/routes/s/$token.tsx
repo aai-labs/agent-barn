@@ -1,6 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { readPublicTranscript, type PublicTranscriptResult } from "@/features/shared-transcripts/read-public-transcript";
+import {
+  readPublicTranscript,
+  type PublicTranscriptResult,
+} from "@/features/shared-transcripts/read-public-transcript";
 import { TranscriptPage, UnavailablePage, unavailableTitle } from "@/features/shared-transcripts/transcript-document";
 
 /** A Share Link token's shape: `secrets.token_urlsafe(32)`. Anything else can't open a share. */

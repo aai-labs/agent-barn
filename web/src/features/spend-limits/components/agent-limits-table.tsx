@@ -51,8 +51,8 @@ export function AgentLimitsTable({ period, per }: { period: string; per: string 
     <div className="af-card overflow-x-auto">
       <table className="w-full text-left text-[0.86rem]" style={{ color: "var(--ink-2)" }}>
         <caption className="sr-only">
-          Each Agent&apos;s model spend limit, where it comes from, and what it has spent {period}. Agents
-          closest to their limit are listed first.
+          Each Agent&apos;s model spend limit, where it comes from, and what it has spent {period}. Agents closest to
+          their limit are listed first.
         </caption>
         <thead>
           <tr style={{ color: "var(--ink-4)" }}>
@@ -83,10 +83,7 @@ export function AgentLimitsTable({ period, per }: { period: string; per: string 
                 {formatUsd(agent.limitUsd)} <span style={{ color: "var(--ink-3)" }}>{per}</span>
               </td>
               <td className="px-4 py-2.5">{SOURCE[agent.source]}</td>
-              <td
-                className="px-4 py-2.5"
-                style={{ color: agent.state === "exhausted" ? "var(--err)" : undefined }}
-              >
+              <td className="px-4 py-2.5" style={{ color: agent.state === "exhausted" ? "var(--err)" : undefined }}>
                 {agent.spendUsd == null
                   ? "Not available yet"
                   : `${formatUsage(agent.spendUsd, agent.limitUsd)}${agent.state === "exhausted" ? " — limit reached" : ""}`}

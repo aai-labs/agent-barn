@@ -29,8 +29,7 @@ export function RestorePointRestoreDialog({
 
   const open = restorePoint !== null;
   // Replay writes configuration — a separate permission from the lifecycle one.
-  const replayable =
-    restorePoint !== null && canEditConfiguration && isReplayable(restorePoint.configManifest);
+  const replayable = restorePoint !== null && canEditConfiguration && isReplayable(restorePoint.configManifest);
 
   async function confirm() {
     if (!restorePoint) return;
@@ -61,9 +60,7 @@ export function RestorePointRestoreDialog({
       icon={<RotateCcw size={18} />}
       title={`Restore ${agent.name} from this restore point?`}
       description={
-        restorePoint
-          ? `“${restorePointLabel(restorePoint)}” replaces everything on the Agent's volume.`
-          : ""
+        restorePoint ? `“${restorePointLabel(restorePoint)}” replaces everything on the Agent's volume.` : ""
       }
       confirmLabel="Restore Agent"
       pendingLabel="Starting…"
@@ -87,10 +84,9 @@ export function RestorePointRestoreDialog({
             <li>its runtime session history</li>
           </ul>
           <p className="mb-0 mt-2" style={{ color: "var(--ink-3)" }}>
-            The runtime&apos;s own session history rolls back with the volume, but the
-            conversation history recorded here does not. Afterwards this record runs ahead
-            of what the Agent itself remembers — the record is the audit trail, and it is
-            meant to stay complete.
+            The runtime&apos;s own session history rolls back with the volume, but the conversation history recorded
+            here does not. Afterwards this record runs ahead of what the Agent itself remembers — the record is the
+            audit trail, and it is meant to stay complete.
           </p>
           <p className="mb-0 mt-2" style={{ color: "var(--ink-3)" }}>
             A backup of the current volume is captured automatically first.
@@ -107,8 +103,7 @@ export function RestorePointRestoreDialog({
             <span className="text-[0.8rem]" style={{ color: "var(--ink-2)" }}>
               Also re-apply the recorded configuration
               <span className="mt-0.5 block" style={{ color: "var(--ink-4)" }}>
-                Checked now, and applied once the files are back. Off by default: only the
-                volume rolls back otherwise.
+                Checked now, and applied once the files are back. Off by default: only the volume rolls back otherwise.
               </span>
             </span>
           </label>
@@ -135,11 +130,7 @@ export function RestorePointRestoreDialog({
         )}
 
         <div className="flex flex-col gap-1.5">
-          <label
-            className="text-[0.8rem] font-medium"
-            style={{ color: "var(--ink-2)" }}
-            htmlFor="restore-confirm-name"
-          >
+          <label className="text-[0.8rem] font-medium" style={{ color: "var(--ink-2)" }} htmlFor="restore-confirm-name">
             Type <strong>{agent.name}</strong> to confirm
           </label>
           <input

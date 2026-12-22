@@ -30,19 +30,14 @@ export function ConfigurationArtifactSurface({
       onValueChange={onOpenFile ?? setOwnFile}
       renderContent={({ key, label }) => {
         const isSelected = key === selectedArtifact;
-        const content =
-          isSelected && editable ? values?.[key] ?? snapshot[key] : snapshot[key];
+        const content = isSelected && editable ? (values?.[key] ?? snapshot[key]) : snapshot[key];
 
         return (
           <Textarea
             aria-label={`${label} content`}
             value={content}
             readOnly={!editable}
-            onChange={
-              isSelected && editable
-                ? (event) => onChange?.(key, event.target.value)
-                : undefined
-            }
+            onChange={isSelected && editable ? (event) => onChange?.(key, event.target.value) : undefined}
             rows={18}
             className={`min-h-[24rem] resize-y font-mono text-[0.8rem] leading-[1.55]${
               editable ? "" : " bg-[var(--bg-soft)]"

@@ -234,10 +234,7 @@ export class CostDataSupport {
     });
   }
 
-  async interceptOrgFilterOptions({
-    agents,
-    models,
-  }: { agents?: unknown[]; models?: unknown[] } = {}) {
+  async interceptOrgFilterOptions({ agents, models }: { agents?: unknown[]; models?: unknown[] } = {}) {
     await this.page.route("**/organizations/*/costs/filters/agents?*", async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
       await route.fulfill({
@@ -306,17 +303,11 @@ export class CostDataSupport {
       await route.fulfill({
         status: summaryStatus,
         contentType: "application/json",
-        body: JSON.stringify(
-          summaryStatus >= 400 ? { detail: "Unable to load costs" } : (summary ?? agentCost()),
-        ),
+        body: JSON.stringify(summaryStatus >= 400 ? { detail: "Unable to load costs" } : (summary ?? agentCost())),
       });
     });
     await this.interceptList(`**/costs/agents/${agentId}/calls?*`, calls, costRecord());
-    await this.interceptJson(
-      `**/costs/agents/${agentId}/monthly?*`,
-      months ?? monthlyCosts(),
-      summaryStatus,
-    );
+    await this.interceptJson(`**/costs/agents/${agentId}/monthly?*`, months ?? monthlyCosts(), summaryStatus);
     await this.interceptJson(
       `**/costs/agents/${agentId}/filters/models*`,
       models ?? [
@@ -349,24 +340,18 @@ export class CostDataSupport {
       await route.fulfill({
         status,
         contentType: "application/json",
-        body: JSON.stringify(
-          status >= 400 ? { detail } : (summary ?? platformCostSummary()),
-        ),
+        body: JSON.stringify(status >= 400 ? { detail } : (summary ?? platformCostSummary())),
       });
     });
   }
 
-  async interceptPlatformOrganizations({
-    organizations,
-  }: { organizations?: unknown[] } = {}) {
+  async interceptPlatformOrganizations({ organizations }: { organizations?: unknown[] } = {}) {
     await this.page.route("**/api/v1/platform/costs/organizations?*", async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(
-          organizations ?? platformCostSummary().organizations,
-        ),
+        body: JSON.stringify(organizations ?? platformCostSummary().organizations),
       });
     });
   }
@@ -389,9 +374,7 @@ export class CostDataSupport {
   } = {}) {
     await this.page.route("**/api/v1/platform/costs/filters/agents?*", async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
-      const organizationId = new URL(route.request().url()).searchParams.get(
-        "organization_id",
-      );
+      const organizationId = new URL(route.request().url()).searchParams.get("organization_id");
       const scoped =
         organizationId && agentsByOrganization?.[organizationId]
           ? agentsByOrganization[organizationId]
@@ -410,11 +393,7 @@ export class CostDataSupport {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(
-          models ?? [
-            { value: "openrouter/anthropic/claude-opus-5", label: "claude-opus-5" },
-          ],
-        ),
+        body: JSON.stringify(models ?? [{ value: "openrouter/anthropic/claude-opus-5", label: "claude-opus-5" }]),
       });
     });
   }

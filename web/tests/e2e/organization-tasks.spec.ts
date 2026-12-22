@@ -25,7 +25,12 @@ async function open(page: Page, { tasks }: { tasks?: Record<string, unknown>[] }
       items: [
         { ...mockAgent, name: "Maya", allowed_actions: TASK_READER_ACTIONS },
         { ...mockAgent, id: OTHER_AGENT_ID, name: "Rex", allowed_actions: TASK_READER_ACTIONS },
-        { ...mockAgent, id: "55555555-5555-4555-8555-555555555555", name: "Orin", allowed_actions: mockAgentAllowedActions },
+        {
+          ...mockAgent,
+          id: "55555555-5555-4555-8555-555555555555",
+          name: "Orin",
+          allowed_actions: mockAgentAllowedActions,
+        },
       ],
     },
   });
@@ -35,7 +40,12 @@ async function open(page: Page, { tasks }: { tasks?: Record<string, unknown>[] }
       : {
           tasks: [
             mockTask(),
-            mockTask({ id: "aaaaaaaa-0000-4000-8000-0000000000a2", agent_id: OTHER_AGENT_ID, title: "Review pull requests", status: "in_progress" }),
+            mockTask({
+              id: "aaaaaaaa-0000-4000-8000-0000000000a2",
+              agent_id: OTHER_AGENT_ID,
+              title: "Review pull requests",
+              status: "in_progress",
+            }),
           ],
         },
   );
@@ -156,7 +166,12 @@ test("Agents past the first page of the Agents list are named and offered as a f
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ page: number, page_size: 1, total: agents.length, items: agents.slice(number - 1, number) }),
+      body: JSON.stringify({
+        page: number,
+        page_size: 1,
+        total: agents.length,
+        items: agents.slice(number - 1, number),
+      }),
     });
   });
   await page.reload();
@@ -209,7 +224,9 @@ test("the Organization board also shows the last 30 days of finished work, or a 
 
 test("a Bot's Tasks name the Bot and its parent, filter by the Bot and link to it", async ({ page }) => {
   const { tasksPage } = await open(page, {
-    tasks: [mockTask({ id: "aaaaaaaa-0000-4000-8000-0000000000b1", agent_id: BOT_ID, title: "Draft the outreach email" })],
+    tasks: [
+      mockTask({ id: "aaaaaaaa-0000-4000-8000-0000000000b1", agent_id: BOT_ID, title: "Draft the outreach email" }),
+    ],
   });
   await page.route("**/api/v1/organizations/*/agents/summaries?*", async (route) => {
     const url = new URL(route.request().url());

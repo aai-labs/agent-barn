@@ -45,13 +45,10 @@ export function WorkflowCard({
   /** Whether this viewer may create workflows, which a copy is. */
   canCreate: boolean;
   canRun: boolean;
-  } & WorkflowCardActions) {
+} & WorkflowCardActions) {
   const { version } = workflow;
   return (
-    <article
-      aria-label={version.name}
-      className="af-card flex h-full w-full flex-col p-6"
-    >
+    <article aria-label={version.name} className="af-card flex h-full w-full flex-col p-6">
       <div className="mb-4 flex w-full items-start gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-soft)] text-[var(--ink-2)]">
           <Workflow size={19} aria-hidden="true" />
@@ -68,9 +65,7 @@ export function WorkflowCard({
           <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-[var(--ink-3)]">
             <span className="font-mono">v{version.number}</span>
             {workflow.archivedAt && (
-              <span className="rounded-full bg-[var(--bg-soft)] px-2 py-0.5 font-medium">
-                Archived
-              </span>
+              <span className="rounded-full bg-[var(--bg-soft)] px-2 py-0.5 font-medium">Archived</span>
             )}
           </p>
         </div>
@@ -84,11 +79,7 @@ export function WorkflowCard({
               <MoreHorizontal size={16} />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            sideOffset={6}
-            className="w-auto min-w-48 rounded-xl p-1.5"
-          >
+          <DropdownMenuContent align="end" sideOffset={6} className="w-auto min-w-48 rounded-xl p-1.5">
             {workflow.allowedActions.includes("save_version") && (
               <DropdownMenuItem className={menuItem} onSelect={onEdit}>
                 <Pencil strokeWidth={1.75} /> Edit
@@ -113,17 +104,12 @@ export function WorkflowCard({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <p className="mb-5 line-clamp-3 break-words text-sm leading-relaxed text-[var(--ink-2)]">
-        {version.description}
-      </p>
+      <p className="mb-5 line-clamp-3 break-words text-sm leading-relaxed text-[var(--ink-2)]">{version.description}</p>
       <div className="mt-auto flex w-full items-center justify-between gap-3 border-t border-[var(--line)] pt-4">
         <div className="flex min-w-0 items-center gap-2 text-xs text-[var(--ink-3)]">
           {workflow.defaultAgentId && workflow.defaultAgentName ? (
             <span className="inline-flex min-w-0 items-center gap-1.5">
-              <AgentAvatar
-                agent={{ id: workflow.defaultAgentId, name: workflow.defaultAgentName }}
-                size="xs"
-              />
+              <AgentAvatar agent={{ id: workflow.defaultAgentId, name: workflow.defaultAgentName }} size="xs" />
               <span className="truncate text-[var(--ink-2)]">{workflow.defaultAgentName}</span>
             </span>
           ) : (
@@ -131,9 +117,7 @@ export function WorkflowCard({
           )}
           <span aria-hidden="true">·</span>
           <span className="shrink-0">
-            <span className="font-semibold tabular-nums text-[var(--ink-2)]">
-              {workflow.runCount}
-            </span>{" "}
+            <span className="font-semibold tabular-nums text-[var(--ink-2)]">{workflow.runCount}</span>{" "}
             {workflow.runCount === 1 ? "run" : "runs"}
           </span>
         </div>

@@ -27,10 +27,7 @@ import { hasCommandApprovals } from "../hooks/use-command-approvals";
 import { canAgent } from "../utils";
 
 export type ArtifactKey = TemplateFileKey;
-export type ConfigurationSnapshot =
-  | AgentConfigurationVersion
-  | AgentOverrideDraft
-  | AgentOverrideVersion;
+export type ConfigurationSnapshot = AgentConfigurationVersion | AgentOverrideDraft | AgentOverrideVersion;
 export type Snapshot = ConfigurationSnapshot | AgentTemplateRead;
 export type AgentConfigurationSectionKey =
   | "profile"
@@ -137,9 +134,7 @@ export const AGENT_CONFIGURATION_ICONS = {
   danger: ShieldAlert,
 } as const;
 
-export function configurationSectionLabel(
-  key: AgentConfigurationSectionKey,
-): string {
+export function configurationSectionLabel(key: AgentConfigurationSectionKey): string {
   return AGENT_CONFIGURATION_SECTIONS.find((section) => section.key === key)?.label ?? key;
 }
 
@@ -177,16 +172,11 @@ export type AgentConfigurationEditHandle = {
 };
 
 export function draftToForm(draft: AgentOverrideDraft): DraftForm {
-  const requiredSkillIds = draft.requiredSkills
-    .filter((skill) => !skill.groupKey)
-    .map((skill) => skill.id);
+  const requiredSkillIds = draft.requiredSkills.filter((skill) => !skill.groupKey).map((skill) => skill.id);
   const groups = new Map<string, string[]>();
   for (const skill of draft.requiredSkills) {
     if (skill.groupKey) {
-      groups.set(skill.groupKey, [
-        ...(groups.get(skill.groupKey) ?? []),
-        skill.id,
-      ]);
+      groups.set(skill.groupKey, [...(groups.get(skill.groupKey) ?? []), skill.id]);
     }
   }
 
@@ -216,15 +206,11 @@ export type SnapshotSourceDetails = {
   templateVersion: number;
 };
 
-export function isConfigurationSnapshot(
-  snapshot: Snapshot,
-): snapshot is ConfigurationSnapshot {
+export function isConfigurationSnapshot(snapshot: Snapshot): snapshot is ConfigurationSnapshot {
   return "pinType" in snapshot;
 }
 
-export function snapshotSourceDetails(
-  snapshot: Snapshot,
-): SnapshotSourceDetails {
+export function snapshotSourceDetails(snapshot: Snapshot): SnapshotSourceDetails {
   if (!isConfigurationSnapshot(snapshot)) {
     if (snapshot.organizationId === null) {
       return {
@@ -292,11 +278,7 @@ export type TemplateSelectionOption = {
   templateVersion?: number;
   overrideVersion?: number;
   snapshot: Snapshot;
-  typeLabel:
-    | "Built-in platform"
-    | "Organization fork"
-    | "Organization-owned"
-    | "Agent override";
+  typeLabel: "Built-in platform" | "Organization fork" | "Organization-owned" | "Agent override";
   name: string;
   version: number;
   updatedAt: string;

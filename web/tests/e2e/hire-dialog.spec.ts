@@ -1,10 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import {
-  mockAgent,
-  mockProvisioningError,
-  mockTemplates,
-} from "../pages/data-support/agent-data-support.po";
+import { mockAgent, mockProvisioningError, mockTemplates } from "../pages/data-support/agent-data-support.po";
 import {
   mockCustomSkill,
   mockGmailSkill,
@@ -40,7 +36,12 @@ async function hirePayload(page: Page, dataSupport: DataSupport) {
 
 const HINT = "Communication connections and integration credentials are configured independently after hiring.";
 const POOL_MODELS = [
-  { value: "litellm/anthropic/claude-sonnet-4-5", label: "claude-sonnet-4-5", connection: "Anthropic", is_default: true },
+  {
+    value: "litellm/anthropic/claude-sonnet-4-5",
+    label: "claude-sonnet-4-5",
+    connection: "Anthropic",
+    is_default: true,
+  },
   { value: "litellm/openrouter/openai/gpt-5-mini", label: "GPT-5 mini", connection: "OpenRouter" },
   { value: "litellm/openrouter/anthropic/claude-sonnet-4.5", label: "Claude Sonnet 4.5", connection: "OpenRouter" },
   { value: "litellm/anthropic/claude-haiku-4-5", label: "claude-haiku-4-5", connection: "Anthropic" },
@@ -108,7 +109,9 @@ test.describe("Hire Dialog", () => {
     await dashboardPage.gotoHireDialog();
     await expect(page.getByRole("heading", { name: "Build your own agent" })).toBeVisible();
     await expect(
-      page.getByText("Communication connections and integration credentials are configured independently after hiring."),
+      page.getByText(
+        "Communication connections and integration credentials are configured independently after hiring.",
+      ),
     ).toBeVisible();
     await expect(page.getByPlaceholder(/xapp-/i)).toHaveCount(0);
     await expect(page.getByPlaceholder(/discord bot token/i)).toHaveCount(0);
@@ -315,10 +318,14 @@ test.describe("Hire Dialog", () => {
   });
 
   test("updates the generated suffix for a different template", async () => {
-    await dataSupport.agents.interceptGetTemplatesRequest({ body: {
-      page: 1, page_size: 50, total: 2,
-      items: [mockTemplates[0], { ...mockTemplates[0], template_key: "reviewer", template_name: "PR Reviewer" }],
-    } });
+    await dataSupport.agents.interceptGetTemplatesRequest({
+      body: {
+        page: 1,
+        page_size: 50,
+        total: 2,
+        items: [mockTemplates[0], { ...mockTemplates[0], template_key: "reviewer", template_name: "PR Reviewer" }],
+      },
+    });
     await dashboardPage.gotoHireDialog();
     await expect(dashboardPage.agentNameInput()).toHaveValue("Brandon the Assistant");
     await dashboardPage.chooseHireTemplate("PR Reviewer · v1");
@@ -520,7 +527,9 @@ test.describe("Hire Dialog", () => {
 
       await authenticateButton(page).click();
 
-      await expect(page.getByText("Google authorization was denied or failed (access_denied).")).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByText("Google authorization was denied or failed (access_denied).")).toBeVisible({
+        timeout: 10_000,
+      });
       await expect(authenticateButton(page)).toBeEnabled();
       expect(tokenCodes).toEqual([]);
     });
@@ -534,7 +543,11 @@ test.describe("Hire Dialog", () => {
       await expect(page.getByText(WAITING_TEXT)).toBeVisible();
 
       await page.evaluate(() => {
-        new BroadcastChannel("google-oauth").postMessage({ type: "google-oauth", code: "other-code", state: "other-state" });
+        new BroadcastChannel("google-oauth").postMessage({
+          type: "google-oauth",
+          code: "other-code",
+          state: "other-state",
+        });
       });
       await page.waitForTimeout(300);
       expect(tokenCodes).toEqual([]);
@@ -626,7 +639,12 @@ test.describe("Hire Dialog", () => {
       group_key: null,
     };
     await dataSupport.agents.interceptGetTemplatesRequest({
-      body: { page: 1, page_size: 50, total: 1, items: [{ ...mockTemplates[0], required_skills: [jiraRequiredSkill] }] },
+      body: {
+        page: 1,
+        page_size: 50,
+        total: 1,
+        items: [{ ...mockTemplates[0], required_skills: [jiraRequiredSkill] }],
+      },
     });
     await dataSupport.skills.interceptGetSkillsRequest({ body: [mockJiraSkill, mockCustomSkill, mockGmailSkill] });
 
@@ -752,7 +770,10 @@ test.describe("Hire Dialog", () => {
     await expect(page.getByText("Command approval", { exact: true })).toBeVisible();
     await expect(page.getByRole("combobox")).toHaveCount(2);
 
-    await page.getByRole("radiogroup", { name: "Runtime" }).getByRole("radio", { name: "OpenClaw", exact: true }).click();
+    await page
+      .getByRole("radiogroup", { name: "Runtime" })
+      .getByRole("radio", { name: "OpenClaw", exact: true })
+      .click();
 
     await expect(page.getByText("Command approval", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("combobox")).toHaveCount(1);
@@ -784,9 +805,7 @@ test.describe("Hire Dialog", () => {
     expect(startRequests).toBe(0);
   });
 
-  test("a start refused by the cluster explains itself and says the Agent exists", async ({
-    page,
-  }) => {
+  test("a start refused by the cluster explains itself and says the Agent exists", async ({ page }) => {
     await dataSupport.agents.interceptCreateAgentRequest({
       body: { ...mockAgent, name: "Aria", status: "STOPPED" },
     });
@@ -809,9 +828,7 @@ test.describe("Hire Dialog", () => {
     await expect(page.getByText("Request failed with status code")).toHaveCount(0);
   });
 
-  test("retrying a failed hire starts the created Agent instead of creating a second", async ({
-    page,
-  }) => {
+  test("retrying a failed hire starts the created Agent instead of creating a second", async ({ page }) => {
     let createRequests = 0;
     await page.route("**/api/v1/organizations/*/agents", async (route) => {
       if (route.request().method() !== "POST") {
@@ -870,8 +887,16 @@ test.describe("Hire Dialog", () => {
     await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
   });
   for (const scenario of [
-    { label: "a precondition error", response: { status: 400, detail: "Google Workspace is missing a client id/secret" }, message: "Google Workspace is missing a client id/secret" },
-    { label: "a lifecycle conflict", response: { status: 409, detail: "Lifecycle operation already in progress" }, message: "Lifecycle operation already in progress" },
+    {
+      label: "a precondition error",
+      response: { status: 400, detail: "Google Workspace is missing a client id/secret" },
+      message: "Google Workspace is missing a client id/secret",
+    },
+    {
+      label: "a lifecycle conflict",
+      response: { status: 409, detail: "Lifecycle operation already in progress" },
+      message: "Lifecycle operation already in progress",
+    },
     { label: "a network error", response: { networkError: true }, message: "Network Error" },
   ]) {
     test(`shows ${scenario.label} after creating an Agent with credentials`, async ({ page }) => {
@@ -918,7 +943,9 @@ test.describe("Hire Dialog", () => {
 
       expect(payload.secrets).toHaveLength(1);
       await expect(page.getByRole("button", { name: "Start again", exact: true })).toBeVisible();
-      await expect(page.getByRole("alert").filter({ hasText: "Could not start Agent" })).toContainText(scenario.message);
+      await expect(page.getByRole("alert").filter({ hasText: "Could not start Agent" })).toContainText(
+        scenario.message,
+      );
       await expect(page.getByText("Aria was created and is waiting on your team page.")).toBeVisible();
     });
   }

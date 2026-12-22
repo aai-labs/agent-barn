@@ -166,12 +166,7 @@ function SettingsBody({
   return (
     <>
       {settingsError && <SettingsReadError onRetry={() => void refetchSettings()} />}
-      <SettingsForm
-        settings={settings}
-        onDirtyChange={onDirtyChange}
-        onCancel={onCancel}
-        onSaved={onSaved}
-      />
+      <SettingsForm settings={settings} onDirtyChange={onDirtyChange} onCancel={onCancel} onSaved={onSaved} />
     </>
   );
 }
@@ -212,8 +207,7 @@ function SettingsForm({
 
   const currentRateError = rateError(draft.rate);
   const hasErrors =
-    currentRateError !== null ||
-    Object.values(draft.overrides).some((minutes) => minutesError(minutes) !== null);
+    currentRateError !== null || Object.values(draft.overrides).some((minutes) => minutesError(minutes) !== null);
   const dirty = isDirty(draft, original);
 
   return (
@@ -237,8 +231,8 @@ function SettingsForm({
             onChange={(event) => update({ ...draft, rate: event.target.value })}
           />
           <p className="m-0 mt-2 text-[12px] leading-relaxed" style={{ color: "var(--ink-4)" }}>
-            The estimated cost of one hour of human work. Hours saved × this rate gives value.
-            Leave empty to report hours without a dollar value.
+            The estimated cost of one hour of human work. Hours saved × this rate gives value. Leave empty to report
+            hours without a dollar value.
           </p>
           {currentRateError && (
             <p className="text-[12.5px] mt-1 mb-0" style={{ color: "var(--err)" }}>
@@ -252,8 +246,8 @@ function SettingsForm({
             Minutes saved per outcome
           </p>
           <p className="m-0 text-[12px] leading-relaxed" style={{ color: "var(--ink-4)" }}>
-            Estimate the human work each successful action saves. These are assumptions you can
-            adjust, rather than measured working time.
+            Estimate the human work each successful action saves. These are assumptions you can adjust, rather than
+            measured working time.
           </p>
           {initialSettings.outcomeMinutes.map((row) => {
             const label = outcomeTypeLabel(row.outcomeType);
@@ -265,11 +259,7 @@ function SettingsForm({
                   <span className="flex-1 text-[13px]" style={{ color: "var(--ink-2)" }}>
                     {label}
                   </span>
-                  {override === null ? (
-                    <Badge>Default</Badge>
-                  ) : (
-                    <Badge variant="accent">Custom</Badge>
-                  )}
+                  {override === null ? <Badge>Default</Badge> : <Badge variant="accent">Custom</Badge>}
                   <input
                     type="text"
                     inputMode="numeric"

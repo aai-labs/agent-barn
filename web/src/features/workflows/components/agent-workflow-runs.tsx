@@ -31,10 +31,7 @@ export function AgentWorkflowRuns({
   if (runId)
     return (
       <div style={{ color: "var(--ink)" }}>
-        <nav
-          aria-label="Workflow navigation"
-          className="flex flex-wrap items-center gap-2 text-sm text-[var(--ink-3)]"
-        >
+        <nav aria-label="Workflow navigation" className="flex flex-wrap items-center gap-2 text-sm text-[var(--ink-3)]">
           <button
             type="button"
             className="hover:text-[var(--ink)]"
@@ -48,11 +45,7 @@ export function AgentWorkflowRuns({
             Run detail
           </span>
         </nav>
-        <WorkflowRunDetail
-          organizationId={organizationId}
-          runId={runId}
-          onOpenRun={(id) => void setRunId(id)}
-        />
+        <WorkflowRunDetail organizationId={organizationId} runId={runId} onOpenRun={(id) => void setRunId(id)} />
       </div>
     );
   return (
@@ -61,14 +54,10 @@ export function AgentWorkflowRuns({
         <div>
           <h2 className="text-2xl font-semibold tracking-tight">Workflows</h2>
           <p className="mt-1 text-sm text-[var(--ink-3)]">
-            Runs this agent has carried out. Workflows are created and managed for the
-            whole organization.
+            Runs this agent has carried out. Workflows are created and managed for the whole organization.
           </p>
         </div>
-        <Link
-          href={canRun ? startHref : workflows}
-          className={canRun ? "af-btn af-btn-primary" : "af-btn"}
-        >
+        <Link href={canRun ? startHref : workflows} className={canRun ? "af-btn af-btn-primary" : "af-btn"}>
           {canRun ? "Run a workflow" : "View workflows"}
         </Link>
       </div>

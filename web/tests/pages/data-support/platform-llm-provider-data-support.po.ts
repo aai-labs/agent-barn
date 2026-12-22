@@ -17,11 +17,11 @@ export type ProviderAccessBody = {
 
 export type LlmProviderConnectionBody = OpenRouterConnectionBody &
   ProviderAccessBody & {
-  slug: string;
-  name: string;
-  provider_type: string;
-  base_url: string | null;
-};
+    slug: string;
+    name: string;
+    provider_type: string;
+    base_url: string | null;
+  };
 
 type AddBody = {
   provider_type: string;
@@ -473,7 +473,11 @@ export class PlatformLlmProviderDataSupport {
     const saveStatus = options.saveStatus ?? 200;
     const saveDetail = options.saveDetail ?? "Those Organizations can't be saved.";
     const saves: { slug: string; body: OrganizationsBody }[] = [];
-    const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+    const json = (body: unknown, status = 200) => ({
+      status,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
     const read = (slug: string) => ({
       organization_access: access,
       platform_features: this.rows.find((row) => row.slug === slug)?.platform_features ?? false,
@@ -487,9 +491,11 @@ export class PlatformLlmProviderDataSupport {
       const page = Number(params.get("page") ?? "1");
       const pageSize = Number(params.get("page_size") ?? "12");
       const matching = organizations.filter((organization) => organization.name.toLowerCase().includes(search));
-      const items = matching
-        .slice((page - 1) * pageSize, page * pageSize)
-        .map((organization) => ({ ...organization, created_at: ORGANIZATION_TIMESTAMP, updated_at: ORGANIZATION_TIMESTAMP }));
+      const items = matching.slice((page - 1) * pageSize, page * pageSize).map((organization) => ({
+        ...organization,
+        created_at: ORGANIZATION_TIMESTAMP,
+        updated_at: ORGANIZATION_TIMESTAMP,
+      }));
       return route.fulfill(json({ page, page_size: pageSize, total: matching.length, items }));
     });
 

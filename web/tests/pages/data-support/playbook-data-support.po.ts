@@ -148,7 +148,11 @@ export class PlaybookDataSupport {
     return {
       requests,
       runs: state,
-      update: (id, fields) => Object.assign(state.find((run) => run.id === id)!, fields),
+      update: (id, fields) =>
+        Object.assign(
+          state.find((run) => run.id === id)!,
+          fields,
+        ),
     };
   }
 

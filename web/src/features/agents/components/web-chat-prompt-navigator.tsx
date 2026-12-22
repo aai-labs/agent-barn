@@ -134,10 +134,7 @@ export function WebChatPromptNavigator({
   };
 
   return (
-    <nav
-      aria-label="Your messages"
-      className="absolute inset-y-0 left-3 z-10 hidden flex-col justify-center @3xl:flex"
-    >
+    <nav aria-label="Your messages" className="absolute inset-y-0 left-3 z-10 hidden flex-col justify-center @3xl:flex">
       <ol className="flex max-h-[70%] flex-col overflow-y-auto py-1 [scrollbar-width:none]">
         {prompts.map((prompt, index) => {
           const active = prompt.id === current;

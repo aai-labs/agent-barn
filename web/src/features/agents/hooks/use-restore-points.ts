@@ -4,11 +4,7 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/shared/api";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 
-import {
-  PaginatedRestorePoints,
-  PaginatedRestorePointsSchema,
-  type RestorePoint,
-} from "../schemas";
+import { PaginatedRestorePoints, PaginatedRestorePointsSchema, type RestorePoint } from "../schemas";
 import { agentsKey } from "../utils";
 
 export const RESTORE_POINTS_PAGE_SIZE = 20;
@@ -52,9 +48,7 @@ export function useRestorePoints(agentId: string, enabled = true) {
       lastPage.page * lastPage.pageSize < lastPage.total ? lastPage.page + 1 : undefined,
     enabled: enabled && !!agentId,
     refetchInterval: (query) =>
-      query.state.data?.pages.some((page) => page.items.some(hasOutstandingWork))
-        ? POLL_INTERVAL_MS
-        : false,
+      query.state.data?.pages.some((page) => page.items.some(hasOutstandingWork)) ? POLL_INTERVAL_MS : false,
   });
 
   // A replay writes the Agent's template, skills and settings, and it finishes

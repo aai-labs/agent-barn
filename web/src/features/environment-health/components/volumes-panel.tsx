@@ -116,11 +116,18 @@ export function VolumesPanel({
               ))}
             </div>
           )}
-          <dl className="m-0 grid gap-x-6 gap-y-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(160px, 100%), 1fr))" }}>
+          <dl
+            className="m-0 grid gap-x-6 gap-y-2"
+            style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(160px, 100%), 1fr))" }}
+          >
             {groups.map((group) => (
               <div key={group.group} className="min-w-0" data-testid={`volume-group-${group.group}`}>
                 <dt className="flex items-center gap-1.5 text-[12px]" style={{ color: "var(--ink-4)" }}>
-                  <span className="inline-block h-2 w-2 rounded-sm" style={{ background: GROUP_COLOR[group.group] }} aria-hidden />
+                  <span
+                    className="inline-block h-2 w-2 rounded-sm"
+                    style={{ background: GROUP_COLOR[group.group] }}
+                    aria-hidden
+                  />
                   {VOLUME_GROUP_LABELS[group.group]}
                 </dt>
                 <dd className="m-0 text-[14px] font-semibold" style={{ color: "var(--ink)" }}>
@@ -136,7 +143,12 @@ export function VolumesPanel({
       )}
 
       {volumes.usage.length > 0 && (
-        <ExpandableList total={usageTotal} className="mt-3" testId="volume-usage-list" summary="How full each volume is">
+        <ExpandableList
+          total={usageTotal}
+          className="mt-3"
+          testId="volume-usage-list"
+          summary="How full each volume is"
+        >
           {volumes.usage.map((volume) => (
             <VolumeUsageRow key={volume.name} volume={volume} />
           ))}
@@ -154,7 +166,10 @@ export function VolumesPanel({
                 <span className="text-[12px]" style={{ color: "var(--ink-4)" }}>
                   {claim.requestedBytes !== null && formatBytes(claim.requestedBytes)}
                 </span>
-                <span className="ml-auto text-[12px]" style={{ color: claim.group === "orphaned" ? "var(--err)" : "var(--warn)" }}>
+                <span
+                  className="ml-auto text-[12px]"
+                  style={{ color: claim.group === "orphaned" ? "var(--err)" : "var(--warn)" }}
+                >
                   {claim.group === "orphaned" ? "Orphaned" : (claim.phase ?? "Unknown state")}
                 </span>
               </div>

@@ -2,14 +2,8 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
 
-import {
-  PaginatedPlatformOrganizationMembers,
-  PaginatedPlatformOrganizationMembersSchema,
-} from "../schemas";
-import {
-  PLATFORM_ORGANIZATION_MEMBERS_PAGE_SIZE,
-  platformOrganizationMembersKey,
-} from "../utils";
+import { PaginatedPlatformOrganizationMembers, PaginatedPlatformOrganizationMembersSchema } from "../schemas";
+import { PLATFORM_ORGANIZATION_MEMBERS_PAGE_SIZE, platformOrganizationMembersKey } from "../utils";
 
 type UsePlatformOrganizationMembersOptions = {
   search?: string;

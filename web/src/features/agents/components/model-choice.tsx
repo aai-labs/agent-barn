@@ -30,8 +30,7 @@ export function ModelChoice({
   // would read as a different thing. Fall back to the slug for a model the
   // catalogue no longer carries.
   const defaultLabel =
-    models.find((model) => model.value === effectiveDefaultModel)?.label ??
-    formatModelName(effectiveDefaultModel);
+    models.find((model) => model.value === effectiveDefaultModel)?.label ?? formatModelName(effectiveDefaultModel);
   // Scoped per instance so two of these on one page cannot share a radio group.
   const groupName = useId();
 
@@ -72,12 +71,7 @@ export function ModelChoice({
 
       {!usingDefault && (
         <div className="pl-[1.7rem]">
-          <ModelSelect
-            value={value ?? ""}
-            onChange={onChange}
-            disabled={disabled}
-            aria-label="Model"
-          />
+          <ModelSelect value={value ?? ""} onChange={onChange} disabled={disabled} aria-label="Model" />
         </div>
       )}
     </div>

@@ -78,7 +78,13 @@ function TaskNotes({ task }: { task: AgentTaskDetail }) {
 function TaskDates({ task }: { task: AgentTaskDetail }) {
   const started = formatDate(task.createdAt);
   const updated = formatDate(task.updatedAt);
-  return started === updated ? <>{started}</> : <>Started {started} · Updated {updated}</>;
+  return started === updated ? (
+    <>{started}</>
+  ) : (
+    <>
+      Started {started} · Updated {updated}
+    </>
+  );
 }
 
 /**

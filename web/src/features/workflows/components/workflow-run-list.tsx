@@ -14,17 +14,8 @@ import { type ReactNode } from "react";
 import { AppErrorState } from "@/components/app-error-state";
 import { AgentAvatar } from "@/features/agents/components/agent-avatar";
 
-import {
-  useWorkflowRuns,
-  type WorkflowRunFilters,
-} from "../hooks/use-workflow-runs";
-import {
-  pendingApproval,
-  waitingStepApproval,
-  runStateLabel,
-  runTitle,
-  type WorkflowRun,
-} from "../run-schemas";
+import { useWorkflowRuns, type WorkflowRunFilters } from "../hooks/use-workflow-runs";
+import { pendingApproval, waitingStepApproval, runStateLabel, runTitle, type WorkflowRun } from "../run-schemas";
 import { WorkflowPager } from "./workflow-pager";
 import { runTone, toneStyle } from "./workflow-run-parts";
 
@@ -85,9 +76,7 @@ export function runDuration(run: WorkflowRun, now = Date.now()): string {
   const minutes = Math.max(0, Math.round((end - Date.parse(run.createdAt)) / 60_000));
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
-  return hours < 24
-    ? `${hours}h ${minutes % 60}m`
-    : `${Math.floor(hours / 24)}d ${hours % 24}h`;
+  return hours < 24 ? `${hours}h ${minutes % 60}m` : `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
 /** The Agent running a run. A deleted Agent keeps its name, with a tag and no link. */
@@ -129,13 +118,7 @@ export function WorkflowRunList({
 }) {
   const runs = useWorkflowRuns(filters, page);
   if (runs.error)
-    return (
-      <AppErrorState
-        error={runs.error}
-        title="Couldn’t load runs"
-        onRetry={() => void runs.refetch()}
-      />
-    );
+    return <AppErrorState error={runs.error} title="Couldn’t load runs" onRetry={() => void runs.refetch()} />;
   if (!runs.data) return <p role="status">Loading runs…</p>;
   if (runs.data.total === 0) return <>{empty}</>;
   return (
@@ -161,9 +144,7 @@ export function WorkflowRunList({
               <span className="min-w-0">
                 <span className="block truncate text-sm font-semibold">
                   {runTitle(run)}
-                  {run.rerunOfRunId && (
-                    <span className="font-normal text-[var(--ink-3)]"> · Re-run</span>
-                  )}
+                  {run.rerunOfRunId && <span className="font-normal text-[var(--ink-3)]"> · Re-run</span>}
                 </span>
                 <span className="mt-1 flex min-w-0 items-center gap-x-1.5 text-xs text-[var(--ink-3)]">
                   <span className="shrink-0 font-mono" title={run.id}>
@@ -179,9 +160,7 @@ export function WorkflowRunList({
                 <span className="block text-[11px] font-semibold uppercase tracking-widest text-[var(--ink-4)]">
                   Current step
                 </span>
-                <span className="mt-0.5 block truncate text-sm text-[var(--ink-2)]">
-                  {currentStep(run)}
-                </span>
+                <span className="mt-0.5 block truncate text-sm text-[var(--ink-2)]">{currentStep(run)}</span>
               </span>
               <span>
                 <RunStatePill run={run} />

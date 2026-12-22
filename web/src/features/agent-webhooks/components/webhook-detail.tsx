@@ -1,22 +1,9 @@
 import { useState } from "react";
-import {
-  ArrowLeft,
-  Pencil,
-  RefreshCw,
-  Trash2,
-  Webhook as WebhookIcon,
-} from "lucide-react";
+import { ArrowLeft, Pencil, RefreshCw, Trash2, Webhook as WebhookIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Agent } from "@/features/agents/schemas";
 import { formatDate } from "@/shared/date";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
@@ -35,11 +22,7 @@ import {
   NO_CHANNEL_POST_OPTION_LABEL,
   revealedCredential,
 } from "../utils";
-import {
-  CopyButton,
-  DeliveryNote,
-  PayloadHint,
-} from "./agent-webhook-settings";
+import { CopyButton, DeliveryNote, PayloadHint } from "./agent-webhook-settings";
 import { WebhookInvocationHistory } from "./webhook-invocation-history";
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -70,9 +53,7 @@ export function WebhookDetail({
   const tierAllowsWebhooks = useTierEntitlements().hasFeature("agent_webhooks");
   const [editing, setEditing] = useState(false);
   const [displayName, setDisplayName] = useState(webhook.displayName);
-  const [delivery, setDelivery] = useState<DeliveryChoice>(
-    deliveryChoice(webhook.deliveryPlatform),
-  );
+  const [delivery, setDelivery] = useState<DeliveryChoice>(deliveryChoice(webhook.deliveryPlatform));
   const [saveError, setSaveError] = useState<string | null>(null);
   const [rotateOpen, setRotateOpen] = useState(false);
   const credentialLabel = CREDENTIAL_LABEL[webhook.authMode];
@@ -118,9 +99,7 @@ export function WebhookDetail({
       const secret = revealedCredential(rotated);
       if (secret) onSecretRotated(rotated, secret);
     } catch (error) {
-      toast.error(
-        errorMessage(error, `Could not rotate the ${credentialNoun}.`),
-      );
+      toast.error(errorMessage(error, `Could not rotate the ${credentialNoun}.`));
     }
   }
 
@@ -138,9 +117,7 @@ export function WebhookDetail({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <WebhookIcon size={16} className="text-[var(--accent-ink)]" />
-              <h2 className="m-0 truncate text-lg font-semibold text-[var(--ink)]">
-                {webhook.displayName}
-              </h2>
+              <h2 className="m-0 truncate text-lg font-semibold text-[var(--ink)]">{webhook.displayName}</h2>
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-4)]">
               <span>{webhook.enabled ? "Enabled" : "Disabled"}</span>
@@ -155,18 +132,18 @@ export function WebhookDetail({
           <div className="flex flex-wrap gap-2">
             {canEdit && (
               <>
-                <button
-                  type="button"
-                  className="af-btn af-btn-sm"
-                  onClick={() => setEditing(true)}
-                >
+                <button type="button" className="af-btn af-btn-sm" onClick={() => setEditing(true)}>
                   <Pencil size={13} /> Edit
                 </button>
                 <button
                   type="button"
                   className="af-btn af-btn-sm"
                   disabled={updateWebhook.isPending || (!webhook.enabled && !tierAllowsWebhooks)}
-                  title={!webhook.enabled && !tierAllowsWebhooks ? "Your organization's tier doesn't include agent webhooks." : undefined}
+                  title={
+                    !webhook.enabled && !tierAllowsWebhooks
+                      ? "Your organization's tier doesn't include agent webhooks."
+                      : undefined
+                  }
                   onClick={() => void toggleEnabled()}
                 >
                   {webhook.enabled ? "Disable" : "Enable"}
@@ -175,21 +152,10 @@ export function WebhookDetail({
             )}
             {canManageSecrets && (
               <>
-                <button
-                  type="button"
-                  className="af-btn af-btn-sm"
-                  onClick={() => setRotateOpen(true)}
-                >
-                  <RefreshCw size={13} />{" "}
-                  {webhook.authMode === "token"
-                    ? "Rotate token"
-                    : "Rotate secret"}
+                <button type="button" className="af-btn af-btn-sm" onClick={() => setRotateOpen(true)}>
+                  <RefreshCw size={13} /> {webhook.authMode === "token" ? "Rotate token" : "Rotate secret"}
                 </button>
-                <button
-                  type="button"
-                  className="af-btn af-btn-sm"
-                  onClick={onRetire}
-                >
+                <button type="button" className="af-btn af-btn-sm" onClick={onRetire}>
                   <Trash2 size={13} /> Remove
                 </button>
               </>
@@ -211,10 +177,7 @@ export function WebhookDetail({
               className="af-input flex-1 font-mono text-xs"
               onFocus={(event) => event.currentTarget.select()}
             />
-            <CopyButton
-              value={webhook.webhookUrl ?? ""}
-              label="Copy webhook URL"
-            />
+            <CopyButton value={webhook.webhookUrl ?? ""} label="Copy webhook URL" />
           </div>
           <PayloadHint authMode={webhook.authMode} />
         </div>
@@ -226,10 +189,7 @@ export function WebhookDetail({
         </p>
         {editing && (
           <div className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--bg-soft)] p-4">
-            <label
-              htmlFor="edit-webhook-name"
-              className="mb-1.5 block text-sm font-medium"
-            >
+            <label htmlFor="edit-webhook-name" className="mb-1.5 block text-sm font-medium">
               Webhook name
             </label>
             <input
@@ -238,16 +198,10 @@ export function WebhookDetail({
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
             />
-            <label
-              htmlFor="edit-webhook-platform"
-              className="mb-1.5 mt-3 block text-sm font-medium"
-            >
+            <label htmlFor="edit-webhook-platform" className="mb-1.5 mt-3 block text-sm font-medium">
               Deliver results to
             </label>
-            <Select
-              value={delivery}
-              onValueChange={(value) => setDelivery(value as DeliveryChoice)}
-            >
+            <Select value={delivery} onValueChange={(value) => setDelivery(value as DeliveryChoice)}>
               <SelectTrigger id="edit-webhook-platform" className="w-full">
                 <SelectValue />
               </SelectTrigger>
@@ -258,26 +212,18 @@ export function WebhookDetail({
                       {deliveryPlatformOptionLabel(item)}
                     </SelectItem>
                   ))}
-                  <SelectItem value={NO_CHANNEL_POST}>
-                    {NO_CHANNEL_POST_OPTION_LABEL}
-                  </SelectItem>
+                  <SelectItem value={NO_CHANNEL_POST}>{NO_CHANNEL_POST_OPTION_LABEL}</SelectItem>
                 </SelectGroup>
               </SelectContent>
             </Select>
-            {delivery !== deliveryChoice(webhook.deliveryPlatform) && (
-              <DeliveryNote delivery={delivery} />
-            )}
+            {delivery !== deliveryChoice(webhook.deliveryPlatform) && <DeliveryNote delivery={delivery} />}
             {saveError && (
               <p className="mt-2 text-xs text-[var(--err)]" role="alert">
                 {saveError}
               </p>
             )}
             <div className="mt-3 flex justify-end gap-2">
-              <button
-                type="button"
-                className="af-btn"
-                onClick={() => setEditing(false)}
-              >
+              <button type="button" className="af-btn" onClick={() => setEditing(false)}>
                 Cancel
               </button>
               <button
@@ -292,19 +238,13 @@ export function WebhookDetail({
           </div>
         )}
       </div>
-      <WebhookInvocationHistory
-        agentId={agent.id}
-        webhookId={webhook.id}
-        canRetry={canEdit && webhook.enabled}
-      />
+      <WebhookInvocationHistory agentId={agent.id} webhookId={webhook.id} canRetry={canEdit && webhook.enabled} />
       <ConfirmationDialog
         open={rotateOpen}
         onOpenChange={setRotateOpen}
         title={`Rotate the ${credentialNoun}?`}
         description={`The URL stays the same, but the old ${credentialNoun} stops working immediately.${webhook.authMode === "token" ? " Update the token in every caller, such as the Jira Automation rule's Authorization header." : ""}`}
-        confirmLabel={
-          webhook.authMode === "token" ? "Rotate token" : "Rotate secret"
-        }
+        confirmLabel={webhook.authMode === "token" ? "Rotate token" : "Rotate secret"}
         pendingLabel="Rotating…"
         icon={<RefreshCw size={18} />}
         isPending={rotateSecret.isPending}

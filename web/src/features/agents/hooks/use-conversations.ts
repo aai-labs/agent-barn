@@ -10,11 +10,7 @@ import {
   ConversationThreadsPageSchema,
   ConversationsCursor,
 } from "../schemas";
-import {
-  CONVERSATION_MESSAGES_PAGE_SIZE,
-  ConversationsFiltersKey,
-  agentsKey,
-} from "../utils";
+import { CONVERSATION_MESSAGES_PAGE_SIZE, ConversationsFiltersKey, agentsKey } from "../utils";
 import { z } from "zod";
 
 const ChannelsListSchema = z.array(ConversationChannelSchema);
@@ -27,10 +23,9 @@ export function conversationChannelsQuery(orgApiBase: string, agentId: string) {
   return queryOptions({
     queryKey: agentsKey.conversationChannels(agentId),
     queryFn: async () => {
-      const response = await api.get<ConversationChannel[]>(
-        `${orgApiBase}/agents/${agentId}/conversations/channels`,
-        { schema: ChannelsListSchema },
-      );
+      const response = await api.get<ConversationChannel[]>(`${orgApiBase}/agents/${agentId}/conversations/channels`, {
+        schema: ChannelsListSchema,
+      });
       return response.data;
     },
   });
@@ -76,8 +71,7 @@ export function useChannelMessages(
       return response.data;
     },
     initialPageParam: null as ConversationsCursor | null,
-    getNextPageParam: (lastPage) =>
-      lastPage.hasMore ? lastPage.nextCursor : undefined,
+    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.nextCursor : undefined),
     enabled: Boolean(agentId && channel),
   });
 

@@ -8,28 +8,15 @@ import { ApiError } from "@/shared/api/error/errors";
 import { useAgent } from "@/features/agents/hooks/use-agent";
 import { canAgent } from "@/features/agents/utils";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
-import {
-  useWorkflowRun,
-  useWorkflowRunActions,
-} from "../hooks/use-workflow-runs";
+import { useWorkflowRun, useWorkflowRunActions } from "../hooks/use-workflow-runs";
 import type { WorkflowFile, WorkflowRun } from "../run-schemas";
 import { WorkflowMarkdown } from "./workflow-markdown";
 import { WorkflowRunTiming, stepTiming } from "./workflow-run-timing";
 import { AttemptStatus, WorkflowRunActivity } from "./workflow-run-activity";
-import {
-  RunCard,
-  RunPageHeader,
-  RunStatusBadge,
-  RunViewConnector,
-  StepRail,
-} from "./workflow-run-parts";
+import { RunCard, RunPageHeader, RunStatusBadge, RunViewConnector, StepRail } from "./workflow-run-parts";
 import { pendingApproval, runTitle, waitingStepApproval } from "../run-schemas";
 import { StepApprovals, WorkflowApproval } from "./workflow-approval";
-import {
-  EarlierRounds,
-  StepApprovalPanel,
-  StepApprovalRounds,
-} from "./workflow-step-approval";
+import { EarlierRounds, StepApprovalPanel, StepApprovalRounds } from "./workflow-step-approval";
 
 /**
  * One run, wherever it is opened. The Agent that ran it comes from the run itself; a
@@ -46,45 +33,28 @@ export function WorkflowRunDetail({
 }) {
   const run = useWorkflowRun(runId);
   // The viewer's own authority on the run's Agent decides whether they manage its files.
-  const { agent: runner } = useAgent(
-    run.data && !run.data.agentArchived ? run.data.agentId : "",
-  );
+  const { agent: runner } = useAgent(run.data && !run.data.agentArchived ? run.data.agentId : "");
   if (run.error instanceof ApiError && run.error.status === 404)
     return (
-      <section
-        role="alert"
-        aria-label="Run unavailable"
-        className="af-card mx-auto mt-10 max-w-xl px-6 py-6"
-      >
+      <section role="alert" aria-label="Run unavailable" className="af-card mx-auto mt-10 max-w-xl px-6 py-6">
         <h2 className="text-base font-semibold">This run is unavailable</h2>
         <p className="mt-2 text-sm text-[var(--ink-3)]">
-          You can’t see this run: it runs on an agent you don’t have access to, or it no longer
-          exists. Seeing a run needs permission to read its agent, and approving or declining
-          needs permission to update it (agent.update). Ask an Owner or Admin of this
-          organization, or someone who manages the agent, to give you access, then open the
-          link again.
+          You can’t see this run: it runs on an agent you don’t have access to, or it no longer exists. Seeing a run
+          needs permission to read its agent, and approving or declining needs permission to update it (agent.update).
+          Ask an Owner or Admin of this organization, or someone who manages the agent, to give you access, then open
+          the link again.
         </p>
       </section>
     );
   if (run.error)
-    return (
-      <AppErrorState
-        error={run.error}
-        title="This run is unavailable"
-        onRetry={() => void run.refetch()}
-      />
-    );
+    return <AppErrorState error={run.error} title="This run is unavailable" onRetry={() => void run.refetch()} />;
   if (!run.data) return <p role="status">Loading run…</p>;
   return (
     <RunContents
       key={runId}
       agentId={run.data.agentId}
       agent={{ id: run.data.agentId, name: run.data.agentName }}
-      agentHref={
-        run.data.agentArchived
-          ? undefined
-          : `/dashboard/${organizationId}/agents/${run.data.agentId}`
-      }
+      agentHref={run.data.agentArchived ? undefined : `/dashboard/${organizationId}/agents/${run.data.agentId}`}
       canManageFiles={canAgent(runner, "agent.update")}
       run={run.data}
       onOpenRun={onOpenRun}
@@ -106,16 +76,11 @@ function RunSummary({
   const current = run.steps.find((step) => step.state === "RUNNING");
   const waiting = waitingStepApproval(run);
   const waitingStep = waiting ? run.steps[waiting.stepIndex] : undefined;
-  const note = (text: string) => (
-    <p className="rounded-xl bg-[var(--bg-soft)] px-5 py-4 text-sm">{text}</p>
-  );
+  const note = (text: string) => <p className="rounded-xl bg-[var(--bg-soft)] px-5 py-4 text-sm">{text}</p>;
   if (run.state === "SUCCEEDED")
     return (
       <section aria-label="Run summary" className="overflow-hidden">
-        <div
-          className="px-6 py-5"
-          style={{ background: "var(--ok-soft)", color: "var(--ink)" }}
-        >
+        <div className="px-6 py-5" style={{ background: "var(--ok-soft)", color: "var(--ink)" }}>
           <h4 className="text-lg font-semibold">Run completed</h4>
         </div>
         <div className="space-y-3 px-6 py-5">
@@ -127,14 +92,10 @@ function RunSummary({
               <WorkflowMarkdown text={run.finalSummary} />
             </>
           ) : (
-            <p className="text-sm text-[var(--ink-3)]">
-              All steps completed. No summary was recorded.
-            </p>
+            <p className="text-sm text-[var(--ink-3)]">All steps completed. No summary was recorded.</p>
           )}
           {run.settledAt && (
-            <p className="text-xs text-[var(--ink-3)]">
-              Completed {new Date(run.settledAt).toLocaleString()}
-            </p>
+            <p className="text-xs text-[var(--ink-3)]">Completed {new Date(run.settledAt).toLocaleString()}</p>
           )}
         </div>
       </section>
@@ -144,13 +105,9 @@ function RunSummary({
       <RunCard embedded label="Run summary" title="Run cancelled">
         <div className="space-y-4">
           {run.settledAt && (
-            <p className="text-sm text-[var(--ink-3)]">
-              Cancelled · {new Date(run.settledAt).toLocaleString()}
-            </p>
+            <p className="text-sm text-[var(--ink-3)]">Cancelled · {new Date(run.settledAt).toLocaleString()}</p>
           )}
-          {note(
-            "No further work is admitted. Completed step summaries are retained.",
-          )}
+          {note("No further work is admitted. Completed step summaries are retained.")}
         </div>
       </RunCard>
     );
@@ -159,34 +116,32 @@ function RunSummary({
       <RunCard embedded label="Run summary" title="Run rejected">
         <div className="space-y-4">
           {run.settledAt && (
-            <p className="text-sm text-[var(--ink-3)]">
-              Rejected · {new Date(run.settledAt).toLocaleString()}
-            </p>
+            <p className="text-sm text-[var(--ink-3)]">Rejected · {new Date(run.settledAt).toLocaleString()}</p>
           )}
           {note(run.reason ?? "Rejected at an approval step.")}
-          <p className="text-sm text-[var(--ink-3)]">
-            No further steps ran. Completed results are retained.
-          </p>
+          <p className="text-sm text-[var(--ink-3)]">No further steps ran. Completed results are retained.</p>
         </div>
       </RunCard>
     );
   if (run.state === "FAILED" || run.state === "BLOCKED")
     return (
-      <RunCard
-        embedded
-        label="Run summary"
-        title={
-          run.state === "FAILED" ? "Run failed" : "This run needs attention"
-        }
-      >
+      <RunCard embedded label="Run summary" title={run.state === "FAILED" ? "Run failed" : "This run needs attention"}>
         <div className="space-y-4">
           {note(run.reason ?? "Completed step summaries are retained.")}
           {run.state === "BLOCKED" && (
             <div className="space-y-2 text-sm">
               <p className="font-semibold">What to do next</p>
-              <p>Check the Agent’s chat and any connected systems for work the step may have already done. The step will not resume automatically.</p>
-              <p>After checking, cancel this run to close it. If you still need the result, start a new run from the workflow page. Starting again may repeat actions.</p>
-              {!run.allowedActions.includes("cancel") && <p>Ask someone with permission to manage this Agent to cancel or start a run.</p>}
+              <p>
+                Check the Agent’s chat and any connected systems for work the step may have already done. The step will
+                not resume automatically.
+              </p>
+              <p>
+                After checking, cancel this run to close it. If you still need the result, start a new run from the
+                workflow page. Starting again may repeat actions.
+              </p>
+              {!run.allowedActions.includes("cancel") && (
+                <p>Ask someone with permission to manage this Agent to cancel or start a run.</p>
+              )}
             </div>
           )}
         </div>
@@ -208,8 +163,7 @@ function RunSummary({
     >
       <div className="space-y-4">
         <p className="text-sm text-[var(--ink-3)]">
-          Step {Math.min(run.nextStep + 1, run.steps.length)} of{" "}
-          {run.steps.length}
+          Step {Math.min(run.nextStep + 1, run.steps.length)} of {run.steps.length}
         </p>
         {current && (
           <div className="rounded-xl bg-[var(--bg-soft)] px-5 py-4">
@@ -225,11 +179,7 @@ function RunSummary({
             <p className="text-sm">
               Step {waiting.stepIndex + 1} waits for a decision on step {waiting.stepIndex}.
             </p>
-            <button
-              type="button"
-              className="af-btn"
-              onClick={() => onOpenStep(waitingStep.id)}
-            >
+            <button type="button" className="af-btn" onClick={() => onOpenStep(waitingStep.id)}>
               Open approval step
             </button>
           </div>
@@ -279,9 +229,7 @@ function StepDetail({
         </p>
       </RunCard>
     );
-  const stopped = ["CANCELLED", "FAILED", "BLOCKED", "PAUSED", "AWAITING_APPROVAL", "REJECTED"].includes(
-    run.state,
-  );
+  const stopped = ["CANCELLED", "FAILED", "BLOCKED", "PAUSED", "AWAITING_APPROVAL", "REJECTED"].includes(run.state);
   if (step.state === "PENDING" && ["QUEUED", "RUNNING"].includes(run.state))
     return (
       <RunCard embedded label="Step detail">
@@ -306,15 +254,11 @@ function StepDetail({
       </p>
       <h4 className="mb-3 text-lg font-semibold">{step.name}</h4>
       {step.startedAt && step.completedAt && (
-        <p className="mb-4 text-sm text-[var(--ink-3)]">
-          Completed in {stepTiming(step, run.state)}
-        </p>
+        <p className="mb-4 text-sm text-[var(--ink-3)]">Completed in {stepTiming(step, run.state)}</p>
       )}
       <StepApprovals run={run} stepIndex={index} />
       {step.round && step.round > 1 && (
-        <p className="mb-4 text-sm text-[var(--ink-3)]">
-          Round {step.round}: revised after changes were requested.
-        </p>
+        <p className="mb-4 text-sm text-[var(--ink-3)]">Round {step.round}: revised after changes were requested.</p>
       )}
       {step.summary ? (
         <WorkflowMarkdown text={step.summary} />
@@ -390,10 +334,7 @@ function RunContents({
               </button>
             )}
             {run.allowedActions.includes("rerun") && tierAllowsWorkflows && (
-              <button
-                className="af-btn af-btn-primary"
-                onClick={() => setConfirmRerun(true)}
-              >
+              <button className="af-btn af-btn-primary" onClick={() => setConfirmRerun(true)}>
                 Run again
               </button>
             )}
@@ -413,17 +354,9 @@ function RunContents({
           , with the same version and inputs.
         </p>
       )}
-      {actions.rerun.error && (
-        <AppErrorState
-          error={actions.rerun.error}
-          title="This run could not be run again"
-        />
-      )}
+      {actions.rerun.error && <AppErrorState error={actions.rerun.error} title="This run could not be run again" />}
       {actions.cancel.error && (
-        <AppErrorState
-          error={actions.cancel.error}
-          title="Cancellation could not be recorded"
-        />
+        <AppErrorState error={actions.cancel.error} title="Cancellation could not be recorded" />
       )}
       {pendingApproval(run) && (
         <div className="mb-6">
@@ -434,9 +367,7 @@ function RunContents({
         <nav aria-label="Run views" className="self-start md:sticky md:top-4">
           <button
             type="button"
-            aria-label={
-              run.state === "SUCCEEDED" ? "Result ready" : "Run overview"
-            }
+            aria-label={run.state === "SUCCEEDED" ? "Result ready" : "Run overview"}
             aria-current={selectedView === "summary" ? "page" : undefined}
             aria-controls="workflow-run-panel"
             onClick={() => setSelectedView("summary")}
@@ -446,27 +377,17 @@ function RunContents({
               aria-hidden="true"
               className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-elev)] text-[var(--ok)]"
             >
-              {run.state === "SUCCEEDED" ? (
-                <FileCheck2 size={18} />
-              ) : (
-                <LayoutDashboard size={18} />
-              )}
+              {run.state === "SUCCEEDED" ? <FileCheck2 size={18} /> : <LayoutDashboard size={18} />}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-semibold">
                 {run.state === "SUCCEEDED" ? "Result ready" : "Run overview"}
               </span>
               <span className="mt-1 block text-xs text-[var(--ink-3)]">
-                {run.state === "SUCCEEDED"
-                  ? "View final summary"
-                  : "View run progress"}
+                {run.state === "SUCCEEDED" ? "View final summary" : "View run progress"}
               </span>
             </span>
-            <ChevronRight
-              aria-hidden="true"
-              size={16}
-              className="shrink-0 text-[var(--ink-3)]"
-            />
+            <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-[var(--ink-3)]" />
             {selectedView === "summary" && <RunViewConnector />}
           </button>
           <StepRail
@@ -494,15 +415,9 @@ function RunContents({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-semibold">All artifacts</span>
-              <span className="mt-1 block text-xs text-[var(--ink-3)]">
-                Files from every step
-              </span>
+              <span className="mt-1 block text-xs text-[var(--ink-3)]">Files from every step</span>
             </span>
-            <ChevronRight
-              aria-hidden="true"
-              size={16}
-              className="shrink-0 text-[var(--ink-3)]"
-            />
+            <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-[var(--ink-3)]" />
             {showArtifacts && <RunViewConnector />}
           </button>
         </nav>
@@ -515,99 +430,88 @@ function RunContents({
             <div className="px-6 py-5">
               <h3 className="text-lg font-semibold">All artifacts</h3>
               <p className="mt-3 text-sm text-[var(--ink-3)]">
-                Files published during this run, including work from unfinished
-                steps. Step and final outputs are labeled below.
+                Files published during this run, including work from unfinished steps. Step and final outputs are
+                labeled below.
               </p>
               {run.agentArchived ? (
                 <p className="mt-3 text-sm text-[var(--ink-3)]">{FILES_GONE}</p>
               ) : (
-              <AgentFiles
-                canManageFiles={canManageFiles}
-                key={run.id}
-                agentId={agentId}
-                runId={run.id}
-                showHeading={false}
-                fileLabels={Object.fromEntries(
-                  run.steps.flatMap((step, index) =>
-                    (step.artifacts ?? []).map((file) => [
-                      file.artifactId,
-                      run.finalArtifacts?.some(
-                        (final) => final.artifactId === file.artifactId,
-                      )
-                        ? "Final output"
-                        : `Step ${index + 1} · ${step.name}`,
-                    ]),
-                  ),
-                )}
-                polling={["QUEUED", "RUNNING", "CANCELLING"].includes(
-                  run.state,
-                )}
-              />
+                <AgentFiles
+                  canManageFiles={canManageFiles}
+                  key={run.id}
+                  agentId={agentId}
+                  runId={run.id}
+                  showHeading={false}
+                  fileLabels={Object.fromEntries(
+                    run.steps.flatMap((step, index) =>
+                      (step.artifacts ?? []).map((file) => [
+                        file.artifactId,
+                        run.finalArtifacts?.some((final) => final.artifactId === file.artifactId)
+                          ? "Final output"
+                          : `Step ${index + 1} · ${step.name}`,
+                      ]),
+                    ),
+                  )}
+                  polling={["QUEUED", "RUNNING", "CANCELLING"].includes(run.state)}
+                />
               )}
             </div>
           ) : (
             <>
               <div className="min-w-0">
                 {selectedStep ? (
-                  <StepDetail
-                    run={run}
-                    step={selectedStep}
-                    agentId={agentId}
-                    agentName={agent.name}
-                  />
+                  <StepDetail run={run} step={selectedStep} agentId={agentId} agentName={agent.name} />
                 ) : (
-                  <RunSummary
-                    run={run}
-                    agentName={agent.name}
-                    agentHref={agentHref}
-                    onOpenStep={setSelectedView}
-                  />
+                  <RunSummary run={run} agentName={agent.name} agentHref={agentHref} onOpenStep={setSelectedView} />
                 )}
               </div>
-              {!(selectedStep?.state === "PENDING" && ["QUEUED", "RUNNING"].includes(run.state)) && <>
-              {/* The approval panel already lists the files of the step it decides on. */}
-              {!deciding && <WorkflowFiles
-                agentId={agentId}
-                unavailable={run.agentArchived}
-                title={selectedStep ? "Step input files" : "Run input files"}
-                files={Array.from(
-                  new Map(
-                    [
-                      ...Object.values(run.inputs).filter(
-                        (value): value is WorkflowFile =>
-                          typeof value === "object",
-                      ),
-                      ...(selectedStep
-                        ? run.steps
-                            .slice(0, run.steps.indexOf(selectedStep))
-                            .flatMap((step) => step.artifacts ?? [])
-                        : []),
-                    ].map((file) => [file.artifactId, file]),
-                  ).values(),
-                )}
-              />}
-              {selectedStep ? (
-                selectedStep.type !== "approval" && <WorkflowFiles
-                  agentId={agentId}
-                  unavailable={run.agentArchived}
-                  title="Step outputs"
-                  description={selectedStep.outputDescription}
-                  files={selectedStep.artifacts ?? []}
-                />
-              ) : (
-                run.state === "SUCCEEDED" && (
-                  <WorkflowFiles
-                    agentId={agentId}
-                    unavailable={run.agentArchived}
-                    title="Final outputs"
-                    description={run.finalOutputDescription}
-                    files={run.finalArtifacts ?? []}
-                  />
-                )
+              {!(selectedStep?.state === "PENDING" && ["QUEUED", "RUNNING"].includes(run.state)) && (
+                <>
+                  {/* The approval panel already lists the files of the step it decides on. */}
+                  {!deciding && (
+                    <WorkflowFiles
+                      agentId={agentId}
+                      unavailable={run.agentArchived}
+                      title={selectedStep ? "Step input files" : "Run input files"}
+                      files={Array.from(
+                        new Map(
+                          [
+                            ...Object.values(run.inputs).filter(
+                              (value): value is WorkflowFile => typeof value === "object",
+                            ),
+                            ...(selectedStep
+                              ? run.steps
+                                  .slice(0, run.steps.indexOf(selectedStep))
+                                  .flatMap((step) => step.artifacts ?? [])
+                              : []),
+                          ].map((file) => [file.artifactId, file]),
+                        ).values(),
+                      )}
+                    />
+                  )}
+                  {selectedStep
+                    ? selectedStep.type !== "approval" && (
+                        <WorkflowFiles
+                          agentId={agentId}
+                          unavailable={run.agentArchived}
+                          title="Step outputs"
+                          description={selectedStep.outputDescription}
+                          files={selectedStep.artifacts ?? []}
+                        />
+                      )
+                    : run.state === "SUCCEEDED" && (
+                        <WorkflowFiles
+                          agentId={agentId}
+                          unavailable={run.agentArchived}
+                          title="Final outputs"
+                          description={run.finalOutputDescription}
+                          files={run.finalArtifacts ?? []}
+                        />
+                      )}
+                  <WorkflowRunTiming run={run} />
+                  <WorkflowRunActivity run={run} />
+                </>
               )}
-              <WorkflowRunTiming run={run} />
-              <WorkflowRunActivity run={run} />
-              </>}
             </>
           )}
         </section>
@@ -618,8 +522,8 @@ function RunContents({
         title="Run this workflow again?"
         description={
           <span className="block">
-            This starts a new run of version {run.versionNumber} with the same
-            inputs as this one. This run and its results stay in the history. Earlier actions may be repeated.
+            This starts a new run of version {run.versionNumber} with the same inputs as this one. This run and its
+            results stay in the history. Earlier actions may be repeated.
           </span>
         }
         cancelLabel="Not now"
@@ -645,8 +549,7 @@ function RunContents({
         description={
           <>
             <span className="block">
-              {agent.name} will stop further work. Completed step summaries
-              remain in the run history.
+              {agent.name} will stop further work. Completed step summaries remain in the run history.
             </span>
           </>
         }

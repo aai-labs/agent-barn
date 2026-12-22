@@ -12,6 +12,7 @@ export const SHARED_CREDENTIAL_PROVIDER_LABELS: Record<string, string> = {
   merkys: "Merkys",
 };
 
-export const SHARED_CREDENTIAL_PROVIDERS = Object.entries(
-  SHARED_CREDENTIAL_PROVIDER_LABELS,
-).map(([value, label]) => ({ value, label }));
+export const SHARED_CREDENTIAL_PROVIDERS = Object.entries(SHARED_CREDENTIAL_PROVIDER_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));

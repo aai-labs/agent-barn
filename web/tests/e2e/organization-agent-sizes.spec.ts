@@ -2,11 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { TEST_ORG_ID } from "../constants";
 import { AgentConfigurationPage } from "../pages/agent-configuration-page.po";
-import {
-  MOCK_AGENT_ID,
-  mockAgent,
-  mockAgentAllowedActions,
-} from "../pages/data-support/agent-data-support.po";
+import { MOCK_AGENT_ID, mockAgent, mockAgentAllowedActions } from "../pages/data-support/agent-data-support.po";
 import { AgentSizeDataSupport, mockSize } from "../pages/data-support/agent-size-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { ORG_A_ID } from "../pages/data-support/organization-data-support.po";

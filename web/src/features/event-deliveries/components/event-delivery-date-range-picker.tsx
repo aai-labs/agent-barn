@@ -8,8 +8,6 @@ interface EventDeliveryDateRangePickerProps {
 }
 
 /** Thin wrapper so this feature's call sites keep their own naming. */
-export function EventDeliveryDateRangePicker(
-  props: EventDeliveryDateRangePickerProps,
-) {
+export function EventDeliveryDateRangePicker(props: EventDeliveryDateRangePickerProps) {
   return <DateRangePicker {...props} placeholder="Created date range" />;
 }

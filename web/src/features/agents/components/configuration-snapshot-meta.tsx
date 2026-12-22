@@ -1,16 +1,8 @@
 import { formatDate } from "@/shared/date";
 
-import {
-  isConfigurationSnapshot,
-  snapshotSourceDetails,
-  type Snapshot,
-} from "./agent-configuration-utils";
+import { isConfigurationSnapshot, snapshotSourceDetails, type Snapshot } from "./agent-configuration-utils";
 
-export function ConfigurationSnapshotMeta({
-  snapshot,
-}: {
-  snapshot: Snapshot;
-}) {
+export function ConfigurationSnapshotMeta({ snapshot }: { snapshot: Snapshot }) {
   const isConfig = isConfigurationSnapshot(snapshot);
   const source = snapshotSourceDetails(snapshot);
   const versionLabel = isConfig
@@ -38,7 +30,10 @@ export function ConfigurationSnapshotMeta({
         <div className="text-[0.68rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
           Template key
         </div>
-        <code className="mt-1 block w-fit rounded bg-muted px-1.5 py-0.5 font-mono text-[0.74rem]" style={{ color: "var(--ink-2)" }}>
+        <code
+          className="mt-1 block w-fit rounded bg-muted px-1.5 py-0.5 font-mono text-[0.74rem]"
+          style={{ color: "var(--ink-2)" }}
+        >
           {source.templateKey}
         </code>
         <div className="mt-0.5 text-[0.74rem]">Stable runtime identifier</div>

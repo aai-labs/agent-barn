@@ -2,13 +2,7 @@ import type { ReactNode } from "react";
 
 import { Badge } from "@/components/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  formatCallSpend,
-  formatDuration,
-  formatModelLabel,
-  formatSpend,
-  formatTokens,
-} from "@/features/costs/format";
+import { formatCallSpend, formatDuration, formatModelLabel, formatSpend, formatTokens } from "@/features/costs/format";
 import { formatBucketLong } from "@/features/platform-stats/format";
 import type { Granularity } from "@/features/platform-stats/schemas";
 
@@ -60,13 +54,7 @@ export function ByPeriodTable({
   );
 }
 
-export function WakesTable({
-  wakes,
-  onSelect,
-}: {
-  wakes: AgentWake[];
-  onSelect: (wake: AgentWake) => void;
-}) {
+export function WakesTable({ wakes, onSelect }: { wakes: AgentWake[]; onSelect: (wake: AgentWake) => void }) {
   if (wakes.length === 0) return <Empty>No wakes in this window.</Empty>;
 
   return (
@@ -222,15 +210,7 @@ function Td({
  * Counts repeat down a column, so the accessible name says which slice and what
  * pressing it does, not just the number.
  */
-function DrillButton({
-  onClick,
-  label,
-  ariaLabel,
-}: {
-  onClick: () => void;
-  label: string;
-  ariaLabel: string;
-}) {
+function DrillButton({ onClick, label, ariaLabel }: { onClick: () => void; label: string; ariaLabel: string }) {
   return (
     <button
       type="button"

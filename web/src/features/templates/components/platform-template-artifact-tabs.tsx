@@ -2,10 +2,7 @@ import type { ReactNode } from "react";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-import {
-  TEMPLATE_FILES,
-  type TemplateFileKey,
-} from "../utils";
+import { TEMPLATE_FILES, type TemplateFileKey } from "../utils";
 
 type PlatformTemplateArtifact = (typeof TEMPLATE_FILES)[number];
 
@@ -21,9 +18,7 @@ export function PlatformTemplateArtifactTabs({
   return (
     <Tabs
       value={value}
-      onValueChange={(nextValue) =>
-        onValueChange(nextValue as TemplateFileKey)
-      }
+      onValueChange={(nextValue) => onValueChange(nextValue as TemplateFileKey)}
       className="w-full min-w-0"
     >
       <TabsList

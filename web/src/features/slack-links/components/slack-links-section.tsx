@@ -7,13 +7,7 @@ import { ApiError } from "@/shared/api/error/errors";
 import { useSlackLinksActions } from "../hooks/use-slack-links-actions";
 import { useSlackLinks } from "../hooks/use-slack-links-query";
 import type { SlackLink } from "../schemas";
-import {
-  SLACK_LINK_ASK,
-  formatLinkedDate,
-  slackLinkMethodLabel,
-  slackUserLabel,
-  slackWorkspaceLabel,
-} from "../utils";
+import { SLACK_LINK_ASK, formatLinkedDate, slackLinkMethodLabel, slackUserLabel, slackWorkspaceLabel } from "../utils";
 
 function errorMessage(cause: unknown, fallback: string) {
   return cause instanceof Error && cause.message ? cause.message : fallback;
@@ -49,16 +43,15 @@ export function SlackLinksSection() {
         Slack
       </h2>
       <p className="text-[13.5px] mb-5" style={{ color: "var(--ink-3)" }}>
-        Link your Slack account so Agents in Slack can act for you in {selectedOrganization.name}, such as
-        managing your workflows. Agent Barn links you automatically when your Slack email matches your verified
-        Agent Barn email.
+        Link your Slack account so Agents in Slack can act for you in {selectedOrganization.name}, such as managing your
+        workflows. Agent Barn links you automatically when your Slack email matches your verified Agent Barn email.
       </p>
 
       {forbidden ? null : (
         <div className="rounded-lg p-4 mb-5 text-sm" style={{ background: "var(--bg-soft)", color: "var(--ink-2)" }}>
           To link another Slack account, message any of {selectedOrganization.name}&apos;s Agents in Slack and{" "}
-          {SLACK_LINK_ASK}. Agent Barn sends you a link in your direct messages with that Agent; open it here,
-          signed in, to finish.
+          {SLACK_LINK_ASK}. Agent Barn sends you a link in your direct messages with that Agent; open it here, signed
+          in, to finish.
         </div>
       )}
 

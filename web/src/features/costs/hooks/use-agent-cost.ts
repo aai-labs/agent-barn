@@ -14,12 +14,7 @@ import {
   type MonthlyCost,
   type PaginatedCostRecords,
 } from "../schemas";
-import {
-  costFilterParams,
-  costKey,
-  monthlyCostParams,
-  type CostFilters,
-} from "../utils";
+import { costFilterParams, costKey, monthlyCostParams, type CostFilters } from "../utils";
 
 const OptionsSchema = z.array(CostFilterOptionSchema);
 
@@ -80,11 +75,7 @@ export function useAgentCost(agentId: string, filters: AgentCostFilters) {
 export const AGENT_CALLS_PAGE_SIZE = 10;
 
 /** One page of the Agent's calls, under the same filter as its summary. */
-export function useAgentCostCalls(
-  agentId: string,
-  filters: AgentCostFilters,
-  page: number,
-) {
+export function useAgentCostCalls(agentId: string, filters: AgentCostFilters, page: number) {
   const orgApiBase = useOrganizationApiBase();
   const queryKey = costKey.list({
     scope: { view: "agent-calls", agentId, page },
@@ -111,9 +102,7 @@ export function useAgentCostCalls(
     // landed. A page change is the one case where the old rows describe the
     // same list.
     placeholderData: (previous, previousQuery) =>
-      previous && previousQuery && isSameCallList(previousQuery.queryKey, queryKey)
-        ? previous
-        : undefined,
+      previous && previousQuery && isSameCallList(previousQuery.queryKey, queryKey) ? previous : undefined,
   });
 
   return {
@@ -145,10 +134,7 @@ function isSameCallList(a: readonly unknown[], b: readonly unknown[]): boolean {
  * The model dimension is dropped from its own request, so choosing one model
  * leaves the others on offer instead of collapsing the list to the selection.
  */
-export function useAgentCostModelOptions(
-  agentId: string,
-  filters: AgentCostFilters,
-) {
+export function useAgentCostModelOptions(agentId: string, filters: AgentCostFilters) {
   const orgApiBase = useOrganizationApiBase();
   const params = agentSummaryParams({ ...filters, model: undefined });
   const query = useQuery({
@@ -169,10 +155,7 @@ export function useAgentCostModelOptions(
 }
 
 /** Calendar-month totals for the Agent, under its filter but not its window. */
-export function useAgentMonthlyCosts(
-  agentId: string,
-  filters: AgentCostFilters,
-) {
+export function useAgentMonthlyCosts(agentId: string, filters: AgentCostFilters) {
   const orgApiBase = useOrganizationApiBase();
   const params = monthlyCostParams(filters);
   const query = useQuery({
@@ -181,10 +164,9 @@ export function useAgentMonthlyCosts(
       filters: { params: params.toString() },
     }),
     queryFn: async () => {
-      const response = await api.get<MonthlyCost[]>(
-        withQuery(agentCostPath(orgApiBase, agentId, "/monthly"), params),
-        { schema: MonthlyCostListSchema },
-      );
+      const response = await api.get<MonthlyCost[]>(withQuery(agentCostPath(orgApiBase, agentId, "/monthly"), params), {
+        schema: MonthlyCostListSchema,
+      });
       return response.data;
     },
   });

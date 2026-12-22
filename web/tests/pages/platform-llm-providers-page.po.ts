@@ -265,7 +265,9 @@ export class PlatformLlmProvidersPage {
   }
 
   newDeploymentName() {
-    return this.dialog().getByLabel(/^New deployment \d+ name$/).last();
+    return this.dialog()
+      .getByLabel(/^New deployment \d+ name$/)
+      .last();
   }
 
   async addDeployment(name: string) {

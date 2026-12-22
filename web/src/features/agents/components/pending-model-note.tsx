@@ -32,22 +32,17 @@ const settingNames = {
 };
 
 export function PendingChanges({ agent, updating = false }: { agent: Agent; updating?: boolean }) {
-  const settings = agent.restartReasons
-    .filter((reason) => reason !== "model")
-    .map((reason) => settingNames[reason]);
+  const settings = agent.restartReasons.filter((reason) => reason !== "model").map((reason) => settingNames[reason]);
   return (
     <>
       {agent.pendingModel && (
         <>
-          {agent.name} is still running on{" "}
-          <span className="font-mono">{formatModelName(currentModelOf(agent))}</span>.{" "}
+          {agent.name} is still running on <span className="font-mono">{formatModelName(currentModelOf(agent))}</span>.{" "}
           {updating ? "Updating switches it to" : "Restart it to switch to"}{" "}
           <span className="font-mono">{formatModelName(agent.pendingModel)}</span>.{" "}
         </>
       )}
-      {settings.length > 0 && (
-        <>Changes to {new Intl.ListFormat("en").format(settings)} take effect on restart.</>
-      )}
+      {settings.length > 0 && <>Changes to {new Intl.ListFormat("en").format(settings)} take effect on restart.</>}
     </>
   );
 }

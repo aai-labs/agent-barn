@@ -227,9 +227,7 @@ test.describe("Platform tiers (platform_admin)", () => {
     await page.getByRole("switch", { name: "Cloud Tier 1 offered" }).click();
 
     await expect(page.getByRole("switch", { name: "Cloud Tier 1 offered" })).toHaveAttribute("aria-checked", "true");
-    expect(writes).toEqual([
-      expect.objectContaining({ method: "PATCH", body: { enabled: true } }),
-    ]);
+    expect(writes).toEqual([expect.objectContaining({ method: "PATCH", body: { enabled: true } })]);
   });
 
   test("deletes a tier after confirming", async ({ page }) => {

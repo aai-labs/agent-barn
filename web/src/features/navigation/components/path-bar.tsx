@@ -312,9 +312,7 @@ function AgentActionButtons({ agent, pod }: { agent: Agent; pod: Agent | undefin
           className="flex items-center gap-2"
           title={agent.parentAgentId ? `Acts on ${managedPod.name} and every bot in it` : undefined}
         >
-          {canAgent(managedPod, "agent.update") && !combinedBanner && (
-            <AgentUpdateNotice agent={managedPod} />
-          )}
+          {canAgent(managedPod, "agent.update") && !combinedBanner && <AgentUpdateNotice agent={managedPod} />}
           <AgentLifecycleMenu agent={managedPod} />
         </div>
       )}
@@ -350,8 +348,7 @@ function AgentRuntimeChip({ agent }: { agent: Agent }) {
   const status = agentStatus(agent.status, health);
   const model = currentModelOf(agent);
   // The Organization's model list names its models; a model outside it shows its id.
-  const modelLabel =
-    models.find((option) => option.value === model)?.label ?? model.split("/").at(-1) ?? model;
+  const modelLabel = models.find((option) => option.value === model)?.label ?? model.split("/").at(-1) ?? model;
 
   return (
     <span

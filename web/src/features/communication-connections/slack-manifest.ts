@@ -88,7 +88,10 @@ export function createSlackAppManifest(rawAgentName: string, agentDescription?: 
   const appName = agentNameCharacters.slice(0, MAX_SLACK_APP_NAME_LENGTH).join("").trim();
   const description = Array.from(
     agentDescription?.trim() || SLACK_APP_MANIFEST_TEMPLATE.display_information.description,
-  ).slice(0, MAX_SLACK_APP_DESCRIPTION_LENGTH).join("").trim();
+  )
+    .slice(0, MAX_SLACK_APP_DESCRIPTION_LENGTH)
+    .join("")
+    .trim();
   const normalizedBotName = agentName
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
@@ -96,12 +99,11 @@ export function createSlackAppManifest(rawAgentName: string, agentDescription?: 
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "");
   // Give names without an ASCII slug a stable, Slack-safe label.
-  const encodedAgentName = agentNameCharacters
-    .map((character) => character.codePointAt(0)!.toString(16))
-    .join("-");
-  const botDisplayName = (
-    normalizedBotName || (encodedAgentName ? `agent-${encodedAgentName}` : "agent")
-  ).slice(0, MAX_SLACK_BOT_DISPLAY_NAME_LENGTH);
+  const encodedAgentName = agentNameCharacters.map((character) => character.codePointAt(0)!.toString(16)).join("-");
+  const botDisplayName = (normalizedBotName || (encodedAgentName ? `agent-${encodedAgentName}` : "agent")).slice(
+    0,
+    MAX_SLACK_BOT_DISPLAY_NAME_LENGTH,
+  );
 
   return {
     ...SLACK_APP_MANIFEST_TEMPLATE,

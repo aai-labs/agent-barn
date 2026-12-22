@@ -12,11 +12,7 @@ export const workflowPageParser = createParser({
   .withOptions({ history: "replace", scroll: false });
 
 /** A saved workflow's views: its latest version, its version history, and its runs. */
-export const workflowViewParser = parseAsStringLiteral([
-  "overview",
-  "history",
-  "runs",
-] as const)
+export const workflowViewParser = parseAsStringLiteral(["overview", "history", "runs"] as const)
   .withDefault("overview")
   .withOptions({ history: "push", scroll: false, clearOnDefault: false });
 

@@ -5,8 +5,7 @@ import type { EventDelivery } from "../schemas";
 import { EventDeliveryDetail } from "./event-delivery-detail";
 import { EventDeliveryStatusBadge } from "./event-delivery-status-badge";
 
-const ROW_GRID =
-  "grid-cols-[28px_130px_minmax(160px,1.3fr)_minmax(140px,1fr)_minmax(140px,1fr)_90px_70px]";
+const ROW_GRID = "grid-cols-[28px_130px_minmax(160px,1.3fr)_minmax(140px,1fr)_minmax(140px,1fr)_90px_70px]";
 
 export function EventDeliveryRow({
   delivery,

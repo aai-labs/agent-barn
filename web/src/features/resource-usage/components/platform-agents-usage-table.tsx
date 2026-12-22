@@ -60,10 +60,7 @@ export function PlatformAgentsUsageTable({
     });
   };
 
-  const sorted = useMemo(
-    () => [...agents].sort((a, b) => amount(b, sortKey) - amount(a, sortKey)),
-    [agents, sortKey],
-  );
+  const sorted = useMemo(() => [...agents].sort((a, b) => amount(b, sortKey) - amount(a, sortKey)), [agents, sortKey]);
   const visible = showAll ? sorted : sorted.slice(0, TOP_COUNT);
 
   if (agents.length === 0) {
@@ -243,7 +240,11 @@ function AgentRow({
               className="mt-1"
             />
             {agent.memoryRequestBytes !== null && (
-              <div className="mt-0.5 text-[0.75rem]" style={{ color: "var(--ink-4)" }} data-testid="platform-agent-memory-request">
+              <div
+                className="mt-0.5 text-[0.75rem]"
+                style={{ color: "var(--ink-4)" }}
+                data-testid="platform-agent-memory-request"
+              >
                 requests {formatBytes(agent.memoryRequestBytes)}
               </div>
             )}
@@ -269,7 +270,11 @@ function AgentRow({
               className="mt-1"
             />
             {agent.cpuRequestCores !== null && (
-              <div className="mt-0.5 text-[0.75rem]" style={{ color: "var(--ink-4)" }} data-testid="platform-agent-cpu-request">
+              <div
+                className="mt-0.5 text-[0.75rem]"
+                style={{ color: "var(--ink-4)" }}
+                data-testid="platform-agent-cpu-request"
+              >
                 requests {formatCores(agent.cpuRequestCores)} cores
               </div>
             )}

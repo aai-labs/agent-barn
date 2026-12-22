@@ -3,10 +3,7 @@ import { expect, test } from "@playwright/test";
 import { TEST_ORG_ID } from "../constants";
 import { WORKFLOW_ID, workflowDraft } from "../fixtures/workflows";
 import { WorkflowsPage } from "../pages/workflows-page.po";
-import {
-  MOCK_AGENT_ID,
-  mockAgent,
-} from "../pages/data-support/agent-data-support.po";
+import { MOCK_AGENT_ID, mockAgent } from "../pages/data-support/agent-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { WorkflowDataSupport } from "../pages/data-support/workflow-data-support.po";
 
@@ -43,9 +40,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await support.intercept(MOCK_AGENT_ID);
   });
 
-  test("Workflows is an Organization destination and the Agent keeps only its runs", async ({
-    page,
-  }) => {
+  test("Workflows is an Organization destination and the Agent keeps only its runs", async ({ page }) => {
     await support.intercept(MOCK_AGENT_ID, { saved: true });
     const workflows = new WorkflowsPage(page);
     await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}?tab=workflows`);
@@ -64,16 +59,10 @@ test.describe("WF01 Organization workflow authoring", () => {
     await expect(workflows.card(NAME)).toBeVisible();
   });
 
-  test("an old link to an Agent's saved workflow opens it for the Organization", async ({
-    page,
-  }) => {
+  test("an old link to an Agent's saved workflow opens it for the Organization", async ({ page }) => {
     await support.intercept(MOCK_AGENT_ID, { saved: true });
-    await page.goto(
-      `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/workflows?workflow=${WORKFLOW_ID}`,
-    );
-    await expect(page).toHaveURL(
-      new RegExp(`/dashboard/${TEST_ORG_ID}/workflows\\?workflow=${WORKFLOW_ID}`),
-    );
+    await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/workflows?workflow=${WORKFLOW_ID}`);
+    await expect(page).toHaveURL(new RegExp(`/dashboard/${TEST_ORG_ID}/workflows\\?workflow=${WORKFLOW_ID}`));
     await expect(page.getByRole("heading", { name: NAME })).toBeVisible();
   });
 
@@ -101,9 +90,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     // The chosen Agent gets its own pill, and the overflow shrinks by one.
     await expect(workflows.defaultAgent("Agent H")).toBeChecked();
     await expect(pills.getByRole("radio")).toHaveCount(6);
-    await expect(workflows.editor().getByRole("button", { name: /^Choose from all/ })).toHaveText(
-      "4 more",
-    );
+    await expect(workflows.editor().getByRole("button", { name: /^Choose from all/ })).toHaveText("4 more");
     await workflows.buildExample();
     await workflows.save();
     expect(support.saveRequests[0]).toMatchObject({ default_agent_id: team[7].id });
@@ -152,10 +139,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     expect(support.saveRequests[0]).toMatchObject({ default_agent_id: MOCK_AGENT_ID });
     const draft = draftOf(support.saveRequests[0]);
     // Each step's name follows its prompt; the editor has no separate name field.
-    expect(draft.steps.map((step) => step.name)).toEqual([
-      "Read this week's pipeline",
-      "Summarize changes and risks",
-    ]);
+    expect(draft.steps.map((step) => step.name)).toEqual(["Read this week's pipeline", "Summarize changes and risks"]);
     await expect(workflows.editor().getByLabel(/^Step \d+ name$/)).toHaveCount(0);
     expect(draft.steps.every((step) => step.artifact_description === null)).toBe(true);
     await workflows.backToList();
@@ -179,10 +163,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await workflows.addStep();
     await workflows.stepInstructions(3).fill("Drop this step");
     await workflows.step(3).getByRole("button", { name: "Remove step 3" }).click();
-    await page
-      .getByRole("dialog", { name: "Remove step 3?" })
-      .getByRole("button", { name: "Remove step" })
-      .click();
+    await page.getByRole("dialog", { name: "Remove step 3?" }).getByRole("button", { name: "Remove step" }).click();
     // An empty step goes at once, without asking.
     await workflows.step(3).getByRole("button", { name: "Remove step 3" }).click();
     await expect(page.getByRole("dialog", { name: /^Remove step/ })).toHaveCount(0);
@@ -232,10 +213,9 @@ test.describe("WF01 Organization workflow authoring", () => {
     const steps = workflowDraft.steps.length;
     // An approval step reviews the agent step before it, so another can't follow straight away.
     await expect(addApproval).toBeDisabled();
-    await expect(
-      workflows.editor().getByRole("listitem", { name: `Step ${steps + 1} · Approval step` }),
-    ).toBeVisible();
-    await workflows.editor()
+    await expect(workflows.editor().getByRole("listitem", { name: `Step ${steps + 1} · Approval step` })).toBeVisible();
+    await workflows
+      .editor()
       .getByLabel(`Step ${steps + 1} approval instructions`)
       .fill("Check the totals\nand the tone");
     await expect(workflows.editor().getByText("Add step:", { exact: true })).toBeVisible();
@@ -246,10 +226,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await expect(decisions.getByRole("button", { name: "Approve" })).toBeDisabled();
     await expect(decisions.getByRole("button", { name: "Approve" })).toHaveAttribute("aria-pressed", "true");
     await decisions.getByRole("button", { name: "Request changes" }).click();
-    await expect(decisions.getByRole("button", { name: "Request changes" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    await expect(decisions.getByRole("button", { name: "Request changes" })).toHaveAttribute("aria-pressed", "false");
     await workflows.save();
     await expect(page.getByText("Saved v1", { exact: false }).first()).toBeVisible();
     const saved = draftOf(support.saveRequests[0]).steps as unknown as {
@@ -258,10 +235,7 @@ test.describe("WF01 Organization workflow authoring", () => {
       goal: string;
       allowed_decisions?: string[] | null;
     }[];
-    expect(saved.map((step) => step.type)).toEqual([
-      ...workflowDraft.steps.map(() => "agent"),
-      "approval",
-    ]);
+    expect(saved.map((step) => step.type)).toEqual([...workflowDraft.steps.map(() => "agent"), "approval"]);
     expect(saved.at(-1)).toMatchObject({
       name: "Check the totals",
       goal: "Check the totals\nand the tone",
@@ -279,7 +253,10 @@ test.describe("WF01 Organization workflow authoring", () => {
     const last = workflowDraft.steps.length + 1;
     await workflows.editor().getByLabel(`Step ${last} approval instructions`).fill("Check it");
     for (let index = last; index > 1; index--)
-      await workflows.editor().getByRole("button", { name: `Move step ${index} up` }).click();
+      await workflows
+        .editor()
+        .getByRole("button", { name: `Move step ${index} up` })
+        .click();
     await workflows.save();
     await expect(
       workflows.editor().getByText("An approval step can't come first; it reviews the agent step before it").first(),
@@ -294,10 +271,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await workflows.name().fill("Solo plan");
     await workflows.stepInstructions(1).fill("Only step");
     await workflows.step(1).getByRole("button", { name: "Remove step 1" }).click();
-    await page
-      .getByRole("dialog", { name: "Remove step 1?" })
-      .getByRole("button", { name: "Remove step" })
-      .click();
+    await page.getByRole("dialog", { name: "Remove step 1?" }).getByRole("button", { name: "Remove step" }).click();
     await expect(workflows.saveButton()).toBeDisabled();
     await expect(workflows.editor()).toContainText("needs at least one step");
     await workflows.addStep();
@@ -319,12 +293,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await expect(card).not.toContainText("Created by");
     await expect(card.getByRole("button", { name: `Run ${NAME}` })).toHaveText("Run");
     await card.getByRole("button", { name: `Actions for ${NAME}` }).click();
-    await expect(page.getByRole("menuitem")).toHaveText([
-      "Edit",
-      "Duplicate",
-      "Open latest run",
-      "Archive",
-    ]);
+    await expect(page.getByRole("menuitem")).toHaveText(["Edit", "Duplicate", "Open latest run", "Archive"]);
     // Rows keep their label on one line rather than wrapping to the trigger's width.
     const latest = await page.getByRole("menuitem", { name: "Open latest run" }).boundingBox();
     const edit = await page.getByRole("menuitem", { name: "Edit" }).boundingBox();
@@ -345,13 +314,14 @@ test.describe("WF01 Organization workflow authoring", () => {
     await expect(card.getByRole("button", { name: `Run ${NAME}` })).toHaveText("Assign & run");
   });
 
-  test("a Member who did not create a workflow can read, run and duplicate it, not change it", async ({
-    page,
-  }) => {
+  test("a Member who did not create a workflow can read, run and duplicate it, not change it", async ({ page }) => {
     await support.intercept(MOCK_AGENT_ID, { saved: true, viewer: true });
     const workflows = new WorkflowsPage(page);
     await workflows.goto();
-    await workflows.card(NAME).getByRole("button", { name: `Actions for ${NAME}` }).click();
+    await workflows
+      .card(NAME)
+      .getByRole("button", { name: `Actions for ${NAME}` })
+      .click();
     await expect(page.getByRole("menuitem")).toHaveText(["Duplicate", "Open latest run"]);
     await page.keyboard.press("Escape");
     await workflows.open(NAME);
@@ -379,9 +349,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await workflows.goto(TEST_ORG_ID, WORKFLOW_ID);
     await workflows.edit();
     await expect(workflows.editor()).toContainText("Refine the workflow");
-    await expect(workflows.stepInstructions(1)).toHaveValue(
-      "Read this week's pipeline\n\nOutput: Source data",
-    );
+    await expect(workflows.stepInstructions(1)).toHaveValue("Read this week's pipeline\n\nOutput: Source data");
     await expect(workflows.stepInstructions(2)).toHaveValue("Summarize changes and risks");
     await workflows.name().fill("Renamed report");
     await workflows.save();
@@ -405,9 +373,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await workflows.save();
     await expect(workflows.editor()).toHaveCount(0);
     expect(support.saveRequests).toHaveLength(0);
-    expect(support.updateRequests).toEqual([
-      { expected_revision: 1, default_agent_id: MOCK_AGENT_ID },
-    ]);
+    expect(support.updateRequests).toEqual([{ expected_revision: 1, default_agent_id: MOCK_AGENT_ID }]);
     await expect(page.getByText("Saved v1", { exact: false }).first()).toBeVisible();
     // The default is shown again when the editor reopens.
     await workflows.edit();
@@ -419,9 +385,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     expect(support.saveRequests).toHaveLength(0);
   });
 
-  test("approval requests are off until a Slack user is chosen, and save without a version", async ({
-    page,
-  }) => {
+  test("approval requests are off until a Slack user is chosen, and save without a version", async ({ page }) => {
     support.slackWorkspaces = [SLACK_WORKSPACE];
     await support.intercept(MOCK_AGENT_ID, { saved: true });
     const workflows = new WorkflowsPage(page);
@@ -459,9 +423,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await expect(workflows.editor()).toContainText("Aria");
   });
 
-  test("approval requests can go to whoever started the run, with no Slack user to choose", async ({
-    page,
-  }) => {
+  test("approval requests can go to whoever started the run, with no Slack user to choose", async ({ page }) => {
     support.slackWorkspaces = [SLACK_WORKSPACE];
     await support.intercept(MOCK_AGENT_ID, { saved: true });
     const workflows = new WorkflowsPage(page);
@@ -489,10 +451,7 @@ test.describe("WF01 Organization workflow authoring", () => {
   });
 
   test("with Slack in several workspaces, the workspace is chosen before the user", async ({ page }) => {
-    support.slackWorkspaces = [
-      SLACK_WORKSPACE,
-      { ...SLACK_WORKSPACE, team_id: "T0OTHER", name: "Globex Slack" },
-    ];
+    support.slackWorkspaces = [SLACK_WORKSPACE, { ...SLACK_WORKSPACE, team_id: "T0OTHER", name: "Globex Slack" }];
     await support.intercept(MOCK_AGENT_ID, { saved: true });
     const workflows = new WorkflowsPage(page);
     await workflows.goto(TEST_ORG_ID, WORKFLOW_ID);
@@ -531,9 +490,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await workflows.save();
     await expect(page.getByRole("heading", { name: "Renamed report" })).toBeVisible();
     expect(support.saveRequests).toHaveLength(1);
-    expect(support.updateRequests).toEqual([
-      { expected_revision: 2, default_agent_id: MOCK_AGENT_ID },
-    ]);
+    expect(support.updateRequests).toEqual([{ expected_revision: 2, default_agent_id: MOCK_AGENT_ID }]);
   });
 
   test("an input is one description; its label and key follow it, and file inputs save", async ({ page }) => {
@@ -545,9 +502,10 @@ test.describe("WF01 Organization workflow authoring", () => {
     await expect(workflows.editor().getByLabel("Input 1 label")).toHaveCount(0);
     await workflows.editor().getByLabel("Input 1 description").fill("  Sales   Region  ");
     await workflows.useFileInput();
-    await expect(
-      workflows.editor().getByRole("radio", { name: "File", exact: true }),
-    ).toHaveAttribute("aria-checked", "true");
+    await expect(workflows.editor().getByRole("radio", { name: "File", exact: true })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     // Clicking the visible caption toggles the checkbox.
     await workflows.editor().getByText("Required", { exact: true }).click();
     await expect(workflows.editor().getByLabel("Input 1 required")).not.toBeChecked();
@@ -561,9 +519,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     });
   });
 
-  test("a description keeps its lines, and its label and key until the first line changes", async ({
-    page,
-  }) => {
+  test("a description keeps its lines, and its label and key until the first line changes", async ({ page }) => {
     const saved = "Which topic to digest\nSecond line of help";
     await support.intercept(MOCK_AGENT_ID, { saved: true, inputDescription: saved });
     const workflows = new WorkflowsPage(page);
@@ -601,9 +557,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await expect(workflows.error()).toContainText(
       "Input 2 · Description: Matches input 1 once case, accents and punctuation are ignored",
     );
-    await expect(workflows.editor().getByLabel("Input 2 description")).toHaveValue(
-      "Period: to summarize!",
-    );
+    await expect(workflows.editor().getByLabel("Input 2 description")).toHaveValue("Period: to summarize!");
     expect(support.saveRequests).toHaveLength(0);
     await workflows.editor().getByLabel("Input 2 description").fill("2nd owner's e-mail (Café)");
     await workflows.save();
@@ -619,15 +573,13 @@ test.describe("WF01 Organization workflow authoring", () => {
     await workflows.goto();
     await workflows.create("Prepare a report");
     await workflows.buildExample();
-    const descriptions = [
-      `First${" word".repeat(40)}`,
-      `Second${" word".repeat(40)}`,
-      "客户名称",
-      "客户地区",
-    ];
+    const descriptions = [`First${" word".repeat(40)}`, `Second${" word".repeat(40)}`, "客户名称", "客户地区"];
     for (const [index, description] of descriptions.entries()) {
       if (index) await workflows.addInput();
-      await workflows.editor().getByLabel(`Input ${index + 1} description`).fill(description);
+      await workflows
+        .editor()
+        .getByLabel(`Input ${index + 1} description`)
+        .fill(description);
     }
     await workflows.save();
     await expect(page.getByText("Saved v1", { exact: false }).first()).toBeVisible();
@@ -665,9 +617,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await workflows.name().fill("Named plan");
     await workflows.save();
     await expect(workflows.error()).not.toContainText("Step 1 · Name");
-    await expect(workflows.error()).toContainText(
-      "Step 1 · What should the agent do?: Enter a description",
-    );
+    await expect(workflows.error()).toContainText("Step 1 · What should the agent do?: Enter a description");
     await expect(workflows.name()).toHaveValue("Named plan");
     expect(support.saveRequests).toHaveLength(0);
   });
@@ -740,13 +690,10 @@ test.describe("WF01 Organization workflow authoring", () => {
     await workflows.save();
     await expect(workflows.error()).toContainText("Workflow changed");
     await expect(workflows.name()).toHaveValue("My edited report");
-    await workflows
-      .editor()
-      .getByRole("button", { name: "Load current revision and keep my edits" })
-      .click();
-    await expect(
-      workflows.editor().getByRole("status").filter({ hasText: "Current revision loaded" }),
-    ).toContainText("Owner rewrote the outcome");
+    await workflows.editor().getByRole("button", { name: "Load current revision and keep my edits" }).click();
+    await expect(workflows.editor().getByRole("status").filter({ hasText: "Current revision loaded" })).toContainText(
+      "Owner rewrote the outcome",
+    );
     await expect(workflows.error()).toHaveCount(0);
     await workflows.save();
     await expect(page.getByRole("heading", { name: "My edited report" })).toBeVisible();
@@ -762,13 +709,9 @@ test.describe("WF01 Organization workflow authoring", () => {
     await workflows.goto(TEST_ORG_ID, WORKFLOW_ID);
     await workflows.edit();
     await workflows.name().fill("Renamed report");
-    support.validationSaveErrors = [
-      { loc: ["body", "draft", "steps", 1, "goal"], msg: "Clarify the goal" },
-    ];
+    support.validationSaveErrors = [{ loc: ["body", "draft", "steps", 1, "goal"], msg: "Clarify the goal" }];
     await workflows.save();
-    await expect(workflows.error()).toContainText(
-      "Step 2 · What should the agent do?: Clarify the goal",
-    );
+    await expect(workflows.error()).toContainText("Step 2 · What should the agent do?: Clarify the goal");
     await expect(workflows.stepInstructions(2)).toHaveValue(workflowDraft.steps[1].goal);
     await workflows.stepInstructions(2).fill("All changes and risks are clearly summarized");
     await workflows.save();
@@ -819,9 +762,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await expect(confirm).toBeVisible();
     await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(workflows.name()).toHaveValue("Keyboard plan");
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-    ).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await workflows.editor().getByRole("button", { name: "Cancel", exact: true }).click();
     await confirm.getByRole("button", { name: "Discard changes" }).click();
     await expect(workflows.editor()).toHaveCount(0);
@@ -845,9 +786,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await expect(workflows.card(NAME)).toBeVisible();
   });
 
-  test("archive from a card moves the workflow to Archived and keeps its history", async ({
-    page,
-  }) => {
+  test("archive from a card moves the workflow to Archived and keeps its history", async ({ page }) => {
     await support.intercept(MOCK_AGENT_ID, { saved: true });
     const workflows = new WorkflowsPage(page);
     await workflows.goto();
@@ -875,9 +814,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await expect(page.getByRole("button", { name: "Edit workflow" })).toHaveCount(0);
   });
 
-  test("reads only visible views and reuses the save response instead of rereading", async ({
-    page,
-  }) => {
+  test("reads only visible views and reuses the save response instead of rereading", async ({ page }) => {
     await support.intercept(MOCK_AGENT_ID, { saved: true });
     const workflows = new WorkflowsPage(page);
     await workflows.goto(TEST_ORG_ID, WORKFLOW_ID);
@@ -919,9 +856,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await expect(page).not.toHaveURL(/workflowPage=/);
   });
 
-  test("history pagination survives reload and invalid page parameters use page one", async ({
-    page,
-  }) => {
+  test("history pagination survives reload and invalid page parameters use page one", async ({ page }) => {
     await support.intercept(MOCK_AGENT_ID, { saved: true, paginated: true });
     const workflows = new WorkflowsPage(page);
     await workflows.goto(TEST_ORG_ID, WORKFLOW_ID);
@@ -951,9 +886,7 @@ test.describe("WF01 Organization workflow authoring", () => {
     await expect(page.getByRole("heading", { name: NAME })).toHaveCount(0);
   });
 
-  test("in-app Organization switching drops drafts and cannot reuse cached definitions", async ({
-    page,
-  }) => {
+  test("in-app Organization switching drops drafts and cannot reuse cached definitions", async ({ page }) => {
     const otherId = "99999999-9999-4999-8999-999999999999";
     await support.enableOrganizationSwitch(otherId);
     await support.intercept(MOCK_AGENT_ID, { saved: true, organizationId: TEST_ORG_ID });

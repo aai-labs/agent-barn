@@ -85,7 +85,11 @@ export const PlaybookExtractionPreviewSchema = z.object({
 });
 
 export const PlaybookExtractionCreateSchema = z.union([
-  z.object({ skillName: z.string().trim().min(1).max(255), windowDays: z.number().int(), maxSessions: z.number().int() }),
+  z.object({
+    skillName: z.string().trim().min(1).max(255),
+    windowDays: z.number().int(),
+    maxSessions: z.number().int(),
+  }),
   z.object({ skillId: z.string().uuid(), windowDays: z.number().int(), maxSessions: z.number().int() }),
 ]);
 

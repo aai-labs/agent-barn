@@ -2,13 +2,7 @@ import type { ReactNode } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 
-import {
-  formatCallSpend,
-  formatModelLabel,
-  formatSpend,
-  formatTokens,
-  formatWindowLabel,
-} from "../format";
+import { formatCallSpend, formatModelLabel, formatSpend, formatTokens, formatWindowLabel } from "../format";
 import type { CostSummary } from "../schemas";
 
 interface CostSummaryCardsProps {
@@ -19,12 +13,7 @@ interface CostSummaryCardsProps {
   cardCount?: number;
 }
 
-export function CostSummaryCards({
-  summary,
-  isLoading,
-  children,
-  cardCount = 5,
-}: CostSummaryCardsProps) {
+export function CostSummaryCards({ summary, isLoading, children, cardCount = 5 }: CostSummaryCardsProps) {
   if (isLoading || !summary) {
     return (
       <div
@@ -43,10 +32,7 @@ export function CostSummaryCards({
   }
 
   return (
-    <div
-      className="grid gap-3 mb-6"
-      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}
-    >
+    <div className="grid gap-3 mb-6" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
       <StatCard
         label="Total spend"
         value={formatSpend(summary.totalSpend)}
@@ -106,11 +92,7 @@ export function StatCard({
       <p className="text-[12px] m-0 mb-1" style={{ color: "var(--ink-4)" }}>
         {label}
       </p>
-      <p
-        className="text-[20px] font-semibold m-0 truncate"
-        style={{ color: "var(--ink)" }}
-        title={value}
-      >
+      <p className="text-[20px] font-semibold m-0 truncate" style={{ color: "var(--ink)" }} title={value}>
         {value}
       </p>
       {hint && (

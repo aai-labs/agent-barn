@@ -212,7 +212,9 @@ test.describe("Platform Agent sizes (platform_admin)", () => {
     await sizesPage.goto();
     await expect(sizesPage.row("Standard")).toBeVisible();
 
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
     expect(overflow).toBe(0);
   });
 });

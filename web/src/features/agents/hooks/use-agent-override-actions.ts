@@ -120,11 +120,9 @@ export function useSelectAgentTemplate() {
 
   return useMutation({
     mutationFn: async ({ agentId, ...data }: SelectAgentTemplateData) => {
-      const response = await api.post<Agent>(
-        `${orgApiBase}/agents/${agentId}/configuration/select`,
-        data,
-        { schema: AgentSchema },
-      );
+      const response = await api.post<Agent>(`${orgApiBase}/agents/${agentId}/configuration/select`, data, {
+        schema: AgentSchema,
+      });
       return response.data;
     },
     onSuccess: (data) => invalidateAgentConfiguration(queryClient, data.id),

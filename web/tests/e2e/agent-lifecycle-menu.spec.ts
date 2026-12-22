@@ -83,9 +83,7 @@ test.describe("Agent lifecycle menu", () => {
     await Promise.all([stopped, started]);
   });
 
-  test("a restart whose start fails reports the cause and leaves the banner", async ({
-    page,
-  }) => {
+  test("a restart whose start fails reports the cause and leaves the banner", async ({ page }) => {
     await dataSupport.agents.interceptGetAgentRequest({
       body: { ...mockAgent, status: "RUNNING" },
     });
@@ -136,9 +134,7 @@ test.describe("Agent lifecycle menu", () => {
       body: {
         ...mockAgent,
         status: "RUNNING",
-        allowed_actions: mockAgentAllowedActions.filter(
-          (action) => action !== "agent.lifecycle.manage",
-        ),
+        allowed_actions: mockAgentAllowedActions.filter((action) => action !== "agent.lifecycle.manage"),
       },
     });
 

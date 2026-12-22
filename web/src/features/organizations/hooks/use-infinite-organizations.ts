@@ -2,10 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
 
-import {
-  PaginatedPlatformOrganizations,
-  PaginatedPlatformOrganizationsSchema,
-} from "../schemas";
+import { PaginatedPlatformOrganizations, PaginatedPlatformOrganizationsSchema } from "../schemas";
 import { ORGANIZATIONS_PAGE_SIZE, platformOrganizationsKey } from "../utils";
 
 type UseInfiniteOrganizationsOptions = {
@@ -13,9 +10,7 @@ type UseInfiniteOrganizationsOptions = {
   pageSize?: number;
 };
 
-export function useInfiniteOrganizations(
-  options: UseInfiniteOrganizationsOptions = {},
-) {
+export function useInfiniteOrganizations(options: UseInfiniteOrganizationsOptions = {}) {
   const search = options.search?.trim() ?? "";
   const pageSize = options.pageSize ?? ORGANIZATIONS_PAGE_SIZE;
 

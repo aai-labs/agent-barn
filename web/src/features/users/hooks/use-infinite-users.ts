@@ -28,10 +28,9 @@ export function useInfiniteUsers(options: UseInfiniteUsersOptions = {}) {
         params.set("search", search);
       }
 
-      const response = await api.get<PaginatedUsers>(
-        `/api/v1/platform/users?${params.toString()}`,
-        { schema: PaginatedUsersSchema },
-      );
+      const response = await api.get<PaginatedUsers>(`/api/v1/platform/users?${params.toString()}`, {
+        schema: PaginatedUsersSchema,
+      });
       return response.data;
     },
     initialPageParam: 1,

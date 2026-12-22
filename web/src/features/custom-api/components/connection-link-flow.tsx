@@ -149,7 +149,9 @@ export function ConnectionLinkFlow({
               : `Add your ${draft.name.trim() || "API"} key for ${agent.name}`}
           </h1>
           <p className="m-0" style={{ color: "var(--ink-3)" }}>
-            {existing ? "Enter the new credential below. " : `${agent.name} filled in the details below; change anything that's wrong. `}
+            {existing
+              ? "Enter the new credential below. "
+              : `${agent.name} filled in the details below; change anything that's wrong. `}
             Never paste the key in chat.
           </p>
         </div>

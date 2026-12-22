@@ -35,15 +35,10 @@ test.describe("Login Page", () => {
   });
 
   test("should successfully login with valid credentials", async ({ page }) => {
-    await loginPage.login(
-      authFixture.validUser.email,
-      authFixture.validUser.password,
-    );
+    await loginPage.login(authFixture.validUser.email, authFixture.validUser.password);
 
     await page.waitForURL(/\/dashboard\//);
-    await expect(
-      page.getByRole("heading", { name: /your team/i }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: /your team/i })).toBeVisible();
   });
 
   test("does not sign out again on the way into the dashboard", async ({ page }) => {
@@ -61,15 +56,10 @@ test.describe("Login Page", () => {
   });
 
   test("should submit on Enter key", async ({ page }) => {
-    await loginPage.loginWithEnter(
-      authFixture.validUser.email,
-      authFixture.validUser.password,
-    );
+    await loginPage.loginWithEnter(authFixture.validUser.email, authFixture.validUser.password);
 
     await page.waitForURL(/\/dashboard\//);
-    await expect(
-      page.getByRole("heading", { name: /your team/i }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: /your team/i })).toBeVisible();
   });
 
   test("should show error on invalid credentials", async ({ page }) => {
@@ -78,14 +68,9 @@ test.describe("Login Page", () => {
       detail: "Invalid email or password, please try again.",
     });
 
-    await loginPage.login(
-      authFixture.invalidUser.email,
-      authFixture.invalidUser.password,
-    );
+    await loginPage.login(authFixture.invalidUser.email, authFixture.invalidUser.password);
 
-    await expect(
-      page.getByText("Invalid email or password, please try again."),
-    ).toBeVisible();
+    await expect(page.getByText("Invalid email or password, please try again.")).toBeVisible();
     await expect(page).toHaveURL("/login");
   });
 });

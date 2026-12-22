@@ -115,10 +115,7 @@ export function PlatformSettings() {
 
   return (
     <div>
-      <SettingsPageLayout
-        heading={section.label}
-        description={section.description}
-      >
+      <SettingsPageLayout heading={section.label} description={section.description}>
         {active === "agent-memory" && <PlatformMemorySettings />}
         {active === "llm-providers" && <PlatformLlmProviderSettings />}
         {active === "agent-sizes" && <AgentSizesSettings />}

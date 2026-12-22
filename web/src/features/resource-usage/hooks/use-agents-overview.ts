@@ -5,11 +5,7 @@ import { useOrganizationContext } from "@/features/organizations/providers/organ
 import { api } from "@/shared/api";
 
 import { AgentOverviewSchema, type AgentOverview } from "../schemas";
-import {
-  RESOURCE_USAGE_REFETCH_MS,
-  resourceUsageKey,
-  type OverviewPeriod,
-} from "../utils";
+import { RESOURCE_USAGE_REFETCH_MS, resourceUsageKey, type OverviewPeriod } from "../utils";
 
 /**
  * Every Agent the caller can read, with status, spend over the period, and current
@@ -27,10 +23,9 @@ export function useAgentsOverview(period: OverviewPeriod) {
   const query = useQuery({
     queryKey: resourceUsageKey.overview(organizationId, period),
     queryFn: async () => {
-      const response = await api.get<AgentOverview>(
-        `${orgApiBase}/agent-overview?period=${period}`,
-        { schema: AgentOverviewSchema },
-      );
+      const response = await api.get<AgentOverview>(`${orgApiBase}/agent-overview?period=${period}`, {
+        schema: AgentOverviewSchema,
+      });
       return response.data;
     },
     refetchInterval: RESOURCE_USAGE_REFETCH_MS,

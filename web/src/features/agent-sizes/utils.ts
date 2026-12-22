@@ -28,11 +28,7 @@ export function formatMemory(bytes: number): string {
 }
 
 /** "Large · 2 vCPU · 4 GiB": a size by what it may grow to, the way people compare them. */
-export function describeSize(size: {
-  name: string;
-  cpuLimitMillicores: number;
-  memoryLimitBytes: number;
-}): string {
+export function describeSize(size: { name: string; cpuLimitMillicores: number; memoryLimitBytes: number }): string {
   return `${size.name} · ${formatCpu(size.cpuLimitMillicores)} · ${formatMemory(size.memoryLimitBytes)}`;
 }
 

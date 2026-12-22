@@ -1,14 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AgentErrorBanner } from "@/features/agents/components/agent-error-banner";
 import { CredentialErrorAlert } from "@/features/agents/components/credential-error-alert";
 import { FormField } from "@/features/agents/components/hire-dialog-primitives";
@@ -56,7 +49,12 @@ export function SetupStep({
       title="Set up your agent"
       subtitle="You can change all of this later in its settings. Channels are added after it's hired."
       footerStart={
-        <button type="button" className="af-btn af-btn-ghost af-btn-lg" disabled={pending || !!createdAgent} onClick={onBack}>
+        <button
+          type="button"
+          className="af-btn af-btn-ghost af-btn-lg"
+          disabled={pending || !!createdAgent}
+          onClick={onBack}
+        >
           <ArrowLeft aria-hidden />
           Back
         </button>
@@ -78,8 +76,17 @@ export function SetupStep({
         </>
       }
     >
-      {form.templatesError && <div className="mb-4"><StepAlert>We couldn&apos;t load templates.</StepAlert><button type="button" className="af-btn mt-2" onClick={() => void form.reloadTemplates()}>Try again</button></div>}
-      {!form.isLoadingTemplates && !form.templatesError && !form.templates.length && <p>No templates are available yet. Ask your administrator to publish one.</p>}
+      {form.templatesError && (
+        <div className="mb-4">
+          <StepAlert>We couldn&apos;t load templates.</StepAlert>
+          <button type="button" className="af-btn mt-2" onClick={() => void form.reloadTemplates()}>
+            Try again
+          </button>
+        </div>
+      )}
+      {!form.isLoadingTemplates && !form.templatesError && !form.templates.length && (
+        <p>No templates are available yet. Ask your administrator to publish one.</p>
+      )}
       <fieldset disabled={pending} className="m-0 grid max-w-[640px] gap-5 border-0 p-0 sm:grid-cols-2">
         {!createdAgent && (
           <>
@@ -151,22 +158,41 @@ export function SetupStep({
                       })}
                     </div>
                     {pageCount > 1 && (
-                      <nav aria-label="Template pages" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px]" style={{ color: "var(--ink-3)" }}>
+                      <nav
+                        aria-label="Template pages"
+                        className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px]"
+                        style={{ color: "var(--ink-3)" }}
+                      >
                         <span aria-live="polite" aria-atomic="true">
-                          {pageStart + 1}–{Math.min(pageStart + TEMPLATES_PER_PAGE, form.totalTemplates)} of {form.totalTemplates} templates
+                          {pageStart + 1}–{Math.min(pageStart + TEMPLATES_PER_PAGE, form.totalTemplates)} of{" "}
+                          {form.totalTemplates} templates
                         </span>
                         <div className="flex gap-1">
-                          <button type="button" aria-label="Previous templates" className="af-btn af-btn-ghost" disabled={templatePage === 1} onClick={() => setTemplatePage(templatePage - 1)}>
+                          <button
+                            type="button"
+                            aria-label="Previous templates"
+                            className="af-btn af-btn-ghost"
+                            disabled={templatePage === 1}
+                            onClick={() => setTemplatePage(templatePage - 1)}
+                          >
                             <ArrowLeft size={14} aria-hidden /> Previous
                           </button>
-                          <button type="button" aria-label="Next templates" className="af-btn af-btn-ghost" disabled={templatePage >= pageCount} onClick={() => setTemplatePage(templatePage + 1)}>
+                          <button
+                            type="button"
+                            aria-label="Next templates"
+                            className="af-btn af-btn-ghost"
+                            disabled={templatePage >= pageCount}
+                            onClick={() => setTemplatePage(templatePage + 1)}
+                          >
                             Next <ArrowRight size={14} aria-hidden />
                           </button>
                         </div>
                       </nav>
                     )}
                     {template && pageCount > 1 && (
-                      <p className="mb-0 mt-2 text-[12px]" style={{ color: "var(--ink-3)" }}>Selected: {template.templateName}</p>
+                      <p className="mb-0 mt-2 text-[12px]" style={{ color: "var(--ink-3)" }}>
+                        Selected: {template.templateName}
+                      </p>
                     )}
                   </>
                 )}
@@ -202,7 +228,10 @@ export function SetupStep({
             )}
 
             {template && template.requiredSkills.length > 0 && (
-              <section className="flex flex-col gap-3 border-t pt-5 sm:col-span-2" style={{ borderColor: "var(--line)" }}>
+              <section
+                className="flex flex-col gap-3 border-t pt-5 sm:col-span-2"
+                style={{ borderColor: "var(--line)" }}
+              >
                 <div>
                   <h3 className="m-0 text-base font-semibold" style={{ color: "var(--ink)" }}>
                     Template skills and credentials
@@ -233,7 +262,10 @@ export function SetupStep({
         )}
         {error && (createdAgent || !template?.requiredSkills.length || form.skillCredentials.length === 0) && (
           <div className="sm:col-span-2">
-            <CredentialErrorAlert title={createdAgent ? "Could not start your agent" : "Could not hire your agent"} message={error} />
+            <CredentialErrorAlert
+              title={createdAgent ? "Could not start your agent" : "Could not hire your agent"}
+              message={error}
+            />
           </div>
         )}
         {createdAgent && (provisioningFailure || error) && (
@@ -241,7 +273,6 @@ export function SetupStep({
             {createdAgent.name} was created but didn&apos;t start. Start it again, or find it on your dashboard.
           </p>
         )}
-
       </fieldset>
     </OnboardingShell>
   );

@@ -33,11 +33,7 @@ interface OrganizationsByUsageProps {
  * not add up to the platform total above them, and leaked containers would be invisible.
  * It is the one row that is not an organization, so it does not use up one of the five.
  */
-export function OrganizationsByUsage({
-  organizations,
-  activeOrganizationId,
-  onSelect,
-}: OrganizationsByUsageProps) {
+export function OrganizationsByUsage({ organizations, activeOrganizationId, onSelect }: OrganizationsByUsageProps) {
   const named = organizations.filter((row) => row.organizationId !== null);
   const noLiveAgent = organizations.find((row) => row.organizationId === null);
   // A narrowed page leaves the no-live-agent row out too: its totals do not include it.
@@ -87,17 +83,10 @@ export function OrganizationsByUsage({
                 className="pointer-events-none absolute inset-y-1 left-0 rounded"
                 style={{ width: `${width}%`, background: "var(--ink-5)", opacity: 0.12 }}
               />
-              <span
-                className="relative truncate"
-                style={{ color: id ? "var(--ink)" : "var(--ink-4)" }}
-                title={name}
-              >
+              <span className="relative truncate" style={{ color: id ? "var(--ink)" : "var(--ink-4)" }} title={name}>
                 {name}
               </span>
-              <span
-                className="relative hidden whitespace-nowrap text-right sm:block"
-                style={{ color: "var(--ink-4)" }}
-              >
+              <span className="relative hidden whitespace-nowrap text-right sm:block" style={{ color: "var(--ink-4)" }}>
                 {isNoLiveAgent
                   ? `${organization.agentsReporting ?? 0} ${
                       organization.agentsReporting === 1 ? "container" : "containers"
@@ -147,8 +136,7 @@ export function OrganizationsByUsage({
           style={{ color: "var(--ink-4)" }}
           data-testid="organizations-by-usage-note"
         >
-          Showing the top {TOP_COUNT} of {named.length} organizations. Use the organization filter
-          to see another.
+          Showing the top {TOP_COUNT} of {named.length} organizations. Use the organization filter to see another.
         </p>
       )}
     </div>

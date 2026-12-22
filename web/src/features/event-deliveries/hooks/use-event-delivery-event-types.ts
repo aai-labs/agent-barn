@@ -9,10 +9,9 @@ export function useEventDeliveryEventTypes() {
   const query = useQuery({
     queryKey: eventDeliveryEventTypesKey.all,
     queryFn: async () => {
-      const response = await api.get<SupportedEventType[]>(
-        "/api/v1/platform/event-deliveries/event-types",
-        { schema: SupportedEventTypesSchema },
-      );
+      const response = await api.get<SupportedEventType[]>("/api/v1/platform/event-deliveries/event-types", {
+        schema: SupportedEventTypesSchema,
+      });
       return response.data;
     },
     staleTime: 5 * 60 * 1000,

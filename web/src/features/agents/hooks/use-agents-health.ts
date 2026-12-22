@@ -29,7 +29,8 @@ export function useAgentsHealth(agentIds: string[], refetchIntervalMs: number) {
       // One agent_ids parameter per Agent, as the API reads a list, and at most as many
       // per request as it accepts; a larger team, Bots included, takes a request per chunk.
       const chunks: string[][] = [];
-      for (let start = 0; start < ids.length; start += HEALTH_BATCH_LIMIT) chunks.push(ids.slice(start, start + HEALTH_BATCH_LIMIT));
+      for (let start = 0; start < ids.length; start += HEALTH_BATCH_LIMIT)
+        chunks.push(ids.slice(start, start + HEALTH_BATCH_LIMIT));
       let items: z.infer<typeof AgentHealthItemsSchema>;
       try {
         const responses = await Promise.all(
@@ -71,6 +72,12 @@ export function useListedAgentHealth(agentId: string, enabled: boolean): AgentHe
 export function useListedAgentsHealth(agents: { id: string; enabled: boolean }[]): Map<string, AgentHealth | null> {
   return useQueries({
     queries: agents.map(({ id }) => ({ queryKey: agentsKey.health(id), queryFn: skipToken })),
-    combine: (results) => new Map(agents.map(({ id, enabled }, index) => [id, enabled ? ((results[index]?.data as AgentHealth | undefined) ?? null) : null])),
+    combine: (results) =>
+      new Map(
+        agents.map(({ id, enabled }, index) => [
+          id,
+          enabled ? ((results[index]?.data as AgentHealth | undefined) ?? null) : null,
+        ]),
+      ),
   });
 }

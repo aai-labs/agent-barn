@@ -9,12 +9,7 @@ import { formatDate } from "@/shared/date";
 
 import { useMemoryItems } from "../hooks/use-memory-items";
 import type { MemoryItem } from "../schemas";
-import {
-  LONG_TERM_MEMORY_LABEL,
-  MEMORY_ITEMS_PAGE_SIZE,
-  MEMORY_TYPE_LABEL,
-  ORGANIZATION_MEMORY_LABEL,
-} from "../utils";
+import { LONG_TERM_MEMORY_LABEL, MEMORY_ITEMS_PAGE_SIZE, MEMORY_TYPE_LABEL, ORGANIZATION_MEMORY_LABEL } from "../utils";
 import { BuiltInMemoryNotice, MemoryStateBadge } from "./memory-layers";
 
 function Pill({ children, tone = "plain" }: { children: string; tone?: "plain" | "shared" }) {
@@ -43,10 +38,7 @@ function MemoryRow({ item }: { item: MemoryItem }) {
         </span>
       </div>
       {/* Rendered as text, never markup: memory content comes from conversations. */}
-      <p
-        className="m-0 whitespace-pre-wrap break-words text-[0.9rem] leading-relaxed"
-        style={{ color: "var(--ink)" }}
-      >
+      <p className="m-0 whitespace-pre-wrap break-words text-[0.9rem] leading-relaxed" style={{ color: "var(--ink)" }}>
         {item.text}
       </p>
     </li>
@@ -98,11 +90,11 @@ export function MemoryItemsViewer({ agent, enabled }: { agent?: Agent; enabled: 
       )}
       {!showFullBuiltInNotice && (
         <p className="mb-4 mt-0 max-w-3xl text-[0.84rem] leading-relaxed" style={{ color: "var(--ink-3)" }}>
-        {organization
-          ? "Shared memories saved for this Organization by its Agents. Private Agent memories are excluded. Revoking an Agent's access keeps previously saved memories. This list is read-only."
-          : `${agent.name}'s private memories, followed by Organization Memory when it has Read only or Read and write access. Revoking that permission hides all Organization Memory here, including its own shared contributions. Shared records remain on the Organization Memory page. This list is read-only.`}
-        {!organization && !agent.memoryEnabled && " Saved history stays available while memory is off."}
-      </p>
+          {organization
+            ? "Shared memories saved for this Organization by its Agents. Private Agent memories are excluded. Revoking an Agent's access keeps previously saved memories. This list is read-only."
+            : `${agent.name}'s private memories, followed by Organization Memory when it has Read only or Read and write access. Revoking that permission hides all Organization Memory here, including its own shared contributions. Shared records remain on the Organization Memory page. This list is read-only.`}
+          {!organization && !agent.memoryEnabled && " Saved history stays available while memory is off."}
+        </p>
       )}
 
       {!showFullBuiltInNotice && (
@@ -172,12 +164,12 @@ export function MemoryItemsViewer({ agent, enabled }: { agent?: Agent; enabled: 
             {page > 1
               ? "Saved memories may have changed. Return to a previous page."
               : search
-              ? "Try a different search."
-              : organization
-                ? "Agents with Read and write access can explicitly save Organization Memory."
-                : agent.memoryEnabled
-                  ? `${agent.name} saves memories as it talks with people.`
-                  : `${agent.name} still remembers through its built-in memory. Turn on long-term memory to also save facts outside the Agent's disk, search them here, and share them with other Agents.`}
+                ? "Try a different search."
+                : organization
+                  ? "Agents with Read and write access can explicitly save Organization Memory."
+                  : agent.memoryEnabled
+                    ? `${agent.name} saves memories as it talks with people.`
+                    : `${agent.name} still remembers through its built-in memory. Turn on long-term memory to also save facts outside the Agent's disk, search them here, and share them with other Agents.`}
           </div>
           {agent && longTermIsOff && !search && page === 1 && canAgent(agent, "agent.memory.manage") && (
             <Link

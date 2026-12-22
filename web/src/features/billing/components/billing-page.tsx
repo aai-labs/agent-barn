@@ -61,7 +61,10 @@ export function BillingPage() {
 
   useEffect(() => {
     if (subscribing !== "waiting") return;
-    const timer = setTimeout(() => setSubscribing((current) => (current === "waiting" ? "slow" : current)), PAYMENT_WAIT_MS);
+    const timer = setTimeout(
+      () => setSubscribing((current) => (current === "waiting" ? "slow" : current)),
+      PAYMENT_WAIT_MS,
+    );
     return () => clearTimeout(timer);
   }, [subscribing]);
 
@@ -75,7 +78,10 @@ export function BillingPage() {
 
   useEffect(() => {
     if (payment !== "waiting") return;
-    const timer = setTimeout(() => setPayment((current) => (current === "waiting" ? "processing" : current)), PAYMENT_WAIT_MS);
+    const timer = setTimeout(
+      () => setPayment((current) => (current === "waiting" ? "processing" : current)),
+      PAYMENT_WAIT_MS,
+    );
     return () => clearTimeout(timer);
   }, [payment]);
 
@@ -118,8 +124,8 @@ export function BillingPage() {
       {payment === "arrived" && <Notice>Your credit has been added.</Notice>}
       {payment === "processing" && (
         <Notice>
-          Your payment is still being processed. Some payment methods take a few days; your credit appears here once
-          it clears.
+          Your payment is still being processed. Some payment methods take a few days; your credit appears here once it
+          clears.
         </Notice>
       )}
       {payment === "cancelled" && <Notice>Payment cancelled. Nothing was charged.</Notice>}
@@ -223,12 +229,7 @@ export function BillingPage() {
           )}
 
           {organizationId && (
-            <BuyCreditDialog
-              organizationId={organizationId}
-              billing={billing}
-              open={buying}
-              onOpenChange={setBuying}
-            />
+            <BuyCreditDialog organizationId={organizationId} billing={billing} open={buying} onOpenChange={setBuying} />
           )}
         </>
       )}

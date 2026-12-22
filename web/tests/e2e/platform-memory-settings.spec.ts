@@ -20,9 +20,7 @@ async function signIn(page: Page, admin = true) {
   await data.users.interceptGetOrganizationsRequest();
 }
 
-test("Platform Admin can search and save the shared memory model", async ({
-  page,
-}) => {
+test("Platform Admin can search and save the shared memory model", async ({ page }) => {
   await signIn(page);
   const settings = new PlatformMemorySettingsPage(page);
   const mock = await new DataSupport(page).platformMemory.intercept();
@@ -35,22 +33,16 @@ test("Platform Admin can search and save the shared memory model", async ({
   });
   await settings.edit();
   await expect(settings.save()).toBeDisabled();
-  await expect(
-    page.getByText("Each Agent keeps its own chat model.", { exact: false }),
-  ).toBeVisible();
+  await expect(page.getByText("Each Agent keeps its own chat model.", { exact: false })).toBeVisible();
   await settings.choose("Alternate model");
   await settings.save().click();
-  await expect(page.getByRole("status")).toContainText(
-    "Memory processing model saved",
-  );
+  await expect(page.getByRole("status")).toContainText("Memory processing model saved");
   expect(mock.writes).toEqual([{ model: "openrouter/anthropic/alternate" }]);
   await page.reload();
   await expect(settings.summary()).toContainText("Alternate model");
 });
 
-test("Organization Owner cannot open Platform Settings or fetch the memory setting", async ({
-  page,
-}) => {
+test("Organization Owner cannot open Platform Settings or fetch the memory setting", async ({ page }) => {
   await signIn(page, false);
   const settings = new PlatformMemorySettingsPage(page);
   const mock = await new DataSupport(page).platformMemory.intercept();
@@ -61,9 +53,7 @@ test("Organization Owner cannot open Platform Settings or fetch the memory setti
   expect(mock.reads).toEqual([]);
 });
 
-test("failed save preserves the choice and supports retry", async ({
-  page,
-}) => {
+test("failed save preserves the choice and supports retry", async ({ page }) => {
   await signIn(page);
   const settings = new PlatformMemorySettingsPage(page);
   const mock = await new DataSupport(page).platformMemory.intercept({
@@ -72,33 +62,27 @@ test("failed save preserves the choice and supports retry", async ({
   await settings.goto();
   await settings.choose("Alternate model");
   await settings.save().click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Your setting was not changed" }),
-  ).toContainText("Your setting was not changed");
+  await expect(page.getByRole("alert").filter({ hasText: "Your setting was not changed" })).toContainText(
+    "Your setting was not changed",
+  );
   await expect(settings.model()).toContainText("Alternate model");
   mock.allowSave();
   await settings.save().click();
   await expect(page.getByRole("status")).toContainText("saved");
 });
 
-test("unavailable catalog prevents saving and shows retry", async ({
-  page,
-}) => {
+test("unavailable catalog prevents saving and shows retry", async ({ page }) => {
   await signIn(page);
   const settings = new PlatformMemorySettingsPage(page);
   await new DataSupport(page).platformMemory.intercept({ modelsStatus: 503 });
   await settings.goto();
-  await expect(
-    page.getByRole("button", { name: "Retry models" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry models" })).toBeVisible();
   await settings.edit();
   await expect(settings.model()).toBeDisabled();
   await expect(settings.save()).toBeDisabled();
 });
 
-test("cancel returns to the saved model without updating settings", async ({
-  page,
-}) => {
+test("cancel returns to the saved model without updating settings", async ({ page }) => {
   await signIn(page);
   const settings = new PlatformMemorySettingsPage(page);
   const mock = await new DataSupport(page).platformMemory.intercept();

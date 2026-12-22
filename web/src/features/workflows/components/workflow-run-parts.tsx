@@ -29,18 +29,9 @@ export const runTone = (state: WorkflowRun["state"]): Tone =>
     REJECTED: "err",
   })[state] as Tone;
 
-export function StatusBadge({
-  tone,
-  children,
-}: {
-  tone: Tone;
-  children: ReactNode;
-}) {
+export function StatusBadge({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
-    <span
-      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold"
-      style={toneStyle[tone]}
-    >
+    <span className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold" style={toneStyle[tone]}>
       {children}
     </span>
   );
@@ -58,11 +49,7 @@ export function RunStatusBadge({
     return (
       <span role="status">
         <StatusBadge tone="warn">
-          {approval.state === "LIVE" ? (
-            <Hourglass size={13} aria-hidden />
-          ) : (
-            <Pause size={13} aria-hidden />
-          )}
+          {approval.state === "LIVE" ? <Hourglass size={13} aria-hidden /> : <Pause size={13} aria-hidden />}
           {approval.state === "LIVE" ? "Waiting on you" : "Awaiting approval · paused"}
         </StatusBadge>
       </span>
@@ -110,9 +97,7 @@ export function RunPageHeader({
           <span>
             {agent.name}
             {agentArchived && (
-              <span className="ml-2 rounded-full bg-[var(--bg-soft)] px-2 py-0.5 text-xs font-medium">
-                Archived
-              </span>
+              <span className="ml-2 rounded-full bg-[var(--bg-soft)] px-2 py-0.5 text-xs font-medium">Archived</span>
             )}
             {detail ? ` · ${detail}` : ""}
           </span>
@@ -205,9 +190,7 @@ export function StepRail({
   const stopped = runState === "CANCELLED" || runState === "FAILED";
   return (
     <div>
-      <h4 className="mb-4 text-[11px] font-semibold uppercase tracking-widest text-[var(--ink-3)]">
-        Steps
-      </h4>
+      <h4 className="mb-4 text-[11px] font-semibold uppercase tracking-widest text-[var(--ink-3)]">Steps</h4>
       <ol aria-label="Step progress" className="relative">
         {steps.map((step, index) => {
           const interrupted = stopped && step.state === "RUNNING";
@@ -215,9 +198,7 @@ export function StepRail({
           const approvalStep = step.type === "approval";
           const reviewing = step.state === "WAITING";
           const decided = approvals.filter(
-            (item) =>
-              item.stepIndex === index &&
-              ["RELEASED", "APPROVED", "DECLINED"].includes(item.state),
+            (item) => item.stepIndex === index && ["RELEASED", "APPROVED", "DECLINED"].includes(item.state),
           );
           const approved = decided.filter((item) => item.state !== "DECLINED").length;
           const declined = decided.length - approved;
@@ -225,25 +206,22 @@ export function StepRail({
             waiting || reviewing
               ? { background: "var(--warn)", color: "#fff", boxShadow: "0 0 0 4px var(--warn-soft)" }
               : step.state === "REJECTED"
-              ? { background: "var(--err)", color: "#fff" }
-              : step.state === "COMPLETED"
-              ? { background: "var(--ok)", color: "#fff" }
-              : step.state === "RUNNING"
-                ? {
-                    background: interrupted ? "var(--err)" : "var(--warn)",
-                    color: "#fff",
-                  }
-                : {
-                    background: "var(--bg-elev)",
-                    color: "var(--ink-4)",
-                    border: "1px solid var(--line-strong)",
-                  };
+                ? { background: "var(--err)", color: "#fff" }
+                : step.state === "COMPLETED"
+                  ? { background: "var(--ok)", color: "#fff" }
+                  : step.state === "RUNNING"
+                    ? {
+                        background: interrupted ? "var(--err)" : "var(--warn)",
+                        color: "#fff",
+                      }
+                    : {
+                        background: "var(--bg-elev)",
+                        color: "var(--ink-4)",
+                        border: "1px solid var(--line-strong)",
+                      };
           const content = (
             <>
-              <span
-                data-testid="step-marker"
-                className="relative z-20 flex size-8 shrink-0"
-              >
+              <span data-testid="step-marker" className="relative z-20 flex size-8 shrink-0">
                 {step.state === "RUNNING" && !interrupted && !waiting && (
                   <span
                     aria-hidden="true"
@@ -273,19 +251,15 @@ export function StepRail({
                 <p className="text-sm font-semibold">{step.name}</p>
                 <p className="mt-1 text-xs text-[var(--ink-3)]">
                   <span className="sr-only">Step {index + 1}: </span>
-                  {approvalStep ? (
-                    <span className="sr-only">Approval step · </span>
-                  ) : null}
+                  {approvalStep ? <span className="sr-only">Approval step · </span> : null}
                   {waiting && pending?.state === "PARKED"
                     ? "Session paused"
                     : interrupted
-                    ? "Needs attention"
-                    : step.state === "RUNNING" && attempt
-                      ? `${stepLabel[step.state]} · attempt ${attempt.number}`
-                      : stepLabel[step.state]}
-                  {!approvalStep && step.round && step.round > 1
-                    ? ` · round ${step.round}`
-                    : ""}
+                      ? "Needs attention"
+                      : step.state === "RUNNING" && attempt
+                        ? `${stepLabel[step.state]} · attempt ${attempt.number}`
+                        : stepLabel[step.state]}
+                  {!approvalStep && step.round && step.round > 1 ? ` · round ${step.round}` : ""}
                 </p>
                 {(waiting || decided.length > 0) && (
                   <p className="mt-1.5 flex flex-wrap gap-1">

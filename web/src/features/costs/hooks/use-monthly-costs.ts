@@ -19,10 +19,9 @@ export function useMonthlyCosts(filters: CostFilters) {
       filters: { params: params.toString() },
     }),
     queryFn: async () => {
-      const response = await api.get<MonthlyCost[]>(
-        `${orgApiBase}/costs/monthly?${params.toString()}`,
-        { schema: MonthlyCostListSchema },
-      );
+      const response = await api.get<MonthlyCost[]>(`${orgApiBase}/costs/monthly?${params.toString()}`, {
+        schema: MonthlyCostListSchema,
+      });
       return response.data;
     },
     ...costsPollingOptions,

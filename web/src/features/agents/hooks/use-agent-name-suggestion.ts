@@ -14,10 +14,9 @@ export function useAgentNameSuggestion() {
     // Each dialog owns its suggestion; invalidation must not rename an open form.
     queryKey: agentsKey.nameSuggestion(orgApiBase, openingId),
     queryFn: async () => {
-      const response = await api.get<AgentNameSuggestion>(
-        `${orgApiBase}/agents/name-suggestion`,
-        { schema: AgentNameSuggestionSchema },
-      );
+      const response = await api.get<AgentNameSuggestion>(`${orgApiBase}/agents/name-suggestion`, {
+        schema: AgentNameSuggestionSchema,
+      });
       return response.data;
     },
     enabled: (query) => query.state.data === undefined,

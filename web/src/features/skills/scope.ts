@@ -6,10 +6,7 @@ import { useOrganizationContext } from "@/features/organizations/providers/organ
  * them per scope — is what lets Platform, Organization, and Agent skill
  * management share one implementation.
  */
-export type SkillScopeRef =
-  | { kind: "platform" }
-  | { kind: "organization" }
-  | { kind: "agent"; agentId: string };
+export type SkillScopeRef = { kind: "platform" } | { kind: "organization" } | { kind: "agent"; agentId: string };
 
 /** A stable string for React Query keys and scope equality checks. */
 export function skillScopeCacheKey(scope: SkillScopeRef): string {

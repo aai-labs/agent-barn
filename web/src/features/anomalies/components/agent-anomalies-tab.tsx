@@ -15,11 +15,7 @@ import { TaskFilterSelect } from "@/features/tasks/components/task-filter-select
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 import { formatDate } from "@/shared/date";
 
-import {
-  useAgentAnomalies,
-  useAgentNormalBehaviour,
-  useUpdateAnomalyOverride,
-} from "../hooks/use-agent-anomalies";
+import { useAgentAnomalies, useAgentNormalBehaviour, useUpdateAnomalyOverride } from "../hooks/use-agent-anomalies";
 import { useAnomalyDetection } from "../hooks/use-anomaly-detection";
 import type { Anomaly, NormalBehaviour, Sensitivity } from "../schemas";
 import {
@@ -115,19 +111,19 @@ export function AnomalyRow({
         {activity
           ? formatDate(anomaly.startedAt)
           : firstUse
-          ? `First used ${formatDate(anomaly.startedAt)}`
-          : [
-              `${formatSignalValue(anomaly.signal, anomaly.observedValue)} at its highest`,
-              anomaly.usualValue !== null
-                ? `usually ${formatSignalValue(anomaly.signal, anomaly.usualValue)}`
-                : anomaly.threshold !== null
-                  ? `cap ${formatSignalValue(anomaly.signal, anomaly.threshold)}`
-                  : null,
-              `since ${formatDate(anomaly.startedAt)}`,
-              ongoing ? null : `until ${formatDate(anomaly.endedAt as string)}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+            ? `First used ${formatDate(anomaly.startedAt)}`
+            : [
+                `${formatSignalValue(anomaly.signal, anomaly.observedValue)} at its highest`,
+                anomaly.usualValue !== null
+                  ? `usually ${formatSignalValue(anomaly.signal, anomaly.usualValue)}`
+                  : anomaly.threshold !== null
+                    ? `cap ${formatSignalValue(anomaly.signal, anomaly.threshold)}`
+                    : null,
+                `since ${formatDate(anomaly.startedAt)}`,
+                ongoing ? null : `until ${formatDate(anomaly.endedAt as string)}`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
       </div>
       {activity && <ActivityDetails agentId={agentId} anomalyId={anomaly.id} />}
       <ReviewHistory anomaly={anomaly} />
@@ -166,7 +162,9 @@ function ChecksOffNotice({ agent, detectionEnabled }: { agent: Agent; detectionE
       body: (
         <>
           Nothing new is flagged.{" "}
-          <Link href={`/dashboard/${agent.organizationId}/settings?tab=unusual-activity`}>Turn them on in Settings</Link>
+          <Link href={`/dashboard/${agent.organizationId}/settings?tab=unusual-activity`}>
+            Turn them on in Settings
+          </Link>
         </>
       ),
     };
@@ -218,9 +216,7 @@ function FlaggedActivity({
           <h3 className="m-0 text-[0.98rem] font-semibold" style={{ color: "var(--ink)" }}>
             Flagged activity
           </h3>
-          <Muted>
-            What {agent.name} did that was unusual for it, most recent first.
-          </Muted>
+          <Muted>What {agent.name} did that was unusual for it, most recent first.</Muted>
         </div>
         <TaskFilterSelect
           label="Status"
@@ -314,7 +310,13 @@ function CapInput({
       <label htmlFor={id} className="text-[0.84rem] font-medium" style={{ color: "var(--ink-2)" }}>
         {label}
       </label>
-      <Input id={id} inputMode="numeric" placeholder="No cap" value={value} onChange={(event) => onChange(event.target.value)} />
+      <Input
+        id={id}
+        inputMode="numeric"
+        placeholder="No cap"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
       {error && <SettingsErrorText>{error}</SettingsErrorText>}
     </div>
   );
@@ -337,12 +339,18 @@ function NormalBehaviourSection({ agent }: { agent: Agent }) {
     );
   }
   if (error || !normal) {
-    return <AppErrorState error={error} title="We couldn't load what's normal for this agent" onRetry={() => void refetch()} />;
+    return (
+      <AppErrorState
+        error={error}
+        title="We couldn't load what's normal for this agent"
+        onRetry={() => void refetch()}
+      />
+    );
   }
 
   const chosenSensitivity = sensitivity ?? normal.override.sensitivity;
-  const tokensValue = tokens ?? (normal.override.maxLlmTokensPerHour?.toString() ?? "");
-  const callsValue = calls ?? (normal.override.maxLlmCallsPerHour?.toString() ?? "");
+  const tokensValue = tokens ?? normal.override.maxLlmTokensPerHour?.toString() ?? "";
+  const callsValue = calls ?? normal.override.maxLlmCallsPerHour?.toString() ?? "";
   const tokensCap = parseCap(tokensValue);
   const callsCap = parseCap(callsValue);
   const invalid = Boolean(tokensCap.error || callsCap.error);
@@ -471,7 +479,11 @@ export function AgentAnomaliesTab({ agent }: { agent: Agent }) {
   return (
     <div className="flex flex-col gap-6">
       <QuarantineBanner agent={agent} canRelease={normal?.canManage ?? false} />
-      <FlaggedActivity agent={agent} detectionEnabled={normal?.detectionEnabled} canReview={normal?.canManage ?? false} />
+      <FlaggedActivity
+        agent={agent}
+        detectionEnabled={normal?.detectionEnabled}
+        canReview={normal?.canManage ?? false}
+      />
       <NormalBehaviourSection agent={agent} />
     </div>
   );

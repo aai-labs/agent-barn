@@ -14,10 +14,7 @@ import {
   mockOrgForkV2,
   mockRestoredBuiltInDraft,
 } from "../pages/data-support/org-template-data-support.po";
-import {
-  mockTemplateCheck,
-  mockTemplateConflict,
-} from "../pages/data-support/platform-template-data-support.po";
+import { mockTemplateCheck, mockTemplateConflict } from "../pages/data-support/platform-template-data-support.po";
 import { TemplatePublishedPage } from "../pages/template-published-page.po";
 
 const TEMPLATES_TAB = `/dashboard/${TEST_ORG_ID}/settings`;
@@ -63,9 +60,7 @@ test.describe("Settings · Templates", () => {
 
     await page.getByRole("button", { name: /My Custom/ }).click();
 
-    await expect(page).toHaveURL(
-      new RegExp(`/dashboard/${TEST_ORG_ID}/settings/templates/${MOCK_ORG_TEMPLATE_KEY}$`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/dashboard/${TEST_ORG_ID}/settings/templates/${MOCK_ORG_TEMPLATE_KEY}$`));
     await expect(page.getByRole("heading", { name: "My Custom" })).toBeVisible();
     await expect(page.getByLabel("SOUL.md content")).toHaveText(/in-house helper/);
   });
@@ -93,7 +88,8 @@ test.describe("Settings · Templates", () => {
     });
     await dataSupport.orgTemplates.interceptGetDraft({ templateKey: MOCK_ORG_FORK_KEY, status: 404 });
     await dataSupport.orgTemplates.interceptStartDraft({
-      templateKey: MOCK_ORG_FORK_KEY, body: mockRestoredBuiltInDraft,
+      templateKey: MOCK_ORG_FORK_KEY,
+      body: mockRestoredBuiltInDraft,
     });
     const view = new TemplatePublishedPage(page);
     const versionsRequest = page.waitForRequest((request) => request.url().includes(`${MOCK_ORG_FORK_KEY}/versions`));
@@ -108,8 +104,8 @@ test.describe("Settings · Templates", () => {
     await view.selectVersion("v1");
     await expect(view.soulContent).toHaveText(mockOrgForkV1.soul_md);
     await view.selectVersion("v1 Built-in");
-    const restoreRequest = page.waitForRequest((request) =>
-      request.method() === "POST" && request.url().includes(`${MOCK_ORG_FORK_KEY}/draft`),
+    const restoreRequest = page.waitForRequest(
+      (request) => request.method() === "POST" && request.url().includes(`${MOCK_ORG_FORK_KEY}/draft`),
     );
     await view.restoreBuiltIn(1);
     const restoreUrl = new URL((await restoreRequest).url());
@@ -133,9 +129,7 @@ test.describe("Settings · Templates", () => {
     await soul.fill("# Edited by the org");
 
     const savePayload = page.waitForRequest(
-      (request) =>
-        request.method() === "PATCH" &&
-        request.url().includes(`/templates/${MOCK_ORG_TEMPLATE_KEY}/draft`),
+      (request) => request.method() === "PATCH" && request.url().includes(`/templates/${MOCK_ORG_TEMPLATE_KEY}/draft`),
     );
     await page.getByRole("button", { name: "Save draft" }).click();
     const saved = await savePayload;
@@ -144,8 +138,7 @@ test.describe("Settings · Templates", () => {
     await page.getByRole("button", { name: "Publish", exact: true }).click();
     const publishRequest = page.waitForRequest(
       (request) =>
-        request.method() === "POST" &&
-        request.url().includes(`/templates/${MOCK_ORG_TEMPLATE_KEY}/draft/publish`),
+        request.method() === "POST" && request.url().includes(`/templates/${MOCK_ORG_TEMPLATE_KEY}/draft/publish`),
     );
     await page.getByRole("button", { name: "Publish template" }).click();
     await publishRequest;
@@ -226,9 +219,7 @@ test.describe("Settings · Templates", () => {
     await page.getByRole("button", { name: "Discard", exact: true }).click();
 
     const discardRequest = page.waitForRequest(
-      (request) =>
-        request.method() === "DELETE" &&
-        request.url().includes(`/templates/${MOCK_ORG_TEMPLATE_KEY}/draft`),
+      (request) => request.method() === "DELETE" && request.url().includes(`/templates/${MOCK_ORG_TEMPLATE_KEY}/draft`),
     );
     await page.getByRole("button", { name: "Discard draft" }).click();
     await discardRequest;
@@ -245,9 +236,7 @@ test.describe("Settings · Templates", () => {
 
     await page.getByLabel(/Template name/i).fill("Brand New");
     const createRequest = page.waitForRequest(
-      (request) =>
-        request.method() === "POST" &&
-        request.url().endsWith(`/organizations/${TEST_ORG_ID}/templates`),
+      (request) => request.method() === "POST" && request.url().endsWith(`/organizations/${TEST_ORG_ID}/templates`),
     );
     await page.getByRole("button", { name: "Save draft" }).click();
     const created = await createRequest;
@@ -263,9 +252,7 @@ test.describe("Settings · Templates", () => {
     await page.getByRole("button", { name: "Delete", exact: true }).click();
 
     const deleteRequest = page.waitForRequest(
-      (request) =>
-        request.method() === "DELETE" &&
-        request.url().endsWith(`/templates/${MOCK_ORG_TEMPLATE_KEY}`),
+      (request) => request.method() === "DELETE" && request.url().endsWith(`/templates/${MOCK_ORG_TEMPLATE_KEY}`),
     );
     await page.getByRole("button", { name: "Delete template", exact: true }).click();
     await deleteRequest;
@@ -308,8 +295,7 @@ test.describe("Settings · Templates", () => {
     await page.getByRole("button", { name: "Apply platform update" }).click();
     const updateRequest = page.waitForRequest(
       (request) =>
-        request.method() === "POST" &&
-        request.url().includes(`/templates/${MOCK_ORG_FORK_KEY}/platform-update`),
+        request.method() === "POST" && request.url().includes(`/templates/${MOCK_ORG_FORK_KEY}/platform-update`),
     );
     await page.getByRole("button", { name: "Apply update" }).click();
     await updateRequest;

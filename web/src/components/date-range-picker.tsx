@@ -4,11 +4,7 @@ import { useState } from "react";
 import type { DateRange } from "react-day-picker";
 
 import { Calendar } from "@/components/ui/calendar";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 interface DateRangePickerProps {
   /** ISO datetime strings, or "" when unset. */
@@ -70,10 +66,7 @@ export function DateRangePicker({
           className={`${className} flex items-center gap-2`}
           style={width ? { width } : undefined}
         >
-          <CalendarIcon
-            size={13}
-            style={{ color: "var(--ink-4)", flexShrink: 0 }}
-          />
+          <CalendarIcon size={13} style={{ color: "var(--ink-4)", flexShrink: 0 }} />
           <span className="truncate">{label}</span>
         </button>
       </PopoverTrigger>
@@ -89,20 +82,12 @@ export function DateRangePicker({
               : undefined
           }
           onSelect={(next) => {
-            if (
-              maxRangeDays &&
-              next?.from &&
-              next?.to &&
-              calendarDayDistance(next.from, next.to) + 1 > maxRangeDays
-            ) {
+            if (maxRangeDays && next?.from && next?.to && calendarDayDistance(next.from, next.to) + 1 > maxRangeDays) {
               setRangeError(`Choose a range of ${maxRangeDays} days or less.`);
               return;
             }
             setRangeError(null);
-            onChange(
-              next?.from ? startOfDayIso(next.from) : "",
-              next?.to ? endOfDayIso(next.to) : "",
-            );
+            onChange(next?.from ? startOfDayIso(next.from) : "", next?.to ? endOfDayIso(next.to) : "");
           }}
         />
         {(rangeError || maxRangeDays) && (
@@ -116,11 +101,7 @@ export function DateRangePicker({
         )}
         {(from || to) && (
           <div className="p-2 border-t" style={{ borderColor: "var(--line)" }}>
-            <button
-              type="button"
-              className="af-btn w-full"
-              onClick={() => onChange("", "")}
-            >
+            <button type="button" className="af-btn w-full" onClick={() => onChange("", "")}>
               Clear dates
             </button>
           </div>

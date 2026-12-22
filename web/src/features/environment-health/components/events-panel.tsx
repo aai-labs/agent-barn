@@ -26,7 +26,11 @@ export function EventsPanel({
       ) : (
         <ExpandableList total={total}>
           {events.map((event, index) => (
-            <li key={`${event.reason}-${event.objectName ?? ""}-${index}`} className="px-4 py-3 text-[13px]" data-testid="warning-event">
+            <li
+              key={`${event.reason}-${event.objectName ?? ""}-${index}`}
+              className="px-4 py-3 text-[13px]"
+              data-testid="warning-event"
+            >
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium" style={{ color: "var(--ink)" }}>
                   {event.reason}

@@ -4,7 +4,8 @@ import { PUBLIC_TRANSCRIPTS, SHARE_TOKENS } from "./shared-transcript-fixtures.m
 
 const PORT = Number(process.env.STUB_BACKEND_PORT ?? 3013);
 const PUBLIC_TRANSCRIPT_PATH = "/api/v1/public/shared-transcripts/";
-const WEB_CHAT_THREAD_DETAILS_PATH = /^\/api\/v1\/organizations\/[^/]+\/agents\/[^/]+\/web-chat\/threads\/([^/]+)\/details$/;
+const WEB_CHAT_THREAD_DETAILS_PATH =
+  /^\/api\/v1\/organizations\/[^/]+\/agents\/[^/]+\/web-chat\/threads\/([^/]+)\/details$/;
 
 createServer((request, response) => {
   request.resume();
@@ -44,14 +45,16 @@ createServer((request, response) => {
   if (request.method === "GET" && webChatThread) {
     const threadId = decodeURIComponent(webChatThread[1]);
     response.writeHead(200, { "Content-Type": "application/json" });
-    response.end(JSON.stringify({
-      thread_id: threadId,
-      title: threadId === "main" ? "Main chat" : "New chat",
-      last_message_id: null,
-      last_occurred_at: null,
-      last_content: null,
-      archived: false,
-    }));
+    response.end(
+      JSON.stringify({
+        thread_id: threadId,
+        title: threadId === "main" ? "Main chat" : "New chat",
+        last_message_id: null,
+        last_occurred_at: null,
+        last_content: null,
+        archived: false,
+      }),
+    );
     return;
   }
 

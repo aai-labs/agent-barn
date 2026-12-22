@@ -48,33 +48,31 @@ export function KpiTrendChart({
         </TabsList>
         <TabsContent value="value">
           <div className="mb-2 flex items-center gap-1 text-[12px]" style={{ color: "var(--ink-4)" }}>
-            <span>Estimated value and recorded LLM spend{value.data ? ` per ${value.data.granularity}` : " over time"}.</span>
+            <span>
+              Estimated value and recorded LLM spend{value.data ? ` per ${value.data.granularity}` : " over time"}.
+            </span>
             <CalculationHint label="Value vs spend">
-              <p className="m-0">Each point covers one time interval: value is hours saved × hourly rate; spend is the LLM costs recorded in that interval.</p>
-              <p className="m-0">Value uses the minutes per successful outcome and hourly rate in Value settings. Each point shows only that interval’s amounts. Changing Value settings recalculates past value too.</p>
+              <p className="m-0">
+                Each point covers one time interval: value is hours saved × hourly rate; spend is the LLM costs recorded
+                in that interval.
+              </p>
+              <p className="m-0">
+                Value uses the minutes per successful outcome and hourly rate in Value settings. Each point shows only
+                that interval’s amounts. Changing Value settings recalculates past value too.
+              </p>
             </CalculationHint>
           </div>
-          <SourceChart source={value}>
-            {(data) => <ValueChart data={data} />}
-          </SourceChart>
+          <SourceChart source={value}>{(data) => <ValueChart data={data} />}</SourceChart>
         </TabsContent>
         <TabsContent value="requests">
-          <SourceChart source={activity}>
-            {(data) => <RequestsChart data={data} />}
-          </SourceChart>
+          <SourceChart source={activity}>{(data) => <RequestsChart data={data} />}</SourceChart>
         </TabsContent>
       </Tabs>
     </div>
   );
 }
 
-function SourceChart<T>({
-  source,
-  children,
-}: {
-  source: KpiSource<T>;
-  children: (data: T) => React.ReactNode;
-}) {
+function SourceChart<T>({ source, children }: { source: KpiSource<T>; children: (data: T) => React.ReactNode }) {
   if (source.error) {
     return (
       <EmptyChart>
@@ -154,24 +152,13 @@ function RequestsChart({ data }: { data: OrganizationActivity }) {
   return (
     <div data-testid="kpi-requests-chart">
       <ChartContainer config={REQUESTS_CHART_CONFIG} className="h-[220px] w-full">
-        <AreaChart
-          data={data.requestsSeries}
-          margin={{ top: 8, right: 16, left: 0, bottom: 0 }}
-        >
+        <AreaChart data={data.requestsSeries} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} />
           <XAxis {...bucketAxisProps(data.requestsSeries, data.granularity)} />
-          <YAxis
-            tickLine={false}
-            axisLine={false}
-            width={48}
-            allowDecimals={false}
-            tick={{ fontSize: 11 }}
-          />
+          <YAxis tickLine={false} axisLine={false} width={48} allowDecimals={false} tick={{ fontSize: 11 }} />
           <ChartTooltip
             content={
-              <ChartTooltipContent
-                labelFormatter={(label) => formatBucketLong(String(label), data.granularity)}
-              />
+              <ChartTooltipContent labelFormatter={(label) => formatBucketLong(String(label), data.granularity)} />
             }
           />
           <Area

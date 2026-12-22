@@ -9,10 +9,7 @@ import { ShareThreadDialog } from "@/features/shared-transcripts/components/shar
 import type { ShareSource } from "@/features/shared-transcripts/schemas";
 
 import type { Agent, ConversationChannel, ConversationMessage, ConversationThread } from "../schemas";
-import {
-  useChannelMessages,
-  useConversationChannels,
-} from "../hooks/use-conversations";
+import { useChannelMessages, useConversationChannels } from "../hooks/use-conversations";
 import { canAgent } from "../utils";
 
 interface ConversationsTabProps {
@@ -60,7 +57,7 @@ export function ConversationsTab({ agent }: ConversationsTabProps) {
         <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
           Retry
         </Button>
-      </div>
+      </div>,
     );
   }
 
@@ -77,12 +74,11 @@ export function ConversationsTab({ agent }: ConversationsTabProps) {
         <div className="text-[0.844rem]" style={{ color: "var(--ink-3)" }}>
           Messages will appear here once the agent starts receiving messages.
         </div>
-      </div>
+      </div>,
     );
   }
 
-  const activeChannel =
-    channels.find((channel) => channelSelectionKey(channel) === selectedChannel) ?? channels[0];
+  const activeChannel = channels.find((channel) => channelSelectionKey(channel) === selectedChannel) ?? channels[0];
 
   const channelConvos = channels.filter((c) => c.conversationType === "CHANNEL");
   const dmConvos = channels.filter((c) => c.conversationType === "DM");
@@ -237,7 +233,9 @@ function ConversationSidebar({
           >
             Channels
           </div>
-          {channelConvos.map((ch) => <SidebarItem key={channelSelectionKey(ch)} ch={ch} />)}
+          {channelConvos.map((ch) => (
+            <SidebarItem key={channelSelectionKey(ch)} ch={ch} />
+          ))}
         </>
       )}
       {dmConvos.length > 0 && (
@@ -248,7 +246,9 @@ function ConversationSidebar({
           >
             Direct Messages
           </div>
-          {dmConvos.map((ch) => <SidebarItem key={channelSelectionKey(ch)} ch={ch} />)}
+          {dmConvos.map((ch) => (
+            <SidebarItem key={channelSelectionKey(ch)} ch={ch} />
+          ))}
         </>
       )}
     </div>
@@ -278,19 +278,13 @@ function MessagePanel({
   const directMessage = channel.conversationType === "DM";
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const filters = useMemo(
-    () => ({ fromDate: toIso(fromDate), toDate: toIso(toDate) }),
-    [fromDate, toDate],
-  );
+  const filters = useMemo(() => ({ fromDate: toIso(fromDate), toDate: toIso(toDate) }), [fromDate, toDate]);
 
-  const {
-    data,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isLoading,
-    error,
-  } = useChannelMessages(agentId, channel, filters);
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, error } = useChannelMessages(
+    agentId,
+    channel,
+    filters,
+  );
 
   const allThreads: ConversationThread[] = useMemo(() => {
     if (!data) return [];
@@ -328,10 +322,7 @@ function MessagePanel({
         className="px-5 py-3 flex items-center gap-3 flex-wrap"
         style={{ borderBottom: "1px solid var(--line-strong)" }}
       >
-        <div
-          className="text-[0.75rem] uppercase tracking-[0.08em] font-semibold"
-          style={{ color: "var(--ink-3)" }}
-        >
+        <div className="text-[0.75rem] uppercase tracking-[0.08em] font-semibold" style={{ color: "var(--ink-3)" }}>
           {channelLabel(channel)}
         </div>
         {canShare && allThreads.length > 0 && (
@@ -368,11 +359,7 @@ function MessagePanel({
           />
         </div>
       </div>
-      <div
-        ref={scrollRef}
-        className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-1"
-        style={{ minHeight: 0 }}
-      >
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-1" style={{ minHeight: 0 }}>
         {hasNextPage && (
           <div className="flex justify-center py-2">
             <button
@@ -392,10 +379,7 @@ function MessagePanel({
           </div>
         )}
         {!hasNextPage && allThreads.length > 0 && (
-          <div
-            className="text-center text-[0.7rem] py-2"
-            style={{ color: "var(--ink-3)" }}
-          >
+          <div className="text-center text-[0.7rem] py-2" style={{ color: "var(--ink-3)" }}>
             Beginning of conversation
           </div>
         )}
@@ -456,14 +440,7 @@ function MessagePanel({
   );
 }
 
-
-function MessageRow({
-  message,
-  agentName,
-}: {
-  message: ConversationMessage;
-  agentName: string;
-}) {
+function MessageRow({ message, agentName }: { message: ConversationMessage; agentName: string }) {
   const isIn = message.direction === "INBOUND";
   const time = new Date(message.occurredAt).toLocaleTimeString([], {
     hour: "2-digit",
@@ -472,10 +449,7 @@ function MessageRow({
   const senderLabel = isIn ? message.senderName || message.senderId : agentName;
 
   return (
-    <div
-      className="flex items-start gap-3 py-1.5 px-2 rounded-lg"
-      style={{ background: "transparent" }}
-    >
+    <div className="flex items-start gap-3 py-1.5 px-2 rounded-lg" style={{ background: "transparent" }}>
       <span
         className="text-[0.7rem] mt-0.5 w-[3.5rem] flex-shrink-0 tabular-nums"
         style={{ color: "var(--ink-4, var(--ink-3))" }}
@@ -518,15 +492,9 @@ function ThreadBlock({
 }) {
   const [expanded, setExpanded] = useState(true);
   return (
-    <div
-      className="mt-1 mb-1 rounded-lg overflow-hidden"
-      style={{ border: "1px solid var(--line-strong)" }}
-    >
+    <div className="mt-1 mb-1 rounded-lg overflow-hidden" style={{ border: "1px solid var(--line-strong)" }}>
       <div className="flex items-center gap-2 pr-2" style={{ background: "var(--bg-soft)" }}>
-        <button
-          onClick={() => setExpanded((e) => !e)}
-          className="flex flex-1 items-center gap-2 px-3 py-2 text-left"
-        >
+        <button onClick={() => setExpanded((e) => !e)} className="flex flex-1 items-center gap-2 px-3 py-2 text-left">
           <span className="text-[0.7rem]" style={{ color: "var(--ink-3)" }}>
             {expanded ? "▾" : "▸"}
           </span>
@@ -563,10 +531,7 @@ function ConversationsSkeleton() {
           <div key={i} className="flex gap-3 items-start">
             <div className="h-4 w-10 rounded" style={{ background: "var(--bg-soft)" }} />
             <div className="h-4 w-8 rounded" style={{ background: "var(--bg-soft)" }} />
-            <div
-              className="h-4 rounded flex-1"
-              style={{ background: "var(--bg-soft)", maxWidth: `${40 + i * 10}%` }}
-            />
+            <div className="h-4 rounded flex-1" style={{ background: "var(--bg-soft)", maxWidth: `${40 + i * 10}%` }} />
           </div>
         ))}
       </div>

@@ -5,13 +5,7 @@ import { BookOpenCheck, ExternalLink, FileText, Loader2, ScrollText } from "luci
 import { AppErrorState } from "@/components/app-error-state";
 import { Badge, type BadgeVariant } from "@/components/badge";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatCallSpend, formatModelLabel, formatTokens } from "@/features/costs/format";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { formatDate } from "@/shared/date";
@@ -61,7 +55,12 @@ function RunOutputs({
 }) {
   return (
     <div className="mt-3 grid gap-3 sm:grid-cols-2" data-testid="playbook-run-outputs">
-      <div className="rounded-lg border p-3" style={{ borderColor: "var(--line)" }} aria-label="Role playbook" role="group">
+      <div
+        className="rounded-lg border p-3"
+        style={{ borderColor: "var(--line)" }}
+        aria-label="Role playbook"
+        role="group"
+      >
         <div className="flex items-center gap-2 text-[0.88rem] font-medium">
           <BookOpenCheck size={15} aria-hidden style={{ color: "var(--accent-ink)" }} /> Role playbook
         </div>

@@ -35,8 +35,11 @@ export function useAgentScheduleSkills(agentId: string, enabled: boolean) {
   const query = useQuery({
     queryKey: [...agentsKey.schedules(agentId), "skills"],
     queryFn: async () =>
-      (await api.get<{ skills: AgentSkill[] }>(`${orgApiBase}/agents/${agentId}/schedules/skills`, { schema: AgentSkillsSchema }))
-        .data.skills,
+      (
+        await api.get<{ skills: AgentSkill[] }>(`${orgApiBase}/agents/${agentId}/schedules/skills`, {
+          schema: AgentSkillsSchema,
+        })
+      ).data.skills,
     enabled,
     staleTime: 60_000,
   });
@@ -49,8 +52,11 @@ export function useAgentScheduleTools(agentId: string, enabled: boolean) {
   const query = useQuery({
     queryKey: [...agentsKey.schedules(agentId), "tools"],
     queryFn: async () =>
-      (await api.get<{ tools: AgentTool[] }>(`${orgApiBase}/agents/${agentId}/schedules/tools`, { schema: AgentToolsSchema }))
-        .data.tools,
+      (
+        await api.get<{ tools: AgentTool[] }>(`${orgApiBase}/agents/${agentId}/schedules/tools`, {
+          schema: AgentToolsSchema,
+        })
+      ).data.tools,
     enabled,
     staleTime: 60_000,
   });
@@ -92,10 +98,7 @@ export function useAgentSchedules(agent: Agent) {
 
   const edit = useMutation({
     mutationFn: async ({ schedule, changes }: { schedule: AgentSchedule; changes: ScheduleEdit }) => {
-      await api.patch(
-        `${orgApiBase}/agents/${schedule.agentId}/schedules/${encodeURIComponent(schedule.id)}`,
-        changes,
-      );
+      await api.patch(`${orgApiBase}/agents/${schedule.agentId}/schedules/${encodeURIComponent(schedule.id)}`, changes);
     },
     onSettled: async (_data, _error, { schedule }) => {
       await Promise.all([

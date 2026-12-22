@@ -16,23 +16,11 @@ import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlement
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 
 import { useLatestWorkflowRun } from "../hooks/use-workflow-runs";
-import {
-  useWorkflow,
-  useWorkflowActions,
-  useWorkflowCapabilities,
-} from "../hooks/use-workflows";
+import { useWorkflow, useWorkflowActions, useWorkflowCapabilities } from "../hooks/use-workflows";
 import { type WorkflowVersion } from "../schemas";
-import {
-  workflowFilterParser,
-  workflowPageParser,
-  workflowsTabParser,
-  workflowViewParser,
-} from "../url-state";
+import { workflowFilterParser, workflowPageParser, workflowsTabParser, workflowViewParser } from "../url-state";
 import { WorkflowApprovalInbox } from "./workflow-approval-inbox";
-import {
-  WorkflowEditorDialog,
-  type WorkflowEditorTarget,
-} from "./workflow-editor-dialog";
+import { WorkflowEditorDialog, type WorkflowEditorTarget } from "./workflow-editor-dialog";
 import { WorkflowHistory } from "./workflow-history";
 import { WorkflowList } from "./workflow-list";
 import { WorkflowProposalDialog } from "./workflow-proposal";
@@ -43,11 +31,8 @@ import { WorkflowSnapshot } from "./workflow-snapshot";
 
 const pill =
   "h-9 flex-none rounded-full px-4 data-active:border-[var(--line-strong)] data-active:bg-[var(--bg-elev)] data-active:text-[var(--ink)] data-active:shadow-sm";
-const line =
-  "h-full flex-none border-0 px-4 group-data-horizontal/tabs:after:bottom-[-1px]";
-const urlText = parseAsString
-  .withDefault("")
-  .withOptions({ history: "push", scroll: false });
+const line = "h-full flex-none border-0 px-4 group-data-horizontal/tabs:after:bottom-[-1px]";
+const urlText = parseAsString.withDefault("").withOptions({ history: "push", scroll: false });
 
 /**
  * The Organization's Workflows: every saved workflow and the runs the viewer can see.
@@ -66,10 +51,7 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
   const [activePage, setActivePage] = useQueryState("workflowActivePage", workflowPageParser);
   const [versionPage, setVersionPage] = useQueryState("workflowVersionPage", workflowPageParser);
   // The Agent a link asked to run as, such as "Run a workflow" on an Agent's page.
-  const [preferredAgent, setPreferredAgent] = useQueryState(
-    "agent",
-    parseAsString.withDefault(""),
-  );
+  const [preferredAgent, setPreferredAgent] = useQueryState("agent", parseAsString.withDefault(""));
   const capabilities = useWorkflowCapabilities();
   const detail = useWorkflow(selected);
   const actions = useWorkflowActions();
@@ -226,10 +208,7 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
   if (runId)
     return (
       <div style={{ color: "var(--ink)" }}>
-        <nav
-          aria-label="Workflow navigation"
-          className="flex flex-wrap items-center gap-2 text-sm text-[var(--ink-3)]"
-        >
+        <nav aria-label="Workflow navigation" className="flex flex-wrap items-center gap-2 text-sm text-[var(--ink-3)]">
           <button
             type="button"
             className="hover:text-[var(--ink)]"
@@ -243,11 +222,7 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
             Run detail
           </span>
         </nav>
-        <WorkflowRunDetail
-          organizationId={organizationId}
-          runId={runId}
-          onOpenRun={openRun}
-        />
+        <WorkflowRunDetail organizationId={organizationId} runId={runId} onOpenRun={openRun} />
         {dialogs}
       </div>
     );
@@ -255,10 +230,7 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
   if (selected)
     return (
       <div style={{ color: "var(--ink)" }}>
-        <nav
-          aria-label="Workflow navigation"
-          className="flex flex-wrap items-center gap-2 text-sm text-[var(--ink-3)]"
-        >
+        <nav aria-label="Workflow navigation" className="flex flex-wrap items-center gap-2 text-sm text-[var(--ink-3)]">
           <button
             type="button"
             className="hover:text-[var(--ink)]"
@@ -274,15 +246,11 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
         </nav>
         <div className="my-6 flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">
-              {current?.draft.name || "Workflow"}
-            </h1>
+            <h1 className="text-3xl font-semibold tracking-tight">{current?.draft.name || "Workflow"}</h1>
             <p className="mt-2 text-sm text-[var(--ink-3)]">
               Saved v{current?.number ?? "…"}
               {detail.data?.archivedAt ? " · Archived" : ""}
-              {detail.data?.createdBy?.name
-                ? ` · Created by ${detail.data.createdBy.name}`
-                : ""}
+              {detail.data?.createdBy?.name ? ` · Created by ${detail.data.createdBy.name}` : ""}
             </p>
           </div>
           {detail.data && (
@@ -293,9 +261,7 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
                   className="af-btn"
                   onClick={() => setEditor({ mode: "edit", workflowId: detail.data.id })}
                 >
-                  {historic && historic.number !== detail.data.version.number
-                    ? "Edit latest version"
-                    : "Edit workflow"}
+                  {historic && historic.number !== detail.data.version.number ? "Edit latest version" : "Edit workflow"}
                 </button>
               )}
               <button
@@ -314,21 +280,13 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
               {(canCreate || detail.data.allowedActions.includes("archive")) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      className="af-btn af-btn-icon"
-                      aria-label="Workflow actions"
-                    >
+                    <button type="button" className="af-btn af-btn-icon" aria-label="Workflow actions">
                       <MoreHorizontal size={18} />
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     {canCreate && (
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          setEditor({ mode: "duplicate", workflowId: detail.data.id })
-                        }
-                      >
+                      <DropdownMenuItem onSelect={() => setEditor({ mode: "duplicate", workflowId: detail.data.id })}>
                         <Copy size={15} /> Duplicate
                       </DropdownMenuItem>
                     )}
@@ -386,8 +344,7 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
                 onOpen={(run) => openRun(run.id)}
                 empty={
                   <p className="af-card p-6 text-sm text-[var(--ink-3)]">
-                    No runs you can see yet. Runs appear here for the agents you have
-                    access to.
+                    No runs you can see yet. Runs appear here for the agents you have access to.
                   </p>
                 }
               />
@@ -408,14 +365,9 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
               {historic && historic.number !== detail.data.version.number && (
                 <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--accent-soft)] px-5 py-3 text-sm">
                   <p>
-                    Viewing saved v{historic.number}. The latest version is v
-                    {detail.data.version.number}.
+                    Viewing saved v{historic.number}. The latest version is v{detail.data.version.number}.
                   </p>
-                  <button
-                    type="button"
-                    className="af-btn af-btn-sm"
-                    onClick={() => setHistoric(null)}
-                  >
+                  <button type="button" className="af-btn af-btn-sm" onClick={() => setHistoric(null)}>
                     Return to latest version
                   </button>
                 </div>
@@ -436,16 +388,11 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
         <div className="max-w-2xl">
           <h1 className="text-3xl font-semibold tracking-tight">Workflows</h1>
           <p className="mt-2 text-[var(--ink-3)]">
-            Reusable plans your agents run step by step, pausing for your approval
-            where a command needs it.
+            Reusable plans your agents run step by step, pausing for your approval where a command needs it.
           </p>
         </div>
         {canCreate && (
-          <button
-            type="button"
-            className="af-btn af-btn-primary"
-            onClick={() => setEditor({ mode: "create" })}
-          >
+          <button type="button" className="af-btn af-btn-primary" onClick={() => setEditor({ mode: "create" })}>
             <Plus size={16} aria-hidden="true" /> New workflow
           </button>
         )}
@@ -457,10 +404,7 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
         }}
         className="gap-6"
       >
-        <TabsList
-          aria-label="Workflows views"
-          className="gap-1 bg-transparent p-0 group-data-horizontal/tabs:h-auto"
-        >
+        <TabsList aria-label="Workflows views" className="gap-1 bg-transparent p-0 group-data-horizontal/tabs:h-auto">
           <TabsTrigger value="runs" className={pill}>
             Runs
           </TabsTrigger>
@@ -518,9 +462,7 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
             onOpen={(workflow) => openWorkflow(workflow.id)}
             onRun={(workflow) => setRunning({ workflowId: workflow.id })}
             onEdit={(workflow) => setEditor({ mode: "edit", workflowId: workflow.id })}
-            onDuplicate={(workflow) =>
-              setEditor({ mode: "duplicate", workflowId: workflow.id })
-            }
+            onDuplicate={(workflow) => setEditor({ mode: "duplicate", workflowId: workflow.id })}
             onOpenLatestRun={(workflow) => void openLatestRun(workflow.id)}
             onArchive={(workflow) =>
               setArchiving({

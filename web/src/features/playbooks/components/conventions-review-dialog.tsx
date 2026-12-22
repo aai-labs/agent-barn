@@ -150,7 +150,8 @@ function TemplatesStep({
           aria-label="Templates"
         >
           {shown.map((lineage) => {
-            const version = lineage.latestPublishedVersion !== null ? `v${lineage.latestPublishedVersion}` : "unpublished";
+            const version =
+              lineage.latestPublishedVersion !== null ? `v${lineage.latestPublishedVersion}` : "unpublished";
             return (
               <li key={lineage.templateKey} className="border-b last:border-b-0" style={{ borderColor: "var(--line)" }}>
                 <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-[0.88rem]">
@@ -183,19 +184,17 @@ function TemplatesStep({
   );
 }
 
-function ConventionsForm({
-  conventions,
-  onDone,
-}: {
-  conventions: PlaybookConvention[];
-  onDone: () => void;
-}) {
+function ConventionsForm({ conventions, onDone }: { conventions: PlaybookConvention[]; onDone: () => void }) {
   const { selectedOrganization } = useOrganizationContext();
   const { lineages, isLoading, error } = useTemplateLineages({ kind: "organization" });
   const add = useAddConventionsToTemplates();
   const [step, setStep] = useState<Step>("rules");
   const [rules, setRules] = useState<DraftRule[]>(() =>
-    conventions.map((convention) => ({ text: convention.rule, selected: true, conversations: convention.conversations })),
+    conventions.map((convention) => ({
+      text: convention.rule,
+      selected: true,
+      conversations: convention.conversations,
+    })),
   );
   const [templateKeys, setTemplateKeys] = useState<Set<string>>(new Set());
   const [results, setResults] = useState<TemplateConventionsResult[] | null>(null);

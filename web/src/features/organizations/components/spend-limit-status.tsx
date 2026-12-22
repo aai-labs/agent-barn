@@ -43,9 +43,7 @@ export function SpendLimitStatus() {
         {usage}
         {exhausted ? " — limit reached" : ""}
       </span>
-      {budget.renewsAt && (
-        <span style={{ color: "var(--ink-3)" }}>Renews {formatRenewal(budget.renewsAt)}</span>
-      )}
+      {budget.renewsAt && <span style={{ color: "var(--ink-3)" }}>Renews {formatRenewal(budget.renewsAt)}</span>}
       {budget.canManage && selectedOrganization && (
         <Link
           href={`/dashboard/${selectedOrganization.id}/settings?tab=spend-limits`}

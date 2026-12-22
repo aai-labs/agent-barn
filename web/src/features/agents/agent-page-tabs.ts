@@ -84,9 +84,7 @@ export function visibleAgentPageTabs(
   const canExtractPlaybooks = canReadActivity && (role === "OWNER" || role === "ADMIN");
   const tabs: AgentPageTab[] = [
     // Memory content is conversation content, so it follows activity.read.
-    ...(canReadActivity
-      ? (["chat", "conversations", "tool-calls", "logs", "memory"] as AgentPageTab[])
-      : []),
+    ...(canReadActivity ? (["chat", "conversations", "tool-calls", "logs", "memory"] as AgentPageTab[]) : []),
     // The Agent's workflow runs are readable with agent.read. Workflows themselves belong
     // to the Organization.
     // Every share of this Agent, for those who may publish its conversations: Agent Owners
@@ -115,7 +113,9 @@ export function visibleAgentPageTabs(
     // Organization Permissions anomaly.read and anomaly.manage, never by an Agent role.
     // Only while the checks are on for the platform and in the Organization's tier, or for
     // an Agent they stopped: releasing it is done there, whatever has changed since.
-    ...((unusualActivity || Boolean(agent?.quarantinedAt)) && (role === "OWNER" || role === "ADMIN") ? (["unusual-activity"] as AgentPageTab[]) : []),
+    ...((unusualActivity || Boolean(agent?.quarantinedAt)) && (role === "OWNER" || role === "ADMIN")
+      ? (["unusual-activity"] as AgentPageTab[])
+      : []),
     "about",
   ];
   return agent?.parentAgentId ? tabs.filter((tab) => !AGENT_POD_TABS.includes(tab)) : tabs;

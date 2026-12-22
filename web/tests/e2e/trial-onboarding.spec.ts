@@ -29,7 +29,9 @@ async function signedInTrialUser(page: Page) {
   await data.auth.interceptRefreshRequest();
   await data.users.interceptGetUserContextRequest({ userContext: trialUserContext });
   await data.users.interceptGetOrganizationsRequest();
-  await data.organizations.interceptGetOrganization({ organization: trialUserContext.organization_users[0].organization });
+  await data.organizations.interceptGetOrganization({
+    organization: trialUserContext.organization_users[0].organization,
+  });
   return data;
 }
 
@@ -80,10 +82,16 @@ test.describe("Trial sign-in", () => {
     const google = new OnboardingPage(page).continueWithGoogle();
 
     await page.goto("/login?next=%2Fdashboard%2Fworkflows&next=%2Fdashboard");
-    await expect(google).toHaveAttribute("href", "/api/v1/auth/google/start?origin=login&next=%2Fdashboard%2Fworkflows");
+    await expect(google).toHaveAttribute(
+      "href",
+      "/api/v1/auth/google/start?origin=login&next=%2Fdashboard%2Fworkflows",
+    );
 
     await page.goto(`/signup?next=${encodeURIComponent(RETURN_TO)}`);
-    await expect(google).toHaveAttribute("href", `/api/v1/auth/google/start?origin=signup&next=${encodeURIComponent(RETURN_TO)}`);
+    await expect(google).toHaveAttribute(
+      "href",
+      `/api/v1/auth/google/start?origin=signup&next=${encodeURIComponent(RETURN_TO)}`,
+    );
   });
 
   test("the login page also signs in with Google, and shows why it failed", async ({ page }) => {
@@ -110,14 +118,19 @@ test.describe("Trial onboarding", () => {
     const setups = await data.onboarding.interceptSetUpAgent();
     try {
       await page.goto("/onboarding");
-      await expect(page.getByRole("status")).toContainText("We're loading your account and checking where you left off.");
+      await expect(page.getByRole("status")).toContainText(
+        "We're loading your account and checking where you left off.",
+      );
       await expect(page.getByText("Start with a ready-made assistant, or build an agent your way.")).toBeVisible();
       await expect(page.getByText("Signed in. We'll take it from here.")).toBeVisible();
       for (const width of [320, 768, 1024, 1440]) {
         await page.setViewportSize({ width, height: 800 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         if (width === 320 || width === 1440) {
-          await testInfo.attach(`account-opening-${width}`, { body: await page.screenshot(), contentType: "image/png" });
+          await testInfo.attach(`account-opening-${width}`, {
+            body: await page.screenshot(),
+            contentType: "image/png",
+          });
         }
       }
       expect(setups).toHaveLength(0);
@@ -185,7 +198,9 @@ test.describe("Trial onboarding", () => {
     await data.agents.interceptGetTemplatesRequest();
     await data.agents.interceptGetModelsRequest();
     await data.agents.interceptNameSuggestionRequest();
-    await data.agents.interceptCreateAgentRequest({ body: { ...mockAgent, id: TRIAL_AGENT_ID, name: "My helper", status: "STOPPED" } });
+    await data.agents.interceptCreateAgentRequest({
+      body: { ...mockAgent, id: TRIAL_AGENT_ID, name: "My helper", status: "STOPPED" },
+    });
     await data.agents.interceptStartAgentRequest({ agentId: TRIAL_AGENT_ID });
     const wizard = new OnboardingPage(page);
     await wizard.goto();
@@ -198,8 +213,14 @@ test.describe("Trial onboarding", () => {
     await expect(wizard.heading("My helper is ready")).toBeVisible();
     expect(setups).toHaveLength(0);
     expect(completions).toHaveLength(1);
-    await expect(page.getByRole("link", { name: "Chat with your agent" })).toHaveAttribute("href", `/dashboard/${TRIAL_ORG_ID}/agents/${TRIAL_AGENT_ID}?tab=chat`);
-    await expect(page.getByRole("link", { name: "Connect a messaging app", exact: true })).toHaveAttribute("href", `/dashboard/${TRIAL_ORG_ID}/agents/${TRIAL_AGENT_ID}/configuration?section=channels&connect=true`);
+    await expect(page.getByRole("link", { name: "Chat with your agent" })).toHaveAttribute(
+      "href",
+      `/dashboard/${TRIAL_ORG_ID}/agents/${TRIAL_AGENT_ID}?tab=chat`,
+    );
+    await expect(page.getByRole("link", { name: "Connect a messaging app", exact: true })).toHaveAttribute(
+      "href",
+      `/dashboard/${TRIAL_ORG_ID}/agents/${TRIAL_AGENT_ID}/configuration?section=channels&connect=true`,
+    );
     await expect(page.getByRole("link", { name: "Connect Telegram", exact: true })).toHaveCount(0);
   });
 
@@ -233,8 +254,8 @@ test.describe("Trial onboarding", () => {
     const wizard = new OnboardingPage(page);
     await wizard.goto();
     await wizard.chooseQuickStart();
-    const completedRead = page.waitForResponse(async (response) =>
-      response.url().endsWith("/api/v1/onboarding") && (await response.json()).required === false,
+    const completedRead = page.waitForResponse(
+      async (response) => response.url().endsWith("/api/v1/onboarding") && (await response.json()).required === false,
     );
     await wizard.continueAction().click();
     await wizard.skipGmail().click();
@@ -264,9 +285,12 @@ test.describe("Trial onboarding", () => {
     await data.onboarding.interceptGetOnboarding();
     await data.onboarding.interceptCompleteOnboarding();
     const templates = Array.from({ length: 54 }, (_, index) => ({
-      ...mockTemplates[0], template_key: `template-${index + 1}`, template_name: `Template ${index + 1}`,
+      ...mockTemplates[0],
+      template_key: `template-${index + 1}`,
+      template_name: `Template ${index + 1}`,
       description: "A useful assistant for multi-page onboarding catalogs.",
-      required_skills: index === 50 ? [{ ...mockAssignedSkill, id: mockPlatformSkill.id, required: true, version: 3 }] : [],
+      required_skills:
+        index === 50 ? [{ ...mockAssignedSkill, id: mockPlatformSkill.id, required: true, version: 3 }] : [],
     }));
     await data.agents.interceptGetTemplatesRequest({ catalog: templates });
     await data.agents.interceptGetModelsRequest();
@@ -294,8 +318,11 @@ test.describe("Trial onboarding", () => {
     const created = page.waitForRequest((request) => request.url().endsWith("/agents") && request.method() === "POST");
     await wizard.hireAction().click();
     expect((await created).postDataJSON()).toMatchObject({
-      name: "Brandon the Template 51", template_key: "template-51", template_version: 1,
-      skill_ids: [mockPlatformSkill.id], skill_versions: [{ skill_id: mockPlatformSkill.id, version: 3 }],
+      name: "Brandon the Template 51",
+      template_key: "template-51",
+      template_version: 1,
+      skill_ids: [mockPlatformSkill.id],
+      skill_versions: [{ skill_id: mockPlatformSkill.id, version: 3 }],
       secrets: [{ provider: "github", content: { token: "test-github-token", owner: "demo-org", org: "demo-org" } }],
     });
     await wizard.skipGmail().click();
@@ -311,7 +338,8 @@ test.describe("Trial onboarding", () => {
         ...mockTemplates[0],
         template_key: `template-${index}`,
         template_name: `Template ${index + 1}`,
-        description: "An assistant that helps your team organize projects, review documents, and follow up on the work that matters most.",
+        description:
+          "An assistant that helps your team organize projects, review documents, and follow up on the work that matters most.",
       }));
       await data.agents.interceptGetTemplatesRequest({ catalog: templates });
       await data.agents.interceptGetModelsRequest();
@@ -323,7 +351,9 @@ test.describe("Trial onboarding", () => {
       await wizard.chooseOwnAgent();
       await expect(wizard.agentName()).toBeVisible();
       await expect(wizard.templateGroup().getByRole("radio")).toHaveCount(6);
-      expect(await wizard.templateGroup().evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true);
+      expect(await wizard.templateGroup().evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(
+        true,
+      );
       await expect(wizard.previousTemplates()).toBeDisabled();
       await expect(page.getByText("1–6 of 20 templates")).toBeVisible();
       await wizard.nextTemplates().click();
@@ -429,7 +459,8 @@ test.describe("Trial onboarding", () => {
     await data.onboarding.interceptSetUpAgent();
     await data.onboarding.interceptLinkedAccounts();
     await data.onboarding.interceptLinkTokens({
-      urls: [TRIAL_DEEP_LINK, TRIAL_FRESH_DEEP_LINK], statuses: ["waiting", "expired"],
+      urls: [TRIAL_DEEP_LINK, TRIAL_FRESH_DEEP_LINK],
+      statuses: ["waiting", "expired"],
     });
     const wizard = new OnboardingPage(page);
     await wizard.goto();
@@ -501,9 +532,18 @@ test.describe("Trial onboarding", () => {
       const data = await signedInTrialUser(page);
       const existing = exit !== "later without Agent";
       const partialSetup = onboarding({ ...agentReady, agent_status: "ERROR", connection_id: null });
-      await data.onboarding.interceptGetOnboarding(onboarding(existing && exit !== "Web Chat after partial setup" ? { ...agentReady, agent_status: "ERROR" } : {}));
-      await data.onboarding.interceptSetUpAgentFailure(400, "Telegram setup unavailable", exit === "Web Chat after partial setup" ? partialSetup : undefined);
-      const completions = await data.onboarding.interceptCompleteOnboarding([500, 204], onboarding({ required: false }));
+      await data.onboarding.interceptGetOnboarding(
+        onboarding(existing && exit !== "Web Chat after partial setup" ? { ...agentReady, agent_status: "ERROR" } : {}),
+      );
+      await data.onboarding.interceptSetUpAgentFailure(
+        400,
+        "Telegram setup unavailable",
+        exit === "Web Chat after partial setup" ? partialSetup : undefined,
+      );
+      const completions = await data.onboarding.interceptCompleteOnboarding(
+        [500, 204],
+        onboarding({ required: false }),
+      );
       const creations = data.onboarding.trackAgentCreationRequests();
       const wizard = new OnboardingPage(page);
       await wizard.goto();
@@ -517,9 +557,9 @@ test.describe("Trial onboarding", () => {
       await expect(wizard.alert().filter({ hasText: /save your progress/ })).toBeVisible();
       if (chat) await action.click();
       else await wizard.retryAction().click();
-      await expect(page).toHaveURL(chat
-        ? `/dashboard/${TRIAL_ORG_ID}/agents/${TRIAL_AGENT_ID}?tab=chat`
-        : `/dashboard/${TRIAL_ORG_ID}`);
+      await expect(page).toHaveURL(
+        chat ? `/dashboard/${TRIAL_ORG_ID}/agents/${TRIAL_AGENT_ID}?tab=chat` : `/dashboard/${TRIAL_ORG_ID}`,
+      );
       expect(completions).toHaveLength(2);
       expect(creations).toHaveLength(1);
     });
@@ -564,7 +604,9 @@ test.describe("Trial onboarding", () => {
     await page.waitForURL(`/dashboard/${TRIAL_ORG_ID}`);
   });
 
-  test("someone sent to sign in goes back to that page once onboarding is done, even after a payment page", async ({ page }) => {
+  test("someone sent to sign in goes back to that page once onboarding is done, even after a payment page", async ({
+    page,
+  }) => {
     const data = await signedInTrialUser(page);
     await data.onboarding.interceptGetOnboarding();
     const completions = await data.onboarding.interceptCompleteOnboarding([204], { required: false });
@@ -645,7 +687,13 @@ test.describe("Trial onboarding", () => {
     const data = await signedInTrialUser(page);
     await data.onboarding.interceptGetOnboarding(onboarding({ required: false }));
     await data.organizations.interceptGetOrganization({
-      organization: { ...trialUserContext.organization_users[0].organization, agent_limit: 50, agent_limit_reached: false, trial_agent_limit: 50, trial_agent_limit_reached: false },
+      organization: {
+        ...trialUserContext.organization_users[0].organization,
+        agent_limit: 50,
+        agent_limit_reached: false,
+        trial_agent_limit: 50,
+        trial_agent_limit_reached: false,
+      },
     });
     await data.agents.interceptGetAgentsRequest();
     await data.agents.interceptGetAgentHealthRequest();
@@ -670,7 +718,10 @@ test.describe("Trial onboarding", () => {
     await data.agents.interceptGetAgentHealthRequest();
 
     await page.goto(`/dashboard/${TRIAL_ORG_ID}`);
-    await page.getByRole("button", { name: /Jane's Organization/ }).first().click();
+    await page
+      .getByRole("button", { name: /Jane's Organization/ })
+      .first()
+      .click();
 
     await expect(page.getByRole("menuitem", { name: "Create organization" })).toBeVisible();
   });
@@ -689,7 +740,10 @@ test.describe("Trial onboarding", () => {
     await data.agents.interceptGetAgentHealthRequest();
 
     await page.goto(`/dashboard/${TRIAL_ORG_ID}`);
-    await page.getByRole("button", { name: /Someone's Team/ }).first().click();
+    await page
+      .getByRole("button", { name: /Someone's Team/ })
+      .first()
+      .click();
 
     await expect(page.getByRole("menuitem", { name: "Create organization" })).toHaveCount(0);
   });
@@ -701,7 +755,10 @@ test.describe("Trial onboarding", () => {
     await data.agents.interceptGetAgentHealthRequest();
 
     await page.goto(`/dashboard/${TRIAL_ORG_ID}`);
-    await page.getByRole("button", { name: /Jane's Organization/ }).first().click();
+    await page
+      .getByRole("button", { name: /Jane's Organization/ })
+      .first()
+      .click();
 
     await expect(page.getByRole("menuitem", { name: "Create organization" })).toHaveCount(0);
   });
@@ -710,7 +767,13 @@ test.describe("Trial onboarding", () => {
     const data = await signedInTrialUser(page);
     await data.onboarding.interceptGetOnboarding(onboarding({ required: false }));
     await data.organizations.interceptGetOrganization({
-      organization: { ...trialUserContext.organization_users[0].organization, agent_limit: 1, agent_limit_reached: true, trial_agent_limit: 1, trial_agent_limit_reached: true },
+      organization: {
+        ...trialUserContext.organization_users[0].organization,
+        agent_limit: 1,
+        agent_limit_reached: true,
+        trial_agent_limit: 1,
+        trial_agent_limit_reached: true,
+      },
     });
     // Capacity is authoritative even if this member cannot see the Agent using it.
     await data.agents.interceptGetAgentsRequest({ body: { page: 1, page_size: 50, total: 0, items: [] } });
@@ -760,15 +823,21 @@ test.describe("Trial onboarding", () => {
     test(`a backfilled existing user opens their organization from ${entry} without creating one`, async ({ page }) => {
       const data = new DataSupport(page);
       await data.auth.interceptRefreshRequest();
-      const account = { ...trialUserContext, signed_up_at: null, organization_users: trialUserContext.organization_users.map((membership) => ({
-        ...membership, organization: { ...membership.organization, is_trial: false },
-      })) };
+      const account = {
+        ...trialUserContext,
+        signed_up_at: null,
+        organization_users: trialUserContext.organization_users.map((membership) => ({
+          ...membership,
+          organization: { ...membership.organization, is_trial: false },
+        })),
+      };
       await data.users.interceptGetUserContextRequest({ userContext: account });
       await data.agents.interceptGetAgentsRequest();
       await data.agents.interceptGetAgentHealthRequest();
       const writes: string[] = [];
       page.on("request", (request) => {
-        if (request.method() === "POST" && new URL(request.url()).pathname.startsWith("/api/v1/organizations")) writes.push(request.url());
+        if (request.method() === "POST" && new URL(request.url()).pathname.startsWith("/api/v1/organizations"))
+          writes.push(request.url());
       });
       await page.goto(entry);
       await page.waitForURL(`/dashboard/${TRIAL_ORG_ID}`);
@@ -786,10 +855,13 @@ test.describe("Gmail in onboarding", () => {
   const APP_PASSWORD = "abcd efgh ijkl mnop";
 
   /** Records, in order, each call the Gmail step makes to the trial Agent. */
-  async function gmailStepCalls(page: Page, {
-    validation = { validation_status: "valid", validation_identity: ADDRESS },
-    startStatuses = [200],
-  }: { validation?: Record<string, unknown>; startStatuses?: number[] } = {}) {
+  async function gmailStepCalls(
+    page: Page,
+    {
+      validation = { validation_status: "valid", validation_identity: ADDRESS },
+      startStatuses = [200],
+    }: { validation?: Record<string, unknown>; startStatuses?: number[] } = {},
+  ) {
     const calls: { call: string; body?: unknown }[] = [];
     const agentUrl = `**/api/v1/organizations/*/agents/${TRIAL_AGENT_ID}`;
     await page.route(agentUrl, async (route) => {
@@ -811,9 +883,11 @@ test.describe("Gmail in onboarding", () => {
     await page.route(`${agentUrl}/start`, async (route) => {
       calls.push({ call: "start" });
       const status = startStatuses[Math.min(starts++, startStatuses.length - 1)];
-      await route.fulfill(status >= 400
-        ? { status, json: { detail: "Unable to start agent" } }
-        : { json: { ...mockAgent, id: TRIAL_AGENT_ID, status: "RUNNING" } });
+      await route.fulfill(
+        status >= 400
+          ? { status, json: { detail: "Unable to start agent" } }
+          : { json: { ...mockAgent, id: TRIAL_AGENT_ID, status: "RUNNING" } },
+      );
     });
     return calls;
   }
@@ -893,7 +967,12 @@ test.describe("Gmail in onboarding", () => {
     await expect(wizard.heading("Your agent is live in Telegram.")).toBeVisible();
     expect(calls).toEqual([
       { call: "stop" },
-      { call: "update", body: { secrets: [{ provider: "gmail_app_password", content: { email: ADDRESS, app_password: APP_PASSWORD } }] } },
+      {
+        call: "update",
+        body: {
+          secrets: [{ provider: "gmail_app_password", content: { email: ADDRESS, app_password: APP_PASSWORD } }],
+        },
+      },
       { call: "validate" },
       { call: "start" },
     ]);
@@ -902,7 +981,9 @@ test.describe("Gmail in onboarding", () => {
 
   test("a rejected app password is removed again and explained", async ({ page }) => {
     const rejected = "Gmail rejected this address and app password. Check both, or create a new app password.";
-    const calls = await gmailStepCalls(page, { validation: { validation_status: "invalid", validation_error: rejected } });
+    const calls = await gmailStepCalls(page, {
+      validation: { validation_status: "invalid", validation_error: rejected },
+    });
     const { wizard, completions } = await reachGmailStep(page);
 
     await wizard.gmailAddress().fill(ADDRESS);
@@ -941,7 +1022,9 @@ test.describe("Gmail in onboarding", () => {
     await data.agents.interceptGetTemplatesRequest();
     await data.agents.interceptGetModelsRequest();
     await data.agents.interceptNameSuggestionRequest();
-    await data.agents.interceptCreateAgentRequest({ body: { ...mockAgent, id: TRIAL_AGENT_ID, name: "My helper", status: "STOPPED" } });
+    await data.agents.interceptCreateAgentRequest({
+      body: { ...mockAgent, id: TRIAL_AGENT_ID, name: "My helper", status: "STOPPED" },
+    });
     const wizard = new OnboardingPage(page);
     await wizard.goto();
     await wizard.chooseOwnAgent();

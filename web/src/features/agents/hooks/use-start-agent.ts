@@ -14,11 +14,9 @@ export function useStartAgent() {
 
   return useMutation({
     mutationFn: async (agentId: string) => {
-      const response = await api.post<Agent>(
-        `${orgApiBase}/agents/${agentId}/start`,
-        undefined,
-        { schema: AgentSchema },
-      );
+      const response = await api.post<Agent>(`${orgApiBase}/agents/${agentId}/start`, undefined, {
+        schema: AgentSchema,
+      });
       return response.data;
     },
     onSuccess: (data) => {

@@ -1,14 +1,7 @@
 import { Check, Plus } from "lucide-react";
 import { useState } from "react";
 
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AgentAvatar } from "@/features/agents/components/agent-avatar";
 
@@ -54,8 +47,7 @@ export function AgentPillPicker({
   const hidden = agents.length - shown.length;
   // One tab stop, as for native radios: the checked pill, else the first.
   const checked = (noneLabel && value === null) || shown.some((agent) => agent.id === value);
-  const tabIndex = (selected: boolean, first: boolean) =>
-    selected || (!checked && first) ? 0 : -1;
+  const tabIndex = (selected: boolean, first: boolean) => (selected || (!checked && first) ? 0 : -1);
   return (
     <div className="flex flex-wrap gap-2">
       <div

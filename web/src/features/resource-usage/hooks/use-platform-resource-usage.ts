@@ -19,10 +19,9 @@ export function usePlatformResourceUsage(range: ResourceUsageRange, organization
     queryFn: async () => {
       const params = new URLSearchParams({ range });
       if (organizationId) params.set("organization_id", organizationId);
-      const response = await api.get<PlatformResourceUsage>(
-        `/api/v1/platform/resource-usage?${params.toString()}`,
-        { schema: PlatformResourceUsageSchema },
-      );
+      const response = await api.get<PlatformResourceUsage>(`/api/v1/platform/resource-usage?${params.toString()}`, {
+        schema: PlatformResourceUsageSchema,
+      });
       return response.data;
     },
     refetchInterval: RESOURCE_USAGE_REFETCH_MS,

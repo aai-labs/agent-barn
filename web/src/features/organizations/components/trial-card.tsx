@@ -1,14 +1,7 @@
 import { useId, useState } from "react";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MoneyInput } from "@/features/spend-limits/components/money-input";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 
@@ -36,8 +29,8 @@ export function TrialCard({ organization }: { organization: PlatformOrganization
             Free trial
           </h2>
           <p className="mb-0 mt-1 text-[13.5px] leading-relaxed" style={{ color: "var(--ink-3)" }}>
-            This organization signed itself up. It runs a limited number of agents, set on the platform settings
-            page, and its spend limit is granted once rather than renewing.
+            This organization signed itself up. It runs a limited number of agents, set on the platform settings page,
+            and its spend limit is granted once rather than renewing.
           </p>
         </div>
         <button

@@ -23,19 +23,11 @@ export function WorkflowPager({
   const suffix = noun ? ` ${noun}` : "";
   return (
     <div className="flex items-center gap-3 my-3">
-      <button
-        className="af-btn"
-        disabled={page === 1}
-        onClick={() => onChange(page - 1)}
-      >
+      <button className="af-btn" disabled={page === 1} onClick={() => onChange(page - 1)}>
         Previous{suffix}
       </button>
       <span>Page {page}</span>
-      <button
-        className="af-btn"
-        disabled={page * pageSize >= total}
-        onClick={() => onChange(page + 1)}
-      >
+      <button className="af-btn" disabled={page * pageSize >= total} onClick={() => onChange(page + 1)}>
         Next{suffix}
       </button>
     </div>

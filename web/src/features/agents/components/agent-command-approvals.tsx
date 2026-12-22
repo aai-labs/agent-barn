@@ -34,7 +34,9 @@ export function AgentCommandApprovals({ agent }: { agent: Agent }) {
             Start the Agent to see the commands it always runs.
           </p>
         ) : isLoadingPatterns ? (
-          <p className="m-0 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>Loading…</p>
+          <p className="m-0 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
+            Loading…
+          </p>
         ) : patternsError ? (
           <div className="flex items-center gap-3 text-[0.84rem]" style={{ color: "var(--err)" }}>
             Couldn&rsquo;t load the allowed commands.
@@ -43,7 +45,9 @@ export function AgentCommandApprovals({ agent }: { agent: Agent }) {
             </button>
           </div>
         ) : patterns.length === 0 ? (
-          <p className="m-0 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>No commands are always allowed.</p>
+          <p className="m-0 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
+            No commands are always allowed.
+          </p>
         ) : (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {patterns.map((pattern) => (
@@ -81,8 +85,8 @@ export function AgentCommandApprovals({ agent }: { agent: Agent }) {
         title="Stop always allowing this command?"
         description={
           <>
-            The Agent will ask for approval the next time it runs <code>{pending}</code>. It restarts to
-            apply this, which interrupts any work in progress.
+            The Agent will ask for approval the next time it runs <code>{pending}</code>. It restarts to apply this,
+            which interrupts any work in progress.
             {revoke.error && (
               <span className="mt-2 block" style={{ color: "var(--err)" }}>
                 {revoke.error instanceof Error ? revoke.error.message : "Couldn't revoke the command."}

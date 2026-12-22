@@ -54,12 +54,7 @@ export function ShareDialog({
   parent,
   isBot = false,
 }: ShareDialogProps) {
-  const {
-    roles,
-    isLoading: rolesLoading,
-    error: rolesError,
-    refetch: refetchRoles,
-  } = useAgentShareRoles(open);
+  const { roles, isLoading: rolesLoading, error: rolesError, refetch: refetchRoles } = useAgentShareRoles(open);
   const {
     settings,
     isLoading: settingsLoading,
@@ -73,9 +68,10 @@ export function ShareDialog({
     open && canAgent(parent, "agent.access.manage"),
   );
   const parentRestricted = parent && parentSettings && !parentSettings.generalAccess.role ? parent : null;
-  const parentReachable = parentRestricted && parentSettings
-    ? { name: parentRestricted.name, userIds: new Set(parentSettings.assignments.map((a) => a.userId)) }
-    : null;
+  const parentReachable =
+    parentRestricted && parentSettings
+      ? { name: parentRestricted.name, userIds: new Set(parentSettings.assignments.map((a) => a.userId)) }
+      : null;
 
   const isLoading = rolesLoading || settingsLoading;
   const loadError = rolesError || settingsError;
@@ -145,12 +141,8 @@ export function ShareDialog({
     // Tied to the specific removal (a toast), not a persistent section banner — a
     // static banner has nothing to anchor to once every direct grant is removed.
     if (draftGeneral.all && draftGeneral.roleId) {
-      const generalRoleName = formatRoleName(
-        roles.find((r) => r.id === draftGeneral.roleId)?.name ?? "",
-      );
-      toast.info(
-        `Removed direct access. This Member still has ${generalRoleName} access via General access.`,
-      );
+      const generalRoleName = formatRoleName(roles.find((r) => r.id === draftGeneral.roleId)?.name ?? "");
+      toast.info(`Removed direct access. This Member still has ${generalRoleName} access via General access.`);
     }
   }
 
@@ -184,9 +176,7 @@ export function ShareDialog({
       <DialogContent className="max-w-xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Share {agentName}</DialogTitle>
-          <DialogDescription>
-            Manage who can access this Agent, directly or through General access.
-          </DialogDescription>
+          <DialogDescription>Manage who can access this Agent, directly or through General access.</DialogDescription>
         </DialogHeader>
 
         {isBot && <BotTrustNotice />}
@@ -194,12 +184,8 @@ export function ShareDialog({
         {!isLoading && !loadError && roles.length > 0 && <ShareRoleHelp roles={roles} />}
 
         {isLoading ? (
-          <div
-            className="flex items-center gap-2 py-10 text-[13.5px]"
-            style={{ color: "var(--ink-3)" }}
-          >
-            <Loader2 width={15} height={15} className="animate-spin" /> Loading sharing
-            settings…
+          <div className="flex items-center gap-2 py-10 text-[13.5px]" style={{ color: "var(--ink-3)" }}>
+            <Loader2 width={15} height={15} className="animate-spin" /> Loading sharing settings…
           </div>
         ) : loadError ? (
           <AppErrorState
@@ -231,8 +217,7 @@ export function ShareDialog({
                   People with access
                 </h3>
                 <p className="text-[12px] mb-2" style={{ color: "var(--ink-4)" }}>
-                  Organization Owners and Admins always have full access to every Agent
-                  and aren&apos;t listed here.
+                  Organization Owners and Admins always have full access to every Agent and aren&apos;t listed here.
                 </p>
                 {rows.length === 0 ? (
                   <p className="text-[13px] py-2" style={{ color: "var(--ink-4)" }}>
@@ -272,12 +257,12 @@ export function ShareDialog({
                       aria-label="General access"
                       value={draftGeneral.all ? "all" : "restricted"}
                       disabled={save.isPending}
-                      onChange={(e) =>
-                        onGeneralAccessModeChange(e.target.value as "restricted" | "all")
-                      }
+                      onChange={(e) => onGeneralAccessModeChange(e.target.value as "restricted" | "all")}
                     >
                       <option value="restricted">Restricted</option>
-                      <option value="all" disabled={!!parentRestricted}>All Organization Members</option>
+                      <option value="all" disabled={!!parentRestricted}>
+                        All Organization Members
+                      </option>
                     </select>
                     <p className="mt-1 text-[12px]" style={{ color: "var(--ink-4)" }}>
                       {draftGeneral.all
@@ -310,7 +295,9 @@ export function ShareDialog({
               </button>
               <button
                 className="af-btn af-btn-primary"
-                onClick={() => { void onSave(); }}
+                onClick={() => {
+                  void onSave();
+                }}
                 disabled={save.isPending || !isDirty}
               >
                 {save.isPending ? "Saving…" : "Save"}

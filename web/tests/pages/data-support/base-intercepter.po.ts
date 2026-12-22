@@ -7,10 +7,7 @@ export class BaseInterceptor {
     this.page = page;
   }
 
-  protected async waitForResponse(
-    predicate: (response: Response) => boolean,
-    options?: { timeout?: number },
-  ) {
+  protected async waitForResponse(predicate: (response: Response) => boolean, options?: { timeout?: number }) {
     return this.page.waitForResponse(predicate, options);
   }
 }

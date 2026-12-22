@@ -16,9 +16,7 @@ export function PlatformAdminOnly({ children }: { children: ReactNode }) {
       <Alert variant="destructive">
         <ShieldAlert className="size-4" />
         <AlertTitle>Platform admin access required</AlertTitle>
-        <AlertDescription>
-          You do not have permission to view this page.
-        </AlertDescription>
+        <AlertDescription>You do not have permission to view this page.</AlertDescription>
       </Alert>
     </div>
   );

@@ -47,10 +47,6 @@ export function formatSpan(startedAt: string, endedAt: string): string | null {
 }
 
 /** The prompt size a wake sent per call, as a range when the calls differed. */
-export function formatTokenRange(
-  min: number,
-  max: number,
-  format: (value: number) => string,
-): string {
+export function formatTokenRange(min: number, max: number, format: (value: number) => string): string {
   return min === max ? format(min) : `${format(min)}–${format(max)}`;
 }

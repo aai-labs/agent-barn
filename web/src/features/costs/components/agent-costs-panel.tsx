@@ -5,13 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/shared/api/error/errors";
 
-import {
-  formatCallSpend,
-  formatDuration,
-  formatPercent,
-  formatSpend,
-  formatTokens,
-} from "../format";
+import { formatCallSpend, formatDuration, formatPercent, formatSpend, formatTokens } from "../format";
 import {
   AGENT_CALLS_PAGE_SIZE,
   useAgentCost,
@@ -69,19 +63,9 @@ export function AgentCostsPanel({ agentId }: { agentId: string }) {
     }),
     [urlFilters],
   );
-  const hasActiveFilters = !!(
-    filters.search ||
-    filters.model ||
-    filters.fromDate ||
-    filters.toDate
-  );
+  const hasActiveFilters = !!(filters.search || filters.model || filters.fromDate || filters.toDate);
 
-  const {
-    agentCost,
-    isLoadingAgentCost,
-    error,
-    refetch: refetchSummary,
-  } = useAgentCost(agentId, filters);
+  const { agentCost, isLoadingAgentCost, error, refetch: refetchSummary } = useAgentCost(agentId, filters);
   const { modelOptions } = useAgentCostModelOptions(agentId, filters);
   const monthly = useAgentMonthlyCosts(agentId, filters);
 
@@ -92,14 +76,8 @@ export function AgentCostsPanel({ agentId }: { agentId: string }) {
   const [callsPage, setCallsPage] = useState({ filterKey, page: 1 });
   const page = callsPage.filterKey === filterKey ? callsPage.page : 1;
   const calls = useAgentCostCalls(agentId, filters, page);
-  const handlePageChange = useCallback(
-    (next: number) => setCallsPage({ filterKey, page: next }),
-    [filterKey],
-  );
-  const handleSortChange = useCallback(
-    (sort: string) => setUrlFilters({ sort }),
-    [setUrlFilters],
-  );
+  const handlePageChange = useCallback((next: number) => setCallsPage({ filterKey, page: next }), [filterKey]);
+  const handleSortChange = useCallback((sort: string) => setUrlFilters({ sort }), [setUrlFilters]);
 
   const handleChange = useCallback(
     (key: keyof CostFilterBarValues, value: string | null) => {
@@ -129,20 +107,14 @@ export function AgentCostsPanel({ agentId }: { agentId: string }) {
   // With no range picked the server applies its own default window, so the
   // picker names the window it actually used rather than claiming "All dates".
   const resolvedWindowLabel = agentCost
-    ? `${format(new Date(agentCost.fromDate), "MMM d, yyyy")} – ${format(
-        new Date(agentCost.toDate),
-        "MMM d, yyyy",
-      )}`
+    ? `${format(new Date(agentCost.fromDate), "MMM d, yyyy")} – ${format(new Date(agentCost.toDate), "MMM d, yyyy")}`
     : "Loading…";
 
   if (error instanceof ApiError && error.status === 403) {
     // A reader without cost access on this Agent is not looking at a failure,
     // so it is not reported as one.
     return (
-      <div
-        className="af-card flex h-[200px] items-center justify-center text-[13px]"
-        style={{ color: "var(--ink-4)" }}
-      >
+      <div className="af-card flex h-[200px] items-center justify-center text-[13px]" style={{ color: "var(--ink-4)" }}>
         You don&apos;t have access to this agent&apos;s costs.
       </div>
     );
@@ -180,10 +152,7 @@ export function AgentCostsPanel({ agentId }: { agentId: string }) {
         <AgentCostSkeleton />
       ) : (
         <>
-          <AgentCostCards
-            agentCost={agentCost}
-            currentMonth={monthly.months?.find((m) => m.isCurrent) ?? null}
-          />
+          <AgentCostCards agentCost={agentCost} currentMonth={monthly.months?.find((m) => m.isCurrent) ?? null} />
 
           {agentCost.healedCalls > 0 && (
             <p
@@ -191,31 +160,20 @@ export function AgentCostsPanel({ agentId }: { agentId: string }) {
               style={{ color: "var(--ink-4)" }}
               data-testid="agent-cost-healed-note"
             >
-              {agentCost.healedCalls.toLocaleString()}{" "}
-              {agentCost.healedCalls === 1 ? "call's" : "calls'"} cost was
-              recovered from OpenRouter after the proxy missed it, so earlier
-              totals for this period may have risen.
+              {agentCost.healedCalls.toLocaleString()} {agentCost.healedCalls === 1 ? "call's" : "calls'"} cost was
+              recovered from OpenRouter after the proxy missed it, so earlier totals for this period may have risen.
             </p>
           )}
 
           <div className="grid gap-4 mb-6 lg:grid-cols-2">
             <ChartCard title="Spend over time">
-              <SpendOverTimeChart
-                series={agentCost.spendOverTime}
-                granularity={agentCost.granularity}
-              />
+              <SpendOverTimeChart series={agentCost.spendOverTime} granularity={agentCost.granularity} />
             </ChartCard>
             <ChartCard title="Calls over time" testId="agent-calls-over-time">
-              <CallsOverTimeChart
-                series={agentCost.spendOverTime}
-                granularity={agentCost.granularity}
-              />
+              <CallsOverTimeChart series={agentCost.spendOverTime} granularity={agentCost.granularity} />
             </ChartCard>
             <ChartCard title="Average prompt tokens">
-              <PromptTokensChart
-                series={agentCost.avgPromptTokensOverTime}
-                granularity={agentCost.granularity}
-              />
+              <PromptTokensChart series={agentCost.avgPromptTokensOverTime} granularity={agentCost.granularity} />
             </ChartCard>
             <ChartCard
               title="Cost per call"
@@ -226,10 +184,7 @@ export function AgentCostsPanel({ agentId }: { agentId: string }) {
           </div>
 
           {agentCost.modelsBreakdown.length > 0 && (
-            <AgentModelBreakdown
-              models={agentCost.modelsBreakdown}
-              totalCost={agentCost.totalCost}
-            />
+            <AgentModelBreakdown models={agentCost.modelsBreakdown} totalCost={agentCost.totalCost} />
           )}
         </>
       )}
@@ -260,21 +215,11 @@ export function AgentCostsPanel({ agentId }: { agentId: string }) {
   );
 }
 
-function AgentCostCards({
-  agentCost,
-  currentMonth,
-}: {
-  agentCost: AgentCost;
-  currentMonth: MonthlyCost | null;
-}) {
-  const failedShare =
-    agentCost.totalCalls > 0 ? agentCost.failedCalls / agentCost.totalCalls : 0;
+function AgentCostCards({ agentCost, currentMonth }: { agentCost: AgentCost; currentMonth: MonthlyCost | null }) {
+  const failedShare = agentCost.totalCalls > 0 ? agentCost.failedCalls / agentCost.totalCalls : 0;
 
   return (
-    <div
-      className="grid gap-3 mb-6"
-      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}
-    >
+    <div className="grid gap-3 mb-6" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
       <StatCard
         label="Total spend"
         value={formatSpend(agentCost.totalCost)}
@@ -323,21 +268,13 @@ function AgentCostCards({
       />
       <StatCard
         label="Latency"
-        value={
-          agentCost.avgDurationMs === null
-            ? "—"
-            : formatDuration(Math.round(agentCost.avgDurationMs))
-        }
+        value={agentCost.avgDurationMs === null ? "—" : formatDuration(Math.round(agentCost.avgDurationMs))}
         hint="average per call"
         testId="agent-cost-latency"
       />
       <StatCard
         label="Latest call"
-        value={
-          agentCost.lastCallAt
-            ? `${formatDistanceToNowStrict(new Date(agentCost.lastCallAt))} ago`
-            : "—"
-        }
+        value={agentCost.lastCallAt ? `${formatDistanceToNowStrict(new Date(agentCost.lastCallAt))} ago` : "—"}
         hint={
           agentCost.firstCallAt
             ? `first in period ${format(new Date(agentCost.firstCallAt), "MMM d")}`
@@ -352,10 +289,7 @@ function AgentCostCards({
 function AgentCostSkeleton() {
   return (
     <div data-testid="agent-cost-skeleton">
-      <div
-        className="grid gap-3 mb-6"
-        style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}
-      >
+      <div className="grid gap-3 mb-6" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
         {Array.from({ length: STAT_CARD_COUNT }).map((_, i) => (
           <div key={i} className="af-card px-4 py-3.5">
             <Skeleton className="h-3 w-16 mb-2" />

@@ -1,11 +1,4 @@
-import {
-  Area,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Area, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
 
 import {
   type ChartConfig,
@@ -43,10 +36,7 @@ export function AgentsChart({ series, granularity }: AgentsChartProps) {
 
   return (
     <ChartContainer config={CHART_CONFIG} className="h-[200px] w-full">
-      <ComposedChart
-        data={series}
-        margin={{ top: 8, right: 16, left: 0, bottom: 0 }}
-      >
+      <ComposedChart data={series} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
         <CartesianGrid strokeDasharray="3 3" vertical={false} />
         <XAxis
           dataKey="bucket"
@@ -57,19 +47,11 @@ export function AgentsChart({ series, granularity }: AgentsChartProps) {
           interval={0}
           tick={{ fontSize: 11 }}
         />
-        <YAxis
-          tickLine={false}
-          axisLine={false}
-          width={48}
-          allowDecimals={false}
-          tick={{ fontSize: 11 }}
-        />
+        <YAxis tickLine={false} axisLine={false} width={48} allowDecimals={false} tick={{ fontSize: 11 }} />
         <ChartTooltip
           content={
             <ChartTooltipContent
-              labelFormatter={(value) =>
-                formatBucketLong(String(value), granularity)
-              }
+              labelFormatter={(value) => formatBucketLong(String(value), granularity)}
               // `created` is carried in the data but drawn as no series, so the
               // default tooltip would never surface it. Append it to the last
               // row, and only when something was actually created.
@@ -83,9 +65,7 @@ export function AgentsChart({ series, granularity }: AgentsChartProps) {
                       {Number(value).toLocaleString()}
                     </span>
                     {index === 1 && created > 0 && (
-                      <div className="text-muted-foreground basis-full">
-                        +{created.toLocaleString()} created
-                      </div>
+                      <div className="text-muted-foreground basis-full">+{created.toLocaleString()} created</div>
                     )}
                   </>
                 );

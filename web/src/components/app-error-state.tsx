@@ -27,12 +27,7 @@ export function AppErrorState({
   const errorMessage = error instanceof Error ? error.message : display.description;
 
   return (
-    <div
-      className={cn(
-        "flex min-h-[320px] items-center justify-center p-4 md:p-6",
-        className,
-      )}
-    >
+    <div className={cn("flex min-h-[320px] items-center justify-center p-4 md:p-6", className)}>
       <div className="af-card w-full max-w-xl px-6 py-6">
         <div className="font-semibold text-[16px] mb-1" style={{ color: "var(--ink)" }}>
           {title ?? display.title}
@@ -43,7 +38,11 @@ export function AppErrorState({
 
         <div
           className="flex items-start gap-3 rounded-xl px-4 py-3.5 mb-5"
-          style={{ background: "var(--err-soft)", border: "1px solid var(--err)", borderColor: "color-mix(in srgb, var(--err) 30%, transparent)" }}
+          style={{
+            background: "var(--err-soft)",
+            border: "1px solid var(--err)",
+            borderColor: "color-mix(in srgb, var(--err) 30%, transparent)",
+          }}
         >
           <AlertCircleIcon size={15} style={{ color: "var(--err)", flexShrink: 0, marginTop: 1 }} />
           <div>

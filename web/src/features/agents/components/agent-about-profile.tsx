@@ -66,11 +66,7 @@ export function AgentAboutProfile({
 
   return (
     <div className="flex flex-col gap-4">
-      <OverviewSection
-        agent={agent}
-        configurationHref={configurationHref}
-        profileHeader={profileHeader}
-      />
+      <OverviewSection agent={agent} configurationHref={configurationHref} profileHeader={profileHeader} />
       <SkillsSection agent={agent} orgId={orgId} configurationHref={configurationHref} />
       <div className="grid gap-4 lg:grid-cols-2">
         <MessagingSection agent={agent} configurationHref={configurationHref} />
@@ -120,9 +116,7 @@ function OverviewSection({
         <>
           <Fact label="Runtime">{RUNTIME_LABELS[agent.agentType]}</Fact>
           <Fact label="Model">
-            <span className="font-mono text-[0.84rem]">
-              {formatModelName(currentModelOf(agent)) || "—"}
-            </span>
+            <span className="font-mono text-[0.84rem]">{formatModelName(currentModelOf(agent)) || "—"}</span>
             <ModelSourceBadge source={agent.modelSource} />
           </Fact>
           <Fact label="Blueprint">{blueprint}</Fact>
@@ -226,9 +220,7 @@ function SkillsSection({
       testId="agent-about-skills"
     >
       {agent.skills.length === 0 ? (
-        <EmptyHint>
-          No skills assigned yet — {agent.name} can only do what its blueprint describes.
-        </EmptyHint>
+        <EmptyHint>No skills assigned yet — {agent.name} can only do what its blueprint describes.</EmptyHint>
       ) : (
         <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2 xl:grid-cols-3">
           {agent.skills.map((skill) => (
@@ -240,15 +232,7 @@ function SkillsSection({
   );
 }
 
-function SkillTile({
-  agentId,
-  orgId,
-  skill,
-}: {
-  agentId: string;
-  orgId: string | null;
-  skill: AgentAssignedSkill;
-}) {
+function SkillTile({ agentId, orgId, skill }: { agentId: string; orgId: string | null; skill: AgentAssignedSkill }) {
   const href = orgId ? skillDetailHref({ kind: "agent", agentId }, orgId, skill.id) : "#";
 
   return (
@@ -287,20 +271,13 @@ function SkillTile({
   );
 }
 
-function MessagingSection({
-  agent,
-  configurationHref,
-}: {
-  agent: Agent;
-  configurationHref: SectionHrefs;
-}) {
+function MessagingSection({ agent, configurationHref }: { agent: Agent; configurationHref: SectionHrefs }) {
   const connections = useCommunicationConnections(agent.id);
   const platforms = useCommunicationPlatforms();
   // The server's names, not the key: `teams` is "Microsoft Teams" and `web` is
   // "Web Chat". The capitalised key only stands in until the list arrives.
   const platformName = (platformKey: string) =>
-    platforms.data?.find((platform) => platform.key === platformKey)?.displayName ??
-    platformLabel(platformKey);
+    platforms.data?.find((platform) => platform.key === platformKey)?.displayName ?? platformLabel(platformKey);
 
   return (
     <Section
@@ -344,19 +321,16 @@ function MessagingSection({
   );
 }
 
-function ConnectionTile({
-  connection,
-  platformName,
-}: {
-  connection: CommunicationConnection;
-  platformName: string;
-}) {
+function ConnectionTile({ connection, platformName }: { connection: CommunicationConnection; platformName: string }) {
   const status = connectionStatus(connection);
 
   return (
     <li>
       <Tile className="flex items-center gap-3">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: "var(--bg-elev)", border: "1px solid var(--line)", color: "var(--ink-3)" }}>
+        <span
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+          style={{ background: "var(--bg-elev)", border: "1px solid var(--line)", color: "var(--ink-3)" }}
+        >
           {platformIcon(connection.platformKey, { size: 15 }) ?? <Plug size={15} />}
         </span>
         <span className="min-w-0 flex-1">
@@ -364,9 +338,7 @@ function ConnectionTile({
             {connection.displayName}
           </span>
           <span className="block truncate text-[11.5px]" style={{ color: "var(--ink-4)" }}>
-            {connection.externalIdentity
-              ? `Connected as ${connection.externalIdentity}`
-              : platformName}
+            {connection.externalIdentity ? `Connected as ${connection.externalIdentity}` : platformName}
           </span>
         </span>
         <span className="flex shrink-0 items-center gap-1.5 text-[11.5px]" style={{ color: status.color }}>
@@ -378,13 +350,7 @@ function ConnectionTile({
   );
 }
 
-function IntegrationsSection({
-  agent,
-  configurationHref,
-}: {
-  agent: Agent;
-  configurationHref: SectionHrefs;
-}) {
+function IntegrationsSection({ agent, configurationHref }: { agent: Agent; configurationHref: SectionHrefs }) {
   const secrets = agent.secrets ?? [];
 
   return (

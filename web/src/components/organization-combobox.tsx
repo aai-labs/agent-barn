@@ -2,19 +2,8 @@ import { useState } from "react";
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { Building, Check, ChevronsUpDown, Loader2 } from "lucide-react";
 
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useInfiniteOrganizations } from "@/features/organizations/hooks/use-infinite-organizations";
 import { cn } from "@/lib/utils";
 
@@ -53,13 +42,7 @@ export function OrganizationCombobox({
   const [query, setQuery] = useState("");
   const [debouncedQuery] = useDebouncedValue(query, { wait: 300 });
 
-  const {
-    organizations,
-    hasNextPage,
-    fetchNextPage,
-    isFetchingNextPage,
-    isLoading,
-  } = useInfiniteOrganizations({
+  const { organizations, hasNextPage, fetchNextPage, isFetchingNextPage, isLoading } = useInfiniteOrganizations({
     search: debouncedQuery,
     pageSize: ORGANIZATION_PAGE_SIZE,
   });
@@ -76,43 +59,27 @@ export function OrganizationCombobox({
           style={width ? { width } : undefined}
         >
           <span className="truncate flex items-center gap-1.5 min-w-0">
-            <Building
-              size={13}
-              style={{ color: "var(--ink-4)", flexShrink: 0 }}
-            />
+            <Building size={13} style={{ color: "var(--ink-4)", flexShrink: 0 }} />
             <span className="truncate">
-              {organizationId
-                ? (organizationName ?? "Selected organization")
-                : "All organizations"}
+              {organizationId ? (organizationName ?? "Selected organization") : "All organizations"}
             </span>
           </span>
-          <ChevronsUpDown
-            size={13}
-            style={{ color: "var(--ink-4)", flexShrink: 0 }}
-          />
+          <ChevronsUpDown size={13} style={{ color: "var(--ink-4)", flexShrink: 0 }} />
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-72 p-0" align="start">
         <Command shouldFilter={false}>
-          <CommandInput
-            placeholder="Search organizations..."
-            value={query}
-            onValueChange={setQuery}
-          />
+          <CommandInput placeholder="Search organizations..." value={query} onValueChange={setQuery} />
           <CommandList
             onScroll={(event) => {
               const el = event.currentTarget;
-              const nearBottom =
-                el.scrollHeight - el.scrollTop - el.clientHeight <
-                LOAD_MORE_THRESHOLD_PX;
+              const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < LOAD_MORE_THRESHOLD_PX;
               if (nearBottom && hasNextPage && !isFetchingNextPage) {
                 void fetchNextPage();
               }
             }}
           >
-            {!isLoading && organizations.length === 0 && (
-              <CommandEmpty>No organizations found.</CommandEmpty>
-            )}
+            {!isLoading && organizations.length === 0 && <CommandEmpty>No organizations found.</CommandEmpty>}
             {/* One group: the reset is the first choice in the list, not a
                 section of its own. Two unlabelled groups leave a gap that
                 reads as a mistake. */}
@@ -124,9 +91,7 @@ export function OrganizationCombobox({
                   setOpen(false);
                 }}
               >
-                <Check
-                  className={cn("opacity-0", !organizationId && "opacity-100")}
-                />
+                <Check className={cn("opacity-0", !organizationId && "opacity-100")} />
                 All organizations
               </CommandItem>
               {organizations.map((organization) => (
@@ -138,12 +103,7 @@ export function OrganizationCombobox({
                     setOpen(false);
                   }}
                 >
-                  <Check
-                    className={cn(
-                      "opacity-0",
-                      organization.id === organizationId && "opacity-100",
-                    )}
-                  />
+                  <Check className={cn("opacity-0", organization.id === organizationId && "opacity-100")} />
                   <span className="truncate">{organization.name}</span>
                 </CommandItem>
               ))}

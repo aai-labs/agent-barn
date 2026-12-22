@@ -41,7 +41,8 @@ export function EventDeliverySummaryCards({
   return (
     <div className="grid gap-3 mb-6" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
       {ACTIVE_STATES.map((status) => {
-        const stats: EventDeliveryActiveStateStats = summary[status.toLowerCase() as "pending" | "enqueued" | "processing"];
+        const stats: EventDeliveryActiveStateStats =
+          summary[status.toLowerCase() as "pending" | "enqueued" | "processing"];
         const needsAttention = stats.staleCount > 0 || stats.unknownAgeCount > 0;
         return (
           <StateCard

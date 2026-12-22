@@ -49,8 +49,7 @@ export type CostFilters = {
 export function costFilterParams(filters: CostFilters): URLSearchParams {
   const params = new URLSearchParams();
   params.set("sort", filters.sort);
-  if (filters.organizationId)
-    params.set("organization_id", filters.organizationId);
+  if (filters.organizationId) params.set("organization_id", filters.organizationId);
   if (filters.agentId) params.set("agent_id", filters.agentId);
   if (filters.model) params.set("model", filters.model);
   if (filters.search) params.set("search", filters.search);
@@ -58,8 +57,7 @@ export function costFilterParams(filters: CostFilters): URLSearchParams {
   if (filters.toDate) params.set("to_date", filters.toDate);
   // A preset and an explicit range are mutually exclusive server-side: either
   // bound switches to a custom range and the period is ignored.
-  if (filters.period && !filters.fromDate && !filters.toDate)
-    params.set("period", filters.period);
+  if (filters.period && !filters.fromDate && !filters.toDate) params.set("period", filters.period);
   return params;
 }
 
@@ -69,10 +67,7 @@ export const DEFAULT_MONTHS = 12;
 /** The query string for a monthly read: the same filter dimensions as every other
  *  cost read, but no date window. The table compares whole months, and a range
  *  picked for the charts would cut through them. */
-export function monthlyCostParams(
-  filters: CostFilters,
-  months: number = DEFAULT_MONTHS,
-): URLSearchParams {
+export function monthlyCostParams(filters: CostFilters, months: number = DEFAULT_MONTHS): URLSearchParams {
   const params = costFilterParams(filters);
   params.delete("from_date");
   params.delete("to_date");
@@ -87,21 +82,15 @@ export function monthlyCostParams(
  * reads. Keep the most recently read representation of a request, but expose
  * one row per request so React never sees a duplicate key.
  */
-export function mergeCostPages(
-  pages: readonly PaginatedCostRecords[],
-): CostRecord[] {
+export function mergeCostPages(pages: readonly PaginatedCostRecords[]): CostRecord[] {
   return dedupeByRequestId(pages);
 }
 
-export function mergePlatformCostPages(
-  pages: readonly PaginatedPlatformCostRecords[],
-): PlatformCostRecord[] {
+export function mergePlatformCostPages(pages: readonly PaginatedPlatformCostRecords[]): PlatformCostRecord[] {
   return dedupeByRequestId(pages);
 }
 
-function dedupeByRequestId<T extends { requestId: string }>(
-  pages: readonly { items: T[] }[],
-): T[] {
+function dedupeByRequestId<T extends { requestId: string }>(pages: readonly { items: T[] }[]): T[] {
   const byRequestId = new Map<string, T>();
   for (const page of pages) {
     for (const record of page.items) {

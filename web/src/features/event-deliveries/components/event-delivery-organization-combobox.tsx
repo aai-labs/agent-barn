@@ -7,8 +7,6 @@ interface EventDeliveryOrganizationComboboxProps {
 }
 
 /** Thin wrapper so this feature's call sites keep their own naming. */
-export function EventDeliveryOrganizationCombobox(
-  props: EventDeliveryOrganizationComboboxProps,
-) {
+export function EventDeliveryOrganizationCombobox(props: EventDeliveryOrganizationComboboxProps) {
   return <OrganizationCombobox {...props} />;
 }

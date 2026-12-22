@@ -12,4 +12,3 @@ export function initStoreSync() {
     void useOrgStore.persist.rehydrate();
   });
 }
-

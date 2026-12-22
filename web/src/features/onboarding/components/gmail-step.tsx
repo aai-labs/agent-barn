@@ -134,7 +134,12 @@ export function GmailStep({
       }
       footerEnd={
         failure?.restartOnly ? (
-          <button type="button" className="af-btn af-btn-primary af-btn-lg" disabled={saving} onClick={() => void retryRestart()}>
+          <button
+            type="button"
+            className="af-btn af-btn-primary af-btn-lg"
+            disabled={saving}
+            onClick={() => void retryRestart()}
+          >
             Try again
           </button>
         ) : (
@@ -142,7 +147,12 @@ export function GmailStep({
             <button type="button" className="af-btn af-btn-ghost" disabled={saving} onClick={onDone}>
               Skip
             </button>
-            <button type="button" className="af-btn af-btn-primary af-btn-lg" disabled={!canConnect} onClick={() => void connect()}>
+            <button
+              type="button"
+              className="af-btn af-btn-primary af-btn-lg"
+              disabled={!canConnect}
+              onClick={() => void connect()}
+            >
               {saving ? "Connecting…" : "Connect Gmail"}
             </button>
           </>

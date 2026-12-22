@@ -8,7 +8,9 @@ test.describe("Credential apply before restart", () => {
 
   for (const savedCredential of [false, true]) {
     for (const preflightFailure of [false, true]) {
-      test(`discarding a rejected draft disables apply (saved credential: ${savedCredential}, preflight: ${preflightFailure})`, async ({ page }) => {
+      test(`discarding a rejected draft disables apply (saved credential: ${savedCredential}, preflight: ${preflightFailure})`, async ({
+        page,
+      }) => {
         const data = new IntegrationSetupDataSupport(page);
         const ui = new AgentConfigurationPage(page);
         await data.open({ savedCredential, preflightFailure });
@@ -16,7 +18,9 @@ test.describe("Credential apply before restart", () => {
         await ui.applyIntegrations();
         await expect(ui.integrationsSection().getByRole("alert").first()).toBeVisible();
         await ui.removeIntegration("Apollo");
-        await expect(ui.integrationsSection().getByRole("button", { name: "Apply & Restart", exact: true })).toBeDisabled();
+        await expect(
+          ui.integrationsSection().getByRole("button", { name: "Apply & Restart", exact: true }),
+        ).toBeDisabled();
         expect(data.requests).toHaveLength(1);
         expect(data.lifecycleRequests).toEqual([]);
       });
@@ -33,7 +37,10 @@ test.describe("Credential apply before restart", () => {
     await expect(ui.integrationsSection()).toContainText("No changes were saved. Your agent is still running.");
     expect(data.lifecycleRequests).toEqual([]);
     expect(data.requests).toHaveLength(1);
-    expect(data.requests[0]).toMatchObject({ restart: true, secrets: [{ provider: "apollo", content: { api_token: "rejected-key" } }] });
+    expect(data.requests[0]).toMatchObject({
+      restart: true,
+      secrets: [{ provider: "apollo", content: { api_token: "rejected-key" } }],
+    });
     await expect(ui.apolloKey()).toHaveValue("rejected-key");
 
     await ui.apolloKey().fill("accepted-key");

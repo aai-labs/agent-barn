@@ -32,10 +32,7 @@ export const RESTORE_POINT_ORIGIN_BADGE: Record<RestorePoint["origin"], string |
  * the reader nothing about which of their Skills is the problem.
  */
 export function nameSkillsInMessage(message: string, skills: RestorePointSkill[]): string {
-  return skills.reduce(
-    (text, skill) => text.split(skill.skillId).join(`“${skill.name}”`),
-    message,
-  );
+  return skills.reduce((text, skill) => text.split(skill.skillId).join(`“${skill.name}”`), message);
 }
 
 export function restorePointLabel(restorePoint: RestorePoint): string {
@@ -106,10 +103,7 @@ function recordedPin(manifest: RestorePointConfigManifest): TemplatePin {
   return {
     scope,
     templateKey: manifest.templateKey,
-    version:
-      scope === "override"
-        ? (manifest.overrideVersion ?? manifest.templateVersion)
-        : manifest.templateVersion,
+    version: scope === "override" ? (manifest.overrideVersion ?? manifest.templateVersion) : manifest.templateVersion,
   };
 }
 
@@ -131,11 +125,7 @@ function currentPin(active: AgentConfigurationVersion): TemplatePin {
 }
 
 function samePin(left: TemplatePin, right: TemplatePin): boolean {
-  return (
-    left.scope === right.scope &&
-    left.templateKey === right.templateKey &&
-    left.version === right.version
-  );
+  return left.scope === right.scope && left.templateKey === right.templateKey && left.version === right.version;
 }
 
 function pinDisplay(pin: TemplatePin): string {

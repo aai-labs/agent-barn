@@ -77,50 +77,52 @@ export function SettingsSection({
   const [applyConfirmationOpen, setApplyConfirmationOpen] = useState(false);
   const [isApplying, setIsApplying] = useState(false);
   const isEditing = editing && canEdit;
-  const editAction = canEdit && onEdit ? (
-    isEditing ? (
-      <button type="button" className="af-btn" onClick={onCancel} disabled={isApplying}>
-        Cancel
+  const editAction =
+    canEdit && onEdit ? (
+      isEditing ? (
+        <button type="button" className="af-btn" onClick={onCancel} disabled={isApplying}>
+          Cancel
+        </button>
+      ) : (
+        <button type="button" className="af-btn" onClick={onEdit}>
+          <Pencil size={14} /> Edit
+        </button>
+      )
+    ) : null;
+  const applyAction =
+    isEditing && onApply ? (
+      <button
+        type="button"
+        className="af-btn af-btn-primary"
+        disabled={applyDisabled || isApplying}
+        onClick={() => setApplyConfirmationOpen(true)}
+      >
+        {isApplying ? applyPendingLabel : applyLabel}
       </button>
-    ) : (
-      <button type="button" className="af-btn" onClick={onEdit}>
-        <Pencil size={14} /> Edit
-      </button>
-    )
-  ) : null;
-  const applyAction = isEditing && onApply ? (
-    <button
-      type="button"
-      className="af-btn af-btn-primary"
-      disabled={applyDisabled || isApplying}
-      onClick={() => setApplyConfirmationOpen(true)}
-    >
-      {isApplying ? applyPendingLabel : applyLabel}
-    </button>
-  ) : null;
+    ) : null;
   const hasFooter = Boolean(footer || editAction || applyAction);
-  const renderedContent = actionsRenderer
-    ? actionsRenderer(
-        <div className="flex flex-wrap items-center justify-end gap-2">
+  const renderedContent = actionsRenderer ? (
+    actionsRenderer(
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {editAction}
+        {applyAction}
+      </div>,
+    )
+  ) : (
+    <>
+      <div className="p-5">{children}</div>
+      {hasFooter && (
+        <footer
+          className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-3"
+          style={{ borderColor: "var(--line)" }}
+        >
+          {footer}
           {editAction}
           {applyAction}
-        </div>,
-      )
-    : (
-        <>
-          <div className="p-5">{children}</div>
-          {hasFooter && (
-            <footer
-              className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-3"
-              style={{ borderColor: "var(--line)" }}
-            >
-              {footer}
-              {editAction}
-              {applyAction}
-            </footer>
-          )}
-        </>
-      );
+        </footer>
+      )}
+    </>
+  );
 
   async function confirmApply() {
     if (!onApply) return;
@@ -142,11 +144,7 @@ export function SettingsSection({
       {renderedContent}
     </section>
   ) : (
-    <section
-      className="af-card overflow-hidden"
-      aria-label={title}
-      data-section-description={description}
-    >
+    <section className="af-card overflow-hidden" aria-label={title} data-section-description={description}>
       {renderedContent}
     </section>
   );

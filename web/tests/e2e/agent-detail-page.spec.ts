@@ -24,7 +24,11 @@ import {
   mockWebChatApprovalPrompt,
   mockVersionsForKey,
 } from "../pages/data-support/agent-data-support.po";
-import { mockCustomSkill, mockPlatformSkill, MOCK_PLATFORM_SKILL_ID } from "../pages/data-support/skill-data-support.po";
+import {
+  mockCustomSkill,
+  mockPlatformSkill,
+  MOCK_PLATFORM_SKILL_ID,
+} from "../pages/data-support/skill-data-support.po";
 import { agentCost, costRecord } from "../pages/data-support/cost-data-support.po";
 import { ArtifactDataSupport } from "../pages/data-support/artifact-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
@@ -246,7 +250,9 @@ test.describe("Agent Detail Page", () => {
     expect(moreThreadRequests).toContain(webChatId(1100));
   });
 
-  test("resumes the web chat stream from the first unsettled message and keeps the chat list live", async ({ page }) => {
+  test("resumes the web chat stream from the first unsettled message and keeps the chat list live", async ({
+    page,
+  }) => {
     const webChatId = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
     const message = (index: number, direction: string, content: string, deliveryStatus: string) => ({
       id: webChatId(index),
@@ -281,7 +287,11 @@ test.describe("Agent Detail Page", () => {
         return;
       }
       if (url.pathname.endsWith("/threads")) {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([thread(1, "Existing chat")]) });
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([thread(1, "Existing chat")]),
+        });
         return;
       }
       if (url.pathname.endsWith("/threads/stream")) {
@@ -395,9 +405,10 @@ test.describe("Agent Detail Page", () => {
       if (url.pathname.endsWith("/web-chat/stream")) {
         streamFromIds.push(url.searchParams.get("from_id"));
         if (streamFromIds.length === 1) await streamHeld;
-        const body = streamFromIds.length === 2
-          ? `data: ${JSON.stringify(message(4, "INBOUND", "Sent from another tab", "SUCCEEDED"))}\n\n`
-          : ": keep-alive\n\n";
+        const body =
+          streamFromIds.length === 2
+            ? `data: ${JSON.stringify(message(4, "INBOUND", "Sent from another tab", "SUCCEEDED"))}\n\n`
+            : ": keep-alive\n\n";
         await route.fulfill({ status: 200, contentType: "text/event-stream", body });
         return;
       }
@@ -419,7 +430,9 @@ test.describe("Agent Detail Page", () => {
     await expect(page.getByText("Sent from another tab")).toBeVisible();
   });
 
-  test("after leaving Chat and coming back, the stream still resumes from what it has seen, in time order", async ({ page }) => {
+  test("after leaving Chat and coming back, the stream still resumes from what it has seen, in time order", async ({
+    page,
+  }) => {
     const webChatId = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
     const message = (index: number, direction: string, content: string, deliveryStatus: string) => ({
       id: webChatId(index),
@@ -457,7 +470,14 @@ test.describe("Agent Detail Page", () => {
       const one = url.pathname.match(/\/threads\/([^/]+)\/details$/)?.[1];
       if (one) {
         await route.fulfill({
-          json: { thread_id: one, title: "Main chat", last_message_id: null, last_occurred_at: null, last_content: null, archived: false },
+          json: {
+            thread_id: one,
+            title: "Main chat",
+            last_message_id: null,
+            last_occurred_at: null,
+            last_content: null,
+            archived: false,
+          },
         });
         return;
       }
@@ -482,7 +502,10 @@ test.describe("Agent Detail Page", () => {
 
     await expect.poll(() => streamFromIds.length).toBeGreaterThan(connectionsBefore);
     expect(streamFromIds[connectionsBefore]).toBe(webChatId(2));
-    await expect(page.getByText(/^Sent from (this|another) tab$/)).toHaveText(["Sent from another tab", "Sent from this tab"]);
+    await expect(page.getByText(/^Sent from (this|another) tab$/)).toHaveText([
+      "Sent from another tab",
+      "Sent from this tab",
+    ]);
     await expect(page.getByRole("button", { name: "Stop generating" })).toBeVisible();
   });
 
@@ -504,7 +527,9 @@ test.describe("Agent Detail Page", () => {
         const seen: string[] = [];
         Object.assign(window, { typedTitles: seen });
         new MutationObserver(() => {
-          document.querySelectorAll('span[aria-hidden="true"]:has(+ span.sr-only)').forEach((span) => seen.push(span.textContent ?? ""));
+          document
+            .querySelectorAll('span[aria-hidden="true"]:has(+ span.sr-only)')
+            .forEach((span) => seen.push(span.textContent ?? ""));
         }).observe(document, { subtree: true, childList: true, characterData: true });
       });
       await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
@@ -514,7 +539,11 @@ test.describe("Agent Detail Page", () => {
         }
         const path = new URL(route.request().url()).pathname;
         if (path.endsWith("/threads")) {
-          await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([thread(listedTitle)]) });
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify([thread(listedTitle)]),
+          });
           return;
         }
         if (path.endsWith("/threads/stream")) {
@@ -538,7 +567,9 @@ test.describe("Agent Detail Page", () => {
       await expect(page.getByText(generated, { exact: true }).first()).toBeVisible();
       await expect(page.locator("span.sr-only", { hasText: generated })).toHaveCount(0);
       const typed = await page.evaluate(() => (window as unknown as { typedTitles: string[] }).typedTitles);
-      const partial = typed.filter((text) => text.length > 0 && text.length < generated.length && generated.startsWith(text));
+      const partial = typed.filter(
+        (text) => text.length > 0 && text.length < generated.length && generated.startsWith(text),
+      );
       if (reducedMotion === "reduce") {
         expect(typed).toEqual([]);
       } else {
@@ -556,7 +587,14 @@ test.describe("Agent Detail Page", () => {
       if (one) {
         if (one === "thread-linked") await detailsHeld;
         await route.fulfill({
-          json: { thread_id: one, title: "Linked chat", last_message_id: null, last_occurred_at: null, last_content: null, archived: false },
+          json: {
+            thread_id: one,
+            title: "Linked chat",
+            last_message_id: null,
+            last_occurred_at: null,
+            last_content: null,
+            archived: false,
+          },
         });
         return;
       }
@@ -622,7 +660,9 @@ test.describe("Agent Detail Page", () => {
   });
 
   for (const listed of [false, true]) {
-    test(`a chat-list update ${listed ? "that lists the open chat keeps it writable" : "without the open chat makes it read-only until it is read again"}`, async ({ page }) => {
+    test(`a chat-list update ${listed ? "that lists the open chat keeps it writable" : "without the open chat makes it read-only until it is read again"}`, async ({
+      page,
+    }) => {
       const chatA = {
         thread_id: "thread-a",
         title: "Chat A",
@@ -652,7 +692,11 @@ test.describe("Agent Detail Page", () => {
         if (url.pathname.endsWith("/threads/stream")) {
           await streamHeld;
           const frame = listed ? [chatA] : [];
-          await route.fulfill({ status: 200, contentType: "text/event-stream", body: `data: ${JSON.stringify(frame)}\n\n` });
+          await route.fulfill({
+            status: 200,
+            contentType: "text/event-stream",
+            body: `data: ${JSON.stringify(frame)}\n\n`,
+          });
           return;
         }
         if (url.pathname.endsWith("/threads")) {
@@ -667,7 +711,12 @@ test.describe("Agent Detail Page", () => {
       });
 
       await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}?tab=chat&thread=thread-a`);
-      await expect(page.getByRole("button", { name: /Chat A/ }).locator("visible=true").first()).toBeVisible();
+      await expect(
+        page
+          .getByRole("button", { name: /Chat A/ })
+          .locator("visible=true")
+          .first(),
+      ).toBeVisible();
       await expect(page.getByLabel("Message input")).toBeEnabled();
       const readsBefore = detailReads;
       isUnavailable = true;
@@ -726,14 +775,23 @@ test.describe("Agent Detail Page", () => {
     });
 
     await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}?tab=chat&thread=thread-a`);
-    await expect(page.getByRole("button", { name: /Chat A/ }).locator("visible=true").first()).toBeVisible();
+    await expect(
+      page
+        .getByRole("button", { name: /Chat A/ })
+        .locator("visible=true")
+        .first(),
+    ).toBeVisible();
     await expect(page.getByLabel("Message input")).toBeEnabled();
     const readsBefore = detailReads;
     isArchivedElsewhere = true;
     await agentDetailPage.openSection("Overview");
     await expect(page.getByTestId("agent-about-overview")).toBeVisible();
     await agentDetailPage.openSection("Chat");
-    await page.getByRole("button", { name: /Chat A/ }).locator("visible=true").first().click();
+    await page
+      .getByRole("button", { name: /Chat A/ })
+      .locator("visible=true")
+      .first()
+      .click();
 
     await expect.poll(() => detailReads).toBeGreaterThan(readsBefore);
     await expect(page.getByLabel("Message input")).toBeDisabled();
@@ -928,15 +986,17 @@ test.describe("Agent Detail Page", () => {
       }
       if (url.pathname.endsWith("/messages")) {
         const threadId = url.searchParams.get("thread_id") ?? "main";
-        const body = [{
-          id: threadId === "main" ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002",
-          direction: "OUTBOUND",
-          content: threadId === "main" ? "Hello from the main chat" : "Hello from the trip chat",
-          occurred_at: "2026-09-01T08:00:00Z",
-          delivery_status: "SUCCEEDED",
-          cancel_requested_at: null,
-          error_message: null,
-        }];
+        const body = [
+          {
+            id: threadId === "main" ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002",
+            direction: "OUTBOUND",
+            content: threadId === "main" ? "Hello from the main chat" : "Hello from the trip chat",
+            occurred_at: "2026-09-01T08:00:00Z",
+            delivery_status: "SUCCEEDED",
+            cancel_requested_at: null,
+            error_message: null,
+          },
+        ];
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
         return;
       }
@@ -961,7 +1021,10 @@ test.describe("Agent Detail Page", () => {
     await expect(page.getByLabel("Message input")).toBeEnabled();
 
     await page.getByRole("button", { name: "Archived" }).locator("visible=true").click();
-    await page.getByRole("button", { name: /^Main chat/ }).locator("visible=true").click();
+    await page
+      .getByRole("button", { name: /^Main chat/ })
+      .locator("visible=true")
+      .click();
 
     await expect(page.getByText("Hello from the main chat")).toBeVisible();
     await expect(page.getByText("This chat is archived. Restore it to keep chatting.")).toBeVisible();
@@ -994,22 +1057,28 @@ test.describe("Agent Detail Page", () => {
         return;
       }
       if (url.pathname.endsWith("/threads")) {
-        const body = url.searchParams.get("archived") === "true" ? newerArchived : [chat("thread-trip", "Trip plans", 2)];
+        const body =
+          url.searchParams.get("archived") === "true" ? newerArchived : [chat("thread-trip", "Trip plans", 2)];
         await route.fulfill({ json: body });
         return;
       }
       if (url.pathname.endsWith("/messages")) {
         const threadId = url.searchParams.get("thread_id");
         await route.fulfill({
-          json: [{
-            id: threadId === "thread-old" ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002",
-            direction: "OUTBOUND",
-            content: threadId === "thread-old" ? "Hello from the old chat" : "Hello from the trip chat",
-            occurred_at: "2026-09-01T08:00:00Z",
-            delivery_status: "SUCCEEDED",
-            cancel_requested_at: null,
-            error_message: null,
-          }],
+          json: [
+            {
+              id:
+                threadId === "thread-old"
+                  ? "00000000-0000-4000-8000-000000000001"
+                  : "00000000-0000-4000-8000-000000000002",
+              direction: "OUTBOUND",
+              content: threadId === "thread-old" ? "Hello from the old chat" : "Hello from the trip chat",
+              occurred_at: "2026-09-01T08:00:00Z",
+              delivery_status: "SUCCEEDED",
+              cancel_requested_at: null,
+              error_message: null,
+            },
+          ],
         });
         return;
       }
@@ -1080,7 +1149,13 @@ test.describe("Agent Detail Page", () => {
           delivery_status: "SUCCEEDED",
           cancel_requested_at: null,
           attachments: [
-            { id: "99999999-9999-4999-8999-999999999999", filename: "july.csv", content_type: "text/csv", size: 9, available: false },
+            {
+              id: "99999999-9999-4999-8999-999999999999",
+              filename: "july.csv",
+              content_type: "text/csv",
+              size: 9,
+              available: false,
+            },
           ],
         };
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([earlier]) });
@@ -1099,12 +1174,16 @@ test.describe("Agent Detail Page", () => {
 
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "Attach files" }).click();
-    await (await chooser).setFiles({ name: "numbers.csv", mimeType: "text/csv", buffer: Buffer.from("quarterly numbers") });
+    await (
+      await chooser
+    ).setFiles({ name: "numbers.csv", mimeType: "text/csv", buffer: Buffer.from("quarterly numbers") });
     await expect(page.getByRole("button", { name: "Remove numbers.csv" })).toBeVisible();
     await page.getByRole("textbox", { name: "Message input" }).fill("What do these show?");
     await page.getByRole("button", { name: "Send message" }).click();
 
-    await expect.poll(() => sent).toEqual([{ text: "What do these show?", thread_id: "main", attachment_ids: [fileId] }]);
+    await expect
+      .poll(() => sent)
+      .toEqual([{ text: "What do these show?", thread_id: "main", attachment_ids: [fileId] }]);
     await expect(page.getByRole("button", { name: "Download numbers.csv" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Remove numbers.csv" })).toHaveCount(0);
   });
@@ -1116,7 +1195,9 @@ test.describe("Agent Detail Page", () => {
     await dataSupportPage.agents.interceptWebChatHistory([]);
 
     await agentDetailPage.gotoChat(MOCK_AGENT_ID);
-    await agentDetailPage.attachChatFiles([{ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") }]);
+    await agentDetailPage.attachChatFiles([
+      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") },
+    ]);
 
     await expect(page.getByText("Upload failed")).toBeVisible();
     expect(artifacts.uploads).toBe(1);
@@ -1319,9 +1400,9 @@ test.describe("Agent Detail Page", () => {
     await expect(page.getByRole("button", { name: "Allow for session" })).toHaveCount(0);
     await page.getByRole("button", { name: "Allow once" }).click();
 
-    await expect.poll(() => sentBodies).toEqual([
-      { text: "once", thread_id: "main", approval_id: "run_1:1726051234.5" },
-    ]);
+    await expect
+      .poll(() => sentBodies)
+      .toEqual([{ text: "once", thread_id: "main", approval_id: "run_1:1726051234.5" }]);
   });
 
   test("disables approval buttons once one is clicked", async ({ page }) => {
@@ -1330,17 +1411,17 @@ test.describe("Agent Detail Page", () => {
       answer: async (route) => {
         answers += 1;
         await route.fulfill({
-        status: 202,
-        contentType: "application/json",
-        body: JSON.stringify({
-          id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-          direction: "INBOUND",
-          content: "once",
-          occurred_at: "2026-09-01T08:01:00Z",
-          delivery_status: "PENDING",
-          cancel_requested_at: null,
-          approval: null,
-        }),
+          status: 202,
+          contentType: "application/json",
+          body: JSON.stringify({
+            id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            direction: "INBOUND",
+            content: "once",
+            occurred_at: "2026-09-01T08:01:00Z",
+            delivery_status: "PENDING",
+            cancel_requested_at: null,
+            approval: null,
+          }),
         });
       },
     });
@@ -1361,7 +1442,9 @@ test.describe("Agent Detail Page", () => {
     });
 
     await agentDetailPage.gotoChat(MOCK_AGENT_ID);
-    const failed = page.waitForResponse((response) => response.request().method() === "POST" && response.status() === 500);
+    const failed = page.waitForResponse(
+      (response) => response.request().method() === "POST" && response.status() === 500,
+    );
     await page.getByRole("button", { name: "Allow once" }).click();
     await failed;
 
@@ -1427,7 +1510,9 @@ test.describe("Agent Detail Page", () => {
     await agentDetailPage.configureButton().click();
 
     await expect(agentDetailPage.configDrawerHeading()).toBeVisible();
-    await expect(page.getByRole("complementary").getByRole("link", { name: "Template selection", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("complementary").getByRole("link", { name: "Template selection", exact: true }),
+    ).toBeVisible();
   });
 
   test("shows Pause button when agent is RUNNING", async ({ page }) => {
@@ -1463,7 +1548,6 @@ test.describe("Agent Detail Page", () => {
     await page.getByRole("button", { name: /start/i }).click();
     await expect(page.getByRole("button", { name: /pause/i })).toBeVisible();
   });
-
 });
 
 test.describe("Agent Detail Page — Tool calls tab", () => {
@@ -1546,8 +1630,21 @@ test.describe("Agent Detail Page — Tool calls tab", () => {
   });
 
   test("status badge renders for PENDING and ERROR tool calls", async () => {
-    const pendingCall = { ...mockToolCall, id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", tool_name: "bash", status: "PENDING", result: null, completed_at: null, duration_ms: null };
-    const errorCall = { ...mockToolCall, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", tool_name: "write", status: "ERROR" };
+    const pendingCall = {
+      ...mockToolCall,
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      tool_name: "bash",
+      status: "PENDING",
+      result: null,
+      completed_at: null,
+      duration_ms: null,
+    };
+    const errorCall = {
+      ...mockToolCall,
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      tool_name: "write",
+      status: "ERROR",
+    };
 
     await dataSupportPage.agents.interceptGetToolCallsRequest({
       body: { page: 1, page_size: 20, total: 2, items: [pendingCall, errorCall] },
@@ -1564,7 +1661,9 @@ test.describe("Agent Detail Page — Tool calls tab", () => {
 test.describe("Agent Detail Page — running template selection", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test("enables Apply & Restart when switching from the active platform version to its organization fork", async ({ page }) => {
+  test("enables Apply & Restart when switching from the active platform version to its organization fork", async ({
+    page,
+  }) => {
     const dataSupportPage = new DataSupport(page);
     const platformTemplate = mockTemplates[0];
     const organizationFork = {
@@ -1667,15 +1766,10 @@ test.describe("Agent Detail Page — Template tab (re-pin)", () => {
     await page.getByRole("option", { name: /Scrum Master.*v1/ }).click();
 
     const selectPromise = page.waitForRequest(
-      (req) =>
-        req.url().includes(`/agents/${MOCK_AGENT_ID}/configuration/select`) &&
-        req.method() === "POST",
+      (req) => req.url().includes(`/agents/${MOCK_AGENT_ID}/configuration/select`) && req.method() === "POST",
     );
     await page.getByRole("button", { name: /^Apply$/i }).click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Apply", exact: true })
-      .click();
+    await page.getByRole("dialog").getByRole("button", { name: "Apply", exact: true }).click();
     const body = (await selectPromise).postDataJSON() as Record<string, unknown>;
 
     expect(body.template_key).toBe("scrum-master");
@@ -1744,16 +1838,18 @@ test.describe("Agent Detail Page — Template tab (re-pin)", () => {
     await dataSupportPage.agents.interceptGetTemplateVersionsRequest({
       body: mockVersionsForKey("scrum-master").map((v) => ({
         ...v,
-        required_skills: [{
-          id: MOCK_PLATFORM_SKILL_ID,
-          name: "github",
-          source: "aai_cli",
-          required_providers: ["github"],
-          tools_pointer: null,
-          required: true,
-          created_at: "2026-01-01T00:00:00Z",
-          updated_at: "2026-01-01T00:00:00Z",
-        }],
+        required_skills: [
+          {
+            id: MOCK_PLATFORM_SKILL_ID,
+            name: "github",
+            source: "aai_cli",
+            required_providers: ["github"],
+            tools_pointer: null,
+            required: true,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ],
       })),
     });
 
@@ -1770,16 +1866,18 @@ test.describe("Agent Detail Page — Template tab (re-pin)", () => {
     await dataSupportPage.agents.interceptGetTemplateVersionsRequest({
       body: mockVersionsForKey("scrum-master").map((v) => ({
         ...v,
-        required_skills: [{
-          id: MOCK_PLATFORM_SKILL_ID,
-          name: "github",
-          source: "aai_cli",
-          required_providers: ["github"],
-          tools_pointer: null,
-          required: true,
-          created_at: "2026-01-01T00:00:00Z",
-          updated_at: "2026-01-01T00:00:00Z",
-        }],
+        required_skills: [
+          {
+            id: MOCK_PLATFORM_SKILL_ID,
+            name: "github",
+            source: "aai_cli",
+            required_providers: ["github"],
+            tools_pointer: null,
+            required: true,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ],
       })),
     });
 
@@ -1794,16 +1892,18 @@ test.describe("Agent Detail Page — Template tab (re-pin)", () => {
     await dataSupportPage.agents.interceptGetTemplateVersionsRequest({
       body: mockVersionsForKey("scrum-master").map((v) => ({
         ...v,
-        required_skills: [{
-          id: MOCK_PLATFORM_SKILL_ID,
-          name: "github",
-          source: "aai_cli",
-          required_providers: ["github"],
-          tools_pointer: null,
-          required: true,
-          created_at: "2026-01-01T00:00:00Z",
-          updated_at: "2026-01-01T00:00:00Z",
-        }],
+        required_skills: [
+          {
+            id: MOCK_PLATFORM_SKILL_ID,
+            name: "github",
+            source: "aai_cli",
+            required_providers: ["github"],
+            tools_pointer: null,
+            required: true,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ],
       })),
     });
 
@@ -1849,16 +1949,36 @@ test.describe("Agent Detail Page — Channels tab", () => {
   }
 
   for (const existing of ["none", "agentbarn_telegram", "telegram", "disabled-telegram"] as const) {
-    test(`Telegram picker respects ${existing} and reserves Agent Barn Telegram for ready-made setup`, async ({ page }) => {
-      await page.route("**/api/v1/organizations/*/communication-platforms", (route) => route.fulfill({ json: [
-        ...mockCommunicationPlatforms,
-        { ...mockCommunicationPlatforms[2], key: "agentbarn_telegram", display_name: "Agent Barn Telegram", credentials_schema: { type: "object", properties: {} } },
-      ] }));
-      await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/connections`, (route) => route.fulfill({ json: existing === "none" ? [] : [{
-        ...mockCommunicationConnection,
-        platform_key: existing === "disabled-telegram" ? "telegram" : existing,
-        enabled: existing !== "disabled-telegram",
-      }] }));
+    test(`Telegram picker respects ${existing} and reserves Agent Barn Telegram for ready-made setup`, async ({
+      page,
+    }) => {
+      await page.route("**/api/v1/organizations/*/communication-platforms", (route) =>
+        route.fulfill({
+          json: [
+            ...mockCommunicationPlatforms,
+            {
+              ...mockCommunicationPlatforms[2],
+              key: "agentbarn_telegram",
+              display_name: "Agent Barn Telegram",
+              credentials_schema: { type: "object", properties: {} },
+            },
+          ],
+        }),
+      );
+      await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/connections`, (route) =>
+        route.fulfill({
+          json:
+            existing === "none"
+              ? []
+              : [
+                  {
+                    ...mockCommunicationConnection,
+                    platform_key: existing === "disabled-telegram" ? "telegram" : existing,
+                    enabled: existing !== "disabled-telegram",
+                  },
+                ],
+        }),
+      );
       await openMessaging();
       await agentDetailPage.addConnectionButton().click();
       await expect(agentDetailPage.selectPlatformButton("Slack")).toBeVisible();
@@ -1910,7 +2030,11 @@ test.describe("Agent Detail Page — Channels tab", () => {
     await page.route(
       `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/connections/${COMMUNICATION_CONNECTION_ID}/install-link`,
       async (route) => {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: installUrl }) });
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ url: installUrl }),
+        });
       },
     );
 
@@ -1933,7 +2057,9 @@ test.describe("Agent Detail Page — Channels tab", () => {
     const providerError = agentDetailPage.providerErrorAlert();
     const errorMessage = agentDetailPage.providerErrorMessage();
     await expect(errorMessage).toHaveText(SAFE_PROVIDER_ERROR);
-    expect(await errorMessage.evaluate((element) => getComputedStyle(element).getPropertyValue("-webkit-line-clamp"))).toBe("none");
+    expect(
+      await errorMessage.evaluate((element) => getComputedStyle(element).getPropertyValue("-webkit-line-clamp")),
+    ).toBe("none");
     expect(await providerError.evaluate((element) => getComputedStyle(element).maxWidth)).toBe("none");
     const widths = await providerError.evaluate((element) => ({
       alert: element.getBoundingClientRect().width,
@@ -2017,8 +2143,18 @@ test.describe("Agent Detail Page — Channels tab", () => {
 
   for (const recovery of [
     { name: "native transport", transport: "native", recovery_actions: [], canRetry: false },
-    { name: "gateway without a provider session", transport: "gateway", recovery_actions: ["retry_delivery"], canRetry: true },
-    { name: "an older API without recovery metadata", transport: undefined, recovery_actions: undefined, canRetry: false },
+    {
+      name: "gateway without a provider session",
+      transport: "gateway",
+      recovery_actions: ["retry_delivery"],
+      canRetry: true,
+    },
+    {
+      name: "an older API without recovery metadata",
+      transport: undefined,
+      recovery_actions: undefined,
+      canRetry: false,
+    },
   ]) {
     test(`keeps historical deliveries readable with supported recovery for ${recovery.name}`, async () => {
       await dataSupportPage.communicationConnections.interceptChannelsRequests({
@@ -2048,7 +2184,10 @@ test.describe("Agent Detail Page — Channels tab", () => {
     await connectionDetailPage.deliveryTransitionRow(/provider delivered/i).click();
 
     const lifecycleRequest = connectionDetailPage.waitForDeliveryLifecycleRequest(COMMUNICATION_DELIVERY_ID);
-    const lifecyclePageTwoRequest = connectionDetailPage.waitForDeliveryLifecyclePageRequest(COMMUNICATION_DELIVERY_ID, 2);
+    const lifecyclePageTwoRequest = connectionDetailPage.waitForDeliveryLifecyclePageRequest(
+      COMMUNICATION_DELIVERY_ID,
+      2,
+    );
     await connectionDetailPage.deliveryTimelineButton().click();
     await lifecycleRequest;
     await lifecyclePageTwoRequest;
@@ -2102,7 +2241,10 @@ test.describe("Agent Detail Page — Channels tab", () => {
     await expect(page.getByRole("heading", { name: "Create a Slack app" })).toBeVisible();
     await expect(page.getByText("connections:write", { exact: true })).toBeVisible();
     await expect(page.getByText("xapp-", { exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Slack app management" })).toHaveAttribute("href", "https://api.slack.com/apps");
+    await expect(page.getByRole("link", { name: "Slack app management" })).toHaveAttribute(
+      "href",
+      "https://api.slack.com/apps",
+    );
     const copyManifest = page.getByRole("button", { name: "Copy Slack manifest" });
     await expect(copyManifest).toBeVisible();
     await copyManifest.click();
@@ -2237,9 +2379,11 @@ test.describe("Agent Detail Page — Channels tab", () => {
     const update = agentDetailPage.waitForConnectionMutation("PATCH");
     await agentDetailPage.saveConnectionButton().click();
     const payload = (await update).postDataJSON();
-    expect(payload).toMatchObject({ settings: {
-      default_delivery_target: { kind: "channel", recipient: "channel-one" },
-    }});
+    expect(payload).toMatchObject({
+      settings: {
+        default_delivery_target: { kind: "channel", recipient: "channel-one" },
+      },
+    });
     expect(payload.settings.default_delivery_target).not.toHaveProperty("thread_id");
   });
 
@@ -2256,7 +2400,8 @@ test.describe("Agent Detail Page — Channels tab", () => {
     const calls: string[] = [];
     page.on("request", (request) => {
       const url = request.url();
-      if (request.method() === "POST" && /\/(stop|start)$/.test(url)) calls.push(url.endsWith("/stop") ? "stop" : "start");
+      if (request.method() === "POST" && /\/(stop|start)$/.test(url))
+        calls.push(url.endsWith("/stop") ? "stop" : "start");
       if (request.method() === "PATCH" && url.includes("/connections/")) calls.push("update");
     });
     await serveSavedSlackConnection(page, { transport: "native", recovery_actions: [] });
@@ -2443,7 +2588,9 @@ test.describe("Agent Detail Page — Channels tab", () => {
   });
 
   test("saves Bot access and Allowed bots on a Hermes Agent's Slack Connection", async ({ page }) => {
-    await dataSupportPage.agents.interceptGetAgentRequest({ body: { ...mockAgent, agent_type: "hermes", status: "STOPPED" } });
+    await dataSupportPage.agents.interceptGetAgentRequest({
+      body: { ...mockAgent, agent_type: "hermes", status: "STOPPED" },
+    });
     await serveSavedSlackConnection(page);
 
     await agentDetailPage.editConnectionButton("Team Slack").click();
@@ -2474,7 +2621,9 @@ test.describe("Agent Detail Page — Channels tab", () => {
   }
 
   test("browses bots for Allowed bots on a saved Slack Connection", async ({ page }) => {
-    await dataSupportPage.agents.interceptGetAgentRequest({ body: { ...mockAgent, agent_type: "hermes", status: "STOPPED" } });
+    await dataSupportPage.agents.interceptGetAgentRequest({
+      body: { ...mockAgent, agent_type: "hermes", status: "STOPPED" },
+    });
     await serveSavedSlackConnection(page);
 
     await agentDetailPage.editConnectionButton("Team Slack").click();
@@ -2504,7 +2653,9 @@ test.describe("Agent Detail Page — Channels tab", () => {
   });
 
   test("shows Allowed bots only while Bot access is Allowlist, keeping a saved list", async ({ page }) => {
-    await dataSupportPage.agents.interceptGetAgentRequest({ body: { ...mockAgent, agent_type: "hermes", status: "STOPPED" } });
+    await dataSupportPage.agents.interceptGetAgentRequest({
+      body: { ...mockAgent, agent_type: "hermes", status: "STOPPED" },
+    });
     const settings = { ...savedSlackConnection.settings, allowed_bot_ids: ["U0BOT1"] };
     await serveSavedSlackConnection(page, { settings });
 
@@ -2690,45 +2841,50 @@ test.describe("Agent Detail Page — Channels tab, Email connection", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify([{
-          key: "email",
-          display_name: "Email",
-          setup_hint: "Agent Barn allocates this agent its own address when the connection is created.",
-          schema_version: 1,
-          capabilities: ["managed_address", "threads", "webhook_ingress"],
-          settings_schema: {
-            type: "object",
-            properties: {
-              sender_policy: { title: "Who may email this agent", type: "string" },
-              allowed_senders: { title: "Allowed senders", type: "array", items: { type: "string" } },
+        body: JSON.stringify([
+          {
+            key: "email",
+            display_name: "Email",
+            setup_hint: "Agent Barn allocates this agent its own address when the connection is created.",
+            schema_version: 1,
+            capabilities: ["managed_address", "threads", "webhook_ingress"],
+            settings_schema: {
+              type: "object",
+              properties: {
+                sender_policy: { title: "Who may email this agent", type: "string" },
+                allowed_senders: { title: "Allowed senders", type: "array", items: { type: "string" } },
+              },
             },
+            credentials_schema: { type: "object", properties: {} },
           },
-          credentials_schema: { type: "object", properties: {} },
-        }]),
+        ]),
       });
     });
     await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/connections`, async (route) => {
-      const connections = testInfo.title === "asks for no credentials on a platform that has none"
-        ? []
-        : [{
-            id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-            agent_id: MOCK_AGENT_ID,
-            platform_key: "email",
-            display_name: "Email",
-            enabled: true,
-            schema_version: 1,
-            settings: { sender_policy: "allowlist", allowed_senders: ["@acme.test"] },
-            external_identity: null,
-            observed_status: "CONNECTED",
-            last_health_at: "2026-01-01T00:00:00Z",
-            last_error_code: null,
-            last_error_message: null,
-            webhook_url: null,
-            managed_address: EMAIL_ADDRESS,
-            revision: 1,
-            created_at: "2026-01-01T00:00:00Z",
-            updated_at: "2026-01-01T00:00:00Z",
-          }];
+      const connections =
+        testInfo.title === "asks for no credentials on a platform that has none"
+          ? []
+          : [
+              {
+                id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                agent_id: MOCK_AGENT_ID,
+                platform_key: "email",
+                display_name: "Email",
+                enabled: true,
+                schema_version: 1,
+                settings: { sender_policy: "allowlist", allowed_senders: ["@acme.test"] },
+                external_identity: null,
+                observed_status: "CONNECTED",
+                last_health_at: "2026-01-01T00:00:00Z",
+                last_error_code: null,
+                last_error_message: null,
+                webhook_url: null,
+                managed_address: EMAIL_ADDRESS,
+                revision: 1,
+                created_at: "2026-01-01T00:00:00Z",
+                updated_at: "2026-01-01T00:00:00Z",
+              },
+            ];
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -2840,9 +2996,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
     await expect(assignedSkillLink).toBeVisible();
     await assignedSkillLink.click();
 
-    await expect(page).toHaveURL(
-      new RegExp(`/agents/${MOCK_AGENT_ID}/skills/${mockAssignedSkill.id}$`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/agents/${MOCK_AGENT_ID}/skills/${mockAssignedSkill.id}$`));
     await expect(page.getByRole("heading", { name: mockAssignedSkill.name })).toBeVisible();
 
     const backLink = page.getByRole("link", { name: "Agent skills" });
@@ -2860,9 +3014,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
     await expect(platformSkillCard.getByText("Built in")).toBeVisible();
     await expect(page.getByRole("link", { name: /my-tool/ }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Add", exact: true })).toHaveCount(4);
-    await expect(
-      page.getByRole("link", { name: `View details for ${mockPlatformSkill.name}` }),
-    ).toHaveCount(0);
+    await expect(page.getByRole("link", { name: `View details for ${mockPlatformSkill.name}` })).toHaveCount(0);
     await expect(agentDetailPage.skillsSearchInput()).toBeVisible();
   });
 
@@ -2909,9 +3061,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
 
     await page.getByRole("link", { name: /github/ }).click();
 
-    await expect(page).toHaveURL(
-      new RegExp(`/agents/${MOCK_AGENT_ID}/skills/${MOCK_PLATFORM_SKILL_ID}$`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/agents/${MOCK_AGENT_ID}/skills/${MOCK_PLATFORM_SKILL_ID}$`));
     await expect(page.getByRole("heading", { name: mockPlatformSkill.name })).toBeVisible();
 
     const backLink = page.getByRole("link", { name: "Agent skills" });
@@ -2920,9 +3070,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
       `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration?section=skills`,
     );
     await backLink.click();
-    await expect(page).toHaveURL(
-      new RegExp(`/agents/${MOCK_AGENT_ID}/configuration\\?section=skills$`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/agents/${MOCK_AGENT_ID}/configuration\\?section=skills$`));
     await expect(agentDetailPage.skillsSearchInput()).toBeVisible();
   });
 
@@ -3012,9 +3160,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
     await agentDetailPage.addSkillButton().last().click(); // custom skill — no required providers
 
     const updatePromise = page.waitForRequest(
-      (req) =>
-        req.url().includes(`/agents/${MOCK_AGENT_ID}`) &&
-        req.method() === "PATCH",
+      (req) => req.url().includes(`/agents/${MOCK_AGENT_ID}`) && req.method() === "PATCH",
     );
     await agentDetailPage.saveSkillsButton().click();
     await agentDetailPage.applyAndRestartConfirmationButton().click();
@@ -3152,7 +3298,6 @@ test.describe("Agent Detail Page — Keys tab", () => {
     await expect(agentDetailPage.removeCredentialButton()).toHaveCount(0);
     await expect(agentDetailPage.saveIntegrationsButton()).toBeEnabled();
   });
-
 });
 
 test.describe("Agent Detail Page — Personality tab (approval mode)", () => {
@@ -3196,15 +3341,10 @@ test.describe("Agent Detail Page — Personality tab (approval mode)", () => {
     await page.getByRole("option", { name: /Off/ }).click();
 
     const patchPromise = page.waitForRequest(
-      (req) =>
-        req.url().includes(`/agents/${MOCK_AGENT_ID}`) &&
-        req.method() === "PATCH",
+      (req) => req.url().includes(`/agents/${MOCK_AGENT_ID}`) && req.method() === "PATCH",
     );
     await page.getByRole("button", { name: /^Apply$/i }).click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Apply", exact: true })
-      .click();
+    await page.getByRole("dialog").getByRole("button", { name: "Apply", exact: true }).click();
     const body = (await patchPromise).postDataJSON() as Record<string, unknown>;
 
     expect(body.approval_mode).toBe("off");
@@ -3214,15 +3354,10 @@ test.describe("Agent Detail Page — Personality tab (approval mode)", () => {
     await page.getByRole("spinbutton", { name: "Turn limit" }).fill("150");
 
     const patchPromise = page.waitForRequest(
-      (req) =>
-        req.url().includes(`/agents/${MOCK_AGENT_ID}`) &&
-        req.method() === "PATCH",
+      (req) => req.url().includes(`/agents/${MOCK_AGENT_ID}`) && req.method() === "PATCH",
     );
     await page.getByRole("button", { name: /^Apply$/i }).click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Apply", exact: true })
-      .click();
+    await page.getByRole("dialog").getByRole("button", { name: "Apply", exact: true }).click();
     const body = (await patchPromise).postDataJSON() as Record<string, unknown>;
 
     expect(body.max_turns).toBe(150);
@@ -3391,9 +3526,7 @@ test.describe("Agent Detail Page — Costs tab", () => {
 
   test("pages through calls instead of loading more as the page scrolls", async ({ page }) => {
     const callPages = [10, 10, 3].map((count, pageIndex) =>
-      Array.from({ length: count }, (_, i) =>
-        costRecord({ request_id: `gen-page${pageIndex + 1}-${i}` }),
-      ),
+      Array.from({ length: count }, (_, i) => costRecord({ request_id: `gen-page${pageIndex + 1}-${i}` })),
     );
     await dataSupportPage.costs.interceptAgentCosts(MOCK_AGENT_ID, {
       calls: { pages: callPages, total: 23 },
@@ -3430,9 +3563,7 @@ test.describe("Agent Detail Page — Costs tab", () => {
 
   test("sorts the calls from the table and starts again at page one", async ({ page }) => {
     const callPages = [10, 10].map((count, pageIndex) =>
-      Array.from({ length: count }, (_, i) =>
-        costRecord({ request_id: `gen-page${pageIndex + 1}-${i}` }),
-      ),
+      Array.from({ length: count }, (_, i) => costRecord({ request_id: `gen-page${pageIndex + 1}-${i}` })),
     );
     await dataSupportPage.costs.interceptAgentCosts(MOCK_AGENT_ID, {
       calls: { pages: callPages, total: 20 },
@@ -3461,16 +3592,12 @@ test.describe("Agent Detail Page — Costs tab", () => {
     expect(callRequests.at(-1)?.get("page")).toBe("1");
   });
 
-  test("does not leave the previous filter's calls on screen while the new ones load", async ({
-    page,
-  }) => {
+  test("does not leave the previous filter's calls on screen while the new ones load", async ({ page }) => {
     // Held rows are right across a page change and wrong across a filter change:
     // they would show the old selection's calls, and its total, under the new one.
     await dataSupportPage.costs.interceptAgentCosts(MOCK_AGENT_ID, {
       calls: {
-        items: Array.from({ length: 9 }, (_, i) =>
-          costRecord({ request_id: `gen-unfiltered-${i}` }),
-        ),
+        items: Array.from({ length: 9 }, (_, i) => costRecord({ request_id: `gen-unfiltered-${i}` })),
         total: 9,
       },
     });
@@ -3496,10 +3623,7 @@ test.describe("Agent Detail Page — Costs tab", () => {
           page: 1,
           page_size: 10,
           total: 2,
-          items: [
-            costRecord({ request_id: "gen-filtered-1" }),
-            costRecord({ request_id: "gen-filtered-2" }),
-          ],
+          items: [costRecord({ request_id: "gen-filtered-1" }), costRecord({ request_id: "gen-filtered-2" })],
         }),
       });
     });
@@ -3516,9 +3640,7 @@ test.describe("Agent Detail Page — Costs tab", () => {
     await expect(page.getByTestId("agent-calls-range")).toHaveText("Showing 1–2 of 2 calls");
   });
 
-  test("shows whole months, newest first, comparing the month in progress on its projection", async ({
-    page,
-  }) => {
+  test("shows whole months, newest first, comparing the month in progress on its projection", async ({ page }) => {
     await dataSupportPage.costs.interceptAgentCosts(MOCK_AGENT_ID);
 
     await agentDetailPage.goto(MOCK_AGENT_ID);
@@ -3667,9 +3789,7 @@ test.describe("Agent Detail Page — About tab", () => {
     await expect(overview).toContainText("Mar 14, 2026");
   });
 
-  test("names a Hermes agent's approval mode instead of full access", async ({
-    page,
-  }) => {
+  test("names a Hermes agent's approval mode instead of full access", async ({ page }) => {
     await dataSupportPage.agents.interceptGetAgentRequest({
       body: {
         ...mockAgent,
@@ -3691,9 +3811,7 @@ test.describe("Agent Detail Page — About tab", () => {
     await expect(overview).toContainText("150 turns per run");
   });
 
-  test("lists the agent's skills without opening configuration", async ({
-    page,
-  }) => {
+  test("lists the agent's skills without opening configuration", async ({ page }) => {
     await dataSupportPage.agents.interceptGetAgentRequest({
       body: {
         ...mockAgent,
@@ -3736,9 +3854,7 @@ test.describe("Agent Detail Page — About tab", () => {
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await page.getByRole("complementary").getByRole("link", { name: "Overview", exact: true }).click();
 
-    await expect(page.getByTestId("agent-about-skills")).toContainText(
-      "No skills assigned yet",
-    );
+    await expect(page.getByTestId("agent-about-skills")).toContainText("No skills assigned yet");
   });
 
   test("shows where the agent can be reached", async ({ page }) => {
@@ -3751,25 +3867,18 @@ test.describe("Agent Detail Page — About tab", () => {
 
     const messaging = page.getByTestId("agent-about-messaging");
     await expect(messaging).toContainText(mockCommunicationConnection.display_name);
-    await expect(messaging).toContainText(
-      `Connected as ${mockCommunicationConnection.external_identity}`,
-    );
+    await expect(messaging).toContainText(`Connected as ${mockCommunicationConnection.external_identity}`);
     await expect(messaging).toContainText("Connected");
   });
 
-  test("falls back to the agent's own platform list when connections fail", async ({
-    page,
-  }) => {
-    await page.route(
-      `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/connections`,
-      async (route) => {
-        await route.fulfill({
-          status: 500,
-          contentType: "application/json",
-          body: JSON.stringify({ detail: "Connections unavailable" }),
-        });
-      },
-    );
+  test("falls back to the agent's own platform list when connections fail", async ({ page }) => {
+    await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/connections`, async (route) => {
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Connections unavailable" }),
+      });
+    });
 
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await page.getByRole("complementary").getByRole("link", { name: "Overview", exact: true }).click();
@@ -3804,17 +3913,13 @@ test.describe("Agent Detail Page — About tab", () => {
     await expect(integrations).toContainText("Shared · Team Jira");
   });
 
-  test("reads the pinned blueprint without loading the configuration history", async ({
-    page,
-  }) => {
+  test("reads the pinned blueprint without loading the configuration history", async ({ page }) => {
     // /configuration returns every shared and override version with its full
     // content. About only needs the pinned version's name and description.
     // The API read only. A production build prefetches the Configuration *page*
     // (`/dashboard/.../configuration?_rsc=...`) for every link to it, and that
     // path ends the same way.
-    const configurationApi = new RegExp(
-      `/api/v1/organizations/[^/]+/agents/${MOCK_AGENT_ID}/configuration$`,
-    );
+    const configurationApi = new RegExp(`/api/v1/organizations/[^/]+/agents/${MOCK_AGENT_ID}/configuration$`);
     const configurationReads: string[] = [];
     page.on("request", (request) => {
       if (configurationApi.test(new URL(request.url()).pathname)) {
@@ -3836,9 +3941,7 @@ test.describe("Agent Detail Page — About tab", () => {
     await expect(overview).toContainText("Answers the support queue.");
   });
 
-  test("offers to view rather than manage when the viewer cannot edit", async ({
-    page,
-  }) => {
+  test("offers to view rather than manage when the viewer cannot edit", async ({ page }) => {
     await dataSupportPage.agents.interceptGetAgentRequest({
       body: { ...mockAgent, allowed_actions: ["agent.read", "activity.read", "cost.read"] },
     });
@@ -3846,9 +3949,7 @@ test.describe("Agent Detail Page — About tab", () => {
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await page.getByRole("complementary").getByRole("link", { name: "Overview", exact: true }).click();
 
-    await expect(
-      page.getByTestId("agent-about-skills").getByRole("link", { name: "View skills" }),
-    ).toBeVisible();
+    await expect(page.getByTestId("agent-about-skills").getByRole("link", { name: "View skills" })).toBeVisible();
     await expect(
       page.getByTestId("agent-about-messaging").getByRole("link", { name: "View", exact: true }),
     ).toBeVisible();
@@ -3857,9 +3958,7 @@ test.describe("Agent Detail Page — About tab", () => {
     ).toBeVisible();
   });
 
-  test("gates integrations on secret management, not on general edit access", async ({
-    page,
-  }) => {
+  test("gates integrations on secret management, not on general edit access", async ({ page }) => {
     await dataSupportPage.agents.interceptGetAgentRequest({
       body: {
         ...mockAgent,
@@ -3870,9 +3969,7 @@ test.describe("Agent Detail Page — About tab", () => {
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await page.getByRole("complementary").getByRole("link", { name: "Overview", exact: true }).click();
 
-    await expect(
-      page.getByTestId("agent-about-skills").getByRole("link", { name: "Manage skills" }),
-    ).toBeVisible();
+    await expect(page.getByTestId("agent-about-skills").getByRole("link", { name: "Manage skills" })).toBeVisible();
     await expect(
       page.getByTestId("agent-about-messaging").getByRole("link", { name: "Manage", exact: true }),
     ).toBeVisible();
@@ -3895,16 +3992,13 @@ test.describe("Agent Detail Page — About tab", () => {
         ]),
       });
     });
-    await page.route(
-      `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/connections`,
-      async (route) => {
-        await route.fulfill({
-          status: 500,
-          contentType: "application/json",
-          body: JSON.stringify({ detail: "Connections unavailable" }),
-        });
-      },
-    );
+    await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/connections`, async (route) => {
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Connections unavailable" }),
+      });
+    });
 
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await page.getByRole("complementary").getByRole("link", { name: "Overview", exact: true }).click();

@@ -85,17 +85,13 @@ test.describe("Platform Template Admin", () => {
 
     await page.getByRole("button", { name: /view published version/i }).click();
     const leaveDraftDialog = page.getByRole("dialog");
-    await expect(
-      leaveDraftDialog.getByRole("heading", { name: "Leave draft editing?" }),
-    ).toBeVisible();
+    await expect(leaveDraftDialog.getByRole("heading", { name: "Leave draft editing?" })).toBeVisible();
     await leaveDraftDialog.getByRole("button", { name: "Cancel" }).click();
     await expect(leaveDraftDialog).not.toBeVisible();
 
     await page.getByRole("button", { name: "Platform templates" }).click();
     const closeDialog = page.getByRole("dialog");
-    await expect(
-      closeDialog.getByRole("heading", { name: "Close without saving?" }),
-    ).toBeVisible();
+    await expect(closeDialog.getByRole("heading", { name: "Close without saving?" })).toBeVisible();
     await closeDialog.getByRole("button", { name: "Cancel" }).click();
     await expect(closeDialog).not.toBeVisible();
 
@@ -105,18 +101,14 @@ test.describe("Platform Template Admin", () => {
 
     await page.getByRole("button", { name: "Discard", exact: true }).click();
     const discardDialog = page.getByRole("dialog");
-    await expect(
-      discardDialog.getByRole("heading", { name: "Discard draft?" }),
-    ).toBeVisible();
+    await expect(discardDialog.getByRole("heading", { name: "Discard draft?" })).toBeVisible();
     await discardDialog.getByRole("button", { name: "Cancel" }).click();
     await expect(discardDialog).not.toBeVisible();
 
     await page.getByRole("button", { name: "Publish", exact: true }).click();
     const publishDialog = page.getByRole("dialog");
     await expect(publishDialog).toBeVisible();
-    await expect(
-      publishDialog.getByRole("heading", { name: "Publish platform template?" }),
-    ).toBeVisible();
+    await expect(publishDialog.getByRole("heading", { name: "Publish platform template?" })).toBeVisible();
     await expect(publishDialog.getByText(/new immutable version/)).toBeVisible();
     await publishDialog.getByRole("button", { name: "Publish template" }).click();
     await expect(page).toHaveURL(/\/dashboard\/platform\/templates$/);
@@ -145,10 +137,10 @@ test.describe("Platform Template Admin", () => {
       templateKey: "general-purpose",
       body: [
         {
-        ...mockPlatformTemplatePublished,
-        template_key: "general-purpose",
-        template_name: "General Purpose",
-        version: 2,
+          ...mockPlatformTemplatePublished,
+          template_key: "general-purpose",
+          template_name: "General Purpose",
+          version: 2,
         },
         {
           ...mockPlatformTemplatePublishedV1,
@@ -421,7 +413,11 @@ test.describe("Platform Template Admin", () => {
     await page.goto("/dashboard/platform/templates/code-reviewer");
     const check = page.getByRole("region", { name: "Conflict check" });
     await expect(check.getByText("2 lines conflict with platform rules")).toBeVisible();
-    await check.getByRole("listitem").filter({ hasText: "HEARTBEAT.md" }).getByRole("button", { name: "Dismiss" }).click();
+    await check
+      .getByRole("listitem")
+      .filter({ hasText: "HEARTBEAT.md" })
+      .getByRole("button", { name: "Dismiss" })
+      .click();
     await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
     await expect(check.getByText("1 dismissed")).toBeVisible();
     await expect(check.getByRole("button", { name: "HEARTBEAT.md, line 3", exact: true })).not.toBeVisible();
@@ -433,7 +429,9 @@ test.describe("Platform Template Admin", () => {
     await expect(check.getByText("2 lines conflict with platform rules")).toBeVisible();
   });
 
-  test("puts a suggested wording into the draft and keeps the other conflicts until the next save", async ({ page }) => {
+  test("puts a suggested wording into the draft and keeps the other conflicts until the next save", async ({
+    page,
+  }) => {
     const data = new DataSupport(page);
     await data.auth.interceptRefreshRequest();
     await data.users.interceptGetUserContextRequest();
@@ -455,10 +453,24 @@ test.describe("Platform Template Admin", () => {
     const found = {
       ...mockTemplateCheck,
       conflicts: [
-        { ...mockTemplateConflict, id: "memory", file: "SOUL.md", quote: memory, first_line: 2, last_line: 2,
-          suggestion: `${memory.slice(0, -1)} when they ask.` },
-        { ...mockTemplateConflict, id: "memory-all", file: "SOUL.md", quote: memory, first_line: 2, last_line: 2,
-          suggestion: `Only on request: ${memory}` },
+        {
+          ...mockTemplateConflict,
+          id: "memory",
+          file: "SOUL.md",
+          quote: memory,
+          first_line: 2,
+          last_line: 2,
+          suggestion: `${memory.slice(0, -1)} when they ask.`,
+        },
+        {
+          ...mockTemplateConflict,
+          id: "memory-all",
+          file: "SOUL.md",
+          quote: memory,
+          first_line: 2,
+          last_line: 2,
+          suggestion: `Only on request: ${memory}`,
+        },
         { ...mockTemplateConflict, first_line: 1, last_line: 1, suggestion },
         { ...mockTemplateConflict, first_line: 3, last_line: 3, suggestion },
       ],
@@ -533,7 +545,9 @@ test.describe("Platform Template Admin", () => {
 
     await expect(check.getByText("1 dismissed")).toBeVisible();
     await check.getByRole("button", { name: "Show dismissed" }).click();
-    await expect(check.getByRole("list", { name: "Dismissed conflicts" }).getByText(mockTemplateConflict.quote)).toBeVisible();
+    await expect(
+      check.getByRole("list", { name: "Dismissed conflicts" }).getByText(mockTemplateConflict.quote),
+    ).toBeVisible();
     await check.getByRole("button", { name: "Undo" }).click();
     await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
     await expect(check.getByText("1 dismissed")).toHaveCount(0);
@@ -659,7 +673,8 @@ test.describe("Platform Template Admin", () => {
       check: { ...mockTemplateCheck, status: "UNAVAILABLE", finished_at: null },
       shown: ["This text hasn't been checked."],
     },
-    { name: "adds nothing when every conflict is dismissed",
+    {
+      name: "adds nothing when every conflict is dismissed",
       check: { ...mockTemplateCheck, conflicts: [{ ...mockTemplateConflict, dismissed: true }] },
       shown: [],
     },
@@ -711,7 +726,11 @@ test.describe("Platform Template Admin", () => {
 
     await page.goto("/dashboard/platform/templates/code-reviewer");
     const check = page.getByRole("region", { name: "Conflict check" });
-    await check.getByRole("listitem").filter({ hasText: "HEARTBEAT.md" }).getByRole("button", { name: "Dismiss" }).click();
+    await check
+      .getByRole("listitem")
+      .filter({ hasText: "HEARTBEAT.md" })
+      .getByRole("button", { name: "Dismiss" })
+      .click();
     await expect(page.getByText("Conflict not found")).toBeVisible();
     await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
   });

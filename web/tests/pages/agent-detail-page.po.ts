@@ -53,9 +53,11 @@ export class AgentDetailPage {
   }
 
   async openFocusedActivity(agentId: string) {
-    await this.page.goto(`/dashboard/${TEST_ORG_ID}/agents/${agentId}?tab=activity` +
-      "&from=2026-09-10T00:00:00Z&to=2026-09-13T00:00:00Z" +
-      "&focusFrom=2026-09-12T11:29:00Z&focusTo=2026-09-12T11:30:00Z");
+    await this.page.goto(
+      `/dashboard/${TEST_ORG_ID}/agents/${agentId}?tab=activity` +
+        "&from=2026-09-10T00:00:00Z&to=2026-09-13T00:00:00Z" +
+        "&focusFrom=2026-09-12T11:29:00Z&focusTo=2026-09-12T11:30:00Z",
+    );
   }
 
   async clearActivityDates() {
@@ -327,9 +329,7 @@ export class AgentDetailPage {
   }
 
   waitForConnectionMutation(method: "PATCH" | "POST"): Promise<Request> {
-    return this.page.waitForRequest(
-      (request) => request.method() === method && request.url().includes("/connections"),
-    );
+    return this.page.waitForRequest((request) => request.method() === method && request.url().includes("/connections"));
   }
 
   groupPolicySelect(): Locator {
@@ -404,9 +404,7 @@ export class AgentDetailPage {
   }
 
   applyAndRestartConfirmationButton(): Locator {
-    return this.page
-      .getByRole("dialog")
-      .getByRole("button", { name: /^Apply(?: & Restart)?$/i });
+    return this.page.getByRole("dialog").getByRole("button", { name: /^Apply(?: & Restart)?$/i });
   }
 
   removeCredentialButton(): Locator {

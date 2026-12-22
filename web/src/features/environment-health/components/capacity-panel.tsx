@@ -148,7 +148,12 @@ export function CapacityPanel({
                 </p>
                 <p
                   className="m-0 truncate text-[20px] font-semibold"
-                  style={{ color: line.level === "ok" || line.level === "unknown" ? "var(--ink)" : TONE_COLOR[capacityTone(line.level)] }}
+                  style={{
+                    color:
+                      line.level === "ok" || line.level === "unknown"
+                        ? "var(--ink)"
+                        : TONE_COLOR[capacityTone(line.level)],
+                  }}
                 >
                   {line.used === null ? "—" : formatQuantity(line.used, line.unit)}
                 </p>

@@ -21,14 +21,7 @@ import { toast } from "sonner";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { EyeIcon, EyeOffIcon } from "@/components/icons";
 import { platformIcon } from "@/components/brand-icons";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   useCommunicationConnectionActions,
   useCommunicationConnections,
@@ -61,7 +54,11 @@ import {
   withoutServerAddress,
 } from "@/features/communication-connections/custom-slack";
 import { createSlackAppManifest } from "@/features/communication-connections/slack-manifest";
-import type { CommunicationConnection, CommunicationDirectoryEntry, CommunicationPlatform } from "@/features/communication-connections/schemas";
+import type {
+  CommunicationConnection,
+  CommunicationDirectoryEntry,
+  CommunicationPlatform,
+} from "@/features/communication-connections/schemas";
 
 import { useAgentApplyAndRestart } from "../hooks/use-agent-apply-and-restart";
 import type { Agent } from "../schemas";
@@ -84,10 +81,7 @@ function directoryLoadError(noun: string): string {
 function StatusDot({ color, label }: { color: string; label: string }) {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <span
-        className="h-1.5 w-1.5 flex-shrink-0 rounded-full"
-        style={{ background: color }}
-      />
+      <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full" style={{ background: color }} />
       {label}
     </span>
   );
@@ -108,10 +102,7 @@ function WebhookUrlField({ connectionId, url }: { connectionId: string; url: str
   }
 
   return (
-    <div
-      className="mt-3 rounded-lg p-3"
-      style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}
-    >
+    <div className="mt-3 rounded-lg p-3" style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}>
       <label htmlFor={inputId} className="mb-1.5 block text-xs font-medium" style={{ color: "var(--ink)" }}>
         Webhook URL
       </label>
@@ -144,9 +135,7 @@ function WebhookUrlField({ connectionId, url }: { connectionId: string; url: str
 /** True when an enabled Connection lists rooms its Agent listens in on without a mention. */
 function listensIn(connection: CommunicationConnection): boolean {
   const { listenInChannelIds, listenInChatIds } = connection.settings;
-  const rooms = [listenInChannelIds, listenInChatIds].flatMap((ids) =>
-    Array.isArray(ids) ? ids : [],
-  );
+  const rooms = [listenInChannelIds, listenInChatIds].flatMap((ids) => (Array.isArray(ids) ? ids : []));
   return connection.enabled && rooms.length > 0;
 }
 
@@ -189,7 +178,13 @@ function ConnectionIcon({
       <span
         aria-hidden
         className="absolute -bottom-1.5 -right-1.5 grid place-items-center rounded-full"
-        style={{ width: 14, height: 14, background: "var(--ink)", color: "var(--bg-elev)", border: "2px solid var(--bg-elev)" }}
+        style={{
+          width: 14,
+          height: 14,
+          background: "var(--ink)",
+          color: "var(--bg-elev)",
+          border: "2px solid var(--bg-elev)",
+        }}
       >
         <Server size={7} strokeWidth={2.5} />
       </span>
@@ -198,24 +193,57 @@ function ConnectionIcon({
 }
 
 function renderSetupInline(markdown: string): ReactNode[] {
-  return markdown.split(/(\[[^\]]+\]\([^\s)]+\)|`[^`]+`|\*\*[^*]+\*\*)/g).filter(Boolean).map((part, index) => {
-    const link = /^\[([^\]]+)\]\(([^\s)]+)\)$/.exec(part);
-    if (link) return <a key={index} href={link[2]} target="_blank" rel="noreferrer" className="underline underline-offset-2">{link[1]}</a>;
-    if (part.startsWith("`") && part.endsWith("`")) return <code key={index} className="rounded px-1 py-0.5" style={{ background: "var(--bg-soft)" }}>{part.slice(1, -1)}</code>;
-    if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
-    return part;
-  });
+  return markdown
+    .split(/(\[[^\]]+\]\([^\s)]+\)|`[^`]+`|\*\*[^*]+\*\*)/g)
+    .filter(Boolean)
+    .map((part, index) => {
+      const link = /^\[([^\]]+)\]\(([^\s)]+)\)$/.exec(part);
+      if (link)
+        return (
+          <a key={index} href={link[2]} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+            {link[1]}
+          </a>
+        );
+      if (part.startsWith("`") && part.endsWith("`"))
+        return (
+          <code key={index} className="rounded px-1 py-0.5" style={{ background: "var(--bg-soft)" }}>
+            {part.slice(1, -1)}
+          </code>
+        );
+      if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
+      return part;
+    });
 }
 
 function SetupMarkdown({ markdown }: { markdown: string }) {
   return (
     <div className="mt-2 space-y-3 text-xs leading-relaxed" style={{ color: "var(--ink-2)" }}>
-      {markdown.trim().split("\n\n").filter(Boolean).map((block, index) => {
-        if (block.startsWith("## ")) return <h3 key={index} className="mt-5 first:mt-0 text-xs font-semibold" style={{ color: "var(--ink)" }}>{renderSetupInline(block.slice(3))}</h3>;
-        const lines = block.split("\n");
-        if (lines.every((line) => /^\d+\. /.test(line))) return <ol key={index} className="m-0 list-decimal space-y-1 pl-4">{lines.map((line) => <li key={line}>{renderSetupInline(line.replace(/^\d+\. /, ""))}</li>)}</ol>;
-        return <p key={index} className="m-0 whitespace-pre-line">{renderSetupInline(block)}</p>;
-      })}
+      {markdown
+        .trim()
+        .split("\n\n")
+        .filter(Boolean)
+        .map((block, index) => {
+          if (block.startsWith("## "))
+            return (
+              <h3 key={index} className="mt-5 first:mt-0 text-xs font-semibold" style={{ color: "var(--ink)" }}>
+                {renderSetupInline(block.slice(3))}
+              </h3>
+            );
+          const lines = block.split("\n");
+          if (lines.every((line) => /^\d+\. /.test(line)))
+            return (
+              <ol key={index} className="m-0 list-decimal space-y-1 pl-4">
+                {lines.map((line) => (
+                  <li key={line}>{renderSetupInline(line.replace(/^\d+\. /, ""))}</li>
+                ))}
+              </ol>
+            );
+          return (
+            <p key={index} className="m-0 whitespace-pre-line">
+              {renderSetupInline(block)}
+            </p>
+          );
+        })}
     </div>
   );
 }
@@ -239,16 +267,9 @@ function PlatformSetupHint({
         background: "var(--accent-soft)",
       }}
     >
-      <Info
-        size={16}
-        className="mt-0.5 flex-shrink-0"
-        style={{ color: "var(--accent-ink)" }}
-      />
+      <Info size={16} className="mt-0.5 flex-shrink-0" style={{ color: "var(--accent-ink)" }} />
       <div>
-        <div
-          className="text-xs font-semibold uppercase tracking-[0.1em]"
-          style={{ color: "var(--accent-ink)" }}
-        >
+        <div className="text-xs font-semibold uppercase tracking-[0.1em]" style={{ color: "var(--accent-ink)" }}>
           {title}
         </div>
         {hint && <SetupMarkdown markdown={hint} />}
@@ -256,7 +277,11 @@ function PlatformSetupHint({
           <button
             type="button"
             className="af-btn af-btn-sm mt-3"
-            onClick={() => void navigator.clipboard.writeText(JSON.stringify(manifest, null, 2)).then(() => toast.success("Slack manifest copied"))}
+            onClick={() =>
+              void navigator.clipboard
+                .writeText(JSON.stringify(manifest, null, 2))
+                .then(() => toast.success("Slack manifest copied"))
+            }
           >
             <Copy size={14} /> Copy Slack manifest
           </button>
@@ -291,9 +316,7 @@ function PlatformOption({
       disabled={Boolean(unavailable)}
       className="group flex min-h-[4.75rem] cursor-pointer items-center gap-3 rounded-xl p-3 text-left transition-colors hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:shadow-none"
       style={{
-        border: selected
-          ? "1.5px solid var(--accent)"
-          : "1px solid var(--line)",
+        border: selected ? "1.5px solid var(--accent)" : "1px solid var(--line)",
         background: selected ? "var(--accent-soft)" : "var(--bg-elev)",
         color: "var(--ink)",
       }}
@@ -306,9 +329,7 @@ function PlatformOption({
         <ConnectionIcon platformKey={platform.key} size={20} custom={custom} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-semibold">
-          {platform.displayName}
-        </span>
+        <span className="block text-sm font-semibold">{platform.displayName}</span>
         <span
           id={unavailable ? `platform-unavailable-${platform.key}` : undefined}
           className="mt-0.5 block text-xs"
@@ -331,25 +352,12 @@ function PlatformOption({
   );
 }
 
-function schemaDefaults(
-  schema: Record<string, unknown>,
-): Record<string, unknown> {
+function schemaDefaults(schema: Record<string, unknown>): Record<string, unknown> {
   const properties = schema.properties;
-  if (
-    !properties ||
-    typeof properties !== "object" ||
-    Array.isArray(properties)
-  )
-    return {};
+  if (!properties || typeof properties !== "object" || Array.isArray(properties)) return {};
   return Object.fromEntries(
     Object.entries(properties).flatMap(([key, value]) => {
-      if (
-        !value ||
-        typeof value !== "object" ||
-        Array.isArray(value) ||
-        !("default" in value)
-      )
-        return [];
+      if (!value || typeof value !== "object" || Array.isArray(value) || !("default" in value)) return [];
       return [[key, (value as { default: unknown }).default]];
     }),
   );
@@ -364,20 +372,11 @@ type SchemaProperty = {
   items?: { type?: string };
 };
 
-function schemaProperties(
-  schema: Record<string, unknown>,
-): Array<[string, SchemaProperty]> {
-  if (
-    !schema.properties ||
-    typeof schema.properties !== "object" ||
-    Array.isArray(schema.properties)
-  )
-    return [];
+function schemaProperties(schema: Record<string, unknown>): Array<[string, SchemaProperty]> {
+  if (!schema.properties || typeof schema.properties !== "object" || Array.isArray(schema.properties)) return [];
   return Object.entries(schema.properties).filter(
     (entry): entry is [string, SchemaProperty] =>
-      Boolean(entry[1]) &&
-      typeof entry[1] === "object" &&
-      !Array.isArray(entry[1]),
+      Boolean(entry[1]) && typeof entry[1] === "object" && !Array.isArray(entry[1]),
   );
 }
 
@@ -414,7 +413,10 @@ function SchemaArrayInput({
   const [draft, setDraft] = useState("");
   const [picking, setPicking] = useState(false);
   const commit = (next: string) => {
-    const additions = next.split(",").map((item) => item.trim()).filter(Boolean);
+    const additions = next
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
     if (additions.length) onChange([...values, ...additions.filter((item) => !values.includes(item))]);
     setDraft("");
   };
@@ -464,7 +466,10 @@ function SchemaArrayInput({
             } else setDraft(next);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === ",") { event.preventDefault(); commit(draft); }
+            if (event.key === "Enter" || event.key === ",") {
+              event.preventDefault();
+              commit(draft);
+            }
             if (event.key === "Backspace" && !draft && values.length) remove(values.at(-1) ?? "");
           }}
           onBlur={() => commit(draft)}
@@ -475,14 +480,19 @@ function SchemaArrayInput({
             className="af-btn af-btn-sm flex-shrink-0"
             aria-label={`Browse ${label}`}
             disabled={Boolean(browse.disabledReason)}
-            onClick={() => { browse.onOpen?.(); setPicking(true); }}
+            onClick={() => {
+              browse.onOpen?.();
+              setPicking(true);
+            }}
           >
             <Search size={13} /> Browse
           </button>
         )}
       </div>
       {browse?.disabledReason && (
-        <p className="m-0 px-1 text-xs" style={{ color: "var(--ink-4)" }}>{browse.disabledReason}</p>
+        <p className="m-0 px-1 text-xs" style={{ color: "var(--ink-4)" }}>
+          {browse.disabledReason}
+        </p>
       )}
       {browse && (
         <DirectoryPickerDialog
@@ -519,14 +529,7 @@ function SchemaTextInput({
 }) {
   const [visible, setVisible] = useState(false);
   if (property.type === "array") {
-    return (
-      <SchemaArrayInput
-        label={label}
-        value={value}
-        onChange={(next) => onChange(next)}
-        browse={browse}
-      />
-    );
+    return <SchemaArrayInput label={label} value={value} onChange={(next) => onChange(next)} browse={browse} />;
   }
 
   return (
@@ -569,26 +572,15 @@ function SchemaFields({
   arrayBrowse?: Record<string, ArrayBrowseSource>;
 }) {
   const required = new Set(
-    Array.isArray(schema.required)
-      ? schema.required.filter(
-          (item): item is string => typeof item === "string",
-        )
-      : [],
+    Array.isArray(schema.required) ? schema.required.filter((item): item is string => typeof item === "string") : [],
   );
   const properties = schemaProperties(schema);
-  const botPolicy =
-    values.botPolicy ?? properties.find(([key]) => key === "botPolicy")?.[1].default;
+  const botPolicy = values.botPolicy ?? properties.find(([key]) => key === "botPolicy")?.[1].default;
   return properties.map(([key, property]) => {
     if (key === "allowedBotIds" && botPolicy !== "allowlist") return null;
     const label = property.title ?? titleCase(key);
     const value =
-      values[key] ??
-      property.default ??
-      (property.type === "array"
-        ? []
-        : property.type === "boolean"
-          ? false
-          : "");
+      values[key] ?? property.default ?? (property.type === "array" ? [] : property.type === "boolean" ? false : "");
     const choices = patternOptions(property.pattern);
     const update = (next: unknown) => onChange({ ...values, [key]: next });
     const hint = property.description && (
@@ -598,19 +590,21 @@ function SchemaFields({
     );
 
     if (key === "defaultDeliveryTarget") {
-      return <DefaultDeliveryTargetInput key={key} value={values[key]} onChange={update}
-        channels={arrayBrowse.channelIds ?? arrayBrowse.allowedChannelIds}
-        users={arrayBrowse.dmUserIds ?? arrayBrowse.allowedUserIds} />;
+      return (
+        <DefaultDeliveryTargetInput
+          key={key}
+          value={values[key]}
+          onChange={update}
+          channels={arrayBrowse.channelIds ?? arrayBrowse.allowedChannelIds}
+          users={arrayBrowse.dmUserIds ?? arrayBrowse.allowedUserIds}
+        />
+      );
     }
     if (property.type === "boolean") {
       return (
         <label key={key} className="flex flex-col gap-1">
           <span className="flex items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={Boolean(value)}
-              onChange={(event) => update(event.target.checked)}
-            />
+            <input type="checkbox" checked={Boolean(value)} onChange={(event) => update(event.target.checked)} />
             {label}
           </span>
           {hint}
@@ -641,10 +635,7 @@ function SchemaFields({
       );
     }
     return (
-      <label
-        key={key}
-        className="flex w-full flex-col gap-1.5 text-sm font-medium"
-      >
+      <label key={key} className="flex w-full flex-col gap-1.5 text-sm font-medium">
         {label}
         {required.has(key) ? " *" : ""}
         <SchemaTextInput
@@ -680,22 +671,19 @@ export function AgentChannelSettings({
     platformKey === "slack" ? createSlackAppManifest(agent.name, agentDescription) : null;
   const whatsAppUnavailable = whatsAppUnavailableReason(agent);
   // Web Chat is provisioned lazily; the shared Telegram bot belongs to ready-made setup.
-  const addablePlatforms = useMemo(
-    () => {
-      if (!connections.data) return undefined;
-      const connected = new Set(connections.data.map((connection) => connection.platformKey));
-      // Both Telegram types occupy the runtime's single adapter, even when disabled.
-      const hasTelegram = connected.has("telegram") || connected.has("agentbarn_telegram");
-      return platforms.data?.filter(
-        (platform) =>
-          platform.key !== WEB_PLATFORM_KEY &&
-          platform.key !== "agentbarn_telegram" &&
-          !connected.has(platform.key) &&
-          !(platform.key === "telegram" && hasTelegram),
-      );
-    },
-    [connections.data, platforms.data],
-  );
+  const addablePlatforms = useMemo(() => {
+    if (!connections.data) return undefined;
+    const connected = new Set(connections.data.map((connection) => connection.platformKey));
+    // Both Telegram types occupy the runtime's single adapter, even when disabled.
+    const hasTelegram = connected.has("telegram") || connected.has("agentbarn_telegram");
+    return platforms.data?.filter(
+      (platform) =>
+        platform.key !== WEB_PLATFORM_KEY &&
+        platform.key !== "agentbarn_telegram" &&
+        !connected.has(platform.key) &&
+        !(platform.key === "telegram" && hasTelegram),
+    );
+  }, [connections.data, platforms.data]);
   const { previewConnectionDirectory, createConnection, updateConnection, retireConnection } =
     useCommunicationConnectionActions();
   const [adding, setAdding] = useState(autoOpen && canEdit);
@@ -717,9 +705,7 @@ export function AgentChannelSettings({
     setDiscordAddGuildId("");
   }
   const [formError, setFormError] = useState<string | null>(null);
-  const [retiring, setRetiring] = useState<CommunicationConnection | null>(
-    null,
-  );
+  const [retiring, setRetiring] = useState<CommunicationConnection | null>(null);
   const { applyAndRestart, restarts } = useAgentApplyAndRestart(agent);
   const [restartChange, setRestartChange] = useState<{
     confirmLabel: string;
@@ -734,23 +720,65 @@ export function AgentChannelSettings({
   const [installLinks, setInstallLinks] = useState<Record<string, string>>({});
   const [installBusyId, setInstallBusyId] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
-  const [editingConnection, setEditingConnection] =
-    useState<CommunicationConnection | null>(null);
+  const [editingConnection, setEditingConnection] = useState<CommunicationConnection | null>(null);
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editSettings, setEditSettings] = useState<Record<string, unknown>>({});
-  const [editCredentials, setEditCredentials] = useState<
-    Record<string, unknown>
-  >({});
+  const [editCredentials, setEditCredentials] = useState<Record<string, unknown>>({});
   const editingSlack = editingConnection?.platformKey === "slack";
   const editingDiscord = editingConnection?.platformKey === "discord";
   const [discordGuildId, setDiscordGuildId] = useState("");
-  const slackChannels = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "channels", "", editingSlack);
-  const slackUsers = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "users", "", editingSlack);
-  const slackBots = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "bots", "", editingSlack);
-  const discordGuilds = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "guilds", "", editingDiscord);
-  const discordChannels = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "channels", "", editingDiscord && Boolean(discordGuildId), discordGuildId);
-  const discordUsers = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "users", "", editingDiscord && Boolean(discordGuildId), discordGuildId);
-  const discordRoles = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "roles", "", editingDiscord && Boolean(discordGuildId), discordGuildId);
+  const slackChannels = useCommunicationConnectionDirectory(
+    agent.id,
+    editingConnection?.id ?? "",
+    "channels",
+    "",
+    editingSlack,
+  );
+  const slackUsers = useCommunicationConnectionDirectory(
+    agent.id,
+    editingConnection?.id ?? "",
+    "users",
+    "",
+    editingSlack,
+  );
+  const slackBots = useCommunicationConnectionDirectory(
+    agent.id,
+    editingConnection?.id ?? "",
+    "bots",
+    "",
+    editingSlack,
+  );
+  const discordGuilds = useCommunicationConnectionDirectory(
+    agent.id,
+    editingConnection?.id ?? "",
+    "guilds",
+    "",
+    editingDiscord,
+  );
+  const discordChannels = useCommunicationConnectionDirectory(
+    agent.id,
+    editingConnection?.id ?? "",
+    "channels",
+    "",
+    editingDiscord && Boolean(discordGuildId),
+    discordGuildId,
+  );
+  const discordUsers = useCommunicationConnectionDirectory(
+    agent.id,
+    editingConnection?.id ?? "",
+    "users",
+    "",
+    editingDiscord && Boolean(discordGuildId),
+    discordGuildId,
+  );
+  const discordRoles = useCommunicationConnectionDirectory(
+    agent.id,
+    editingConnection?.id ?? "",
+    "roles",
+    "",
+    editingDiscord && Boolean(discordGuildId),
+    discordGuildId,
+  );
 
   const selectedPlatform = useMemo(
     () => platforms.data?.find((platform) => platform.key === platformKey),
@@ -775,13 +803,13 @@ export function AgentChannelSettings({
       noun,
       entries: query.data ?? [],
       isLoading: query.isPending,
-      error: query.error
-        ? directoryLoadError(noun)
-        : null,
+      error: query.error ? directoryLoadError(noun) : null,
       disabledReason: disabledReason ?? null,
       // A directory read that already failed is cached as an error, so re-opening the
       // picker would show the same stale failure forever without this.
-      onOpen: () => { if (query.error) query.refetch(); },
+      onOpen: () => {
+        if (query.error) query.refetch();
+      },
     };
   }
 
@@ -898,10 +926,13 @@ export function AgentChannelSettings({
   /** The runtime runs this platform's Connections itself and reads them only at start,
    * so a change to one on a running Agent is applied by restarting it. */
   function restartsAgent(key: string | undefined) {
-    const transport = connections.data?.find((connection) => connection.platformKey === key)?.transport
-      ?? platforms.data?.find((platform) => platform.key === key)?.transport;
-    return restarts && (transport === "native"
-      || (transport === undefined && Boolean(key) && agent.nativePlatformKeys.includes(key!)));
+    const transport =
+      connections.data?.find((connection) => connection.platformKey === key)?.transport ??
+      platforms.data?.find((platform) => platform.key === key)?.transport;
+    return (
+      restarts &&
+      (transport === "native" || (transport === undefined && Boolean(key) && agent.nativePlatformKeys.includes(key!)))
+    );
   }
 
   function applyChange(key: string, confirmLabel: string, change: () => Promise<void>) {
@@ -928,11 +959,7 @@ export function AgentChannelSettings({
       resetDirectoryPreviews();
       setFormError(null);
     } catch (error) {
-      setFormError(
-        error instanceof Error
-          ? error.message
-          : "Could not create the connection.",
-      );
+      setFormError(error instanceof Error ? error.message : "Could not create the connection.");
     }
   }
 
@@ -948,9 +975,7 @@ export function AgentChannelSettings({
   async function saveConnection() {
     if (!editingConnection) return;
     const credentialsChanged = Object.values(editCredentials).some((value) =>
-      Array.isArray(value)
-        ? value.length > 0
-        : value !== "" && value !== null && value !== undefined,
+      Array.isArray(value) ? value.length > 0 : value !== "" && value !== null && value !== undefined,
     );
     try {
       await updateConnection.mutateAsync({
@@ -965,11 +990,7 @@ export function AgentChannelSettings({
       setEditCredentials({});
       setFormError(null);
     } catch (error) {
-      setFormError(
-        error instanceof Error
-          ? error.message
-          : "Could not update the connection.",
-      );
+      setFormError(error instanceof Error ? error.message : "Could not update the connection.");
     }
   }
 
@@ -979,11 +1000,7 @@ export function AgentChannelSettings({
       description="Connect messaging platforms so people can message this Agent. Each platform can have one active Connection."
       footer={
         canEdit && !adding ? (
-          <button
-            type="button"
-            className="af-btn af-btn-primary"
-            onClick={() => setAdding(true)}
-          >
+          <button type="button" className="af-btn af-btn-primary" onClick={() => setAdding(true)}>
             <Plus size={14} /> Add connection
           </button>
         ) : undefined
@@ -996,10 +1013,7 @@ export function AgentChannelSettings({
           </p>
         )}
         {connections.error && (
-          <div
-            className="flex items-center gap-2 text-sm"
-            style={{ color: "var(--err)" }}
-          >
+          <div className="flex items-center gap-2 text-sm" style={{ color: "var(--err)" }}>
             <CircleAlert size={15} /> Could not load communication connections.
           </div>
         )}
@@ -1035,7 +1049,11 @@ export function AgentChannelSettings({
                       <>
                         <span
                           className="rounded-full px-2 py-px text-[11px] font-medium"
-                          style={{ border: "1px solid var(--line)", background: "var(--bg-elev)", color: "var(--ink-3)" }}
+                          style={{
+                            border: "1px solid var(--line)",
+                            background: "var(--bg-elev)",
+                            color: "var(--ink-3)",
+                          }}
                         >
                           {CUSTOM_SLACK_NAME}
                         </span>
@@ -1057,26 +1075,15 @@ export function AgentChannelSettings({
                       className="mt-3 flex w-full max-w-none items-start gap-2 rounded-lg px-2.5 py-2"
                       role="alert"
                       style={{
-                        border:
-                          "1px solid color-mix(in srgb, var(--err) 24%, var(--line))",
-                        background:
-                          "color-mix(in srgb, var(--err) 6%, var(--bg-elev))",
+                        border: "1px solid color-mix(in srgb, var(--err) 24%, var(--line))",
+                        background: "color-mix(in srgb, var(--err) 6%, var(--bg-elev))",
                       }}
                     >
-                      <CircleAlert
-                        size={14}
-                        className="mt-0.5 flex-shrink-0"
-                        style={{ color: "var(--err)" }}
-                      />
+                      <CircleAlert size={14} className="mt-0.5 flex-shrink-0" style={{ color: "var(--err)" }} />
                       <div className="min-w-0 flex-1 text-xs">
-                        <div
-                          className="font-medium"
-                          style={{ color: "var(--ink-2)" }}
-                        >
+                        <div className="font-medium" style={{ color: "var(--ink-2)" }}>
                           Latest provider error
-                          {connection.lastErrorCode
-                            ? ` · ${connection.lastErrorCode}`
-                            : ""}
+                          {connection.lastErrorCode ? ` · ${connection.lastErrorCode}` : ""}
                         </div>
                         <p
                           className="mb-0 mt-0.5 break-words whitespace-pre-wrap leading-relaxed"
@@ -1089,32 +1096,16 @@ export function AgentChannelSettings({
                             className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-[11px]"
                             style={{ color: "var(--ink-4)" }}
                           >
-                            <span>
-                              {connection.lastErrorDetails.category.replace(
-                                /_/g,
-                                " ",
-                              )}
-                            </span>
-                            {connection.lastErrorDetails.httpStatus !==
-                              null && (
-                              <span>
-                                HTTP {connection.lastErrorDetails.httpStatus}
-                              </span>
+                            <span>{connection.lastErrorDetails.category.replace(/_/g, " ")}</span>
+                            {connection.lastErrorDetails.httpStatus !== null && (
+                              <span>HTTP {connection.lastErrorDetails.httpStatus}</span>
                             )}
                             {connection.lastErrorDetails.providerCode && (
-                              <span>
-                                Provider code:{" "}
-                                {connection.lastErrorDetails.providerCode}
-                              </span>
+                              <span>Provider code: {connection.lastErrorDetails.providerCode}</span>
                             )}
-                            {connection.lastErrorDetails.retryable && (
-                              <span>Retryable</span>
-                            )}
+                            {connection.lastErrorDetails.retryable && <span>Retryable</span>}
                             {connection.lastErrorDetails.requestId && (
-                              <span>
-                                Request ID:{" "}
-                                {connection.lastErrorDetails.requestId}
-                              </span>
+                              <span>Request ID: {connection.lastErrorDetails.requestId}</span>
                             )}
                           </div>
                         )}
@@ -1127,7 +1118,9 @@ export function AgentChannelSettings({
                   {connection.managedAddress && (
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" style={{ color: "var(--ink-3)" }}>
                       <span>Give people this address to reach the Agent:</span>
-                      <code className="break-all" data-testid="managed-address">{connection.managedAddress}</code>
+                      <code className="break-all" data-testid="managed-address">
+                        {connection.managedAddress}
+                      </code>
                       <button
                         type="button"
                         className="af-btn af-btn-sm flex-shrink-0"
@@ -1146,14 +1139,8 @@ export function AgentChannelSettings({
                   {platforms.data
                     ?.find((p) => p.key === connection.platformKey)
                     ?.capabilities.includes("application_provisioning") && (
-                    <div
-                      className="mt-2 flex items-center gap-2 text-xs"
-                      style={{ color: "var(--ink-3)" }}
-                    >
-                      <span>
-                        Install the app in your workspace to add this Agent to
-                        channels and chats.
-                      </span>
+                    <div className="mt-2 flex items-center gap-2 text-xs" style={{ color: "var(--ink-3)" }}>
+                      <span>Install the app in your workspace to add this Agent to channels and chats.</span>
                       <button
                         type="button"
                         className="af-btn af-btn-sm flex-shrink-0"
@@ -1161,32 +1148,21 @@ export function AgentChannelSettings({
                         onClick={() => {
                           setPackageBusyId(connection.id);
                           setPackageError(null);
-                          void downloadAppPackage(
-                            agent.id,
-                            connection.id,
-                            connection.displayName,
-                          )
+                          void downloadAppPackage(agent.id, connection.id, connection.displayName)
                             .catch((cause: unknown) =>
                               setPackageError(
-                                cause instanceof Error
-                                  ? cause.message
-                                  : "Could not build the app package.",
+                                cause instanceof Error ? cause.message : "Could not build the app package.",
                               ),
                             )
                             .finally(() => setPackageBusyId(null));
                         }}
                       >
-                        {packageBusyId === connection.id
-                          ? "Preparing…"
-                          : "Download app package"}
+                        {packageBusyId === connection.id ? "Preparing…" : "Download app package"}
                       </button>
                     </div>
                   )}
                   {packageError && packageBusyId === null && (
-                    <div
-                      className="mt-2 text-xs"
-                      style={{ color: "var(--err)" }}
-                    >
+                    <div className="mt-2 text-xs" style={{ color: "var(--err)" }}>
                       {packageError}
                     </div>
                   )}
@@ -1228,7 +1204,9 @@ export function AgentChannelSettings({
                     </div>
                   )}
                   {installError && installBusyId === null && (
-                    <div className="mt-2 text-xs" style={{ color: "var(--err)" }}>{installError}</div>
+                    <div className="mt-2 text-xs" style={{ color: "var(--err)" }}>
+                      {installError}
+                    </div>
                   )}
                   {platforms.data
                     ?.find((p) => p.key === connection.platformKey)
@@ -1276,13 +1254,7 @@ export function AgentChannelSettings({
                   disabled={connections.isFetching}
                   onClick={() => void connections.refetch()}
                 >
-                  <RefreshCw
-                    size={14}
-                    className={
-                      connections.isFetching ? "animate-spin" : undefined
-                    }
-                  />{" "}
-                  Refresh status
+                  <RefreshCw size={14} className={connections.isFetching ? "animate-spin" : undefined} /> Refresh status
                 </button>
                 <Link
                   href={`/dashboard/${agent.organizationId}/agents/${agent.id}/connections/${connection.id}`}
@@ -1303,10 +1275,7 @@ export function AgentChannelSettings({
                     <button
                       type="button"
                       className="af-btn af-btn-sm"
-                      disabled={
-                        updateConnection.isPending ||
-                        (restartsAgent(connection.platformKey) && !canRestart)
-                      }
+                      disabled={updateConnection.isPending || (restartsAgent(connection.platformKey) && !canRestart)}
                       onClick={() =>
                         applyChange(
                           connection.platformKey,
@@ -1339,25 +1308,21 @@ export function AgentChannelSettings({
             </div>
             {editingConnection?.id === connection.id &&
               (() => {
-                const platform = platforms.data?.find(
-                  (candidate) => candidate.key === connection.platformKey,
-                );
+                const platform = platforms.data?.find((candidate) => candidate.key === connection.platformKey);
                 const form = platform
-                  ? connectionForm(platform, { custom: isCustomSlack(connection), manifest: setupManifest(platform.key) })
+                  ? connectionForm(platform, {
+                      custom: isCustomSlack(connection),
+                      manifest: setupManifest(platform.key),
+                    })
                   : null;
                 return (
-                  <div
-                    className="mt-4 flex flex-col gap-4 border-t pt-4"
-                    style={{ borderColor: "var(--line)" }}
-                  >
+                  <div className="mt-4 flex flex-col gap-4 border-t pt-4" style={{ borderColor: "var(--line)" }}>
                     <label className="flex flex-col gap-1.5 text-sm font-medium">
                       Connection name
                       <input
                         className="af-input"
                         value={editDisplayName}
-                        onChange={(event) =>
-                          setEditDisplayName(event.target.value)
-                        }
+                        onChange={(event) => setEditDisplayName(event.target.value)}
                       />
                     </label>
                     {platform && form && (
@@ -1383,17 +1348,12 @@ export function AgentChannelSettings({
                                 >
                                   <RefreshCw
                                     size={14}
-                                    className={
-                                      discordGuilds.isFetching ? "animate-spin" : undefined
-                                    }
+                                    className={discordGuilds.isFetching ? "animate-spin" : undefined}
                                   />{" "}
                                   Refresh
                                 </button>
                               </div>
-                              <Select
-                                value={discordGuildId}
-                                onValueChange={setDiscordGuildId}
-                              >
+                              <Select value={discordGuildId} onValueChange={setDiscordGuildId}>
                                 <SelectTrigger className="w-full">
                                   <SelectValue placeholder="Choose a server to browse channels, users, and roles" />
                                 </SelectTrigger>
@@ -1407,12 +1367,8 @@ export function AgentChannelSettings({
                                   </SelectGroup>
                                 </SelectContent>
                               </Select>
-                              <span
-                                className="text-xs"
-                                style={{ color: "var(--ink-4)" }}
-                              >
-                                Select a server, then choose its channels,
-                                users, or roles below. Manual IDs still work.
+                              <span className="text-xs" style={{ color: "var(--ink-4)" }}>
+                                Select a server, then choose its channels, users, or roles below. Manual IDs still work.
                               </span>
                             </div>
                           )}
@@ -1424,22 +1380,15 @@ export function AgentChannelSettings({
                           />
                         </div>
                         {schemaProperties(platform.credentialsSchema).length > 0 && (
-                          <div
-                            className="rounded-lg p-3"
-                            style={{ border: "1px solid var(--line)" }}
-                          >
+                          <div className="rounded-lg p-3" style={{ border: "1px solid var(--line)" }}>
                             <div
                               className="mb-1 text-xs font-semibold uppercase tracking-wide"
                               style={{ color: "var(--ink-4)" }}
                             >
                               Replace credentials
                             </div>
-                            <p
-                              className="mb-3 mt-0 text-xs"
-                              style={{ color: "var(--ink-3)" }}
-                            >
-                              Fill in only the credentials you are replacing. A
-                              blank field keeps its stored value.
+                            <p className="mb-3 mt-0 text-xs" style={{ color: "var(--ink-3)" }}>
+                              Fill in only the credentials you are replacing. A blank field keeps its stored value.
                             </p>
                             <div className="flex w-full flex-col gap-3">
                               <SchemaFields
@@ -1454,10 +1403,7 @@ export function AgentChannelSettings({
                       </>
                     )}
                     {formError && (
-                      <p
-                        className="m-0 text-xs"
-                        style={{ color: "var(--err)" }}
-                      >
+                      <p className="m-0 text-xs" style={{ color: "var(--err)" }}>
                         {formError}
                       </p>
                     )}
@@ -1496,36 +1442,24 @@ export function AgentChannelSettings({
               })()}
           </div>
         ))}
-        {agent.parentAgentId === null &&
-          connections.data?.some(listensIn) && (
-            <AgentListenInToolsTile agent={agent} />
-          )}
-        {!connections.isPending &&
-          (connections.data?.length ?? 0) === 0 &&
-          !adding && (
-            <div
-              className="flex flex-col items-center gap-2 rounded-xl p-6 text-center"
-              style={{
-                border:
-                  "1px solid color-mix(in srgb, var(--warn) 30%, transparent)",
-                background: "var(--warn-soft)",
-              }}
-            >
-              <MessageCircleWarning
-                size={20}
-                style={{ color: "var(--warn)" }}
-              />
-              <p
-                className="m-0 text-sm font-medium"
-                style={{ color: "var(--ink)" }}
-              >
-                Nobody can message this Agent yet
-              </p>
-              <p className="m-0 text-sm" style={{ color: "var(--ink-3)" }}>
-                Connect a messaging platform below to make it reachable.
-              </p>
-            </div>
-          )}
+        {agent.parentAgentId === null && connections.data?.some(listensIn) && <AgentListenInToolsTile agent={agent} />}
+        {!connections.isPending && (connections.data?.length ?? 0) === 0 && !adding && (
+          <div
+            className="flex flex-col items-center gap-2 rounded-xl p-6 text-center"
+            style={{
+              border: "1px solid color-mix(in srgb, var(--warn) 30%, transparent)",
+              background: "var(--warn-soft)",
+            }}
+          >
+            <MessageCircleWarning size={20} style={{ color: "var(--warn)" }} />
+            <p className="m-0 text-sm font-medium" style={{ color: "var(--ink)" }}>
+              Nobody can message this Agent yet
+            </p>
+            <p className="m-0 text-sm" style={{ color: "var(--ink-3)" }}>
+              Connect a messaging platform below to make it reachable.
+            </p>
+          </div>
+        )}
 
         {adding && (
           <div
@@ -1537,34 +1471,20 @@ export function AgentChannelSettings({
           >
             <div className="flex flex-col gap-5 p-4 sm:p-5">
               <div>
-                <div
-                  className="text-sm font-semibold"
-                  style={{ color: "var(--ink)" }}
-                >
+                <div className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
                   Choose a platform
                 </div>
-                <p
-                  className="mb-0 mt-1 text-xs"
-                  style={{ color: "var(--ink-3)" }}
-                >
-                  You can add more channels later. Each connection has its own
-                  credentials and status.
+                <p className="mb-0 mt-1 text-xs" style={{ color: "var(--ink-3)" }}>
+                  You can add more channels later. Each connection has its own credentials and status.
                 </p>
                 {platforms.isPending && (
-                  <p
-                    className="mb-0 mt-3 text-xs"
-                    style={{ color: "var(--ink-3)" }}
-                  >
+                  <p className="mb-0 mt-3 text-xs" style={{ color: "var(--ink-3)" }}>
                     Loading platforms…
                   </p>
                 )}
                 {platforms.error && (
-                  <div
-                    className="mt-3 flex items-center gap-2 text-xs"
-                    style={{ color: "var(--err)" }}
-                  >
-                    <CircleAlert size={14} /> Could not load available
-                    platforms.
+                  <div className="mt-3 flex items-center gap-2 text-xs" style={{ color: "var(--err)" }}>
+                    <CircleAlert size={14} /> Could not load available platforms.
                   </div>
                 )}
                 {addablePlatforms && addablePlatforms.length > 0 && (
@@ -1604,24 +1524,13 @@ export function AgentChannelSettings({
                     background: "var(--bg-elev)",
                   }}
                 >
-                  <LockKeyhole
-                    size={17}
-                    className="mt-0.5 flex-shrink-0"
-                    style={{ color: "var(--ink-4)" }}
-                  />
+                  <LockKeyhole size={17} className="mt-0.5 flex-shrink-0" style={{ color: "var(--ink-4)" }} />
                   <div>
-                    <div
-                      className="text-sm font-medium"
-                      style={{ color: "var(--ink)" }}
-                    >
+                    <div className="text-sm font-medium" style={{ color: "var(--ink)" }}>
                       Your credentials stay private
                     </div>
-                    <p
-                      className="mb-0 mt-1 text-xs leading-relaxed"
-                      style={{ color: "var(--ink-3)" }}
-                    >
-                      Select a platform to see the small set of details needed
-                      to connect it securely.
+                    <p className="mb-0 mt-1 text-xs leading-relaxed" style={{ color: "var(--ink-3)" }}>
+                      Select a platform to see the small set of details needed to connect it securely.
                     </p>
                   </div>
                 </div>
@@ -1638,45 +1547,47 @@ export function AgentChannelSettings({
                       className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-lg"
                       style={{ background: "var(--bg-soft)" }}
                     >
-                      <ConnectionIcon
-                        platformKey={selectedPlatform.key}
-                        size={19}
-                        custom={addForm?.custom}
-                      />
+                      <ConnectionIcon platformKey={selectedPlatform.key} size={19} custom={addForm?.custom} />
                     </span>
                     <div>
-                      <div
-                        className="text-sm font-semibold"
-                        style={{ color: "var(--ink)" }}
-                      >
+                      <div className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
                         Configure {addForm?.name}
                       </div>
-                      <p
-                        className="mb-0 mt-0.5 text-xs"
-                        style={{ color: "var(--ink-3)" }}
-                      >
+                      <p className="mb-0 mt-0.5 text-xs" style={{ color: "var(--ink-3)" }}>
                         {addForm?.description}
                       </p>
                     </div>
                   </div>
 
                   <div className="mt-5 flex flex-col gap-4">
-                    <PlatformSetupHint
-                      hint={addForm?.setupHint}
-                      manifest={addForm?.manifest}
-                    />
+                    <PlatformSetupHint hint={addForm?.setupHint} manifest={addForm?.manifest} />
                     {addForm?.custom && (
                       <ServerAddressInput
                         value={settings.apiUrl}
-                        onChange={(apiUrl) => { setSettings({ ...settings, apiUrl }); resetDirectoryPreviews(); }}
+                        onChange={(apiUrl) => {
+                          setSettings({ ...settings, apiUrl });
+                          resetDirectoryPreviews();
+                        }}
                       />
                     )}
                     {schemaProperties(selectedPlatform.credentialsSchema).length > 0 && (
-                      <div className="rounded-xl p-4" style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}>
+                      <div
+                        className="rounded-xl p-4"
+                        style={{ border: "1px solid var(--line)", background: "var(--bg-soft)" }}
+                      >
                         <div className="flex items-start gap-2.5">
-                          <LockKeyhole size={16} className="mt-0.5 flex-shrink-0" style={{ color: "var(--accent-ink)" }} />
+                          <LockKeyhole
+                            size={16}
+                            className="mt-0.5 flex-shrink-0"
+                            style={{ color: "var(--accent-ink)" }}
+                          />
                           <div>
-                            <div className="text-xs font-semibold uppercase tracking-[0.1em]" style={{ color: "var(--ink-2)" }}>Credentials</div>
+                            <div
+                              className="text-xs font-semibold uppercase tracking-[0.1em]"
+                              style={{ color: "var(--ink-2)" }}
+                            >
+                              Credentials
+                            </div>
                             <p className="mb-0 mt-1 text-xs leading-relaxed" style={{ color: "var(--ink-3)" }}>
                               Encrypted at rest and never shown again after you save this connection.
                             </p>
@@ -1686,7 +1597,10 @@ export function AgentChannelSettings({
                           <SchemaFields
                             schema={addForm?.credentialsSchema ?? {}}
                             values={credentials}
-                            onChange={(next) => { setCredentials(next); resetDirectoryPreviews(); }}
+                            onChange={(next) => {
+                              setCredentials(next);
+                              resetDirectoryPreviews();
+                            }}
                             secret
                           />
                         </div>
@@ -1700,15 +1614,11 @@ export function AgentChannelSettings({
                         onChange={(event) => setDisplayName(event.target.value)}
                         placeholder={`${addForm?.name} connection`}
                       />
-                      <span
-                        className="text-xs font-normal"
-                        style={{ color: "var(--ink-4)" }}
-                      >
+                      <span className="text-xs font-normal" style={{ color: "var(--ink-4)" }}>
                         Only you will see this label in the Agent settings.
                       </span>
                     </label>
-                    {schemaProperties(selectedPlatform.settingsSchema).length >
-                      0 && (
+                    {schemaProperties(selectedPlatform.settingsSchema).length > 0 && (
                       <div className="flex flex-col gap-2">
                         <div
                           className="text-xs font-semibold uppercase tracking-[0.1em]"
@@ -1730,17 +1640,12 @@ export function AgentChannelSettings({
                                 >
                                   <RefreshCw
                                     size={14}
-                                    className={
-                                      previewConnectionDirectory.isPending ? "animate-spin" : undefined
-                                    }
+                                    className={previewConnectionDirectory.isPending ? "animate-spin" : undefined}
                                   />{" "}
                                   Refresh
                                 </button>
                               </div>
-                              <Select
-                                value={discordAddGuildId}
-                                onValueChange={setDiscordAddGuildId}
-                              >
+                              <Select value={discordAddGuildId} onValueChange={setDiscordAddGuildId}>
                                 <SelectTrigger className="w-full">
                                   <SelectValue placeholder="Choose a server to browse channels, users, and roles" />
                                 </SelectTrigger>
@@ -1754,10 +1659,7 @@ export function AgentChannelSettings({
                                   </SelectGroup>
                                 </SelectContent>
                               </Select>
-                              <span
-                                className="text-xs"
-                                style={{ color: "var(--ink-4)" }}
-                              >
+                              <span className="text-xs" style={{ color: "var(--ink-4)" }}>
                                 {credentials.botToken
                                   ? "Select a server, then choose its channels, users, or roles below. Manual IDs still work."
                                   : "Add the bot token above, then refresh to list its servers."}
@@ -1766,8 +1668,12 @@ export function AgentChannelSettings({
                           )}
                           {addForm?.custom ? (
                             <details className="group rounded-xl" style={{ border: "1px dashed var(--line-strong)" }}>
-                              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-xs" style={{ color: "var(--ink-3)" }}>
-                                Default delivery target · Allowed channels · Allowed bots · DMs · Thread mentions · Listen-in
+                              <summary
+                                className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                                style={{ color: "var(--ink-3)" }}
+                              >
+                                Default delivery target · Allowed channels · Allowed bots · DMs · Thread mentions ·
+                                Listen-in
                                 <span className="whitespace-nowrap">same as Slack ›</span>
                               </summary>
                               <div className="flex flex-col gap-4 px-3 pb-3">
@@ -1795,13 +1701,8 @@ export function AgentChannelSettings({
               )}
 
               {(formError || createConnection.error) && (
-                <div
-                  className="flex items-center gap-2 text-xs"
-                  style={{ color: "var(--err)" }}
-                  role="alert"
-                >
-                  <CircleAlert size={14} />{" "}
-                  {formError ?? "Could not create the connection."}
+                <div className="flex items-center gap-2 text-xs" style={{ color: "var(--err)" }} role="alert">
+                  <CircleAlert size={14} /> {formError ?? "Could not create the connection."}
                 </div>
               )}
             </div>
@@ -1810,10 +1711,7 @@ export function AgentChannelSettings({
               className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5"
               style={{ borderColor: "var(--line)" }}
             >
-              <div
-                className="inline-flex items-center gap-1.5 text-xs"
-                style={{ color: "var(--ink-4)" }}
-              >
+              <div className="inline-flex items-center gap-1.5 text-xs" style={{ color: "var(--ink-4)" }}>
                 <LockKeyhole size={13} /> Credentials are encrypted.
               </div>
               <div className="flex min-w-0 flex-wrap justify-end gap-2">

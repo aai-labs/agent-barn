@@ -44,24 +44,24 @@ export function ConnectAiAppPanel({ organizationId }: { organizationId: string }
         <div>
           <dt className="font-medium">Claude.ai and Claude Desktop</dt>
           <dd>
-            Add a custom connector with this URL and connect it. Agent Barn opens so you can log in and approve it.
-            In a Claude Team or Enterprise workspace, add the connector without an API key so each member signs in
-            as themselves.
+            Add a custom connector with this URL and connect it. Agent Barn opens so you can log in and approve it. In a
+            Claude Team or Enterprise workspace, add the connector without an API key so each member signs in as
+            themselves.
           </dd>
         </div>
         <div>
           <dt className="font-medium">Claude Code</dt>
           <dd>
-            Run <code className="break-all">claude mcp add --transport http agentbarn {endpoint?.url ?? "<URL>"}</code>, then{" "}
-            <code>/mcp</code> to sign in.
+            Run <code className="break-all">claude mcp add --transport http agentbarn {endpoint?.url ?? "<URL>"}</code>,
+            then <code>/mcp</code> to sign in.
           </dd>
         </div>
         <div>
           <dt className="font-medium">Cursor, Codex, VS Code and other tools you set up yourself</dt>
           <dd>
-            Add the URL as a remote MCP server. If the tool can&apos;t sign in, send one of your personal API keys
-            as <code>Authorization: Bearer abk_…</code>. Never put a personal API key in a connector others share:
-            everyone using it would act as you.
+            Add the URL as a remote MCP server. If the tool can&apos;t sign in, send one of your personal API keys as{" "}
+            <code>Authorization: Bearer abk_…</code>. Never put a personal API key in a connector others share: everyone
+            using it would act as you.
           </dd>
         </div>
       </dl>

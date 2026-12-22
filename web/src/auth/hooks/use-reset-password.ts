@@ -9,10 +9,6 @@ import { api } from "@/shared/api";
 export function useResetPassword() {
   return useMutation({
     mutationFn: ({ token, newPassword }: { token: string; newPassword: string }) =>
-      api.post(
-        "/api/v1/auth/reset-password",
-        { token, newPassword },
-        { skipAuth: true },
-      ),
+      api.post("/api/v1/auth/reset-password", { token, newPassword }, { skipAuth: true }),
   });
 }

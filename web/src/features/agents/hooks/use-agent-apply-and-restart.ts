@@ -13,9 +13,7 @@ export function useAgentApplyAndRestart(
   const podId = agent.parentAgentId ?? agent.id;
   const restarts = agent.status === "RUNNING" || (agent.status === "ERROR" && parent?.status === "RUNNING");
 
-  async function applyAndRestart(
-    apply: (stoppedAgent: Pick<Agent, "id" | "status" | "updatedAt">) => Promise<void>,
-  ) {
+  async function applyAndRestart(apply: (stoppedAgent: Pick<Agent, "id" | "status" | "updatedAt">) => Promise<void>) {
     if (!restarts) {
       await apply(agent);
       return;

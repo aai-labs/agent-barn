@@ -24,9 +24,7 @@ function blastRadius(inheriting: number, override: number, model: string) {
       ? "No Agents currently follow the default"
       : `${plural(inheriting, "Agent follows", "Agents follow")} the default and will use ${formatModelName(model)} after their next restart`;
   const pinned =
-    override === 0
-      ? ""
-      : ` ${plural(override, "Agent has", "Agents have")} their own model and are unaffected.`;
+    override === 0 ? "" : ` ${plural(override, "Agent has", "Agents have")} their own model and are unaffected.`;
   return `${followers}.${pinned}`;
 }
 
@@ -80,9 +78,7 @@ export function AgentDefaultModelSection({
       applyPendingLabel="Changing…"
       confirm={{
         title: "Change the default model?",
-        description: settings
-          ? blastRadius(settings.inheritingAgentCount, settings.overrideAgentCount, selected)
-          : "",
+        description: settings ? blastRadius(settings.inheritingAgentCount, settings.overrideAgentCount, selected) : "",
       }}
     >
       {isLoading ? (
@@ -91,16 +87,13 @@ export function AgentDefaultModelSection({
         </div>
       ) : editing && canEdit ? (
         <div className="flex max-w-xl flex-col gap-4">
-          <label
-            className="flex flex-col gap-1.5 text-[0.84rem] font-medium"
-            style={{ color: "var(--ink)" }}
-          >
+          <label className="flex flex-col gap-1.5 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
             Default model
             <ModelSelect value={selected} onChange={setDraft} aria-label="Default model" />
           </label>
           <p className="m-0 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
-            Only models in the Allowed Models list below can be made the default. Agents already
-            running keep their current model until they are restarted.
+            Only models in the Allowed Models list below can be made the default. Agents already running keep their
+            current model until they are restarted.
           </p>
           {updateSettings.error && (
             <SettingsErrorText>
@@ -111,10 +104,7 @@ export function AgentDefaultModelSection({
       ) : (
         <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
           <div>
-            <dt
-              className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]"
-              style={{ color: "var(--ink-4)" }}
-            >
+            <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
               Default model
             </dt>
             <dd className="mb-0 mt-1 font-mono text-[0.84rem]" style={{ color: "var(--ink-2)" }}>
@@ -122,23 +112,15 @@ export function AgentDefaultModelSection({
             </dd>
           </div>
           <div>
-            <dt
-              className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]"
-              style={{ color: "var(--ink-4)" }}
-            >
+            <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
               Set by
             </dt>
             <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>
-              {settings?.defaultModelSource === "organization"
-                ? "This organization"
-                : "Platform default"}
+              {settings?.defaultModelSource === "organization" ? "This organization" : "Platform default"}
             </dd>
           </div>
           <div>
-            <dt
-              className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]"
-              style={{ color: "var(--ink-4)" }}
-            >
+            <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
               Following the default
             </dt>
             <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>
@@ -146,10 +128,7 @@ export function AgentDefaultModelSection({
             </dd>
           </div>
           <div>
-            <dt
-              className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]"
-              style={{ color: "var(--ink-4)" }}
-            >
+            <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
               Using their own model
             </dt>
             <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>

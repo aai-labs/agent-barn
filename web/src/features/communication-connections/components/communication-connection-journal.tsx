@@ -19,14 +19,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   useCommunicationConnectionJournal,
   useCommunicationDeliveryLifecycle,
@@ -122,11 +115,11 @@ export function CommunicationConnectionJournal({
   useEffect(() => {
     const lastVirtualRow = virtualRows.at(-1);
     if (
-      lastVirtualRow
-      && lastVirtualRow.index >= entries.length - 1
-      && hasNextPage
-      && !isFetchingNextPage
-      && !isFetchingNextPageError
+      lastVirtualRow &&
+      lastVirtualRow.index >= entries.length - 1 &&
+      hasNextPage &&
+      !isFetchingNextPage &&
+      !isFetchingNextPageError
     ) {
       void fetchNextPage();
     }
@@ -144,14 +137,18 @@ export function CommunicationConnectionJournal({
 
   const header = (
     <div className="mb-3 flex items-center justify-between gap-3">
-      <span className="text-[13px]" style={{ color: "var(--ink-4)" }}>{journal.total.toLocaleString()} {journal.total === 1 ? "event" : "events"}</span>
-      {lastCheckedAt && <span className="text-[13px]" style={{ color: "var(--ink-4)" }}>Updated {formatTimestamp(lastCheckedAt)}</span>}
+      <span className="text-[13px]" style={{ color: "var(--ink-4)" }}>
+        {journal.total.toLocaleString()} {journal.total === 1 ? "event" : "events"}
+      </span>
+      {lastCheckedAt && (
+        <span className="text-[13px]" style={{ color: "var(--ink-4)" }}>
+          Updated {formatTimestamp(lastCheckedAt)}
+        </span>
+      )}
     </div>
   );
 
-  const filterBar = (
-    <CommunicationJournalFilterBar kind={kind} filters={filters} onChange={handleFiltersChange} />
-  );
+  const filterBar = <CommunicationJournalFilterBar kind={kind} filters={filters} onChange={handleFiltersChange} />;
 
   if (journal.isLoading) {
     return (
@@ -168,7 +165,11 @@ export function CommunicationConnectionJournal({
       <section data-activity-kind={kind}>
         {header}
         {filterBar}
-        <AppErrorState error={journal.error} title="Failed to load connection activity" onRetry={() => void journal.refetch()} />
+        <AppErrorState
+          error={journal.error}
+          title="Failed to load connection activity"
+          onRetry={() => void journal.refetch()}
+        />
       </section>
     );
   }
@@ -178,12 +179,23 @@ export function CommunicationConnectionJournal({
       <section data-activity-kind={kind}>
         {header}
         {filterBar}
-        <div className="flex flex-col items-center justify-center gap-2 rounded-2xl py-16 text-center" style={{ border: "1px dashed var(--line-strong)" }}>
+        <div
+          className="flex flex-col items-center justify-center gap-2 rounded-2xl py-16 text-center"
+          style={{ border: "1px dashed var(--line-strong)" }}
+        >
           <Waypoints size={20} style={{ color: "var(--ink-4)" }} />
           <div className="text-[15px] font-medium" style={{ color: "var(--ink)" }}>
-            {filtersActive ? "No activity matches these filters" : `No ${kind === "delivery" ? "delivery transitions" : "technical events"} yet`}
+            {filtersActive
+              ? "No activity matches these filters"
+              : `No ${kind === "delivery" ? "delivery transitions" : "technical events"} yet`}
           </div>
-          <div className="text-[13.5px]" style={{ color: "var(--ink-3)" }}>{filtersActive ? "Try widening the time range or clearing a filter." : (kind === "delivery" ? "Delivery transitions appear once this connection receives or sends messages." : "Technical events appear when the provider connects, reconnects, or reports an error.")}</div>
+          <div className="text-[13.5px]" style={{ color: "var(--ink-3)" }}>
+            {filtersActive
+              ? "Try widening the time range or clearing a filter."
+              : kind === "delivery"
+                ? "Delivery transitions appear once this connection receives or sends messages."
+                : "Technical events appear when the provider connects, reconnects, or reports an error."}
+          </div>
         </div>
       </section>
     );
@@ -197,10 +209,15 @@ export function CommunicationConnectionJournal({
         <div className={`grid ${rowGrid} border-b px-3 py-2`} style={{ borderColor: "var(--line)" }}>
           <div />
           {headings.map((heading) => (
-            <div key={heading} className="text-[11px] font-medium" style={{ color: "var(--ink-4)" }}>{heading}</div>
+            <div key={heading} className="text-[11px] font-medium" style={{ color: "var(--ink-4)" }}>
+              {heading}
+            </div>
           ))}
         </div>
-        <div ref={(node) => setScrollMargin(node?.offsetTop ?? 0)} style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}>
+        <div
+          ref={(node) => setScrollMargin(node?.offsetTop ?? 0)}
+          style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}
+        >
           {virtualRows.map((virtualRow) => {
             const isLoaderRow = virtualRow.index >= journal.entries.length;
             const entry = journal.entries[virtualRow.index];
@@ -213,14 +230,23 @@ export function CommunicationConnectionJournal({
                 style={{ transform: `translateY(${virtualRow.start - rowVirtualizer.options.scrollMargin}px)` }}
               >
                 {isLoaderRow ? (
-                  <div className="flex items-center justify-center gap-2 py-6 text-[13px]" style={{ color: "var(--ink-4)" }}>
-                    {journal.isFetchingNextPage ? <><Loader2 size={15} className="animate-spin" /> Loading more activity…</> : "Scroll to load more activity"}
+                  <div
+                    className="flex items-center justify-center gap-2 py-6 text-[13px]"
+                    style={{ color: "var(--ink-4)" }}
+                  >
+                    {journal.isFetchingNextPage ? (
+                      <>
+                        <Loader2 size={15} className="animate-spin" /> Loading more activity…
+                      </>
+                    ) : (
+                      "Scroll to load more activity"
+                    )}
                   </div>
                 ) : (
                   <JournalRow
                     entry={entry}
                     expanded={expandedId === entry.id}
-                    onToggle={() => setExpandedId((current) => current === entry.id ? null : entry.id)}
+                    onToggle={() => setExpandedId((current) => (current === entry.id ? null : entry.id))}
                     canEdit={canEdit}
                     onRetryDelivery={onRetryDelivery}
                     agentId={agentId}
@@ -236,25 +262,55 @@ export function CommunicationConnectionJournal({
       </div>
       {journal.isFetchingNextPageError && (
         <p className="py-4 text-center text-[13px]" style={{ color: "var(--err)" }}>
-          Unable to load more activity. <button type="button" className="underline" onClick={() => void journal.fetchNextPage()}>Try again</button>
+          Unable to load more activity.{" "}
+          <button type="button" className="underline" onClick={() => void journal.fetchNextPage()}>
+            Try again
+          </button>
         </p>
       )}
     </section>
   );
 }
 
-function JournalRow({ entry, expanded, onToggle, canEdit, onRetryDelivery, agentId, connectionId, rowGrid, showDeliveryColumns }: { entry: CommunicationJournalEntry; expanded: boolean; onToggle: () => void; canEdit: boolean; onRetryDelivery: (deliveryId: string) => void; agentId: string; connectionId: string; rowGrid: string; showDeliveryColumns: boolean }) {
-  const hasDetails = Boolean(entry.deliveryId)
-    || Boolean(entry.disposition)
-    || ["connection_error", "connection_degraded", "reconnect_requested"].includes(entry.stage);
+function JournalRow({
+  entry,
+  expanded,
+  onToggle,
+  canEdit,
+  onRetryDelivery,
+  agentId,
+  connectionId,
+  rowGrid,
+  showDeliveryColumns,
+}: {
+  entry: CommunicationJournalEntry;
+  expanded: boolean;
+  onToggle: () => void;
+  canEdit: boolean;
+  onRetryDelivery: (deliveryId: string) => void;
+  agentId: string;
+  connectionId: string;
+  rowGrid: string;
+  showDeliveryColumns: boolean;
+}) {
+  const hasDetails =
+    Boolean(entry.deliveryId) ||
+    Boolean(entry.disposition) ||
+    ["connection_error", "connection_degraded", "reconnect_requested"].includes(entry.stage);
   const row = (
     <>
       <span style={{ color: "var(--ink-4)" }}>
         {hasDetails && (expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />)}
       </span>
-      <span className="truncate capitalize" style={{ color: "var(--ink)" }}>{label(entry.stage)}</span>
+      <span className="truncate capitalize" style={{ color: "var(--ink)" }}>
+        {label(entry.stage)}
+      </span>
       {showDeliveryColumns && <span>{entry.direction && <DirectionBadge direction={entry.direction} />}</span>}
-      {!showDeliveryColumns && <span><ConnectionStatusBadge stage={entry.stage} /></span>}
+      {!showDeliveryColumns && (
+        <span>
+          <ConnectionStatusBadge stage={entry.stage} />
+        </span>
+      )}
       <span style={{ color: "var(--ink-3)" }}>{formatDuration(entry.durationMs)}</span>
       <span style={{ color: "var(--ink-3)" }}>{formatTimestamp(entry.occurredAt)}</span>
       {showDeliveryColumns && <span style={{ color: "var(--ink-3)" }}>{entry.attemptNumber}</span>}
@@ -264,13 +320,15 @@ function JournalRow({ entry, expanded, onToggle, canEdit, onRetryDelivery, agent
   return (
     <div style={{ borderTop: "1px solid var(--line)" }}>
       {hasDetails ? (
-        <button type="button" onClick={onToggle} className={`grid ${rowGrid} w-full items-center px-3 py-2.5 text-left text-[0.8125rem] af-hover-bg`}>
+        <button
+          type="button"
+          onClick={onToggle}
+          className={`grid ${rowGrid} w-full items-center px-3 py-2.5 text-left text-[0.8125rem] af-hover-bg`}
+        >
           {row}
         </button>
       ) : (
-        <div className={`grid ${rowGrid} w-full items-center px-3 py-2.5 text-left text-[0.8125rem]`}>
-          {row}
-        </div>
+        <div className={`grid ${rowGrid} w-full items-center px-3 py-2.5 text-left text-[0.8125rem]`}>{row}</div>
       )}
       {expanded && (
         <JournalDetail
@@ -288,17 +346,28 @@ function JournalRow({ entry, expanded, onToggle, canEdit, onRetryDelivery, agent
 function DirectionBadge({ direction }: { direction: "INBOUND" | "OUTBOUND" }) {
   const isInbound = direction === "INBOUND";
   return (
-    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ background: "var(--bg-soft)", color: "var(--ink-2)" }}>
+    <span
+      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
+      style={{ background: "var(--bg-soft)", color: "var(--ink-2)" }}
+    >
       {isInbound ? <ArrowDownToLine size={12} /> : <ArrowUpFromLine size={12} />}
       {isInbound ? "Inbound" : "Outbound"}
     </span>
   );
 }
 
-function StatusBadge({ status }: { status: "PENDING" | "PROCESSING" | "SUCCEEDED" | "DEAD_LETTERED" | "CANCELLED" | "UNAVAILABLE" }) {
+function StatusBadge({
+  status,
+}: {
+  status: "PENDING" | "PROCESSING" | "SUCCEEDED" | "DEAD_LETTERED" | "CANCELLED" | "UNAVAILABLE";
+}) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium capitalize" style={{ color: statusColor(status) }}>
-      <CircleDot size={12} />{label(status)}
+    <span
+      className="inline-flex items-center gap-1.5 text-[11px] font-medium capitalize"
+      style={{ color: statusColor(status) }}
+    >
+      <CircleDot size={12} />
+      {label(status)}
     </span>
   );
 }
@@ -306,8 +375,12 @@ function StatusBadge({ status }: { status: "PENDING" | "PROCESSING" | "SUCCEEDED
 function ConnectionStatusBadge({ stage }: { stage: string }) {
   const status = CONNECTION_STAGE_STATUS[stage] ?? { label: label(stage), color: "var(--ink-4)" };
   return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium capitalize" style={{ color: status.color }}>
-      <CircleDot size={12} />{status.label}
+    <span
+      className="inline-flex items-center gap-1.5 text-[11px] font-medium capitalize"
+      style={{ color: status.color }}
+    >
+      <CircleDot size={12} />
+      {status.label}
     </span>
   );
 }
@@ -364,10 +437,19 @@ function JournalDetail({
       )}
       {error && (
         <DetailSection title="Error">
-          <div className="flex items-start justify-between gap-3 px-3 py-2.5 text-[13px]" style={{ color: "var(--err)" }}>
+          <div
+            className="flex items-start justify-between gap-3 px-3 py-2.5 text-[13px]"
+            style={{ color: "var(--err)" }}
+          >
             <span className="min-w-0 break-words">{error}</span>
-            <button type="button" className="af-btn af-btn-sm flex-shrink-0" aria-label={`Copy error for ${label(entry.stage)}`} onClick={() => void copyValue(error, "error")}>
-              {copiedField === "error" ? <Check size={13} /> : <Copy size={13} />}{copiedField === "error" ? "Copied" : "Copy"}
+            <button
+              type="button"
+              className="af-btn af-btn-sm flex-shrink-0"
+              aria-label={`Copy error for ${label(entry.stage)}`}
+              onClick={() => void copyValue(error, "error")}
+            >
+              {copiedField === "error" ? <Check size={13} /> : <Copy size={13} />}
+              {copiedField === "error" ? "Copied" : "Copy"}
             </button>
           </div>
         </DetailSection>
@@ -376,10 +458,14 @@ function JournalDetail({
         <DetailSection title="Diagnostic details">
           <DetailRow label="Category" value={label(entry.errorDetails.category)} />
           <DetailRow label="Operation" value={label(entry.errorDetails.operation)} />
-          {entry.errorDetails.httpStatus !== null && <DetailRow label="HTTP status" value={entry.errorDetails.httpStatus} />}
+          {entry.errorDetails.httpStatus !== null && (
+            <DetailRow label="HTTP status" value={entry.errorDetails.httpStatus} />
+          )}
           <DetailRow label="Provider code" value={entry.errorDetails.providerCode ?? "—"} />
           <DetailRow label="Retryable" value={entry.errorDetails.retryable ? "Yes" : "No"} />
-          {entry.errorDetails.retryAfterSeconds !== null && <DetailRow label="Retry after" value={`${entry.errorDetails.retryAfterSeconds}s`} />}
+          {entry.errorDetails.retryAfterSeconds !== null && (
+            <DetailRow label="Retry after" value={`${entry.errorDetails.retryAfterSeconds}s`} />
+          )}
           {entry.errorDetails.requestId && <DetailRow label="Request ID" value={entry.errorDetails.requestId} mono />}
         </DetailSection>
       )}
@@ -396,13 +482,14 @@ function JournalDetail({
             {timelineOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           </button>
         )}
-        {canEdit
-          && entry.deliveryId
-          && entry.direction === "OUTBOUND"
-          && entry.stage === "dead_lettered"
-          && entry.deliveryStatus === "DEAD_LETTERED"
-          && (
-            <button type="button" className="af-btn af-btn-sm" onClick={() => onRetryDelivery(entry.deliveryId!)}>Retry delivery</button>
+        {canEdit &&
+          entry.deliveryId &&
+          entry.direction === "OUTBOUND" &&
+          entry.stage === "dead_lettered" &&
+          entry.deliveryStatus === "DEAD_LETTERED" && (
+            <button type="button" className="af-btn af-btn-sm" onClick={() => onRetryDelivery(entry.deliveryId!)}>
+              Retry delivery
+            </button>
           )}
       </div>
       {timelineOpen && entry.deliveryId && (
@@ -412,14 +499,26 @@ function JournalDetail({
   );
 }
 
-function DeliveryTimeline({ agentId, connectionId, deliveryId }: { agentId: string; connectionId: string; deliveryId: string }) {
+function DeliveryTimeline({
+  agentId,
+  connectionId,
+  deliveryId,
+}: {
+  agentId: string;
+  connectionId: string;
+  deliveryId: string;
+}) {
   const lifecycle = useCommunicationDeliveryLifecycle(agentId, connectionId, deliveryId);
   const entries = lifecycle.entries;
 
   if (lifecycle.isPending) {
     return (
       <DetailSection title="Delivery timeline">
-        <div className="space-y-2 p-3">{Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-10 w-full" />)}</div>
+        <div className="space-y-2 p-3">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <Skeleton key={index} className="h-10 w-full" />
+          ))}
+        </div>
       </DetailSection>
     );
   }
@@ -428,7 +527,11 @@ function DeliveryTimeline({ agentId, connectionId, deliveryId }: { agentId: stri
     return (
       <DetailSection title="Delivery timeline">
         <div className="p-3">
-          <AppErrorState error={lifecycle.error} title="Failed to load the delivery timeline" onRetry={() => void lifecycle.refetch()} />
+          <AppErrorState
+            error={lifecycle.error}
+            title="Failed to load the delivery timeline"
+            onRetry={() => void lifecycle.refetch()}
+          />
         </div>
       </DetailSection>
     );
@@ -443,15 +546,22 @@ function DeliveryTimeline({ agentId, connectionId, deliveryId }: { agentId: stri
           return (
             <li key={item.id} className="relative pb-4 pl-5 last:pb-0">
               {!isLast && (
-                <span className="absolute top-3 bottom-0 left-[4px] w-px" style={{ background: "var(--line-strong)" }} />
+                <span
+                  className="absolute top-3 bottom-0 left-[4px] w-px"
+                  style={{ background: "var(--line-strong)" }}
+                />
               )}
               <span
                 className="absolute top-1 left-0 h-2.5 w-2.5 rounded-full"
                 style={{ background: timelineDotColor(item) }}
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[13px] font-medium capitalize" style={{ color: "var(--ink)" }}>{label(item.stage)}</span>
-                <span className="text-[12px]" style={{ color: "var(--ink-4)" }}>{formatTimestamp(item.occurredAt)}</span>
+                <span className="text-[13px] font-medium capitalize" style={{ color: "var(--ink)" }}>
+                  {label(item.stage)}
+                </span>
+                <span className="text-[12px]" style={{ color: "var(--ink-4)" }}>
+                  {formatTimestamp(item.occurredAt)}
+                </span>
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px]" style={{ color: "var(--ink-3)" }}>
                 <span>Attempt {item.attemptNumber}</span>
@@ -465,7 +575,11 @@ function DeliveryTimeline({ agentId, connectionId, deliveryId }: { agentId: stri
                   </>
                 )}
               </div>
-              {itemError && <p className="mt-1 mb-0 text-[12px]" style={{ color: "var(--err)" }}>{itemError}</p>}
+              {itemError && (
+                <p className="mt-1 mb-0 text-[12px]" style={{ color: "var(--err)" }}>
+                  {itemError}
+                </p>
+              )}
             </li>
           );
         })}
@@ -481,11 +595,35 @@ function timelineDotColor(entry: CommunicationJournalEntry): string {
 }
 
 function DetailSection({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--ink-4)" }}>{title}</h3><div className="divide-y rounded-lg" style={{ border: "1px solid var(--line)", background: "var(--bg)" }}>{children}</div></section>;
+  return (
+    <section>
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--ink-4)" }}>
+        {title}
+      </h3>
+      <div className="divide-y rounded-lg" style={{ border: "1px solid var(--line)", background: "var(--bg)" }}>
+        {children}
+      </div>
+    </section>
+  );
 }
 
-function DetailRow({ label: rowLabel, value, mono = false }: { label: string; value: string | number; mono?: boolean }) {
-  return <div className="grid grid-cols-[140px_1fr] gap-4 px-3 py-2 text-[13px]"><span style={{ color: "var(--ink-4)" }}>{rowLabel}</span><span className={mono ? "break-all font-mono text-xs" : "break-words"} style={{ color: "var(--ink-2)" }}>{value}</span></div>;
+function DetailRow({
+  label: rowLabel,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: string | number;
+  mono?: boolean;
+}) {
+  return (
+    <div className="grid grid-cols-[140px_1fr] gap-4 px-3 py-2 text-[13px]">
+      <span style={{ color: "var(--ink-4)" }}>{rowLabel}</span>
+      <span className={mono ? "break-all font-mono text-xs" : "break-words"} style={{ color: "var(--ink-2)" }}>
+        {value}
+      </span>
+    </div>
+  );
 }
 
 function CopyableDetailRow({
@@ -504,8 +642,14 @@ function CopyableDetailRow({
       <span style={{ color: "var(--ink-4)" }}>{rowLabel}</span>
       <span className="flex min-w-0 items-center gap-2" style={{ color: "var(--ink-2)" }}>
         <span className="min-w-0 break-all font-mono text-xs">{value}</span>
-        <button type="button" className="af-btn af-btn-sm flex-shrink-0" aria-label={`Copy ${rowLabel.toLowerCase()}`} onClick={onCopy}>
-          {copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy"}
+        <button
+          type="button"
+          className="af-btn af-btn-sm flex-shrink-0"
+          aria-label={`Copy ${rowLabel.toLowerCase()}`}
+          onClick={onCopy}
+        >
+          {copied ? <Check size={13} /> : <Copy size={13} />}
+          {copied ? "Copied" : "Copy"}
         </button>
       </span>
     </div>
@@ -513,7 +657,15 @@ function CopyableDetailRow({
 }
 
 function JournalSkeleton() {
-  return <div className="af-card overflow-hidden" style={{ padding: 0 }}>{Array.from({ length: 7 }).map((_, index) => <div key={index} className="px-3 py-2.5" style={{ borderTop: index ? "1px solid var(--line)" : undefined }}><Skeleton className="h-4 w-full" /></div>)}</div>;
+  return (
+    <div className="af-card overflow-hidden" style={{ padding: 0 }}>
+      {Array.from({ length: 7 }).map((_, index) => (
+        <div key={index} className="px-3 py-2.5" style={{ borderTop: index ? "1px solid var(--line)" : undefined }}>
+          <Skeleton className="h-4 w-full" />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function CommunicationJournalFilterBar({
@@ -547,7 +699,9 @@ function CommunicationJournalFilterBar({
           <SelectGroup>
             <SelectItem value="__all_stages__">All stages</SelectItem>
             {stages.map((stage) => (
-              <SelectItem key={stage} value={stage}>{label(stage)}</SelectItem>
+              <SelectItem key={stage} value={stage}>
+                {label(stage)}
+              </SelectItem>
             ))}
           </SelectGroup>
         </SelectContent>
@@ -555,7 +709,12 @@ function CommunicationJournalFilterBar({
       {isDelivery && (
         <Select
           value={filters.direction ?? "__any_direction__"}
-          onValueChange={(value) => onChange({ ...filters, direction: value === "__any_direction__" ? undefined : value as "INBOUND" | "OUTBOUND" })}
+          onValueChange={(value) =>
+            onChange({
+              ...filters,
+              direction: value === "__any_direction__" ? undefined : (value as "INBOUND" | "OUTBOUND"),
+            })
+          }
         >
           <SelectTrigger className="w-[9rem]" aria-label="Filter by direction">
             <SelectValue placeholder="Any direction" />
@@ -577,7 +736,9 @@ function CommunicationJournalFilterBar({
           value={deliveryIdInput}
           onChange={(event) => setDeliveryIdInput(event.target.value)}
           onBlur={applyDeliveryId}
-          onKeyDown={(event) => { if (event.key === "Enter") applyDeliveryId(); }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") applyDeliveryId();
+          }}
         />
       )}
       <Label className="h-8 gap-1.5 text-[13px] font-normal" style={{ color: "var(--ink-3)" }}>
@@ -597,7 +758,14 @@ function CommunicationJournalFilterBar({
         </Label>
       )}
       {hasActiveFilters(filters) && (
-        <Button type="button" variant="outline" onClick={() => { setDeliveryIdInput(""); onChange({}); }}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            setDeliveryIdInput("");
+            onChange({});
+          }}
+        >
           Clear filters
         </Button>
       )}

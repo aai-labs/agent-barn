@@ -9,10 +9,9 @@ export function usePlatformUser(userId: string) {
   const query = useQuery({
     queryKey: usersKey.detail(userId),
     queryFn: async () => {
-      const response = await api.get<PlatformUserRead>(
-        `/api/v1/platform/users/${userId}`,
-        { schema: PlatformUserReadSchema },
-      );
+      const response = await api.get<PlatformUserRead>(`/api/v1/platform/users/${userId}`, {
+        schema: PlatformUserReadSchema,
+      });
       return response.data;
     },
     enabled: !!userId,

@@ -56,17 +56,10 @@ export function CostCallsTable({
     <section className="af-card overflow-hidden" data-testid="agent-calls">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div>
-          <h2
-            className="text-[14px] font-semibold m-0"
-            style={{ color: "var(--ink)" }}
-          >
+          <h2 className="text-[14px] font-semibold m-0" style={{ color: "var(--ink)" }}>
             Calls
           </h2>
-          <p
-            className="text-[12px] m-0 mt-0.5"
-            style={{ color: "var(--ink-4)" }}
-            data-testid="agent-calls-range"
-          >
+          <p className="text-[12px] m-0 mt-0.5" style={{ color: "var(--ink-4)" }} data-testid="agent-calls-range">
             {isLoading
               ? "Loading…"
               : total === 0
@@ -90,11 +83,7 @@ export function CostCallsTable({
         <>
           <ListHeader grid={AGENT_GRID} showOrganization={false} showAgent={false} />
           {Array.from({ length: pageSize }).map((_, i) => (
-            <div
-              key={i}
-              className="px-4 py-2.5 border-t"
-              style={{ borderColor: "var(--line)" }}
-            >
+            <div key={i} className="px-4 py-2.5 border-t" style={{ borderColor: "var(--line)" }}>
               <Skeleton className="h-4 w-full" />
             </div>
           ))}
@@ -129,10 +118,7 @@ export function CostCallsTable({
           <ListHeader grid={AGENT_GRID} showOrganization={false} showAgent={false} />
           {/* Dimmed rather than replaced while the next page loads, so the
               table keeps its height and the page does not jump. */}
-          <div
-            style={{ opacity: isFetching ? 0.55 : 1, transition: "opacity 120ms" }}
-            aria-busy={isFetching}
-          >
+          <div style={{ opacity: isFetching ? 0.55 : 1, transition: "opacity 120ms" }} aria-busy={isFetching}>
             {records.map((record) => (
               <CostRow
                 key={record.requestId}
@@ -147,16 +133,8 @@ export function CostCallsTable({
       )}
 
       {totalPages > 1 && !error && (
-        <div
-          className="border-t px-4 py-3"
-          style={{ borderColor: "var(--line)" }}
-        >
-          <Pagination
-            page={page}
-            totalPages={totalPages}
-            onPageChange={onPageChange}
-            align="end"
-          />
+        <div className="border-t px-4 py-3" style={{ borderColor: "var(--line)" }}>
+          <Pagination page={page} totalPages={totalPages} onPageChange={onPageChange} align="end" />
         </div>
       )}
     </section>

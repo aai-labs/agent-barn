@@ -93,8 +93,10 @@ export function PlatformBillingSettings() {
   if (error || !billingSettings)
     return <AppErrorState error={error} title="Could not load billing settings" onRetry={() => void reload()} />;
 
-  const min = draft === null ? null : parseWithin(draft.min, { from: MIN_PURCHASE_FLOOR_USD, to: MAX_PURCHASE_CAP_USD });
-  const max = draft === null ? null : parseWithin(draft.max, { from: MIN_PURCHASE_FLOOR_USD, to: MAX_PURCHASE_CAP_USD });
+  const min =
+    draft === null ? null : parseWithin(draft.min, { from: MIN_PURCHASE_FLOOR_USD, to: MAX_PURCHASE_CAP_USD });
+  const max =
+    draft === null ? null : parseWithin(draft.max, { from: MIN_PURCHASE_FLOOR_USD, to: MAX_PURCHASE_CAP_USD });
   const fee = draft === null ? null : parseWithin(draft.fee, { from: 0, to: 100 });
   const grace = draft === null ? null : parseWithin(draft.grace, { from: 0, to: MAX_PAYMENT_GRACE_DAYS });
   const graceDays = grace !== null && Number.isInteger(grace) ? grace : null;
@@ -216,7 +218,10 @@ export function PlatformBillingSettings() {
         ) : (
           <dl className="m-0 grid gap-x-8 gap-y-5 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <dt className="mb-2 text-[0.7rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
+              <dt
+                className="mb-2 text-[0.7rem] font-semibold uppercase tracking-[0.08em]"
+                style={{ color: "var(--ink-4)" }}
+              >
                 Payments
               </dt>
               <dd className="m-0 text-[0.9rem]" data-testid="saved-payments">

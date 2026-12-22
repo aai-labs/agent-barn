@@ -1,26 +1,16 @@
 import type { ReactNode } from "react";
 
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 
-import {
-  useWorkflowProposal,
-  useWorkflowProposalActions,
-} from "../hooks/use-workflow-proposals";
+import { useWorkflowProposal, useWorkflowProposalActions } from "../hooks/use-workflow-proposals";
 import type { WorkflowProposal } from "../proposal-schemas";
 import { StatusBadge } from "./workflow-run-parts";
 
 /** What the proposal would do, as a title: "Run Weekly report" or "Create Weekly report". */
 export function proposalTitle(proposal: WorkflowProposal): string {
   const named =
-    proposal.title && proposal.title !== proposal.name
-      ? `${proposal.name}: ${proposal.title}`
-      : proposal.name;
+    proposal.title && proposal.title !== proposal.name ? `${proposal.name}: ${proposal.title}` : proposal.name;
   return proposal.kind === "start_run" ? `Run ${named}` : `Create ${named}`;
 }
 
@@ -30,16 +20,9 @@ const SHOWN_STATE = {
   CANCELLED: { tone: "muted", label: "Cancelled" },
   REPLACED: { tone: "muted", label: "Replaced by a newer proposal" },
   LAPSED: { tone: "muted", label: "Lapsed" },
-} as const satisfies Record<
-  WorkflowProposal["state"],
-  { tone: string; label: string }
->;
+} as const satisfies Record<WorkflowProposal["state"], { tone: string; label: string }>;
 
-export function ProposalStatusBadge({
-  proposal,
-}: {
-  proposal: WorkflowProposal;
-}) {
+export function ProposalStatusBadge({ proposal }: { proposal: WorkflowProposal }) {
   const { tone, label } = SHOWN_STATE[proposal.state];
   return (
     <span role="status">
@@ -58,9 +41,7 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-3 text-sm">
       <dt className="truncate text-[var(--ink-3)]">{label}</dt>
-      <dd className="min-w-0 whitespace-pre-wrap break-words text-[var(--ink)]">
-        {children}
-      </dd>
+      <dd className="min-w-0 whitespace-pre-wrap break-words text-[var(--ink)]">{children}</dd>
     </div>
   );
 }
@@ -72,8 +53,7 @@ export function ProposalDetails({ proposal }: { proposal: WorkflowProposal }) {
       <dl className="space-y-1.5">
         <Detail label="Workflow">
           {proposal.name}
-          {proposal.versionNumber !== null &&
-            ` · version ${proposal.versionNumber}`}
+          {proposal.versionNumber !== null && ` · version ${proposal.versionNumber}`}
         </Detail>
         {proposal.title && <Detail label="Title">{proposal.title}</Detail>}
         <Detail label="Runs as">{proposal.agentName}</Detail>
@@ -88,9 +68,7 @@ export function ProposalDetails({ proposal }: { proposal: WorkflowProposal }) {
   if (!draft) return null;
   return (
     <div className="space-y-2 text-sm">
-      {draft.description && (
-        <p className="text-[var(--ink-2)]">{draft.description}</p>
-      )}
+      {draft.description && <p className="text-[var(--ink-2)]">{draft.description}</p>}
       <ol className="list-decimal space-y-1 pl-5" aria-label="Steps">
         {draft.steps.map((step) => (
           <li key={step.id}>
@@ -100,20 +78,13 @@ export function ProposalDetails({ proposal }: { proposal: WorkflowProposal }) {
                 <StatusBadge tone="muted">Approval step</StatusBadge>
               </span>
             )}
-            {step.goal !== step.name && (
-              <span className="block text-[var(--ink-3)]">{step.goal}</span>
-            )}
+            {step.goal !== step.name && <span className="block text-[var(--ink-3)]">{step.goal}</span>}
           </li>
         ))}
       </ol>
       {draft.inputs.length > 0 && (
         <p className="text-[var(--ink-3)]">
-          Inputs:{" "}
-          {draft.inputs
-            .map(
-              (input) => `${input.label}${input.required ? "" : " (optional)"}`,
-            )
-            .join(", ")}
+          Inputs: {draft.inputs.map((input) => `${input.label}${input.required ? "" : " (optional)"}`).join(", ")}
         </p>
       )}
       <p className="text-[var(--ink-3)]">Default Agent: {proposal.agentName}</p>
@@ -136,16 +107,9 @@ export function ProposalDecision({ proposal }: { proposal: WorkflowProposal }) {
           disabled={busy}
           onClick={() => confirm.mutate()}
         >
-          {proposal.kind === "start_run"
-            ? "Confirm and start"
-            : "Confirm and create"}
+          {proposal.kind === "start_run" ? "Confirm and start" : "Confirm and create"}
         </button>
-        <button
-          type="button"
-          className="af-btn af-btn-sm"
-          disabled={busy}
-          onClick={() => cancel.mutate()}
-        >
+        <button type="button" className="af-btn af-btn-sm" disabled={busy} onClick={() => cancel.mutate()}>
           Cancel
         </button>
         <span className="text-xs text-[var(--ink-3)]">
@@ -185,17 +149,14 @@ export function WorkflowProposalDialog({
       <DialogContent className="max-w-lg">
         <DialogTitle>{data ? proposalTitle(data) : "Proposal"}</DialogTitle>
         <DialogDescription>
-          {data
-            ? `${data.agentName} proposed this in chat for you.`
-            : "A workflow or run an Agent proposed in chat."}
+          {data ? `${data.agentName} proposed this in chat for you.` : "A workflow or run an Agent proposed in chat."}
         </DialogDescription>
         {proposal.error ? (
           <p role="alert" className="text-sm text-[var(--err)]">
             {
               getErrorDisplay(proposal.error, {
                 title: "",
-                description:
-                  "This proposal could not be found. Only the person it was made for can open it.",
+                description: "This proposal could not be found. Only the person it was made for can open it.",
               }).description
             }
           </p>
@@ -211,25 +172,19 @@ export function WorkflowProposalDialog({
             <ProposalDetails proposal={data} />
             <ProposalDecision proposal={data} />
             {data.state === "CONFIRMED" && data.runId && (
-              <button
-                type="button"
-                className="af-btn af-btn-sm"
-                onClick={() => onOpenRun(data.runId as string)}
-              >
+              <button type="button" className="af-btn af-btn-sm" onClick={() => onOpenRun(data.runId as string)}>
                 Open run
               </button>
             )}
-            {data.state === "CONFIRMED" &&
-              data.kind === "create_workflow" &&
-              data.workflowId && (
-                <button
-                  type="button"
-                  className="af-btn af-btn-sm"
-                  onClick={() => onOpenWorkflow(data.workflowId as string)}
-                >
-                  Open workflow
-                </button>
-              )}
+            {data.state === "CONFIRMED" && data.kind === "create_workflow" && data.workflowId && (
+              <button
+                type="button"
+                className="af-btn af-btn-sm"
+                onClick={() => onOpenWorkflow(data.workflowId as string)}
+              >
+                Open workflow
+              </button>
+            )}
           </div>
         )}
       </DialogContent>

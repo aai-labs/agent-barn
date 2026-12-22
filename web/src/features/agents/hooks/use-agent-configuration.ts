@@ -11,10 +11,9 @@ export function useAgentConfiguration(agentId: string) {
   const query = useQuery({
     queryKey: agentsKey.configuration(agentId),
     queryFn: async () => {
-      const response = await api.get<AgentConfiguration>(
-        `${orgApiBase}/agents/${agentId}/configuration`,
-        { schema: AgentConfigurationSchema },
-      );
+      const response = await api.get<AgentConfiguration>(`${orgApiBase}/agents/${agentId}/configuration`, {
+        schema: AgentConfigurationSchema,
+      });
       return response.data;
     },
     enabled: !!agentId,

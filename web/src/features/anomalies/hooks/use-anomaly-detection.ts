@@ -4,11 +4,7 @@ import { api } from "@/shared/api";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
-import {
-  AnomalyDetectionSettingsSchema,
-  type AnomalyDetectionChange,
-  type AnomalyDetectionSettings,
-} from "../schemas";
+import { AnomalyDetectionSettingsSchema, type AnomalyDetectionChange, type AnomalyDetectionSettings } from "../schemas";
 import { anomaliesKey } from "../utils";
 
 /**
@@ -49,11 +45,9 @@ export function useUpdateAnomalyDetection() {
 
   return useMutation({
     mutationFn: async (change: AnomalyDetectionChange) => {
-      const response = await api.put<AnomalyDetectionSettings>(
-        `${orgApiBase}/anomaly-detection`,
-        change,
-        { schema: AnomalyDetectionSettingsSchema },
-      );
+      const response = await api.put<AnomalyDetectionSettings>(`${orgApiBase}/anomaly-detection`, change, {
+        schema: AnomalyDetectionSettingsSchema,
+      });
       return response.data;
     },
     onSuccess: (settings) => {

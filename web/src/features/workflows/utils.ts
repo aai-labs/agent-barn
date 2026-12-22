@@ -23,18 +23,12 @@ function labelHash(label: string): string {
  * punctuation derive the same key and are reported as duplicates.
  */
 export function inputKeyFromLabel(label: string): string {
-  const folded = label
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/['’]/g, "")
-    .trim();
+  const folded = label.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/['’]/g, "").trim();
   if (!folded) return "";
   let key = folded.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const lossy = /[\p{L}\p{N}]/u.test(folded.replace(/[a-z0-9]/g, ""));
   if (!/^[a-z]/.test(key)) key = key ? `input-${key}` : "input";
-  if (lossy || key.length > KEY_MAX)
-    key = `${key.slice(0, KEY_MAX - 9).replace(/-+$/, "")}-${labelHash(folded)}`;
+  if (lossy || key.length > KEY_MAX) key = `${key.slice(0, KEY_MAX - 9).replace(/-+$/, "")}-${labelHash(folded)}`;
   return key;
 }
 
@@ -74,25 +68,15 @@ const shown = (value: string | null) => {
  * Lines naming what another save changed between the draft an edit started
  * from and the current revision, so loading it never overwrites unseen work.
  */
-export function changedByOthers(
-  base: WorkflowDraft,
-  latest: WorkflowDraft,
-): string[] {
-  const differs = (a: unknown, b: unknown) =>
-    JSON.stringify(a) !== JSON.stringify(b);
+export function changedByOthers(base: WorkflowDraft, latest: WorkflowDraft): string[] {
+  const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
   const lines: string[] = [];
-  if (differs(base.name, latest.name))
-    lines.push(`Name is now “${shown(latest.name)}”`);
-  if (differs(base.description, latest.description))
-    lines.push(`Description is now “${shown(latest.description)}”`);
+  if (differs(base.name, latest.name)) lines.push(`Name is now “${shown(latest.name)}”`);
+  if (differs(base.description, latest.description)) lines.push(`Description is now “${shown(latest.description)}”`);
   if (differs(base.steps, latest.steps))
-    lines.push(
-      `Steps are now: ${latest.steps.map((step) => step.name || "Untitled step").join(", ") || "none"}`,
-    );
+    lines.push(`Steps are now: ${latest.steps.map((step) => step.name || "Untitled step").join(", ") || "none"}`);
   if (differs(base.inputs, latest.inputs))
-    lines.push(
-      `Inputs are now: ${latest.inputs.map((input) => input.label).join(", ") || "none"}`,
-    );
+    lines.push(`Inputs are now: ${latest.inputs.map((input) => input.label).join(", ") || "none"}`);
   return lines;
 }
 
@@ -130,9 +114,7 @@ const RADIO_STEP: Record<string, number> = {
 export function onRadioGroupKeyDown(event: KeyboardEvent<HTMLElement>) {
   const step = RADIO_STEP[event.key];
   if (!step) return;
-  const radios = [
-    ...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]:not(:disabled)'),
-  ];
+  const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]:not(:disabled)')];
   const index = radios.findIndex((radio) => radio === document.activeElement);
   if (index < 0) return;
   event.preventDefault();

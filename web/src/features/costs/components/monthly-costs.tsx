@@ -2,12 +2,7 @@ import { memo } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
 import { AppErrorState } from "@/components/app-error-state";
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart";
+import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import {
@@ -72,15 +67,12 @@ export const MonthlyCosts = memo(function MonthlyCosts({
 }: MonthlyCostsProps) {
   return (
     <section className="af-card p-4 mb-6" data-testid="monthly-costs">
-      <h2
-        className="text-[14px] font-semibold m-0 mb-1"
-        style={{ color: "var(--ink)" }}
-      >
+      <h2 className="text-[14px] font-semibold m-0 mb-1" style={{ color: "var(--ink)" }}>
         Monthly spend
       </h2>
       <p className="text-[12px] m-0 mb-4" style={{ color: "var(--ink-4)" }}>
-        Whole calendar months (UTC) under these filters, from the first month
-        with calls. The date range does not apply here.
+        Whole calendar months (UTC) under these filters, from the first month with calls. The date range does not apply
+        here.
       </p>
 
       {error ? (
@@ -99,22 +91,13 @@ export const MonthlyCosts = memo(function MonthlyCosts({
       ) : (
         // Sliced once here rather than in each section below, so the headline,
         // the chart and the table cannot disagree about where history starts.
-        <MonthlySections
-          months={monthsWithHistory(months)}
-          showAgents={showAgents}
-        />
+        <MonthlySections months={monthsWithHistory(months)} showAgents={showAgents} />
       )}
     </section>
   );
 });
 
-function MonthlySections({
-  months,
-  showAgents,
-}: {
-  months: MonthlyCost[];
-  showAgents: boolean;
-}) {
+function MonthlySections({ months, showAgents }: { months: MonthlyCost[]; showAgents: boolean }) {
   return (
     <>
       <MonthlyHeadline months={months} />
@@ -133,24 +116,14 @@ function MonthlyHeadline({ months }: { months: MonthlyCost[] }) {
   // still shown, because activity had already begun by then.
   const previous = currentIndex > 0 ? months[currentIndex - 1] : null;
   const closed = months.filter((month) => !month.isCurrent);
-  const average =
-    closed.length > 0
-      ? closed.reduce((sum, month) => sum + month.spend, 0) / closed.length
-      : null;
+  const average = closed.length > 0 ? closed.reduce((sum, month) => sum + month.spend, 0) / closed.length : null;
 
   return (
-    <div
-      className="grid gap-3 mb-4"
-      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}
-    >
+    <div className="grid gap-3 mb-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
       <Headline
         label="This month so far"
         value={current ? formatSpend(current.spend) : "—"}
-        hint={
-          current?.projectedSpend != null
-            ? `on pace for ${formatSpend(current.projectedSpend)}`
-            : undefined
-        }
+        hint={current?.projectedSpend != null ? `on pace for ${formatSpend(current.projectedSpend)}` : undefined}
         testId="monthly-current"
       />
       <Headline
@@ -179,26 +152,13 @@ function MonthlyHeadline({ months }: { months: MonthlyCost[] }) {
   );
 }
 
-function Headline({
-  label,
-  value,
-  hint,
-  testId,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  testId: string;
-}) {
+function Headline({ label, value, hint, testId }: { label: string; value: string; hint?: string; testId: string }) {
   return (
     <div data-testid={testId}>
       <p className="text-[12px] m-0 mb-0.5" style={{ color: "var(--ink-4)" }}>
         {label}
       </p>
-      <p
-        className="text-[18px] font-semibold m-0 tabular-nums"
-        style={{ color: "var(--ink)" }}
-      >
+      <p className="text-[18px] font-semibold m-0 tabular-nums" style={{ color: "var(--ink)" }}>
         {value}
       </p>
       {hint && (
@@ -216,10 +176,7 @@ function MonthlySpendChart({ months }: { months: MonthlyCost[] }) {
   const data = months.map((month) => ({
     month: month.month,
     spend: month.spend,
-    projectedRest:
-      month.projectedSpend != null
-        ? Math.max(month.projectedSpend - month.spend, 0)
-        : undefined,
+    projectedRest: month.projectedSpend != null ? Math.max(month.projectedSpend - month.spend, 0) : undefined,
   }));
   const hasProjection = data.some((row) => row.projectedRest);
 
@@ -250,24 +207,15 @@ function MonthlySpendChart({ months }: { months: MonthlyCost[] }) {
                 formatter={(value, name) => (
                   <span className="flex w-full justify-between gap-3">
                     <span style={{ color: "var(--ink-3)" }}>
-                      {CHART_CONFIG[name as keyof typeof CHART_CONFIG]?.label ??
-                        String(name)}
+                      {CHART_CONFIG[name as keyof typeof CHART_CONFIG]?.label ?? String(name)}
                     </span>
-                    <span className="font-medium tabular-nums">
-                      {formatSpend(Number(value))}
-                    </span>
+                    <span className="font-medium tabular-nums">{formatSpend(Number(value))}</span>
                   </span>
                 )}
               />
             }
           />
-          <Bar
-            dataKey="spend"
-            stackId="month"
-            fill="var(--color-spend)"
-            isAnimationActive={false}
-            maxBarSize={40}
-          />
+          <Bar dataKey="spend" stackId="month" fill="var(--color-spend)" isAnimationActive={false} maxBarSize={40} />
           <Bar
             dataKey="projectedRest"
             stackId="month"
@@ -291,13 +239,7 @@ function MonthlySpendChart({ months }: { months: MonthlyCost[] }) {
 const TH = "py-2 px-2 font-medium first:pl-0 last:pr-0";
 const TD = "py-2 px-2 tabular-nums first:pl-0 last:pr-0";
 
-function MonthlyTable({
-  months,
-  showAgents,
-}: {
-  months: MonthlyCost[];
-  showAgents: boolean;
-}) {
+function MonthlyTable({ months, showAgents }: { months: MonthlyCost[]; showAgents: boolean }) {
   // Newest first: the month in progress and the one before it are what a reader
   // opens this table for. Change is computed in chronological order first.
   const rows = months
@@ -305,9 +247,7 @@ function MonthlyTable({
       const previous = index > 0 ? months[index - 1] : null;
       // The month in progress is compared on its projection: month-to-date against
       // a whole month would read as a fall every month until the last day.
-      const basis = month.isCurrent
-        ? (month.projectedSpend ?? month.spend)
-        : month.spend;
+      const basis = month.isCurrent ? (month.projectedSpend ?? month.spend) : month.spend;
       return {
         month,
         change: previous ? spendChange(basis, previous.spend) : null,
@@ -322,10 +262,7 @@ function MonthlyTable({
 
   return (
     <div className="overflow-x-auto">
-      <table
-        className="w-full border-collapse text-[13px]"
-        data-testid="monthly-costs-table"
-      >
+      <table className="w-full border-collapse text-[13px]" data-testid="monthly-costs-table">
         <thead>
           <tr>
             <th scope="col" className={`${TH} text-left`} style={headerStyle}>
@@ -366,10 +303,7 @@ function MonthlyTable({
               <td className={`${TD} text-left`} style={{ color: "var(--ink-2)" }}>
                 {formatMonth(month.month)}
                 {month.isCurrent && (
-                  <span
-                    className="ml-2 text-[11px]"
-                    style={{ color: "var(--ink-4)" }}
-                  >
+                  <span className="ml-2 text-[11px]" style={{ color: "var(--ink-4)" }}>
                     so far
                   </span>
                 )}

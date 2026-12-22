@@ -6,11 +6,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin, type ViteDevServer } from "vite";
 
 /** Paths the API serves on the web app's origin; production routes them at the ingress. */
-const API_PREFIXES = [
-  "/api",
-  "/.well-known/oauth-protected-resource",
-  "/.well-known/oauth-authorization-server",
-];
+const API_PREFIXES = ["/api", "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"];
 
 /**
  * The response headers the production web server (nginx/default.conf.template) puts on
@@ -40,7 +36,9 @@ function preloadFont(): Plugin {
     transformIndexHtml: {
       order: "post",
       handler(_html, context) {
-        const font = Object.keys(context.bundle ?? {}).find((file) => /geist-latin-wght-normal-[^/]+\.woff2$/.test(file));
+        const font = Object.keys(context.bundle ?? {}).find((file) =>
+          /geist-latin-wght-normal-[^/]+\.woff2$/.test(file),
+        );
         if (!font) return [];
         return [
           {
@@ -68,7 +66,13 @@ export default defineConfig(({ mode }) => {
 
   return {
     // The router plugin must run before the React plugin.
-    plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), react(), tailwindcss(), pageHeaders(), preloadFont()],
+    plugins: [
+      tanstackRouter({ target: "react", autoCodeSplitting: true }),
+      react(),
+      tailwindcss(),
+      pageHeaders(),
+      preloadFont(),
+    ],
     resolve: {
       alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
     },

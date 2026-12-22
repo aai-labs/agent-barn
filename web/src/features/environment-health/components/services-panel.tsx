@@ -71,7 +71,10 @@ export function ServicesPanel({
                 {service.name}
               </span>
               {service.rollout && ROLLOUT_TEXT[service.rollout] && (
-                <span className="text-[12px]" style={{ color: TONE_COLOR[service.rollout === "stuck" ? "warn" : "muted"] }}>
+                <span
+                  className="text-[12px]"
+                  style={{ color: TONE_COLOR[service.rollout === "stuck" ? "warn" : "muted"] }}
+                >
                   {ROLLOUT_TEXT[service.rollout]}
                 </span>
               )}

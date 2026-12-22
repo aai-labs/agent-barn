@@ -47,9 +47,14 @@ export function useAgent(agentId: string) {
     enabled: !!agentId,
     refetchInterval: (query) => {
       if (query.state.status === "error") return false;
-      return (query.state.data?.updateInProgress || query.state.data?.storageMove?.inProgress || (query.state.data?.status === "RUNNING"
-        && query.state.data.secrets?.some((secret) => secret.isolation?.generation != null && secret.isolation.applied == null)))
-        ? UPDATE_POLL_INTERVAL_MS : STATUS_POLL_INTERVAL_MS;
+      return query.state.data?.updateInProgress ||
+        query.state.data?.storageMove?.inProgress ||
+        (query.state.data?.status === "RUNNING" &&
+          query.state.data.secrets?.some(
+            (secret) => secret.isolation?.generation != null && secret.isolation.applied == null,
+          ))
+        ? UPDATE_POLL_INTERVAL_MS
+        : STATUS_POLL_INTERVAL_MS;
     },
     refetchOnWindowFocus: true,
   });

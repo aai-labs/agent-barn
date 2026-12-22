@@ -28,10 +28,7 @@ export function ForgotPasswordForm() {
 
   const onSubmit = (values: ForgotPasswordData) => {
     // Always show the same confirmation regardless of whether the account exists.
-    forgotPassword.mutate(
-      { email: values.email },
-      { onSettled: () => setSubmittedEmail(values.email) },
-    );
+    forgotPassword.mutate({ email: values.email }, { onSettled: () => setSubmittedEmail(values.email) });
   };
 
   if (submittedEmail) {
@@ -40,8 +37,8 @@ export function ForgotPasswordForm() {
         title="Check your email"
         subtitle={
           <>
-            If an account exists for <span style={{ color: "var(--ink)" }}>{submittedEmail}</span>, we&apos;ve
-            sent a link to reset your password.
+            If an account exists for <span style={{ color: "var(--ink)" }}>{submittedEmail}</span>, we&apos;ve sent a
+            link to reset your password.
           </>
         }
       >

@@ -66,8 +66,8 @@ export function SlackLinkConfirmPage({ organizationId }: { organizationId: strin
   } else if (token === null) {
     body = (
       <p role="alert">
-        This page needs the link Agent Barn sent you in Slack. Message an Agent in Slack and {SLACK_LINK_ASK}, then
-        open the link from your direct messages.
+        This page needs the link Agent Barn sent you in Slack. Message an Agent in Slack and {SLACK_LINK_ASK}, then open
+        the link from your direct messages.
       </p>
     );
   } else if (lookup.error) {
@@ -89,14 +89,13 @@ export function SlackLinkConfirmPage({ organizationId }: { organizationId: strin
     body = (
       <>
         <p>
-          <strong>{slackUserLabel(request)}</strong> in <strong>{slackWorkspaceLabel(request)}</strong> will be
-          linked to {you}
-          {organization ? ` in ${organization.name}` : ""}. {organization?.name ?? "This Organization"}&apos;s Agents
-          in that workspace then act for you when that Slack account writes to them, with your access.
+          <strong>{slackUserLabel(request)}</strong> in <strong>{slackWorkspaceLabel(request)}</strong> will be linked
+          to {you}
+          {organization ? ` in ${organization.name}` : ""}. {organization?.name ?? "This Organization"}&apos;s Agents in
+          that workspace then act for you when that Slack account writes to them, with your access.
         </p>
         <p className="text-sm" style={{ color: "var(--ink-3)" }}>
-          Only continue if this is your own Slack account. Linking it ends any earlier link of yours in that
-          workspace.
+          Only continue if this is your own Slack account. Linking it ends any earlier link of yours in that workspace.
         </p>
         {confirm.error && <p role="alert">{problem(confirm.error)}</p>}
         <div className="flex flex-wrap gap-2">

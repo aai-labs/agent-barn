@@ -61,9 +61,7 @@ export class AuthInterceptor {
     );
   }
 
-  private async attachAuthToken(
-    config: AuthAwareRequestConfig,
-  ): Promise<AuthAwareRequestConfig> {
+  private async attachAuthToken(config: AuthAwareRequestConfig): Promise<AuthAwareRequestConfig> {
     if (config.url === this.config.refreshUrl || config.skipAuth) {
       return config;
     }
@@ -81,16 +79,9 @@ export class AuthInterceptor {
   }
 
   private async handleAuthError(error: ApiError): Promise<any> {
-    const originalRequest = error.internalError?.config as
-      | AuthAwareRequestConfig
-      | undefined;
+    const originalRequest = error.internalError?.config as AuthAwareRequestConfig | undefined;
 
-    if (
-      error.status === 401 &&
-      originalRequest &&
-      !originalRequest.skipAuth &&
-      !originalRequest._retried
-    ) {
+    if (error.status === 401 && originalRequest && !originalRequest.skipAuth && !originalRequest._retried) {
       originalRequest._retried = true;
       let tokens: AuthTokens;
       try {
@@ -104,9 +95,7 @@ export class AuthInterceptor {
       return this.axiosInstance(originalRequest);
     }
 
-    throw error instanceof ApiError
-      ? error
-      : new ApiError("Request failed", 500);
+    throw error instanceof ApiError ? error : new ApiError("Request failed", 500);
   }
 
   private async getValidTokens(): Promise<AuthTokens | null> {

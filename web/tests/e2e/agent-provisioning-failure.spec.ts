@@ -62,9 +62,7 @@ test.describe("Agent provisioning failure", () => {
     );
   });
 
-  test("the explanation survives a reload rather than living in one response", async ({
-    page,
-  }) => {
+  test("the explanation survives a reload rather than living in one response", async ({ page }) => {
     await dataSupport.agents.interceptGetAgentRequest({ body: mockAgentInError });
     await dataSupport.agents.interceptGetAgentHealthRequest({
       body: { status: "error", reason: mockProvisioningError.summary },
@@ -76,14 +74,10 @@ test.describe("Agent provisioning failure", () => {
     await page.reload();
 
     await expect(agentDetailPage.provisioningErrorBanner()).toBeVisible();
-    await expect(agentDetailPage.provisioningErrorBanner()).toContainText(
-      "run out of resource quota",
-    );
+    await expect(agentDetailPage.provisioningErrorBanner()).toContainText("run out of resource quota");
   });
 
-  test("a failed start reports the cause instead of a generic message", async ({
-    page,
-  }) => {
+  test("a failed start reports the cause instead of a generic message", async ({ page }) => {
     // The Agent is stopped, so the page offers Start; the mutation is what fails.
     await dataSupport.agents.interceptGetAgentRequest({
       body: { ...mockAgent, status: "STOPPED", running_model: "" },
@@ -104,9 +98,7 @@ test.describe("Agent provisioning failure", () => {
     await expect(page.getByText("Failed to start agent")).toHaveCount(0);
   });
 
-  test("a failed start leaves the recorded failure standing on the page", async ({
-    page,
-  }) => {
+  test("a failed start leaves the recorded failure standing on the page", async ({ page }) => {
     await dataSupport.agents.interceptGetAgentRequest({
       body: { ...mockAgent, status: "STOPPED", running_model: "" },
     });
@@ -158,9 +150,7 @@ test.describe("Agent provisioning failure", () => {
     await expect(banner).toContainText("Cluster permission denied");
     await expect(banner).toContainText("missing RBAC permission");
     await expect(banner).toContainText("Ask an administrator to review them");
-    await expect(agentDetailPage.provisioningErrorDetail()).toContainText(
-      "cannot create deployments",
-    );
+    await expect(agentDetailPage.provisioningErrorDetail()).toContainText("cannot create deployments");
     await expect(banner).not.toContainText("serviceaccount");
   });
 
@@ -176,9 +166,7 @@ test.describe("Agent provisioning failure", () => {
 
     const banner = agentDetailPage.provisioningErrorBanner();
     await expect(banner).toContainText("Model was unavailable");
-    await expect(banner).toContainText(
-      "its model was no longer available to this organization",
-    );
+    await expect(banner).toContainText("its model was no longer available to this organization");
     await expect(banner).toContainText("then start the agent again.");
   });
 
@@ -206,9 +194,7 @@ test.describe("Agent provisioning failure", () => {
 test.describe("Apply & Restart provisioning failure", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test("a restart refused by the cluster explains itself", async ({
-    page,
-  }) => {
+  test("a restart refused by the cluster explains itself", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);
 
@@ -235,10 +221,7 @@ test.describe("Apply & Restart provisioning failure", () => {
 
     const footer = page.locator('section[aria-label="Profile"] footer');
     await footer.getByRole("button", { name: "Apply & Restart", exact: true }).click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Apply & Restart", exact: true })
-      .click();
+    await page.getByRole("dialog").getByRole("button", { name: "Apply & Restart", exact: true }).click();
 
     await expect(page.getByText("run out of resource quota").first()).toBeVisible();
   });

@@ -29,10 +29,9 @@ export function useAgents({ enabled = true }: { enabled?: boolean } = {}) {
     queryKey: agentsKey.list(),
     enabled,
     queryFn: async () => {
-      const response = await api.get<PaginatedAgentSummaries>(
-        `${orgApiBase}/agents/summaries?${firstPageQuery()}`,
-        { schema: PaginatedAgentSummariesSchema },
-      );
+      const response = await api.get<PaginatedAgentSummaries>(`${orgApiBase}/agents/summaries?${firstPageQuery()}`, {
+        schema: PaginatedAgentSummariesSchema,
+      });
       return response.data;
     },
   });

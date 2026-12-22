@@ -42,7 +42,9 @@ test.describe("Platform trials", () => {
     await page.route(TRIAL_SETTINGS, async (route) => {
       if (route.request().method() === "PUT") {
         saved.push(route.request().postDataJSON());
-        return route.fulfill({ json: { self_signup_enabled: false, credit_usd: 25, agent_limit: 3, updated_at: "2026-10-07T12:00:00Z" } });
+        return route.fulfill({
+          json: { self_signup_enabled: false, credit_usd: 25, agent_limit: 3, updated_at: "2026-10-07T12:00:00Z" },
+        });
       }
       return route.fulfill({ json: { self_signup_enabled: false, credit_usd: 10, agent_limit: 1, updated_at: null } });
     });
@@ -109,7 +111,13 @@ test.describe("Platform trials", () => {
     await data.platformMemory.intercept();
     await page.route(TRIAL_SETTINGS, (route) =>
       route.fulfill({
-        json: { self_signup_enabled: false, credit_usd: 10, agent_limit: 1, signup_tier_available: false, free_tier_offered: false },
+        json: {
+          self_signup_enabled: false,
+          credit_usd: 10,
+          agent_limit: 1,
+          signup_tier_available: false,
+          free_tier_offered: false,
+        },
       }),
     );
     await page.goto("/dashboard/platform/settings");
@@ -127,9 +135,15 @@ test.describe("Platform trials", () => {
   test("signup already on can be turned off without a usable tier", async ({ page }) => {
     const data = await signInAsPlatformAdmin(page);
     await data.platformMemory.intercept();
-    let settings: Record<string, unknown> = { self_signup_enabled: true, credit_usd: 10, agent_limit: 1, signup_tier_available: false };
+    let settings: Record<string, unknown> = {
+      self_signup_enabled: true,
+      credit_usd: 10,
+      agent_limit: 1,
+      signup_tier_available: false,
+    };
     await page.route(TRIAL_SETTINGS, async (route) => {
-      if (route.request().method() === "PUT") settings = { ...route.request().postDataJSON(), signup_tier_available: false };
+      if (route.request().method() === "PUT")
+        settings = { ...route.request().postDataJSON(), signup_tier_available: false };
       return route.fulfill({ json: settings });
     });
     await page.goto("/dashboard/platform/settings");
@@ -153,11 +167,25 @@ test.describe("Platform trials", () => {
       if (route.request().method() === "PUT") {
         saved.push(route.request().postDataJSON());
         return route.fulfill({
-          json: { self_signup_enabled: false, credit_usd: 10, agent_limit: 1, max_active_trials: 20, active_trials: 3, updated_at: null },
+          json: {
+            self_signup_enabled: false,
+            credit_usd: 10,
+            agent_limit: 1,
+            max_active_trials: 20,
+            active_trials: 3,
+            updated_at: null,
+          },
         });
       }
       return route.fulfill({
-        json: { self_signup_enabled: false, credit_usd: 10, agent_limit: 1, max_active_trials: null, active_trials: 3, updated_at: null },
+        json: {
+          self_signup_enabled: false,
+          credit_usd: 10,
+          agent_limit: 1,
+          max_active_trials: null,
+          active_trials: 3,
+          updated_at: null,
+        },
       });
     });
 
@@ -183,11 +211,25 @@ test.describe("Platform trials", () => {
       if (route.request().method() === "PUT") {
         saved.push(route.request().postDataJSON());
         return route.fulfill({
-          json: { self_signup_enabled: false, credit_usd: 10, agent_limit: 1, max_active_trials: null, active_trials: 3, updated_at: null },
+          json: {
+            self_signup_enabled: false,
+            credit_usd: 10,
+            agent_limit: 1,
+            max_active_trials: null,
+            active_trials: 3,
+            updated_at: null,
+          },
         });
       }
       return route.fulfill({
-        json: { self_signup_enabled: false, credit_usd: 10, agent_limit: 1, max_active_trials: 20, active_trials: 3, updated_at: null },
+        json: {
+          self_signup_enabled: false,
+          credit_usd: 10,
+          agent_limit: 1,
+          max_active_trials: 20,
+          active_trials: 3,
+          updated_at: null,
+        },
       });
     });
 
@@ -207,7 +249,9 @@ test.describe("Platform trials", () => {
     const data = await signInAsPlatformAdmin(page);
     await data.platformMemory.intercept();
     await page.route(TRIAL_SETTINGS, (route) =>
-      route.fulfill({ json: { self_signup_enabled: false, credit_usd: 10, agent_limit: 1, max_active_trials: null, active_trials: 0 } }),
+      route.fulfill({
+        json: { self_signup_enabled: false, credit_usd: 10, agent_limit: 1, max_active_trials: null, active_trials: 0 },
+      }),
     );
 
     await page.goto("/dashboard/platform/settings");
@@ -491,7 +535,14 @@ test.describe("Platform · Bot limits", () => {
     await data.platformMemory.intercept();
     await page.route(TRIAL_SETTINGS, (route) =>
       route.fulfill({
-        json: { self_signup_enabled: true, credit_usd: 10, agent_limit: 1, signup_domain_mode: "any", blocked_domains: [], allowed_domains: [] },
+        json: {
+          self_signup_enabled: true,
+          credit_usd: 10,
+          agent_limit: 1,
+          signup_domain_mode: "any",
+          blocked_domains: [],
+          allowed_domains: [],
+        },
       }),
     );
     await page.goto("/dashboard/platform/settings");
@@ -514,7 +565,14 @@ test.describe("Platform · Bot limits", () => {
     await data.platformMemory.intercept();
     await page.route(TRIAL_SETTINGS, (route) =>
       route.fulfill({
-        json: { self_signup_enabled: true, credit_usd: 10, agent_limit: 1, signup_domain_mode: "any", blocked_domains: [], allowed_domains: [] },
+        json: {
+          self_signup_enabled: true,
+          credit_usd: 10,
+          agent_limit: 1,
+          signup_domain_mode: "any",
+          blocked_domains: [],
+          allowed_domains: [],
+        },
       }),
     );
     await page.goto("/dashboard/platform/settings");

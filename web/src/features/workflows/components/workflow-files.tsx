@@ -2,8 +2,7 @@ import { useArtifactDownload } from "@/features/artifacts/hooks/use-artifacts";
 import { ArtifactCard } from "@/features/artifacts/components/artifact-card";
 import type { WorkflowFile } from "../run-schemas";
 
-export const FILES_GONE =
-  "This run’s agent was deleted, so its files can no longer be downloaded.";
+export const FILES_GONE = "This run’s agent was deleted, so its files can no longer be downloaded.";
 
 export function WorkflowFiles({
   agentId,
@@ -24,29 +23,17 @@ export function WorkflowFiles({
   return (
     <section aria-label={title} className="space-y-3 border-t border-[var(--line)] px-6 py-5">
       <h4 className="font-semibold">{title}</h4>
-      {description && (
-        <p className="text-sm text-[var(--ink-3)]">{description}</p>
-      )}
-      {unavailable && (
-        <p className="text-sm text-[var(--ink-3)]">{FILES_GONE}</p>
-      )}
+      {description && <p className="text-sm text-[var(--ink-3)]">{description}</p>}
+      {unavailable && <p className="text-sm text-[var(--ink-3)]">{FILES_GONE}</p>}
       <ul className="space-y-3">
         {files.map((file) => (
           <li key={file.artifactId}>
             <ArtifactCard
               file={file}
-              onDownload={
-                unavailable ? undefined : () => download.mutate(file.artifactId)
-              }
+              onDownload={unavailable ? undefined : () => download.mutate(file.artifactId)}
               disabled={download.isPending}
-              downloading={
-                download.isPending && download.variables === file.artifactId
-              }
-              error={
-                download.variables === file.artifactId
-                  ? download.error
-                  : undefined
-              }
+              downloading={download.isPending && download.variables === file.artifactId}
+              error={download.variables === file.artifactId ? download.error : undefined}
             />
           </li>
         ))}

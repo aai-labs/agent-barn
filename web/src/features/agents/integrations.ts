@@ -65,29 +65,50 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
   {
     id: "github",
     label: "GitHub",
-    scopeNote: "Classic PAT: repo, read:user, read:org — Fine-grained PAT: Contents (read), Pull requests (read + write), Metadata (read, mandatory)",
+    scopeNote:
+      "Classic PAT: repo, read:user, read:org — Fine-grained PAT: Contents (read), Pull requests (read + write), Metadata (read, mandatory)",
     fields: [
-      { key: "token", label: "Personal access token", type: "secret", required: true, placeholder: "github_pat_… or ghp_…" },
+      {
+        key: "token",
+        label: "Personal access token",
+        type: "secret",
+        required: true,
+        placeholder: "github_pat_… or ghp_…",
+      },
       { key: "owner", label: "Owner / Org", type: "text", required: true, placeholder: "owner-or-org" },
-      { key: "repos", label: "Repositories", type: "repo-list", required: false, placeholder: "repository name", hint: "Leave empty to allow access to any repository the token can reach — the agent will need to pass a repo name explicitly." },
+      {
+        key: "repos",
+        label: "Repositories",
+        type: "repo-list",
+        required: false,
+        placeholder: "repository name",
+        hint: "Leave empty to allow access to any repository the token can reach — the agent will need to pass a repo name explicitly.",
+      },
     ],
   },
   {
     id: "jira",
     label: "Jira",
-    scopeNote: "API token inherits your Atlassian account's project permissions — account needs Browse Projects and Add Comments on the target project",
+    scopeNote:
+      "API token inherits your Atlassian account's project permissions — account needs Browse Projects and Add Comments on the target project",
     fields: [
-      { key: "siteUrl", label: "Site URL", type: "text", required: true, placeholder: "https://your-domain.atlassian.net" },
+      {
+        key: "siteUrl",
+        label: "Site URL",
+        type: "text",
+        required: true,
+        placeholder: "https://your-domain.atlassian.net",
+      },
       {
         key: "useScopedToken",
         label: "Authentication Type",
         type: "radio",
         required: true,
-        hint: "Choose Scoped token for a token made with \"Create API token with scopes\", such as a service account's. Otherwise choose Non-scoped token.",
+        hint: 'Choose Scoped token for a token made with "Create API token with scopes", such as a service account\'s. Otherwise choose Non-scoped token.',
         options: [
           { label: "Non-scoped token", value: "false" },
-          { label: "Scoped token", value: "true" }
-        ]
+          { label: "Scoped token", value: "true" },
+        ],
       },
       { key: "email", label: "Email", type: "text", required: true, placeholder: "you@example.com" },
       { key: "apiToken", label: "API token", type: "secret", required: true },
@@ -96,19 +117,26 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
   {
     id: "confluence",
     label: "Confluence",
-    scopeNote: "API token inherits your Atlassian account's space permissions — account needs Space View and Add Page Comments on the target space",
+    scopeNote:
+      "API token inherits your Atlassian account's space permissions — account needs Space View and Add Page Comments on the target space",
     fields: [
-      { key: "siteUrl", label: "Site URL", type: "text", required: true, placeholder: "https://your-domain.atlassian.net" },
+      {
+        key: "siteUrl",
+        label: "Site URL",
+        type: "text",
+        required: true,
+        placeholder: "https://your-domain.atlassian.net",
+      },
       {
         key: "useScopedToken",
         label: "Authentication Type",
         type: "radio",
         required: true,
-        hint: "Choose Scoped token for a token made with \"Create API token with scopes\", such as a service account's. Otherwise choose Non-scoped token.",
+        hint: 'Choose Scoped token for a token made with "Create API token with scopes", such as a service account\'s. Otherwise choose Non-scoped token.',
         options: [
           { label: "Non-scoped token", value: "false" },
-          { label: "Scoped token", value: "true" }
-        ]
+          { label: "Scoped token", value: "true" },
+        ],
       },
       { key: "email", label: "Email", type: "text", required: true, placeholder: "you@example.com" },
       { key: "apiToken", label: "API token", type: "secret", required: true },
@@ -120,7 +148,14 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
     scopeNote: "App password scopes: Account (read), Repositories (read), Pull requests (read + write)",
     fields: [
       { key: "workspace", label: "Workspace", type: "text", required: true, placeholder: "workspace id" },
-      { key: "repos", label: "Repositories", type: "repo-list", required: false, placeholder: "repository name", hint: "Leave empty to allow access to any repository the token can reach — the agent will need to pass a repo name explicitly." },
+      {
+        key: "repos",
+        label: "Repositories",
+        type: "repo-list",
+        required: false,
+        placeholder: "repository name",
+        hint: "Leave empty to allow access to any repository the token can reach — the agent will need to pass a repo name explicitly.",
+      },
       { key: "email", label: "Email", type: "text", required: true, placeholder: "you@example.com" },
       { key: "apiToken", label: "API token", type: "secret", required: true },
     ],
@@ -128,10 +163,25 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
   {
     id: "gitlab",
     label: "GitLab",
-    scopeNote: "Personal access token, or a service account token so the agent has its own GitLab identity. Use the api scope, or read_api if the agent only reads. A self-hosted GitLab must be reachable at a public address.",
+    scopeNote:
+      "Personal access token, or a service account token so the agent has its own GitLab identity. Use the api scope, or read_api if the agent only reads. A self-hosted GitLab must be reachable at a public address.",
     fields: [
-      { key: "baseUrl", label: "GitLab URL", type: "text", required: false, placeholder: "https://gitlab.com", hint: "Leave empty for gitlab.com. For a self-hosted GitLab, enter its address." },
-      { key: "repos", label: "Projects", type: "repo-list", required: false, placeholder: "group/project", hint: "Leave empty to allow access to any project the token can reach — the agent will need to name a project explicitly." },
+      {
+        key: "baseUrl",
+        label: "GitLab URL",
+        type: "text",
+        required: false,
+        placeholder: "https://gitlab.com",
+        hint: "Leave empty for gitlab.com. For a self-hosted GitLab, enter its address.",
+      },
+      {
+        key: "repos",
+        label: "Projects",
+        type: "repo-list",
+        required: false,
+        placeholder: "group/project",
+        hint: "Leave empty to allow access to any project the token can reach — the agent will need to name a project explicitly.",
+      },
       { key: "token", label: "Access token", type: "secret", required: true, placeholder: "glpat-…" },
     ],
   },
@@ -229,36 +279,73 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
   {
     id: "firecrawl",
     label: "Firecrawl",
-    scopeNote: "Optional — web search and scraping are built in, and agents use the platform's Firecrawl by default. Adding a key does not enable Firecrawl; it points this agent at your own instance instead, such as Firecrawl Cloud.",
+    scopeNote:
+      "Optional — web search and scraping are built in, and agents use the platform's Firecrawl by default. Adding a key does not enable Firecrawl; it points this agent at your own instance instead, such as Firecrawl Cloud.",
     fields: [
       { key: "apiKey", label: "API key", type: "secret", required: true, placeholder: "fc-…" },
-      { key: "baseUrl", label: "Base URL", type: "text", required: false, placeholder: "https://api.firecrawl.dev", hint: "Leave empty to use the platform's self-hosted Firecrawl." },
+      {
+        key: "baseUrl",
+        label: "Base URL",
+        type: "text",
+        required: false,
+        placeholder: "https://api.firecrawl.dev",
+        hint: "Leave empty to use the platform's self-hosted Firecrawl.",
+      },
     ],
   },
   {
     id: "pipedrive",
     label: "Pipedrive",
-    scopeNote: "Personal API token grants full account access — no scopes to select. Domain is optional; only needed for a custom Pipedrive endpoint.",
+    scopeNote:
+      "Personal API token grants full account access — no scopes to select. Domain is optional; only needed for a custom Pipedrive endpoint.",
     fields: [
       { key: "apiToken", label: "API token", type: "secret", required: true },
-      { key: "domain", label: "Company domain", type: "text", required: false, placeholder: "aai-labs", hint: "Subdomain only — the part before .pipedrive.com. Leave empty to use the default api.pipedrive.com endpoint." },
+      {
+        key: "domain",
+        label: "Company domain",
+        type: "text",
+        required: false,
+        placeholder: "aai-labs",
+        hint: "Subdomain only — the part before .pipedrive.com. Leave empty to use the default api.pipedrive.com endpoint.",
+      },
     ],
   },
   {
     id: "apollo",
     label: "Apollo",
-    scopeNote: "A key only reaches the endpoints chosen when it was created, so use a master API key or give the key every endpoint the agent needs. People and organization search and enrichment also need a paid Apollo plan.",
+    scopeNote:
+      "A key only reaches the endpoints chosen when it was created, so use a master API key or give the key every endpoint the agent needs. People and organization search and enrichment also need a paid Apollo plan.",
     fields: [
-      { key: "apiToken", label: "API key", type: "secret", required: true, hint: "Create one in Apollo under Settings → Integrations → API Keys." },
+      {
+        key: "apiToken",
+        label: "API key",
+        type: "secret",
+        required: true,
+        hint: "Create one in Apollo under Settings → Integrations → API Keys.",
+      },
     ],
   },
   {
     id: "merkys",
     label: "Merkys",
-    scopeNote: "The agent acts as the Merkys user who owns the API key and can read only what that user can. Use a dedicated user limited to the knowledge the agent needs, rather than a personal key.",
+    scopeNote:
+      "The agent acts as the Merkys user who owns the API key and can read only what that user can. Use a dedicated user limited to the knowledge the agent needs, rather than a personal key.",
     fields: [
-      { key: "baseUrl", label: "Merkys URL", type: "text", required: true, fixedValue: "https://slack-chatbot.k8s.aai-labs.com", hint: "Agent Barn's Merkys. This address is fixed." },
-      { key: "apiKey", label: "API key", type: "secret", required: true, hint: "Create one in Merkys under API keys. It starts with cb_." },
+      {
+        key: "baseUrl",
+        label: "Merkys URL",
+        type: "text",
+        required: true,
+        fixedValue: "https://slack-chatbot.k8s.aai-labs.com",
+        hint: "Agent Barn's Merkys. This address is fixed.",
+      },
+      {
+        key: "apiKey",
+        label: "API key",
+        type: "secret",
+        required: true,
+        hint: "Create one in Merkys under API keys. It starts with cb_.",
+      },
     ],
   },
 ];
@@ -276,9 +363,7 @@ export function getIntegrationProvider(id: string): IntegrationProvider | undefi
   return INTEGRATION_PROVIDERS.find((p) => p.id === id);
 }
 
-export function expandGithubContent(
-  content: Record<string, string | string[]>,
-): Record<string, string | string[]> {
+export function expandGithubContent(content: Record<string, string | string[]>): Record<string, string | string[]> {
   const owner = typeof content.owner === "string" ? content.owner : "";
   const repos = Array.isArray(content.repos) ? content.repos : [];
   return { ...content, owner, org: owner, repos };
@@ -332,7 +417,7 @@ export function hasIncompleteIntegration(integrations: IntegrationDraft[]): bool
       if (f.dependsOn) {
         const dependentValue = draft.content[f.dependsOn.key];
         if (dependentValue !== f.dependsOn.value) {
-            return false; // Skip validation since this field is not active
+          return false; // Skip validation since this field is not active
         }
       }
 

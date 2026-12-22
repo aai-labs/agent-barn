@@ -1,14 +1,7 @@
 import { Search } from "lucide-react";
 import { useId, useState } from "react";
 
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DirectoryPickerDialog } from "@/features/communication-connections/components/directory-picker-dialog";
 import {
   useCommunicationConnectionDirectory,
@@ -57,10 +50,7 @@ export function ApprovalNoticeSettings({
   const reachable = workspaces.data ?? [];
   const [chosenTeam, setChosenTeam] = useState<string>("");
   const [picking, setPicking] = useState(false);
-  const teamId =
-    chosenTeam ||
-    value.slackTeamId ||
-    (reachable.length === 1 ? reachable[0].teamId : "");
+  const teamId = chosenTeam || value.slackTeamId || (reachable.length === 1 ? reachable[0].teamId : "");
   const workspace = reachable.find((item) => item.teamId === teamId);
   const connection = workspace?.connections[0];
   const directory = useCommunicationConnectionDirectory(
@@ -92,9 +82,8 @@ export function ApprovalNoticeSettings({
         Send approval requests
       </label>
       <p className="-mt-1.5 text-xs text-[var(--ink-3)]">
-        When a step’s command or an approval step needs a decision, a direct message links one
-        person to the run. They decide there; the message never shows the command or what to
-        check.
+        When a step’s command or an approval step needs a decision, a direct message links one person to the run. They
+        decide there; the message never shows the command or what to check.
       </p>
       {value.enabled && (
         <div className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--bg-elev)] p-4">
@@ -120,9 +109,7 @@ export function ApprovalNoticeSettings({
               </p>
               <Select
                 value={value.recipient}
-                onValueChange={(next) =>
-                  onChange({ ...value, recipient: next as ApprovalNotice["recipient"] })
-                }
+                onValueChange={(next) => onChange({ ...value, recipient: next as ApprovalNotice["recipient"] })}
               >
                 <SelectTrigger aria-labelledby={`${id}-recipient`}>
                   <SelectValue />
@@ -206,8 +193,8 @@ export function ApprovalNoticeSettings({
               )}
               {workspaces.data && reachable.length === 0 && (
                 <p className="text-xs text-[var(--ink-3)]">
-                  None of the agents you can update has Slack connected. Connect Slack to an
-                  agent to choose someone here.
+                  None of the agents you can update has Slack connected. Connect Slack to an agent to choose someone
+                  here.
                 </p>
               )}
               {reachable.length > 1 && !teamId && (

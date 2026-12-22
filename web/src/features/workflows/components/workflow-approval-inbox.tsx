@@ -3,12 +3,7 @@ import { Hourglass } from "lucide-react";
 import { AgentAvatar } from "@/features/agents/components/agent-avatar";
 
 import { useAwaitingApprovals } from "../hooks/use-workflow-runs";
-import {
-  pendingApproval,
-  runTitle,
-  waitingStepApproval,
-  waitsOnViewer,
-} from "../run-schemas";
+import { pendingApproval, runTitle, waitingStepApproval, waitsOnViewer } from "../run-schemas";
 
 function waited(since: string): string {
   const minutes = Math.max(0, Math.round((Date.now() - Date.parse(since)) / 60_000));
@@ -34,19 +29,14 @@ export function WorkflowApprovalInbox({
   });
   if (items.length === 0) return null;
   // Viewers see what is waiting, but only those who may decide are told it waits on them.
-  const title = items.some(({ run }) => waitsOnViewer(run))
-    ? "Waiting on your approval"
-    : "Waiting on approval";
+  const title = items.some(({ run }) => waitsOnViewer(run)) ? "Waiting on your approval" : "Waiting on approval";
   return (
     <section
       aria-label={title}
       className="mb-6 overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--bg-elev)] shadow-sm"
     >
       <div className="flex items-center justify-between border-b border-[var(--line)] px-6 py-3">
-        <h2
-          className="flex items-center gap-2 text-sm font-semibold"
-          style={{ color: "var(--warn)" }}
-        >
+        <h2 className="flex items-center gap-2 text-sm font-semibold" style={{ color: "var(--warn)" }}>
           <Hourglass size={15} aria-hidden />
           {title}
         </h2>
@@ -59,29 +49,21 @@ export function WorkflowApprovalInbox({
       </div>
       <ul>
         {items.map(({ run, approval, stepApproval }) => (
-          <li
-            key={run.id}
-            className="flex items-center gap-4 border-b border-[var(--line)] px-6 py-4 last:border-0"
-          >
+          <li key={run.id} className="flex items-center gap-4 border-b border-[var(--line)] px-6 py-4 last:border-0">
             <AgentAvatar agent={{ id: run.agentId, name: run.agentName }} size="sm" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{runTitle(run)}</p>
               <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-[var(--ink-3)]">
                 {approval ? (
-                  <span className="max-w-full truncate font-mono text-[var(--ink-2)]">
-                    {approval.command}
-                  </span>
+                  <span className="max-w-full truncate font-mono text-[var(--ink-2)]">{approval.command}</span>
                 ) : (
                   <span className="max-w-full truncate text-[var(--ink-2)]">
-                    Approval step {stepApproval!.stepIndex + 1} ·{" "}
-                    {run.steps[stepApproval!.stepIndex]?.name}
+                    Approval step {stepApproval!.stepIndex + 1} · {run.steps[stepApproval!.stepIndex]?.name}
                   </span>
                 )}
                 <span aria-hidden="true">·</span>
                 {!approval ? (
-                  <span className="font-semibold">
-                    Waiting · {waited(stepApproval!.createdAt)}
-                  </span>
+                  <span className="font-semibold">Waiting · {waited(stepApproval!.createdAt)}</span>
                 ) : approval.state === "LIVE" ? (
                   <span className="font-semibold" style={{ color: "var(--warn)" }}>
                     Live · answer by{" "}

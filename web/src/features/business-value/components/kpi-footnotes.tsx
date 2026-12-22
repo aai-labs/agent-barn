@@ -33,14 +33,8 @@ export function KpiFootnotes({ value }: { value: KpiSource<OrganizationValue> })
           ) : (
             <ul className="m-0 mb-2 p-0 list-none flex flex-col gap-1 text-[13px]">
               {value.data.topOutcomeTypes.map((outcome) => (
-                <li
-                  key={outcome.outcomeType}
-                  className="flex flex-wrap gap-x-3"
-                  style={{ color: "var(--ink-3)" }}
-                >
-                  <span style={{ color: "var(--ink-2)" }}>
-                    {outcomeTypeLabel(outcome.outcomeType)}
-                  </span>
+                <li key={outcome.outcomeType} className="flex flex-wrap gap-x-3" style={{ color: "var(--ink-3)" }}>
+                  <span style={{ color: "var(--ink-2)" }}>{outcomeTypeLabel(outcome.outcomeType)}</span>
                   <span>{plural(outcome.successfulWrites, "write", "writes")}</span>
                   <span>{formatHours(outcome.minutesSaved)}</span>
                   <span>
@@ -55,11 +49,7 @@ export function KpiFootnotes({ value }: { value: KpiSource<OrganizationValue> })
           <p className="m-0 mb-2 text-[12px]" style={{ color: "var(--ink-4)" }}>
             {plural(value.data.totals.unverifiedWrites, "unverified write", "unverified writes")}
             {" · "}
-            {plural(
-              value.data.totals.unclassifiedActions,
-              "unclassified action",
-              "unclassified actions",
-            )}
+            {plural(value.data.totals.unclassifiedActions, "unclassified action", "unclassified actions")}
           </p>
         </>
       ) : null}

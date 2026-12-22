@@ -171,8 +171,8 @@ export function ProviderOrganizationsDialog({
         <DialogHeader>
           <DialogTitle>{title} organizations</DialogTitle>
           <DialogDescription>
-            Choose which Organizations may use {title}. All organizations, and all except the ticked ones, also
-            cover Organizations created later.
+            Choose which Organizations may use {title}. All organizations, and all except the ticked ones, also cover
+            Organizations created later.
           </DialogDescription>
         </DialogHeader>
         {isLoadingProviderOrganizations ? (

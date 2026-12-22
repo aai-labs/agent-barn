@@ -26,12 +26,18 @@ test.describe("Custom API integrations", () => {
     await ui.confirmApply();
     await expect(ui.form).toHaveCount(0);
     expect(data.requests).toHaveLength(1);
-    expect(data.requests[0].body).toMatchObject({ name: "Inventory API", isolated: true, auth: { type: "bearer", token: "test-token" } });
+    expect(data.requests[0].body).toMatchObject({
+      name: "Inventory API",
+      isolated: true,
+      auth: { type: "bearer", token: "test-token" },
+    });
     expect(data.requests[0].body).not.toHaveProperty("slug");
     await expect(ui.section).toContainText("Pending apply");
   });
 
-  test("OAuth2 client credentials are always isolated and send the token URL with the credentials", async ({ page }) => {
+  test("OAuth2 client credentials are always isolated and send the token URL with the credentials", async ({
+    page,
+  }) => {
     const data = new CustomApiDataSupport(page);
     const ui = new CustomApiPage(page);
     await data.open({ empty: true });
@@ -60,7 +66,7 @@ test.describe("Custom API integrations", () => {
         client_secret: "fixture-client-secret",
       },
     });
-    expect((data.requests[0].body?.auth as Record<string, unknown>)).not.toHaveProperty("scope");
+    expect(data.requests[0].body?.auth as Record<string, unknown>).not.toHaveProperty("scope");
   });
 
   test("retains hidden secrets and clears ordinary headers through shared Apply", async ({ page }) => {
@@ -75,7 +81,10 @@ test.describe("Custom API integrations", () => {
     await ui.confirmApply();
     await expect(ui.form).toHaveCount(0);
     expect(data.requests[0].body?.auth).toEqual({ type: "api_key", header_name: "X-API-Key" });
-    expect(data.requests[0].body?.headers).toEqual([{ name: "Accept", secret: false, value: "" }, { name: "X-Private", secret: true }]);
+    expect(data.requests[0].body?.headers).toEqual([
+      { name: "Accept", secret: false, value: "" },
+      { name: "X-Private", secret: true },
+    ]);
     expect(data.requests[0].body).not.toHaveProperty("slug");
   });
 
@@ -170,13 +179,16 @@ test.describe("Custom API integrations", () => {
     expect(data.requests).toHaveLength(1);
     expect(data.lifecycleRequests).toEqual([]);
     expect(data.requests[0].url).toMatch(/\/custom-api-connections\/apply$/);
-    expect(data.requests[0].body).toMatchObject({ restart: true, creates: [
-      { name: "Inventory API" }, { name: "Reporting API" },
-    ] });
+    expect(data.requests[0].body).toMatchObject({
+      restart: true,
+      creates: [{ name: "Inventory API" }, { name: "Reporting API" }],
+    });
   });
 
   for (const mixed of [false, true]) {
-    test(`invalid ${mixed ? "mixed provider and API" : "bulk API"} changes leave the running Agent and drafts intact`, async ({ page }) => {
+    test(`invalid ${mixed ? "mixed provider and API" : "bulk API"} changes leave the running Agent and drafts intact`, async ({
+      page,
+    }) => {
       const data = new CustomApiDataSupport(page);
       const ui = new CustomApiPage(page);
       await data.open({ running: true, empty: true, fail: true });
@@ -203,7 +215,9 @@ test.describe("Custom API integrations", () => {
   }
 
   for (const policyOnly of [false, true]) {
-    test(`retry after ${policyOnly ? "a policy" : "a credential"} save and failed start reuses the saved connection ID`, async ({ page }) => {
+    test(`retry after ${policyOnly ? "a policy" : "a credential"} save and failed start reuses the saved connection ID`, async ({
+      page,
+    }) => {
       const data = new CustomApiDataSupport(page);
       const ui = new CustomApiPage(page);
       await data.open({ running: true, empty: true, failStartOnce: true, withGithub: policyOnly });
@@ -226,9 +240,14 @@ test.describe("Custom API integrations", () => {
         expect(retry.body).not.toHaveProperty("creates");
         expect(retry.body).not.toHaveProperty("deletes");
       } else {
-        expect(retry.body).toMatchObject({ restart: true, custom_api: {
-          creates: [], deletes: [], updates: [{ id: data.savedConnectionId, data: { name: "Inventory API" } }],
-        } });
+        expect(retry.body).toMatchObject({
+          restart: true,
+          custom_api: {
+            creates: [],
+            deletes: [],
+            updates: [{ id: data.savedConnectionId, data: { name: "Inventory API" } }],
+          },
+        });
       }
       expect(data.lifecycleRequests).toEqual([]);
     });
@@ -251,7 +270,9 @@ test.describe("Custom API integrations", () => {
   for (const missing of ["agent.update", "agent.secret.manage"]) {
     test(`hides mutations without ${missing}`, async ({ page }) => {
       const ui = new CustomApiPage(page);
-      await new CustomApiDataSupport(page).open({ actions: mockAgentAllowedActions.filter((action) => action !== missing) });
+      await new CustomApiDataSupport(page).open({
+        actions: mockAgentAllowedActions.filter((action) => action !== missing),
+      });
       await expect(ui.section).toContainText("Inventory API");
       await expect(ui.edit).toHaveCount(0);
       await expect(ui.add).toHaveCount(0);
@@ -268,7 +289,10 @@ test.describe("Custom API integrations", () => {
 
   test("running changes require lifecycle permission", async ({ page }) => {
     const ui = new CustomApiPage(page);
-    await new CustomApiDataSupport(page).open({ running: true, actions: mockAgentAllowedActions.filter((action) => action !== "agent.lifecycle.manage") });
+    await new CustomApiDataSupport(page).open({
+      running: true,
+      actions: mockAgentAllowedActions.filter((action) => action !== "agent.lifecycle.manage"),
+    });
     await ui.beginEditing();
     await ui.remove.click();
     await expect(ui.save).toBeDisabled();

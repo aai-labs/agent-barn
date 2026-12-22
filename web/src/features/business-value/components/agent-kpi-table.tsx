@@ -14,11 +14,7 @@ import {
   formatValuePerDollar,
   missingFigure,
 } from "../format";
-import type {
-  ActivityTotals,
-  OrganizationActivity,
-  OrganizationValue,
-} from "../schemas";
+import type { ActivityTotals, OrganizationActivity, OrganizationValue } from "../schemas";
 import { mergeAgentRows, type AgentKpiRow } from "../utils";
 import { type KpiSource, RetryButton } from "./kpi-tiles";
 
@@ -26,16 +22,7 @@ const FAILED_CELL = "—";
 const SKELETON_ROWS = 5;
 
 type SortKey =
-  | "agent"
-  | "value"
-  | "hours"
-  | "spend"
-  | "ratio"
-  | "requests"
-  | "handled"
-  | "median"
-  | "costPerRequest"
-  | "toolCalls";
+  "agent" | "value" | "hours" | "spend" | "ratio" | "requests" | "handled" | "median" | "costPerRequest" | "toolCalls";
 type SortDirection = "asc" | "desc";
 
 type Cell = { text: string; sort: number | string | null };
@@ -86,8 +73,7 @@ const COLUMNS: { key: SortKey; label: string; numeric: boolean; cell: (f: RowFig
     key: "hours",
     label: "Hours saved",
     numeric: true,
-    cell: ({ value }) =>
-      valueCell(value, (v) => ({ text: formatHours(v.minutesSaved), sort: v.minutesSaved })),
+    cell: ({ value }) => valueCell(value, (v) => ({ text: formatHours(v.minutesSaved), sort: v.minutesSaved })),
   },
   {
     key: "spend",
@@ -110,8 +96,7 @@ const COLUMNS: { key: SortKey; label: string; numeric: boolean; cell: (f: RowFig
     key: "requests",
     label: "Requests",
     numeric: true,
-    cell: ({ activity }) =>
-      activityCell(activity, (a) => ({ text: formatCount(a.requests), sort: a.requests })),
+    cell: ({ activity }) => activityCell(activity, (a) => ({ text: formatCount(a.requests), sort: a.requests })),
   },
   {
     key: "handled",
@@ -195,11 +180,11 @@ export function AgentKpiTable({
   const figures = useMemo(() => {
     const rateIsSet = value.data?.totals.hourlyRateUsd != null;
     const rows = mergeAgentRows(value.data?.agents ?? [], activity.data?.agents ?? []);
-    return rows.map(
-      (row): RowFigures => ({
-        row,
-        rateIsSet,
-        value: value.data && !value.error
+    return rows.map((row): RowFigures => ({
+      row,
+      rateIsSet,
+      value:
+        value.data && !value.error
           ? (row.value ?? {
               minutesSaved: 0,
               value: rateIsSet ? 0 : null,
@@ -207,9 +192,8 @@ export function AgentKpiTable({
               valueToSpendRatio: null,
             })
           : null,
-        activity: activity.data && !activity.error ? (row.activity ?? IDLE_ACTIVITY) : null,
-      }),
-    );
+      activity: activity.data && !activity.error ? (row.activity ?? IDLE_ACTIVITY) : null,
+    }));
   }, [value.data, value.error, activity.data, activity.error]);
 
   const sorted = useMemo(() => {
@@ -250,9 +234,7 @@ export function AgentKpiTable({
       </p>
 
       {Boolean(value.error) && <SourceError label="value figures" onRetry={value.onRetry} />}
-      {Boolean(activity.error) && (
-        <SourceError label="activity figures" onRetry={activity.onRetry} />
-      )}
+      {Boolean(activity.error) && <SourceError label="activity figures" onRetry={activity.onRetry} />}
 
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-[13px]">
@@ -266,9 +248,7 @@ export function AgentKpiTable({
                     scope="col"
                     className={`py-2 font-medium ${numeric ? "text-right" : "text-left"}`}
                     style={{ borderBottom: "1px solid var(--line)" }}
-                    aria-sort={
-                      active ? (direction === "asc" ? "ascending" : "descending") : "none"
-                    }
+                    aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : "none"}
                   >
                     <button
                       type="button"
@@ -279,8 +259,7 @@ export function AgentKpiTable({
                       onClick={() => toggle(key)}
                     >
                       {label}
-                      {active &&
-                        (direction === "asc" ? <ChevronUp size={13} /> : <ChevronDown size={13} />)}
+                      {active && (direction === "asc" ? <ChevronUp size={13} /> : <ChevronDown size={13} />)}
                     </button>
                   </th>
                 );

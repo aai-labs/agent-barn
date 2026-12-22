@@ -25,8 +25,7 @@ export const useOrgStore = create<OrgStore>()(
           },
         })),
       deletingOrganizationId: null,
-      setDeletingOrganizationId: (organizationId: string | null) =>
-        set({ deletingOrganizationId: organizationId }),
+      setDeletingOrganizationId: (organizationId: string | null) => set({ deletingOrganizationId: organizationId }),
     }),
     {
       name: "org-storage",
@@ -37,4 +36,3 @@ export const useOrgStore = create<OrgStore>()(
     },
   ),
 );
-

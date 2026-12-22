@@ -9,10 +9,9 @@ export function useEventDeliverySummary() {
   const query = useQuery({
     queryKey: eventDeliveriesSummaryKey.all,
     queryFn: async () => {
-      const response = await api.get<EventDeliverySummary>(
-        "/api/v1/platform/event-deliveries/summary",
-        { schema: EventDeliverySummarySchema },
-      );
+      const response = await api.get<EventDeliverySummary>("/api/v1/platform/event-deliveries/summary", {
+        schema: EventDeliverySummarySchema,
+      });
       return response.data;
     },
     // Manual refresh only (AF-247): no automatic polling.

@@ -13,7 +13,8 @@ export function useIntegrationIsolation(agentId: string) {
     mutationFn: async (data: { provider: string; isolated: boolean; restart: boolean }) => {
       const { provider, ...body } = data;
       const response = await api.put<Agent>(
-        `${orgApiBase}/agents/${agentId}/integrations/${provider}/isolation`, body,
+        `${orgApiBase}/agents/${agentId}/integrations/${provider}/isolation`,
+        body,
         // Old-pod termination is bounded; new readiness is observed after provisioning.
         { schema: AgentSchema, timeout: 120_000 },
       );

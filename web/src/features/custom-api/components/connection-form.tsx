@@ -3,14 +3,7 @@ import type { Agent } from "@/features/agents/schemas";
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { ConnectionHeaders } from "./connection-headers";
 
@@ -68,14 +61,25 @@ export function ConnectionForm({
     onChange({ ...value, auth: { ...auth, [field]: fieldValue } });
   const retainsToken =
     connection?.authType === authType &&
-    (authType !== "api_key" ||
-      connection.authHeaderName?.toLowerCase() === headerName.toLowerCase()) &&
+    (authType !== "api_key" || connection.authHeaderName?.toLowerCase() === headerName.toLowerCase()) &&
     (authType !== OAUTH2 || connection.authTokenUrl === tokenUrl);
   const nameField = (
     <div className="space-y-2">
       <Label htmlFor={`${prefix}-name`}>Connection name</Label>
       <Input id={`${prefix}-name`} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-      {!isolationLocked && <p className="text-xs text-muted-foreground">Identifier: {connection?.slug ?? (name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 64).replace(/[-_]+$/g, "") || "derived from the connection name")}</p>}
+      {!isolationLocked && (
+        <p className="text-xs text-muted-foreground">
+          Identifier:{" "}
+          {connection?.slug ??
+            (name
+              .toLowerCase()
+              .replace(/[^a-z0-9_-]+/g, "-")
+              .replace(/^[-_]+|[-_]+$/g, "")
+              .slice(0, 64)
+              .replace(/[-_]+$/g, "") ||
+              "derived from the connection name")}
+        </p>
+      )}
     </div>
   );
   const urlField = (
@@ -100,10 +104,7 @@ export function ConnectionForm({
   const authField = (
     <div className="space-y-2">
       <Label htmlFor={`${prefix}-auth`}>Authentication</Label>
-      <Select
-        value={authType}
-        onValueChange={(value) => setAuthType(value as typeof authType)}
-      >
+      <Select value={authType} onValueChange={(value) => setAuthType(value as typeof authType)}>
         <SelectTrigger id={`${prefix}-auth`} className={isolationLocked ? "w-full" : undefined}>
           <SelectValue />
         </SelectTrigger>
@@ -119,167 +120,161 @@ export function ConnectionForm({
       </Select>
       {alwaysIsolated && (
         <p className="text-sm text-muted-foreground">
-          Agent Barn requests an access token from the token URL with these
-          credentials and renews it before it expires. Saving checks them
-          against the token URL once.
+          Agent Barn requests an access token from the token URL with these credentials and renews it before it expires.
+          Saving checks them against the token URL once.
         </p>
       )}
     </div>
   );
   return (
     <div className="flex flex-col gap-3.5" role="group" aria-label="Custom API connection">
-        {isolationLocked ? (
-          <>
-            <div className="grid gap-3.5 sm:grid-cols-2">
-              {nameField}
-              {authField}
-            </div>
-            {urlField}
-          </>
-        ) : (
-          <>
+      {isolationLocked ? (
+        <>
+          <div className="grid gap-3.5 sm:grid-cols-2">
             {nameField}
-            {urlField}
             {authField}
-          </>
-        )}
-        {alwaysIsolated && (
-          <>
-            <div className="space-y-2">
-              <Label htmlFor={`${prefix}-token-url`}>Token URL</Label>
-              <Input
-                id={`${prefix}-token-url`}
-                type="url"
-                maxLength={2048}
-                required
-                value={tokenUrl}
-                onChange={(e) => setAuthField("tokenUrl")(e.target.value)}
-                placeholder="https://api.example.com/oauth/token"
-              />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor={`${prefix}-client-id`}>Client ID</Label>
-                <Input
-                  id={`${prefix}-client-id`}
-                  autoComplete="off"
-                  required={!retainsToken}
-                  value={clientId}
-                  onChange={(e) => setAuthField("clientId")(e.target.value)}
-                  placeholder={retainsToken ? "Leave blank to keep saved client ID" : ""}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor={`${prefix}-client-secret`}>Client secret</Label>
-                <Input
-                  id={`${prefix}-client-secret`}
-                  type="password"
-                  autoComplete="new-password"
-                  required={!retainsToken}
-                  value={clientSecret}
-                  onChange={(e) => setAuthField("clientSecret")(e.target.value)}
-                  placeholder={retainsToken ? "Leave blank to keep saved secret" : ""}
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={`${prefix}-scope`}>Scope (optional)</Label>
-              <Input
-                id={`${prefix}-scope`}
-                maxLength={1024}
-                value={scope}
-                onChange={(e) => setAuthField("scope")(e.target.value)}
-                placeholder="Only if the token endpoint requires one"
-              />
-            </div>
-          </>
-        )}
-        {authType === "api_key" && (
+          </div>
+          {urlField}
+        </>
+      ) : (
+        <>
+          {nameField}
+          {urlField}
+          {authField}
+        </>
+      )}
+      {alwaysIsolated && (
+        <>
           <div className="space-y-2">
-            <Label htmlFor={`${prefix}-header`}>
-              Authentication header name
-            </Label>
+            <Label htmlFor={`${prefix}-token-url`}>Token URL</Label>
             <Input
-              id={`${prefix}-header`}
+              id={`${prefix}-token-url`}
+              type="url"
+              maxLength={2048}
               required
-              value={headerName}
-              onChange={(e) => setHeaderName(e.target.value)}
-            />
-            <p className="text-sm text-muted-foreground">
-              For custom schemes, use Authorization and enter the complete
-              value, such as Token …
-            </p>
-          </div>
-        )}
-        {(authType === "bearer" || authType === "api_key") && (
-          <div className="space-y-2">
-            <Label htmlFor={`${prefix}-token`}>API token</Label>
-            <Input
-              id={`${prefix}-token`}
-              type="password"
-              autoComplete="new-password"
-              required={!retainsToken}
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder={
-                retainsToken
-                  ? "Leave blank to keep saved token"
-                  : "Enter a new token"
-              }
+              value={tokenUrl}
+              onChange={(e) => setAuthField("tokenUrl")(e.target.value)}
+              placeholder="https://api.example.com/oauth/token"
             />
           </div>
-        )}
-        {authType === "basic" && (
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor={`${prefix}-user`}>Username</Label>
+              <Label htmlFor={`${prefix}-client-id`}>Client ID</Label>
               <Input
-                id={`${prefix}-user`}
+                id={`${prefix}-client-id`}
                 autoComplete="off"
-                required={!connection || connection.authType !== "basic"}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={
-                  connection ? "Leave blank to keep saved username" : ""
-                }
+                required={!retainsToken}
+                value={clientId}
+                onChange={(e) => setAuthField("clientId")(e.target.value)}
+                placeholder={retainsToken ? "Leave blank to keep saved client ID" : ""}
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor={`${prefix}-password`}>Password</Label>
+              <Label htmlFor={`${prefix}-client-secret`}>Client secret</Label>
               <Input
-                id={`${prefix}-password`}
+                id={`${prefix}-client-secret`}
                 type="password"
                 autoComplete="new-password"
-                required={!connection || connection.authType !== "basic"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={
-                  connection ? "Leave blank to keep saved password" : ""
-                }
+                required={!retainsToken}
+                value={clientSecret}
+                onChange={(e) => setAuthField("clientSecret")(e.target.value)}
+                placeholder={retainsToken ? "Leave blank to keep saved secret" : ""}
               />
             </div>
           </div>
-        )}
-        <ConnectionHeaders
-          prefix={prefix}
-          headers={headers.map((header) => ({ ...header, value: header.value ?? "" }))}
-          savedHeaders={connection?.headers}
-          setHeaders={(headers) => onChange({ ...value, headers })}
+          <div className="space-y-2">
+            <Label htmlFor={`${prefix}-scope`}>Scope (optional)</Label>
+            <Input
+              id={`${prefix}-scope`}
+              maxLength={1024}
+              value={scope}
+              onChange={(e) => setAuthField("scope")(e.target.value)}
+              placeholder="Only if the token endpoint requires one"
+            />
+          </div>
+        </>
+      )}
+      {authType === "api_key" && (
+        <div className="space-y-2">
+          <Label htmlFor={`${prefix}-header`}>Authentication header name</Label>
+          <Input id={`${prefix}-header`} required value={headerName} onChange={(e) => setHeaderName(e.target.value)} />
+          <p className="text-sm text-muted-foreground">
+            For custom schemes, use Authorization and enter the complete value, such as Token …
+          </p>
+        </div>
+      )}
+      {(authType === "bearer" || authType === "api_key") && (
+        <div className="space-y-2">
+          <Label htmlFor={`${prefix}-token`}>API token</Label>
+          <Input
+            id={`${prefix}-token`}
+            type="password"
+            autoComplete="new-password"
+            required={!retainsToken}
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder={retainsToken ? "Leave blank to keep saved token" : "Enter a new token"}
+          />
+        </div>
+      )}
+      {authType === "basic" && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor={`${prefix}-user`}>Username</Label>
+            <Input
+              id={`${prefix}-user`}
+              autoComplete="off"
+              required={!connection || connection.authType !== "basic"}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder={connection ? "Leave blank to keep saved username" : ""}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={`${prefix}-password`}>Password</Label>
+            <Input
+              id={`${prefix}-password`}
+              type="password"
+              autoComplete="new-password"
+              required={!connection || connection.authType !== "basic"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={connection ? "Leave blank to keep saved password" : ""}
+            />
+          </div>
+        </div>
+      )}
+      <ConnectionHeaders
+        prefix={prefix}
+        headers={headers.map((header) => ({ ...header, value: header.value ?? "" }))}
+        savedHeaders={connection?.headers}
+        setHeaders={(headers) => onChange({ ...value, headers })}
+      />
+      {/* A locked form's page says itself where the credential stays. */}
+      {isolationLocked ? null : (
+        <IntegrationIsolationControl
+          agent={agent}
+          isolated={alwaysIsolated || isolated}
+          onChange={setIsolated}
+          secret={{
+            provider: "custom_api",
+            secretName: name || "Custom API",
+            isolation: {
+              desired: alwaysIsolated || isolated,
+              applied: connection?.appliedIsolated,
+              pending: connection?.pendingApply ?? true,
+              switchAvailable: !alwaysIsolated,
+              supportedModes: alwaysIsolated ? ["isolated"] : ["direct", "isolated"],
+              directDescription: alwaysIsolated
+                ? "The client secret is never given to this Agent."
+                : "This Agent receives credentials and connects directly.",
+              isolatedDescription: alwaysIsolated
+                ? "The client secret stays in Agent Barn, which obtains the access tokens; this Agent sends requests through the credential gateway."
+                : "Credentials stay in Agent Barn. This Agent sends requests through the credential gateway.",
+            },
+          }}
         />
-        {/* A locked form's page says itself where the credential stays. */}
-        {isolationLocked ? null : <IntegrationIsolationControl agent={agent} isolated={alwaysIsolated || isolated} onChange={setIsolated} secret={{
-          provider: "custom_api", secretName: name || "Custom API", isolation: {
-            desired: alwaysIsolated || isolated, applied: connection?.appliedIsolated,
-            pending: connection?.pendingApply ?? true, switchAvailable: !alwaysIsolated,
-            supportedModes: alwaysIsolated ? ["isolated"] : ["direct", "isolated"],
-            directDescription: alwaysIsolated
-              ? "The client secret is never given to this Agent."
-              : "This Agent receives credentials and connects directly.",
-            isolatedDescription: alwaysIsolated
-              ? "The client secret stays in Agent Barn, which obtains the access tokens; this Agent sends requests through the credential gateway."
-              : "Credentials stay in Agent Barn. This Agent sends requests through the credential gateway.",
-          },
-        }} />}
+      )}
     </div>
   );
 }

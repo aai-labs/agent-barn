@@ -10,14 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAgentSizes } from "@/features/agent-sizes/hooks/use-agent-sizes";
 import { describeSize } from "@/features/agent-sizes/utils";
 
@@ -70,8 +63,8 @@ export function OverrideAgentSizeDialog({
         <DialogHeader>
           <DialogTitle>CPU &amp; memory for {agent.name}</DialogTitle>
           <DialogDescription>
-            {agent.organizationName}{" "}can&apos;t change a size set here until you clear it. The Agent keeps
-            running; the size applies the next time it starts.
+            {agent.organizationName} can&apos;t change a size set here until you clear it. The Agent keeps running; the
+            size applies the next time it starts.
           </DialogDescription>
         </DialogHeader>
 
@@ -116,12 +109,7 @@ export function OverrideAgentSizeDialog({
 
           <DialogFooter className="gap-2 sm:justify-between">
             {agent.agentSizeSetByPlatform ? (
-              <button
-                type="button"
-                className="af-btn"
-                disabled={setSize.isPending}
-                onClick={() => apply(null)}
-              >
+              <button type="button" className="af-btn" disabled={setSize.isPending} onClick={() => apply(null)}>
                 Clear override
               </button>
             ) : (

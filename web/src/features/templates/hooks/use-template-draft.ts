@@ -6,19 +6,14 @@ import { TemplateDraftReadSchema, type TemplateDraft } from "../schemas";
 import { useTemplatesBasePath, type TemplateScopeRef } from "../scope";
 import { templateDraftKey } from "../utils";
 
-export function useTemplateDraft(
-  scope: TemplateScopeRef,
-  templateKey: string | null,
-  enabled = true,
-) {
+export function useTemplateDraft(scope: TemplateScopeRef, templateKey: string | null, enabled = true) {
   const basePath = useTemplatesBasePath(scope);
   const query = useQuery({
     queryKey: templateDraftKey(templateKey ?? "", scope),
     queryFn: async () => {
-      const response = await api.get<TemplateDraft>(
-        `${basePath}/${templateKey}/draft`,
-        { schema: TemplateDraftReadSchema },
-      );
+      const response = await api.get<TemplateDraft>(`${basePath}/${templateKey}/draft`, {
+        schema: TemplateDraftReadSchema,
+      });
       return response.data;
     },
     enabled: Boolean(templateKey) && enabled,

@@ -40,9 +40,12 @@ function Hint({ children }: { children: React.ReactNode }) {
 }
 
 const HINTS: Record<SkillScopeRef["kind"], string> = {
-  platform: "Built-in skills are the aai-cli bundle you curate here. Custom Platform Skills are visible to every organization and can be forked, never edited, from Organization or Agent scope.",
-  organization: "Built-in skills are provided by AAI Labs and can be viewed but not modified. Custom skills are written by your organization and can be assigned to agents.",
-  agent: "Skills owned by this Agent are private to it. Fork a Platform or Organization Skill to customize it for this Agent alone.",
+  platform:
+    "Built-in skills are the aai-cli bundle you curate here. Custom Platform Skills are visible to every organization and can be forked, never edited, from Organization or Agent scope.",
+  organization:
+    "Built-in skills are provided by AAI Labs and can be viewed but not modified. Custom skills are written by your organization and can be assigned to agents.",
+  agent:
+    "Skills owned by this Agent are private to it. Fork a Platform or Organization Skill to customize it for this Agent alone.",
 };
 
 export function SkillsPanel({ scope, canManage }: { scope: SkillScopeRef; canManage: boolean }) {
@@ -123,7 +126,11 @@ export function SkillsPanel({ scope, canManage }: { scope: SkillScopeRef; canMan
             <PlusIcon /> New skill
           </Link>
         )}
-        {canManage && !canAdd && <div className="ml-auto"><TierLockedNote tierName={tier?.name} what="new skills" /></div>}
+        {canManage && !canAdd && (
+          <div className="ml-auto">
+            <TierLockedNote tierName={tier?.name} what="new skills" />
+          </div>
+        )}
       </div>
 
       {isLoading && (
@@ -160,10 +167,7 @@ export function SkillsPanel({ scope, canManage }: { scope: SkillScopeRef; canMan
       )}
 
       {!isLoading && !error && skills.length > 0 && (
-        <div
-          className="grid gap-4 mb-4"
-          style={{ gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}
-        >
+        <div className="grid gap-4 mb-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}>
           {skills.map((skill) => (
             <SkillCard key={skill.id} skill={skill} href={skillDetailHref(scope, orgId, skill.id)} />
           ))}

@@ -4,12 +4,7 @@ import { useState } from "react";
 import { AppErrorState } from "@/components/app-error-state";
 import { AlertCircleIcon } from "@/components/icons";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -44,20 +39,15 @@ function RunForm({
   // A run needs agent.update on a running Agent; the server checks again on start.
   const updatable = withBotsAfterTheirParents(agents).filter((agent) => canAgent(agent, "agent.update"));
   const runnable = updatable.filter((agent) => agent.status === "RUNNING");
-  const offered = (id?: string | null) =>
-    id && runnable.some((agent) => agent.id === id) ? id : null;
+  const offered = (id?: string | null) => (id && runnable.some((agent) => agent.id === id) ? id : null);
   // Until someone chooses, the Agent the link named wins, then the workflow's default.
   const [chosen, setChosen] = useState<string | null | undefined>(undefined);
   const agentId =
-    chosen !== undefined
-      ? offered(chosen)
-      : (offered(preferredAgentId) ?? offered(workflow.defaultAgentId));
+    chosen !== undefined ? offered(chosen) : (offered(preferredAgentId) ?? offered(workflow.defaultAgentId));
   const [title, setTitle] = useState("");
   const [values, setValues] = useState<Record<string, WorkflowInputValue>>(() =>
     Object.fromEntries(
-      version.draft.inputs
-        .filter((input) => input.type === "boolean")
-        .map((input) => [input.key, false]),
+      version.draft.inputs.filter((input) => input.type === "boolean").map((input) => [input.key, false]),
     ),
   );
   // Retain this identity through transport retries. Edits create a fresh request identity.
@@ -70,18 +60,12 @@ function RunForm({
   const [uploads, setUploads] = useState<Record<string, boolean>>({});
   const uploading = Object.values(uploads).some(Boolean);
   const [validation, setValidation] = useState("");
-  const fileKeys = version.draft.inputs
-    .filter((input) => input.type === "file")
-    .map((input) => input.key);
+  const fileKeys = version.draft.inputs.filter((input) => input.type === "file").map((input) => input.key);
   const chooseAgent = (id: string) => {
     if (id === agentId) return;
     setChosen(id);
     // Files belong to one Agent, so a file picked for another cannot be used.
-    setValues((previous) =>
-      Object.fromEntries(
-        Object.entries(previous).filter(([key]) => !fileKeys.includes(key)),
-      ),
-    );
+    setValues((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => !fileKeys.includes(key))));
     setUploads({});
     fresh();
   };
@@ -151,11 +135,7 @@ function RunForm({
             Run as
           </p>
           {agentsError ? (
-            <AppErrorState
-              error={agentsError}
-              title="We couldn’t load your agents"
-              onRetry={() => void refetch()}
-            />
+            <AppErrorState error={agentsError} title="We couldn’t load your agents" onRetry={() => void refetch()} />
           ) : isLoading ? (
             <p role="status" className="text-sm text-[var(--ink-3)]">
               Loading agents…
@@ -178,10 +158,7 @@ function RunForm({
           )}
         </div>
 
-        <section
-          aria-label="This run will"
-          className="rounded-2xl border border-[var(--line)] bg-[var(--bg-soft)] p-4"
-        >
+        <section aria-label="This run will" className="rounded-2xl border border-[var(--line)] bg-[var(--bg-soft)] p-4">
           <h3 className="mb-2 text-sm font-semibold">This run will</h3>
           <ol className="flex flex-wrap items-center gap-x-1 gap-y-2">
             {version.draft.steps.map((step, index) => (
@@ -197,8 +174,8 @@ function RunForm({
           </ol>
           <p className="mt-3 flex items-center gap-2 text-xs text-[var(--ink-3)]">
             <Hourglass size={13} aria-hidden="true" />
-            Uses saved version {version.number}. It pauses for your approval when the agent
-            asks to run a command that needs it.
+            Uses saved version {version.number}. It pauses for your approval when the agent asks to run a command that
+            needs it.
           </p>
         </section>
 
@@ -210,9 +187,7 @@ function RunForm({
                   {input.label}
                   {input.required ? " (required)" : " (optional)"}
                 </Label>
-                {inputHelp(input) && (
-                  <p className="text-sm text-[var(--ink-3)]">{inputHelp(input)}</p>
-                )}
+                {inputHelp(input) && <p className="text-sm text-[var(--ink-3)]">{inputHelp(input)}</p>}
                 {input.type === "file" ? (
                   agentId ? (
                     <WorkflowFileInput
@@ -223,9 +198,7 @@ function RunForm({
                       label={input.label}
                       value={values[input.key]}
                       disabled={pending}
-                      onUploadingChange={(busy) =>
-                        setUploads((previous) => ({ ...previous, [input.key]: busy }))
-                      }
+                      onUploadingChange={(busy) => setUploads((previous) => ({ ...previous, [input.key]: busy }))}
                       onChange={(value) => setValue(input.key, value)}
                     />
                   ) : (
@@ -279,9 +252,7 @@ function RunForm({
           >
             <AlertCircleIcon size={15} className="mt-0.5 shrink-0" />
             <div className="text-sm">
-              <p className="font-medium">
-                The run could not be started. Your inputs are retained.
-              </p>
+              <p className="font-medium">The run could not be started. Your inputs are retained.</p>
               <p className="mt-0.5 text-[13px]">
                 {
                   getErrorDisplay(actions.start.error, {
@@ -298,11 +269,7 @@ function RunForm({
         <button type="button" className="af-btn af-btn-ghost" disabled={pending} onClick={onClose}>
           Cancel
         </button>
-        <button
-          type="submit"
-          className="af-btn af-btn-primary"
-          disabled={pending || uploading || !agentId}
-        >
+        <button type="submit" className="af-btn af-btn-primary" disabled={pending || uploading || !agentId}>
           {pending ? "Starting…" : "Start run"}
         </button>
       </footer>
@@ -344,11 +311,7 @@ export function WorkflowRunDialog({
           </DialogDescription>
           <DialogTitle className="mt-1 text-2xl font-semibold tracking-tight">
             {running?.draft.name ?? "Workflow"}{" "}
-            {running && (
-              <span className="font-mono text-sm font-normal text-[var(--ink-3)]">
-                v{running.number}
-              </span>
-            )}
+            {running && <span className="font-mono text-sm font-normal text-[var(--ink-3)]">v{running.number}</span>}
           </DialogTitle>
         </header>
         {workflow.error ? (

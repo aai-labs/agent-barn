@@ -30,11 +30,7 @@ export function SyncProvidersPanel({ canManage }: { canManage: boolean }) {
           No sync providers are available on this server.
         </p>
       ) : (
-        <ul
-          aria-label="Sync providers"
-          className="m-0 list-none divide-y p-0"
-          style={{ borderColor: "var(--line)" }}
-        >
+        <ul aria-label="Sync providers" className="m-0 list-none divide-y p-0" style={{ borderColor: "var(--line)" }}>
           {providers.map((provider) => (
             <SyncProviderRow key={provider.key} provider={provider} canManage={canManage} />
           ))}

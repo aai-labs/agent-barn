@@ -88,7 +88,9 @@ export class AgentMemoryPage {
   }
 
   async revoke(grantText: string) {
-    await this.grantsSection().getByRole("button", { name: `Revoke ${grantText}` }).click();
+    await this.grantsSection()
+      .getByRole("button", { name: `Revoke ${grantText}` })
+      .click();
     await this.page.getByRole("dialog").getByRole("button", { name: "Revoke access" }).click();
   }
 

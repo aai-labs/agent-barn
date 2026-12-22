@@ -1,12 +1,7 @@
 import { useState } from "react";
 import { HelpCircle } from "lucide-react";
 
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import type { AgentAccessRoleRead } from "../schemas";
 import { ShareRoleLegend } from "./share-role-legend";

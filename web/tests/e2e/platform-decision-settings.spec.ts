@@ -46,9 +46,7 @@ test("the decision model picker groups the models by connection", async ({ page 
   await expect(page.getByRole("group", { name: "OpenAI" }).getByRole("option")).toHaveText(["gpt-6-luna"]);
 });
 
-test("a warning says decisions are not running while the model can't run, until another is saved", async ({
-  page,
-}) => {
+test("a warning says decisions are not running while the model can't run, until another is saved", async ({ page }) => {
   await platformAdmin(page, { available: false });
   const decisions = new PlatformDecisionSettingsPage(page);
   await decisions.goto();

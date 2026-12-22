@@ -32,9 +32,7 @@ export function AttemptStatus({
   const serverTime = attempt?.serverTime;
   // The browser clock can be off, so times follow the API's clock as of the last read.
   const skew = useRef(0);
-  const [now, setNow] = useState(() =>
-    serverTime ? Date.parse(serverTime) : Date.now(),
-  );
+  const [now, setNow] = useState(() => (serverTime ? Date.parse(serverTime) : Date.now()));
   useEffect(() => {
     if (serverTime) skew.current = Date.parse(serverTime) - Date.now();
   }, [serverTime]);
@@ -43,23 +41,16 @@ export function AttemptStatus({
     const timer = setInterval(() => setNow(Date.now() + skew.current), 1000);
     return () => clearInterval(timer);
   }, [live]);
-  if (!attempt)
-    return run.reason ? <p className="text-sm">{run.reason}</p> : null;
+  if (!attempt) return run.reason ? <p className="text-sm">{run.reason}</p> : null;
   return (
     <div className="space-y-3">
       <p className="text-sm tabular-nums text-[var(--ink-3)]">
-        Attempt {attempt.number} · running{" "}
-        {clock(now - Date.parse(attempt.startedAt))} · times out in{" "}
+        Attempt {attempt.number} · running {clock(now - Date.parse(attempt.startedAt))} · times out in{" "}
         {clock(Date.parse(attempt.expiresAt) - now)}
       </p>
       {attempt.agentUnresponsive && (
-        <p
-          role="alert"
-          className="rounded-xl px-5 py-4 text-sm"
-          style={noteStyle("err")}
-        >
-          <strong>{agentName} hasn’t accepted this step yet.</strong> If this
-          persists, restart the Agent from{" "}
+        <p role="alert" className="rounded-xl px-5 py-4 text-sm" style={noteStyle("err")}>
+          <strong>{agentName} hasn’t accepted this step yet.</strong> If this persists, restart the Agent from{" "}
           {agentHref ? (
             <Link href={agentHref} className="underline">
               its page
@@ -108,7 +99,8 @@ const dotColor: Record<Tone, string> = {
 };
 
 // Approval events end in the exact command, which reads better set apart as code.
-const COMMAND_EVENT = /^(Approval requested to run |Command (?:approved|declined): |Approved command released: |Waiting for approval to run )([\s\S]+)$/;
+const COMMAND_EVENT =
+  /^(Approval requested to run |Command (?:approved|declined): |Approved command released: |Waiting for approval to run )([\s\S]+)$/;
 
 function EventText({ kind, detail }: { kind: string; detail: string }) {
   // The detail is the full Markdown summary, which belongs to the step.
@@ -144,10 +136,7 @@ export function WorkflowRunActivity({ run }: { run: WorkflowRun }) {
   const items = history.data?.items ?? [];
   if (items.length === 0) return null;
   return (
-    <section
-      aria-label="Run activity"
-      className="min-w-0 border-t border-[var(--line)] px-6 py-4"
-    >
+    <section aria-label="Run activity" className="min-w-0 border-t border-[var(--line)] px-6 py-4">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <h4 className="flex items-center gap-2 text-sm font-semibold">
           <ScrollText size={15} aria-hidden className="text-[var(--ink-3)]" />
@@ -179,9 +168,7 @@ export function WorkflowRunActivity({ run }: { run: WorkflowRun }) {
             />
             <span className="min-w-0 flex-1">
               <EventText kind={item.kind} detail={item.detail} />
-              <span className="ml-2 font-mono text-xs text-[var(--ink-4)]">
-                · {item.kind.toLowerCase()}
-              </span>
+              <span className="ml-2 font-mono text-xs text-[var(--ink-4)]">· {item.kind.toLowerCase()}</span>
             </span>
           </li>
         ))}

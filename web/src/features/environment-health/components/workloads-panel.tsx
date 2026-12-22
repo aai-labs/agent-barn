@@ -76,11 +76,16 @@ export function WorkloadsPanel({
                     {issue.workloadName ?? issue.podName}
                   </span>
                 </span>
-                <span className="rounded px-1.5 py-0.5 text-[11px]" style={{ background: "var(--bg-soft)", color: "var(--ink-3)" }}>
+                <span
+                  className="rounded px-1.5 py-0.5 text-[11px]"
+                  style={{ background: "var(--bg-soft)", color: "var(--ink-3)" }}
+                >
                   {KIND_LABEL[issue.kind]}
                 </span>
                 <span className="ml-auto text-[12px]" style={{ color: "var(--ink-4)" }}>
-                  {issue.lastRestartAt ? `Last restart ${formatAgo(issue.lastRestartAt)}` : `Started ${formatAgo(issue.createdAt)}`}
+                  {issue.lastRestartAt
+                    ? `Last restart ${formatAgo(issue.lastRestartAt)}`
+                    : `Started ${formatAgo(issue.createdAt)}`}
                 </span>
               </div>
               <p className="m-0 mt-1" style={{ color: "var(--ink-2)" }}>

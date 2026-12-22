@@ -82,7 +82,10 @@ export function TranscriptPage({ transcript, nonce }: { transcript: PublicShared
 /** Why a Share Link page shows no chat. */
 export type Unavailable = "not-found" | "busy" | "down";
 
-const UNAVAILABLE: Record<Unavailable, { status: string; title: string; heading: string; lede: string; panel: string }> = {
+const UNAVAILABLE: Record<
+  Unavailable,
+  { status: string; title: string; heading: string; lede: string; panel: string }
+> = {
   "not-found": {
     status: "404",
     title: "Not found",
@@ -226,11 +229,7 @@ function ThemeSwitch() {
 function BarnMark() {
   return (
     <svg viewBox="0 0 32 32" aria-hidden="true" shapeRendering="crispEdges">
-      <path
-        fill="#ee5a1c"
-        fillRule="evenodd"
-        d="M10 2h11v4h4v4h3v18H2V10h4V6h4zM10 17v4h15v-4zM10 25v3h15v-3z"
-      />
+      <path fill="#ee5a1c" fillRule="evenodd" d="M10 2h11v4h4v4h3v18H2V10h4V6h4zM10 17v4h15v-4zM10 25v3h15v-3z" />
     </svg>
   );
 }
@@ -313,7 +312,10 @@ const FIRST_LINE_LENGTH = 90;
  * neither tells them apart. */
 function firstLine(messages: TranscriptMessage[]): string | null {
   const lines = messages.flatMap((message) => {
-    const text = message.content.replace(/[`*_>#[\]]/g, "").replace(/\s+/g, " ").trim();
+    const text = message.content
+      .replace(/[`*_>#[\]]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
     return text.replace(/@\S+/g, "").trim() === "" ? [] : [{ text, fromAgent: message.from_agent }];
   });
   const text = (lines.find((line) => !line.fromAgent) ?? lines[0])?.text;

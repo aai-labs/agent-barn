@@ -24,11 +24,7 @@ export function PlatformAnomalySettings() {
   if (isLoading) return <p className="m-0">Loading unusual activity settings…</p>;
   if (error || !settings)
     return (
-      <AppErrorState
-        error={error}
-        title="Could not load unusual activity settings"
-        onRetry={() => void refetch()}
-      />
+      <AppErrorState error={error} title="Could not load unusual activity settings" onRetry={() => void refetch()} />
     );
 
   return (

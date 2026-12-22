@@ -16,7 +16,11 @@ const MODES: { value: SignupDomainMode; label: string; description: string }[] =
     label: "Block listed domains",
     description: "Every domain except the ones you list. Starts with common free email providers.",
   },
-  { value: "allowlist", label: "Allow only listed domains", description: "Only the domains you list can start a trial." },
+  {
+    value: "allowlist",
+    label: "Allow only listed domains",
+    description: "Only the domains you list can start a trial.",
+  },
 ];
 
 const MODE_LABELS: Record<SignupDomainMode, string> = {
@@ -75,15 +79,27 @@ function same(left: string[], right: string[]) {
 
 /** Which email domains may start a trial, on the Signup & trials section of platform settings. */
 export function PlatformSignupDomains() {
-  const { trialSettings, isLoadingTrialSettings, trialSettingsError, reloadTrialSettings, saveSettings, isSaving, saveError, resetSave } =
-    useTrialSettings();
+  const {
+    trialSettings,
+    isLoadingTrialSettings,
+    trialSettingsError,
+    reloadTrialSettings,
+    saveSettings,
+    isSaving,
+    saveError,
+    resetSave,
+  } = useTrialSettings();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saved, setSaved] = useState(false);
 
   if (isLoadingTrialSettings) return <p className="m-0">Loading sign-up domains…</p>;
   if (trialSettingsError || !trialSettings)
     return (
-      <AppErrorState error={trialSettingsError} title="Could not load sign-up domains" onRetry={() => void reloadTrialSettings()} />
+      <AppErrorState
+        error={trialSettingsError}
+        title="Could not load sign-up domains"
+        onRetry={() => void reloadTrialSettings()}
+      />
     );
 
   const savedMode = trialSettings.signupDomainMode ?? "any";
@@ -178,7 +194,9 @@ export function PlatformSignupDomains() {
                   value={draft.blocked}
                   disabled={isSaving}
                   aria-invalid={Boolean(blockedProblem)}
-                  aria-describedby={blockedProblem ? "blocked-domains-error blocked-domains-hint" : "blocked-domains-hint"}
+                  aria-describedby={
+                    blockedProblem ? "blocked-domains-error blocked-domains-hint" : "blocked-domains-hint"
+                  }
                   onChange={(event) => change({ blocked: event.target.value })}
                 />
                 {blockedProblem && (
@@ -204,7 +222,9 @@ export function PlatformSignupDomains() {
                   disabled={isSaving}
                   aria-invalid={allowlistEmpty || Boolean(allowedProblem)}
                   aria-describedby={
-                    allowlistEmpty || allowedProblem ? "allowed-domains-error allowed-domains-hint" : "allowed-domains-hint"
+                    allowlistEmpty || allowedProblem
+                      ? "allowed-domains-error allowed-domains-hint"
+                      : "allowed-domains-hint"
                   }
                   onChange={(event) => change({ allowed: event.target.value })}
                 />
@@ -249,21 +269,31 @@ export function PlatformSignupDomains() {
         ) : (
           <dl className="m-0 grid gap-x-8 gap-y-5 sm:grid-cols-2">
             <div>
-              <dt className="mb-2 text-[0.7rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
+              <dt
+                className="mb-2 text-[0.7rem] font-semibold uppercase tracking-[0.08em]"
+                style={{ color: "var(--ink-4)" }}
+              >
                 Who can start a trial
               </dt>
               <dd className="m-0 text-[0.9rem]" data-testid="saved-signup-domain-mode">
                 {MODE_LABELS[savedMode]}
               </dd>
               {savedMode !== "any" && (
-                <dd className="mb-0 ml-0 mt-1 text-xs" style={{ color: "var(--ink-3)" }} data-testid="saved-signup-domains">
+                <dd
+                  className="mb-0 ml-0 mt-1 text-xs"
+                  style={{ color: "var(--ink-3)" }}
+                  data-testid="saved-signup-domains"
+                >
                   {domainsLabel(savedMode === "blocklist" ? savedBlocked.length : savedAllowed.length)}{" "}
                   {savedMode === "blocklist" ? "blocked" : "allowed"}
                 </dd>
               )}
             </div>
             <div>
-              <dt className="mb-2 text-[0.7rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>
+              <dt
+                className="mb-2 text-[0.7rem] font-semibold uppercase tracking-[0.08em]"
+                style={{ color: "var(--ink-4)" }}
+              >
                 Paid sign-up for other domains
               </dt>
               <dd className="m-0 text-[0.9rem]" data-testid="saved-refused-may-subscribe">

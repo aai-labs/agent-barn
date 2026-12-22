@@ -1,9 +1,7 @@
 import type { AgentAccessRoleRead } from "../schemas";
 
 export function formatRoleName(name: string): string {
-  return name === name.toUpperCase()
-    ? name.charAt(0) + name.slice(1).toLowerCase()
-    : name;
+  return name === name.toUpperCase() ? name.charAt(0) + name.slice(1).toLowerCase() : name;
 }
 
 const REMOVE_VALUE = "__remove__";

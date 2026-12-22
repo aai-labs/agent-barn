@@ -75,18 +75,15 @@ export function useGoogleOAuth() {
 
       let state: string | null;
       try {
-        const { data } = await api.get<{ authorizeUrl: string }>(
-          "/api/v1/integrations/google/authorize-url",
-          {
-            schema: AuthorizeUrlSchema,
-            // Query params are sent as-is (not decamelized), so use snake_case keys.
-            params: {
-              provider,
-              ...(creds?.clientId ? { client_id: creds.clientId } : {}),
-              ...authorizeParams,
-            },
+        const { data } = await api.get<{ authorizeUrl: string }>("/api/v1/integrations/google/authorize-url", {
+          schema: AuthorizeUrlSchema,
+          // Query params are sent as-is (not decamelized), so use snake_case keys.
+          params: {
+            provider,
+            ...(creds?.clientId ? { client_id: creds.clientId } : {}),
+            ...authorizeParams,
           },
-        );
+        });
         state = new URL(data.authorizeUrl).searchParams.get("state");
         popup.location.href = data.authorizeUrl;
       } catch (err) {
@@ -125,9 +122,7 @@ export function useGoogleOAuth() {
           grantedScopes?: string[];
         }>(
           "/api/v1/integrations/google/token",
-          creds
-            ? { code, clientId: creds.clientId, clientSecret: creds.clientSecret }
-            : { code },
+          creds ? { code, clientId: creds.clientId, clientSecret: creds.clientSecret } : { code },
           { schema: TokenSchema },
         );
 

@@ -27,6 +27,8 @@ export function useTierEntitlements() {
     overTier: organization?.overTier ?? false,
     hasFeature: (feature: TierFeatureKey) => !entitlements || entitlements.features.includes(feature),
     allowsPlatform: (platformKey: string) =>
-      !entitlements || entitlements.allowedPlatformKeys === null || entitlements.allowedPlatformKeys.includes(platformKey),
+      !entitlements ||
+      entitlements.allowedPlatformKeys === null ||
+      entitlements.allowedPlatformKeys.includes(platformKey),
   };
 }

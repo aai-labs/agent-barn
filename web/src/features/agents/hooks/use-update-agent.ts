@@ -51,12 +51,13 @@ export function useUpdateAgent() {
       void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
     },
     onSettled: async (_data, _error, { agentId, restart, customApi, policies }) => {
-      if (restart || customApi || policies) await Promise.all([
-        queryClient.invalidateQueries({ queryKey: agentsKey.detail(agentId) }),
-        queryClient.invalidateQueries({ queryKey: agentsKey.lists() }),
-        queryClient.invalidateQueries({ queryKey: agentsKey.health(agentId) }),
-        queryClient.invalidateQueries({ queryKey: customApiKey.all }),
-      ]);
+      if (restart || customApi || policies)
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: agentsKey.detail(agentId) }),
+          queryClient.invalidateQueries({ queryKey: agentsKey.lists() }),
+          queryClient.invalidateQueries({ queryKey: agentsKey.health(agentId) }),
+          queryClient.invalidateQueries({ queryKey: customApiKey.all }),
+        ]);
     },
   });
 }

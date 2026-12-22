@@ -2,14 +2,7 @@ import { memo, type ReactNode } from "react";
 
 import { DateRangePicker } from "@/components/date-range-picker";
 import { SearchInput } from "@/components/search-input";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { COST_SORT_LABELS } from "../constants";
 import { CostSortDirectionSchema, type CostFilterOption } from "../schemas";
@@ -102,12 +95,7 @@ export const CostFilterBar = memo(function CostFilterBar({
         ariaLabel="Date range"
       />
 
-      {showSort && (
-        <CostSortSelect
-          value={values.sort}
-          onChange={(value) => onChange("sort", value)}
-        />
-      )}
+      {showSort && <CostSortSelect value={values.sort} onChange={(value) => onChange("sort", value)} />}
 
       {hasActiveFilters && (
         <button type="button" className="af-btn" onClick={onClear}>
@@ -118,13 +106,7 @@ export const CostFilterBar = memo(function CostFilterBar({
   );
 });
 
-export function CostSortSelect({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-}) {
+export function CostSortSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger

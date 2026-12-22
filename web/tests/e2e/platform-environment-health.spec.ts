@@ -87,7 +87,9 @@ test.describe("Platform environment health (platform_admin)", () => {
     await healthPage.goto();
 
     await expect(healthPage.capacityLine("requests.storage")).toBeVisible();
-    await expect(page.getByTestId("environment-level-loading")).toContainText("Checking every part of the environment…");
+    await expect(page.getByTestId("environment-level-loading")).toContainText(
+      "Checking every part of the environment…",
+    );
     await expect(healthPage.level()).toHaveCount(0);
 
     answer();
@@ -129,7 +131,9 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(healthPage.heading()).toBeVisible();
     await expect(healthPage.parts().getByRole("link", { name: "Agents" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("environment-loading")).toHaveAttribute("aria-busy", "true");
-    await expect(page.getByTestId("environment-loading")).toContainText("Still reading the cluster", { timeout: 8_000 });
+    await expect(page.getByTestId("environment-loading")).toContainText("Still reading the cluster", {
+      timeout: 8_000,
+    });
 
     answer();
     await expect(healthPage.failedAgents().first()).toBeVisible();
@@ -341,7 +345,10 @@ test.describe("Platform environment health (platform_admin)", () => {
           failed: [{ agent: ada, failures: 2, last_failed_at: hoursAgo(1) }],
           overdue: [
             { agent: { ...ada, agent_id: ENV_ORPHAN_ID, agent_name: "Bo" }, last_backup_at: hoursAgo(50) },
-            { agent: { ...ada, agent_id: "019f0000-0000-7000-8000-0000000000c1", agent_name: "Cy" }, last_backup_at: null },
+            {
+              agent: { ...ada, agent_id: "019f0000-0000-7000-8000-0000000000c1", agent_name: "Cy" },
+              last_backup_at: null,
+            },
           ],
         },
       }),
@@ -352,7 +359,7 @@ test.describe("Platform environment health (platform_admin)", () => {
     const backups = healthPage.backups();
     await expect(backups).toContainText("Every 6 hours");
     await expect(backups.getByTestId("backups-summary")).toHaveText(
-      "41 of 58 running agents failed a backup in the last 24 hours · 12 more are overdue"
+      "41 of 58 running agents failed a backup in the last 24 hours · 12 more are overdue",
     );
     await expect(backups).toContainText("Showing 3 of 53");
     await expect(backups.getByTestId("backup-failed").first()).toContainText("Ada");
@@ -552,7 +559,13 @@ test.describe("Platform environment health (platform_admin)", () => {
           ...(base.volumes as Record<string, unknown>),
           usage: [
             volumeUsage({ name: "data-postgres-app-0", group: "infrastructure", size: 10 * GIB, used: 9.2 * GIB }),
-            volumeUsage({ name: `agent-${ENV_ADA_ID}`, group: "active_agents", size: GIB, used: 0.8 * GIB, agent: true }),
+            volumeUsage({
+              name: `agent-${ENV_ADA_ID}`,
+              group: "active_agents",
+              size: GIB,
+              used: 0.8 * GIB,
+              agent: true,
+            }),
             volumeUsage({ name: "data-redis-0", group: "infrastructure", size: 2 * GIB, used: 0.5 * GIB }),
           ],
         },
@@ -669,7 +682,9 @@ test.describe("Platform environment health (platform_admin)", () => {
 
     await healthPage.goto("storage");
 
-    await expect(healthPage.sourcesNotice()).toContainText("Platform volume usage not permitted for the service account");
+    await expect(healthPage.sourcesNotice()).toContainText(
+      "Platform volume usage not permitted for the service account",
+    );
   });
 
   test("says which parts the service account may not read instead of showing them empty", async () => {
@@ -688,7 +703,10 @@ test.describe("Platform environment health (platform_admin)", () => {
     await data.environmentHealth.interceptEnvironmentHealth({
       body: mockEnvironmentHealth({
         level: "ok",
-        sources: [{ source: "resource_quotas", state: "available" }, { source: "pods", state: "available" }],
+        sources: [
+          { source: "resource_quotas", state: "available" },
+          { source: "pods", state: "available" },
+        ],
         capacity: [
           {
             resource: "requests.storage",
@@ -745,7 +763,15 @@ test.describe("Platform environment health (platform_admin)", () => {
             peak_ratio: null,
             level: "unknown",
           },
-          { resource: "requests.storage", unit: "bytes", source: "entered", used: GIB, hard: 30 * GIB, ratio: 1 / 30, level: "ok" },
+          {
+            resource: "requests.storage",
+            unit: "bytes",
+            source: "entered",
+            used: GIB,
+            hard: 30 * GIB,
+            ratio: 1 / 30,
+            level: "ok",
+          },
         ],
       }),
     });
@@ -804,11 +830,11 @@ test.describe("Platform environment health (platform_admin)", () => {
     await data.environmentHealth.interceptEnvironmentHealth();
 
     await page.goto("/dashboard/platform/event-deliveries");
-    const overview = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Overview", exact: true });
+    const overview = page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Overview", exact: true });
     await expect(overview).toHaveAttribute("href", "/dashboard/platform");
-    await expect(
-      page.getByRole("complementary").getByRole("link").first(),
-    ).toHaveText("Overview");
+    await expect(page.getByRole("complementary").getByRole("link").first()).toHaveText("Overview");
 
     await healthPage.goto();
     await expect(healthPage.heading()).toBeVisible();
@@ -836,7 +862,13 @@ test.describe("Platform environment health (platform_admin)", () => {
             ...(base.volumes as Record<string, unknown>),
             // Agent volume names are long; the row must cut them short, not widen the page.
             usage: [
-              volumeUsage({ name: `agent-${ENV_ADA_ID}`, group: "active_agents", size: GIB, used: 0.8 * GIB, agent: true }),
+              volumeUsage({
+                name: `agent-${ENV_ADA_ID}`,
+                group: "active_agents",
+                size: GIB,
+                used: 0.8 * GIB,
+                agent: true,
+              }),
             ],
           },
         },

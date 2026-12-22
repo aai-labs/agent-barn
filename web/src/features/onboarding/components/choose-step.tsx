@@ -39,14 +39,16 @@ export function ChooseStep({
               : ["Ready to go, nothing to configure", "Chat on the web; add Telegram, Slack or Discord later"]
           }
         />
-        {allowsCustom && <Option
-          selected={path === "own"}
-          onSelect={() => onPathChange("own")}
-          icon={<Wrench width={16} height={16} />}
-          title="Build my own agent"
-          description="Choose its template, runtime and model yourself."
-          points={["Hermes or OpenClaw, any template", "Chat on the web; add Telegram, Slack or Discord later"]}
-        />}
+        {allowsCustom && (
+          <Option
+            selected={path === "own"}
+            onSelect={() => onPathChange("own")}
+            icon={<Wrench width={16} height={16} />}
+            title="Build my own agent"
+            description="Choose its template, runtime and model yourself."
+            points={["Hermes or OpenClaw, any template", "Chat on the web; add Telegram, Slack or Discord later"]}
+          />
+        )}
       </div>
       {agentLimit != null && (
         <p

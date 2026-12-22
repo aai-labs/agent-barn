@@ -2,11 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
 
-import {
-  PaginatedTemplateSkillsSchema,
-  TemplateSkillListSchema,
-  type TemplateSkill,
-} from "../schemas";
+import { PaginatedTemplateSkillsSchema, TemplateSkillListSchema, type TemplateSkill } from "../schemas";
 import { useTemplateSkillsBasePath, type TemplateScopeRef } from "../scope";
 import { templateSkillsKey } from "../utils";
 
@@ -24,10 +20,9 @@ export function useTemplateSkills(scope: TemplateScopeRef, enabled = true) {
         });
         return response.data;
       }
-      const response = await api.get<{ items: TemplateSkill[] }>(
-        `${basePath}?page_size=${ORG_SKILLS_PAGE_SIZE}`,
-        { schema: PaginatedTemplateSkillsSchema },
-      );
+      const response = await api.get<{ items: TemplateSkill[] }>(`${basePath}?page_size=${ORG_SKILLS_PAGE_SIZE}`, {
+        schema: PaginatedTemplateSkillsSchema,
+      });
       return response.data.items;
     },
     enabled,

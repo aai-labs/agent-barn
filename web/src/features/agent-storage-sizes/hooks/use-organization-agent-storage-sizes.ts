@@ -16,10 +16,9 @@ export function useOrganizationAgentStorageSizes() {
     queryKey: agentStorageSizesKey.organization(organizationId),
     queryFn: async () =>
       (
-        await api.get<OrganizationAgentStorageSizes>(
-          `/api/v1/organizations/${organizationId}/agent-storage-sizes`,
-          { schema: OrganizationAgentStorageSizesSchema },
-        )
+        await api.get<OrganizationAgentStorageSizes>(`/api/v1/organizations/${organizationId}/agent-storage-sizes`, {
+          schema: OrganizationAgentStorageSizesSchema,
+        })
       ).data,
     // Changes only when a Platform Administrator changes the catalog or the allowed set.
     staleTime: 60_000,

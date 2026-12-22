@@ -13,16 +13,12 @@ export function useTemplateCheck({ path, query: search, queryKey, relatedKey }: 
   const url = `${path}${search}`;
   const query = useQuery({
     queryKey,
-    queryFn: async () =>
-      (await api.get<TemplateCheck>(url, { schema: TemplateCheckSchema })).data,
+    queryFn: async () => (await api.get<TemplateCheck>(url, { schema: TemplateCheckSchema })).data,
     refetchInterval: (current) =>
-      current.state.data?.status === "QUEUED" || current.state.data?.status === "RUNNING"
-        ? POLL_INTERVAL_MS
-        : false,
+      current.state.data?.status === "QUEUED" || current.state.data?.status === "RUNNING" ? POLL_INTERVAL_MS : false,
   });
   const start = useMutation({
-    mutationFn: async () =>
-      (await api.post<TemplateCheck>(url, undefined, { schema: TemplateCheckSchema })).data,
+    mutationFn: async () => (await api.post<TemplateCheck>(url, undefined, { schema: TemplateCheckSchema })).data,
     onSuccess: (check) => queryClient.setQueryData(queryKey, check),
   });
   const dismissal = useMutation({

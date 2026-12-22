@@ -5,11 +5,7 @@ import { parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
 import { useEventDeliveryEventTypes } from "../hooks/use-event-delivery-event-types";
 import { useEventDeliverySummary } from "../hooks/use-event-delivery-summary";
 import { useEventDeliveries } from "../hooks/use-event-deliveries";
-import {
-  EventDeliverySortDirectionSchema,
-  EventDeliveryStatusSchema,
-  type EventDeliveryStatus,
-} from "../schemas";
+import { EventDeliverySortDirectionSchema, EventDeliveryStatusSchema, type EventDeliveryStatus } from "../schemas";
 import { type EventDeliveryFilters } from "../utils";
 import { EventDeliveryFilterBar } from "./event-delivery-filter-bar";
 import { EventDeliveryList } from "./event-delivery-list";
@@ -23,9 +19,7 @@ const filterParsers = {
   eventName: parseAsString,
   from: parseAsString.withDefault(""),
   to: parseAsString.withDefault(""),
-  sort: parseAsStringEnum(EventDeliverySortDirectionSchema.options).withDefault(
-    "NEWEST_FIRST",
-  ),
+  sort: parseAsStringEnum(EventDeliverySortDirectionSchema.options).withDefault("NEWEST_FIRST"),
 };
 
 export function EventDeliveryMonitorPage() {
@@ -125,10 +119,7 @@ export function EventDeliveryMonitorPage() {
     <div>
       <div className="flex flex-wrap items-start justify-between gap-3 mb-7">
         <div>
-          <h1
-            className="text-[28px] font-semibold tracking-tight m-0 mb-1"
-            style={{ color: "var(--ink)" }}
-          >
+          <h1 className="text-[28px] font-semibold tracking-tight m-0 mb-1" style={{ color: "var(--ink)" }}>
             Event Delivery Monitor
           </h1>
           <p className="text-[14px] m-0" style={{ color: "var(--ink-3)" }}>
@@ -167,9 +158,7 @@ export function EventDeliveryMonitorPage() {
         error={isFetchingNextPageError ? undefined : error}
         onRetry={() => void refetch()}
         expandedId={expandedId}
-        onToggleExpand={(id) =>
-          setExpandedId((current) => (current === id ? null : id))
-        }
+        onToggleExpand={(id) => setExpandedId((current) => (current === id ? null : id))}
         hasActiveFilters={hasActiveFilters}
         hasNextPage={hasNextPage}
         fetchNextPage={() => void fetchNextPage()}
@@ -178,11 +167,11 @@ export function EventDeliveryMonitorPage() {
       />
 
       {isFetchingNextPageError && (
-        <p
-          className="py-4 text-center text-[13px]"
-          style={{ color: "var(--err)" }}
-        >
-          Unable to load more deliveries. <button type="button" className="underline" onClick={() => void fetchNextPage()}>Try again</button>
+        <p className="py-4 text-center text-[13px]" style={{ color: "var(--err)" }}>
+          Unable to load more deliveries.{" "}
+          <button type="button" className="underline" onClick={() => void fetchNextPage()}>
+            Try again
+          </button>
         </p>
       )}
     </div>

@@ -51,7 +51,10 @@ test.describe("Agent File sync", () => {
 
   const states: [Record<string, unknown>, string][] = [
     [mockFileSyncStatus(), "Synced"],
-    [mockFileSyncStatus({ state: "waiting_for_restart", last_contact_at: null }), "Starts syncing after the next restart"],
+    [
+      mockFileSyncStatus({ state: "waiting_for_restart", last_contact_at: null }),
+      "Starts syncing after the next restart",
+    ],
     [mockFileSyncStatus({ enabled: false, state: "turned_off" }), "Turned off"],
     [mockFileSyncStatus({ state: "setting_up", folder_url: null }), "Setting up the folder in OneDrive"],
     [
@@ -59,7 +62,10 @@ test.describe("Agent File sync", () => {
       "OneDrive asked Agent Barn to slow down",
     ],
     [mockFileSyncStatus({ state: "not_syncing" }), "This agent hasn't checked in with sync since"],
-    [mockFileSyncStatus({ state: "not_connected", provider: null, folder_url: null, last_contact_at: null }), "Not connected"],
+    [
+      mockFileSyncStatus({ state: "not_connected", provider: null, folder_url: null, last_contact_at: null }),
+      "Not connected",
+    ],
   ];
   for (const [status, text] of states) {
     test(`says "${text}" for ${status.state}`, async ({ page }) => {
@@ -78,7 +84,9 @@ test.describe("Agent File sync", () => {
   });
 
   test("offers no folder link while the folder doesn't exist", async ({ page }) => {
-    const { fileSyncPage } = await open(page, { status: mockFileSyncStatus({ state: "setting_up", folder_url: null }) });
+    const { fileSyncPage } = await open(page, {
+      status: mockFileSyncStatus({ state: "setting_up", folder_url: null }),
+    });
 
     await expect(fileSyncPage.card()).toContainText("Setting up");
     await expect(fileSyncPage.openFolderLink()).toHaveCount(0);
@@ -207,7 +215,11 @@ test.describe("Agent File sync activity", () => {
 
   test("loads the next page on request", async ({ page }) => {
     const entries = Array.from({ length: 21 }, (_, index) =>
-      mockFileSyncEntry("restored", `workspace/${String(index).padStart(2, "0")}.md`, `2026-10-26T09:${String(59 - index).padStart(2, "0")}:00Z`),
+      mockFileSyncEntry(
+        "restored",
+        `workspace/${String(index).padStart(2, "0")}.md`,
+        `2026-10-26T09:${String(59 - index).padStart(2, "0")}:00Z`,
+      ),
     );
     const { activity, fileSyncPage } = await open(page, { entries });
     await expect(fileSyncPage.activityEntries()).toHaveCount(20);

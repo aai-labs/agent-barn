@@ -12,11 +12,7 @@ import {
 } from "@/components/ui/dialog";
 
 import { useUpdateOrganization } from "../hooks/use-organization-actions";
-import {
-  type Organization,
-  type RenameOrganizationFormData,
-  RenameOrganizationFormSchema,
-} from "../schemas";
+import { type Organization, type RenameOrganizationFormData, RenameOrganizationFormSchema } from "../schemas";
 
 export function RenameOrganizationDialog({
   organization,
@@ -74,13 +70,20 @@ export function RenameOrganizationDialog({
               {...register("name")}
             />
             {errors.name && (
-              <p id="organization-name-error" role="alert" className="mt-1 text-[12.5px]" style={{ color: "var(--err)" }}>
+              <p
+                id="organization-name-error"
+                role="alert"
+                className="mt-1 text-[12.5px]"
+                style={{ color: "var(--err)" }}
+              >
                 {errors.name.message}
               </p>
             )}
           </div>
           <DialogFooter>
-            <button type="button" className="af-btn" disabled={updateOrganization.isPending} onClick={onClose}>Cancel</button>
+            <button type="button" className="af-btn" disabled={updateOrganization.isPending} onClick={onClose}>
+              Cancel
+            </button>
             <button type="submit" className="af-btn af-btn-primary" disabled={updateOrganization.isPending}>
               {updateOrganization.isPending ? "Saving…" : "Save name"}
             </button>

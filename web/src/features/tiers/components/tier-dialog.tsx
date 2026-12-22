@@ -40,7 +40,8 @@ type Draft = {
   contactUrl: string;
 };
 
-type FieldKey = "key" | "name" | "price" | "monthlyUsage" | "oneTimeCredit" | "agentLimit" | "botLimit" | "platforms" | "contactUrl";
+type FieldKey =
+  "key" | "name" | "price" | "monthlyUsage" | "oneTimeCredit" | "agentLimit" | "botLimit" | "platforms" | "contactUrl";
 
 function draftOf(tier: Tier | null): Draft {
   if (!tier) {
@@ -96,7 +97,10 @@ function amount(raw: string): number | null {
 }
 
 /** The values the draft describes, or why they can't be used, per field. */
-function parse(draft: Draft, creating: boolean): { values: TierValues | null; errors: Partial<Record<FieldKey, string>> } {
+function parse(
+  draft: Draft,
+  creating: boolean,
+): { values: TierValues | null; errors: Partial<Record<FieldKey, string>> } {
   const errors: Partial<Record<FieldKey, string>> = {};
   const visible = shows(draft.activation);
   const amountError = `Enter dollars and cents from 0 to ${MAX_AMOUNT_USD.toLocaleString()}.`;
@@ -221,7 +225,12 @@ export function TierDialog({
         >
           {creating && (
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field id="tier-key" label="Key" error={shownError("key")} help="Used in links and analytics; can't be changed.">
+              <Field
+                id="tier-key"
+                label="Key"
+                error={shownError("key")}
+                help="Used in links and analytics; can't be changed."
+              >
                 <input
                   id="tier-key"
                   type="text"
@@ -284,7 +293,11 @@ export function TierDialog({
                 id="tier-price"
                 label="Price (USD)"
                 error={shownError("price")}
-                help={draft.activation === "contact" ? "Shown only; nothing is charged in the product." : "Charged every month."}
+                help={
+                  draft.activation === "contact"
+                    ? "Shown only; nothing is charged in the product."
+                    : "Charged every month."
+                }
               >
                 <input
                   id="tier-price"
