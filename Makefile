@@ -167,20 +167,20 @@ reconcile:
 # K8S_KUBECONFIG_PATH and K8S_NAMESPACE point at. Invoked the same way the CronJob
 # does it: `python -m` would re-import the module and break the injector bindings.
 reconcile-restore-points:
-	cd api && uv run python -c "from api.domains.restore_points.reconciliation import main; main()"
+	cd api && PYTHONPATH=.. uv run $(if $(wildcard .garage/application.env),--env-file ../.garage/application.env,) $(if $(wildcard .garage/provisioner-host.env),--env-file ../.garage/provisioner-host.env,) python -c "from api.domains.restore_points.reconciliation import main; main()"
 
 # One pass moving restore points from their volumes into Garage; reconciliation runs it
 # on its schedule once RESTORE_POINT_TRANSFER_ENABLED is on.
 transfer-restore-points:
-	cd api && uv run python -c "from api.domains.restore_points.transfer import main; main()"
+	cd api && PYTHONPATH=.. uv run $(if $(wildcard .garage/application.env),--env-file ../.garage/application.env,) $(if $(wildcard .garage/provisioner-host.env),--env-file ../.garage/provisioner-host.env,) python -c "from api.domains.restore_points.transfer import main; main()"
 
 # Rollback during the grace period: points moved restore points back at the volumes they still
 # hold. Refuses while RESTORE_POINT_TRANSFER_ENABLED is on.
 return-restore-points-to-volumes:
-	cd api && uv run python -c "from api.domains.restore_points.transfer import return_to_volumes_main; return_to_volumes_main()"
+	cd api && PYTHONPATH=.. uv run python -c "from api.domains.restore_points.transfer import return_to_volumes_main; return_to_volumes_main()"
 
 snapshot-restore-points:
-	cd api && uv run python -c "from api.domains.restore_points.scheduling import main; main()"
+	cd api && PYTHONPATH=.. uv run $(if $(wildcard .garage/application.env),--env-file ../.garage/application.env,) $(if $(wildcard .garage/provisioner-host.env),--env-file ../.garage/provisioner-host.env,) python -c "from api.domains.restore_points.scheduling import main; main()"
 
 # Finishes storage moves whose API process went mid-move, as the storage-move-resume CronJob does.
 resume-storage-moves:
