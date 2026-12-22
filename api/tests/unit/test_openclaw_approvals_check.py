@@ -101,6 +101,7 @@ def test_a_blocked_command_says_why(mode: str) -> None:
 )
 def test_anything_but_a_clear_yes_needs_a_person(answer: dict | None) -> None:
     assert_that(_check("auto", answer, _PERSON)["result"], _refused("can't ask for it yet"))
+    assert_that(_check("auto", answer, _PERSON)["result"], _refused("a reply or /approve can't approve it"))
     assert_that(_check("auto", answer)["result"], _refused("nobody is here"))
 
 

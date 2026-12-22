@@ -16,6 +16,8 @@ const AGENT_NAME = /^[A-Za-z0-9-]+$/;
 const ROOM_EVENT_MARKER = "[OpenClaw room event]";
 const WEB_CHANNEL = "webchat";
 const CHECK_TIMEOUT_MS = 10_000;
+const NO_CHAT_APPROVAL =
+  "Tell the user that a reply or /approve can't approve it, and don't ask for either. Someone who manages this Agent can change its command approval setting.";
 const MAX_COMMAND_CHARS = 8_000;
 const MAX_REQUEST_CHARS = 8_000;
 const MAX_WORKDIR_CHARS = 1_000;
@@ -196,7 +198,7 @@ async function checkCommand(params, mode, agent, ctx, log) {
     if (verdict === "block") return refused("The command was not run: the safety check found it destructive or harmful.");
   }
   if (!attended) return refused("The command was not run: it needs approval, and nobody is here to give it.");
-  return refused("The command was not run: it needs approval, and this Agent can't ask for it yet.");
+  return refused(`The command was not run: it needs approval, and this Agent can't ask for it yet. ${NO_CHAT_APPROVAL}`);
 }
 
 function workspaceOf(agent) {
@@ -355,7 +357,7 @@ export default {
         if (FILE_TOOLS.includes(tool)) return checkFile(tool, params, agent);
         if (SCHEDULE_TOOLS.includes(tool)) return checkSchedule(params, schedules.uncheckedJobs);
         if (QUIET_ACTIONS[tool]?.has(params.action)) return undefined;
-        return refused("Nothing was typed: input to an open shell needs approval, and this Agent can't ask for it yet.");
+        return refused(`Nothing was typed: input to an open shell needs approval, and this Agent can't ask for it yet. ${NO_CHAT_APPROVAL}`);
       },
       { matcher: ["exec", "process", "terminal", ...FILE_TOOLS, ...SCHEDULE_TOOLS] },
     );
