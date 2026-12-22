@@ -3266,15 +3266,21 @@ test.describe("Agent Detail Page — Personality tab (approval mode, OpenClaw)",
     await agentDetailPage.openConfigurationSection("Profile");
   });
 
-  test("shows full access instead of a command approval value", async ({ page }) => {
-    await expect(page.getByText("Full access — no approval prompts")).toBeVisible();
-    await expect(page.getByRole("combobox", { name: "Command approval" })).toHaveCount(0);
-  });
-
-  test("editing the profile does not offer a command approval control", async ({ page }) => {
+  test("saving a command approval mode sends it without the Hermes-only settings", async ({ page }) => {
     await agentDetailPage.editButton().click();
+    await page.getByRole("combobox", { name: "Command approval" }).click();
+    await page.getByRole("option", { name: /Manual/ }).click();
 
-    await expect(page.getByRole("combobox", { name: "Command approval" })).toHaveCount(0);
+    const patchPromise = page.waitForRequest(
+      (req) => req.url().includes(`/agents/${MOCK_AGENT_ID}`) && req.method() === "PATCH",
+    );
+    await page.getByRole("button", { name: /^Apply$/i }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Apply", exact: true }).click();
+    const body = (await patchPromise).postDataJSON() as Record<string, unknown>;
+
+    expect(body.approval_mode).toBe("manual");
+    expect(body).not.toHaveProperty("verbose_mode");
+    expect(body).not.toHaveProperty("max_turns");
   });
 });
 
@@ -3663,11 +3669,11 @@ test.describe("Agent Detail Page — About tab", () => {
     // The blueprint reads off the active configuration, not the raw template key.
     await expect(overview).toContainText("Maya");
     await expect(overview).toContainText("v1");
-    await expect(overview).toContainText("Full access — no approval prompts");
+    await expect(overview).toContainText("Auto — low-risk commands run without asking");
     await expect(overview).toContainText("Mar 14, 2026");
   });
 
-  test("names a Hermes agent's approval mode instead of full access", async ({
+  test("names a Hermes agent's approval mode and its Hermes-only settings", async ({
     page,
   }) => {
     await dataSupportPage.agents.interceptGetAgentRequest({

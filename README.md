@@ -328,10 +328,10 @@ Open a Discussion first so we can tell you if one is already in progress.
 
 Agents run as pods, one per agent, from a pinned base image:
 
-| Runtime  | Base image                         | Notes                                              |
-| -------- | ---------------------------------- | -------------------------------------------------- |
-| OpenClaw | [`openclaw-base/`](openclaw-base/) | Default runtime; command approval is always `AUTO` |
-| Hermes   | [`hermes-base/`](hermes-base/)     | Supports the per-agent command-approval mode       |
+| Runtime  | Base image                         | Notes                                                                  |
+| -------- | ---------------------------------- | ---------------------------------------------------------------------- |
+| OpenClaw | [`openclaw-base/`](openclaw-base/) | Default runtime; per-agent command-approval mode, without asking yet   |
+| Hermes   | [`hermes-base/`](hermes-base/)     | Per-agent command-approval mode; can ask a person to approve a command |
 
 Both consume the same runtime-neutral communications protocol, so every platform
 works on either runtime. Both are upstream projects; this repository holds the

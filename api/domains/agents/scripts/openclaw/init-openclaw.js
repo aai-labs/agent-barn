@@ -16,6 +16,7 @@ const REPLACE_PATHS = [
   ['agents', 'entries'],
   ['plugins', 'entries', 'hindsight-openclaw'],
   ['plugins', 'entries', 'agentbarn-slack-access'],
+  ['plugins', 'entries', 'agentbarn-approvals'],
   // Agent Barn owns the MCP server list: a server the Organization removed must go.
   ['mcp', 'servers'],
 ];

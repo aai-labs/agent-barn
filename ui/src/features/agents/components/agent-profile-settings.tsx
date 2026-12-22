@@ -54,11 +54,10 @@ export function AgentProfileSettings({
   const platformDefaultMaxTurns = agent.maxTurns === null ? agent.effectiveMaxTurns : null;
   const { applyAndRestart, restarts } = useAgentApplyAndRestart(agent);
   const isBot = agent.parentAgentId !== null;
-  const approvalLabel = agent.agentType === "hermes" ? agent.approvalMode : "Full access — no approval prompts";
   const isDirty =
     name.trim() !== agent.name ||
     (model ?? "") !== agent.model ||
-    (agent.agentType === "hermes" && approvalMode !== agent.approvalMode) ||
+    approvalMode !== agent.approvalMode ||
     (agent.agentType === "hermes" && verboseMode !== agent.verboseMode) ||
     (agent.agentType === "hermes" && parsedMaxTurns !== agent.maxTurns);
 
@@ -68,7 +67,8 @@ export function AgentProfileSettings({
         agentId: agent.id,
         name: name.trim(),
         model,
-        ...(agent.agentType === "hermes" ? { approvalMode, verboseMode } : {}),
+        approvalMode,
+        ...(agent.agentType === "hermes" ? { verboseMode } : {}),
         ...(agent.agentType === "hermes" && !isBot ? { maxTurns: parsedMaxTurns } : {}),
       }).then(() => undefined),
     );
@@ -113,21 +113,19 @@ export function AgentProfileSettings({
               onChange={setModel}
             />
           </fieldset>
-          {agent.agentType === "hermes" && (
-            <label className="flex flex-col gap-1.5 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
-              Command approval
-              <Select value={approvalMode} onValueChange={(value) => setApprovalMode(value as CommandApprovalMode)}>
-                <SelectTrigger aria-label="Command approval">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="auto">Auto — approve low-risk commands automatically</SelectItem>
-                  <SelectItem value="manual">Manual — always ask before running commands</SelectItem>
-                  <SelectItem value="off">Off — skip all approval prompts</SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-          )}
+          <label className="flex flex-col gap-1.5 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
+            Command approval
+            <Select value={approvalMode} onValueChange={(value) => setApprovalMode(value as CommandApprovalMode)}>
+              <SelectTrigger aria-label="Command approval">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Auto — approve low-risk commands automatically</SelectItem>
+                <SelectItem value="manual">Manual — always ask before running commands</SelectItem>
+                <SelectItem value="off">Off — skip all approval prompts</SelectItem>
+              </SelectContent>
+            </Select>
+          </label>
           {agent.agentType === "hermes" && (
             <Label className="flex items-center gap-2 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
               <Checkbox
@@ -185,7 +183,7 @@ export function AgentProfileSettings({
           </div>
           <div>
             <dt className="text-[0.72rem] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-4)" }}>Command approval</dt>
-            <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>{approvalLabel}</dd>
+            <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>{agent.approvalMode}</dd>
           </div>
           {agent.agentType === "hermes" && (
             <div>

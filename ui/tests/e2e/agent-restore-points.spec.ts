@@ -253,6 +253,32 @@ test.describe("Agent restore points", () => {
     );
   });
 
+  test("shows an OpenClaw Agent's mode as never asking until the mode had an effect", async ({ page }) => {
+    const dataSupport = new DataSupport(page);
+    const configurationPage = new AgentConfigurationPage(page);
+    const recordedAt = (version: number, label: string) => ({
+      ...mockRestorePoint,
+      id: `66666666-6666-4666-8666-00000000000${version}`,
+      label,
+      config_manifest: { ...mockRestorePoint.config_manifest, version, agent_type: "openclaw", approval_mode: "auto" },
+    });
+
+    await baseIntercepts(dataSupport);
+    await dataSupport.agents.interceptGetRestorePointsRequest({
+      body: mockRestorePointsPage({ items: [recordedAt(2, "Before approvals"), recordedAt(3, "With approvals")] }),
+    });
+
+    await openRestorePoints(configurationPage);
+    const before = configurationPage.restorePointRow("Before approvals");
+    await before.getByRole("button", { name: "Configuration" }).click();
+    await expect(before).toContainText("Never ask");
+
+    const after = configurationPage.restorePointRow("With approvals");
+    await after.getByRole("button", { name: "Configuration" }).click();
+    await expect(after).toContainText("Approve automatically");
+    await expect(after).not.toContainText("Never ask");
+  });
+
   test("does not offer configuration replay without agent.update", async ({
     page,
   }) => {

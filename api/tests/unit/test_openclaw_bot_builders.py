@@ -225,6 +225,18 @@ def test_each_bots_tool_status_goes_to_its_own_adapter_port():
     }
 
 
+def test_each_agent_and_bot_keeps_its_own_approval_mode():
+    parent = build_openclaw_gateway_config("litellm/gpt-5", PROXY, approval_mode="off")
+    bots = [
+        OpenClawBot(BOT_A, 1, build_openclaw_gateway_config("litellm/gpt-5", PROXY, approval_mode="manual")),
+        OpenClawBot(BOT_B, 2, build_openclaw_gateway_config("litellm/gpt-5", PROXY, approval_mode="auto")),
+    ]
+
+    entry = multi_agent_gateway_config(parent, bots)["plugins"]["entries"]["agentbarn-approvals"]
+
+    assert entry["config"] == {"modes": {"main": "off", str(BOT_A): "manual", str(BOT_B): "auto"}}
+
+
 def test_bot_sessions_stay_out_of_the_parents_memory_bank():
     entry = multi_agent_gateway_config(_parent(memory_enabled=True), _bots())["plugins"]["entries"][
         "hindsight-openclaw"

@@ -71,7 +71,7 @@ export function HireFormDialog({ onClose, onHired }: HireDialogProps) {
   const fileSyncProvider = providers?.find(
     (provider) => provider.connection?.status === "active" && provider.capabilities.includes(FILE_SYNC),
   );
-  const fieldsBeforeHint = 4 + (agentType === "hermes" ? 1 : 0) + (fileSyncProvider ? 1 : 0);
+  const fieldsBeforeHint = 5 + (fileSyncProvider ? 1 : 0);
   const hintStartsRow = fieldsBeforeHint % 2 === 0;
 
   const hireButtonLabel = createdAgent
@@ -144,14 +144,12 @@ export function HireFormDialog({ onClose, onHired }: HireDialogProps) {
             disabled={pending}
           />
         </FormField>
-        {agentType === "hermes" && (
-          <FormField label="Command approval">
-            <Select value={approvalMode} onValueChange={(value) => setApprovalMode(value as "manual" | "auto" | "off")} disabled={pending}>
-            <SelectTrigger aria-label="Command approval" className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectGroup><SelectItem value="auto">Automatic</SelectItem><SelectItem value="manual">Manual</SelectItem><SelectItem value="off">Off</SelectItem></SelectGroup></SelectContent>
-            </Select>
-          </FormField>
-        )}
+        <FormField label="Command approval">
+          <Select value={approvalMode} onValueChange={(value) => setApprovalMode(value as "manual" | "auto" | "off")} disabled={pending}>
+          <SelectTrigger aria-label="Command approval" className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectGroup><SelectItem value="auto">Automatic</SelectItem><SelectItem value="manual">Manual</SelectItem><SelectItem value="off">Off</SelectItem></SelectGroup></SelectContent>
+          </Select>
+        </FormField>
         {fileSyncProvider && (
           <div className="flex items-center justify-between gap-4">
             <span id="hire-file-sync-label" className="text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>

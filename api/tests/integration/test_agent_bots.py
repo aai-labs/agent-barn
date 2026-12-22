@@ -530,19 +530,17 @@ def test_a_sixth_openclaw_bot_is_refused():
         assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
 
 
-@pytest.mark.parametrize(("field", "value"), [("approval_mode", "manual"), ("verbose_mode", True)])
-def test_an_openclaw_bot_refuses_settings_openclaw_does_not_support(field, value):
+def test_an_openclaw_bot_refuses_verbose_mode():
     with given([*_GIVEN, there_is_a_template(), _openclaw_parent_with_bots()]) as context:
-        response = _create_bot(context, context.parent, **{field: value})
+        response = _create_bot(context, context.parent, verbose_mode=True)
 
         assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
         assert_that(response.json()["detail"], contains_string("OpenClaw"))
 
 
-@pytest.mark.parametrize(("field", "value"), [("approval_mode", "manual"), ("max_turns", 7)])
-def test_an_openclaw_bots_update_refuses_settings_openclaw_does_not_support(field, value):
+def test_an_openclaw_bots_update_refuses_a_turn_limit():
     with given([*_GIVEN, _openclaw_parent_with_bots(1)]) as context:
-        response = _update(context, context.bot, **{field: value})
+        response = _update(context, context.bot, max_turns=7)
 
         assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
         assert_that(response.json()["detail"], contains_string("OpenClaw"))
@@ -1554,6 +1552,25 @@ def test_a_manual_parent_needs_manual_bots():
 
         assert_that(refused.status_code, equal_to(status.HTTP_409_CONFLICT), refused.text)
         assert_that(allowed.status_code, equal_to(status.HTTP_201_CREATED), allowed.text)
+
+
+def test_each_openclaw_bot_has_its_own_approval_mode():
+    with given([*_GIVEN, there_is_a_template(), _openclaw_parent_with_bots(1, 2)]) as context:
+        created = _create_bot(context, context.parent, approval_mode="manual")
+        changed = _update(context, context.bots[0], approval_mode="off")
+
+        assert_that(created.status_code, equal_to(status.HTTP_201_CREATED), created.text)
+        assert_that(changed.status_code, equal_to(status.HTTP_200_OK), changed.text)
+        assert_that(_stored(context, created.json()["id"]).approval_mode, equal_to(CommandApprovalMode.MANUAL))
+        assert_that(_stored(context, context.bots[0].id).approval_mode, equal_to(CommandApprovalMode.OFF))
+
+
+def test_an_openclaw_parents_approval_mode_is_not_copied_to_its_bots():
+    with given([*_GIVEN, _openclaw_parent_with_bots(1)]) as context:
+        response = _update(context, context.parent, approval_mode="manual")
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(_stored(context, context.bot.id).approval_mode, equal_to(CommandApprovalMode.AUTO))
 
 
 def test_a_bot_cannot_cross_the_manual_line_alone():

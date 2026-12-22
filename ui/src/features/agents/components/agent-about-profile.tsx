@@ -130,9 +130,7 @@ function OverviewSection({
           <Fact label="Blueprint">{blueprint}</Fact>
         </>
       )}
-      <Fact label="Command approval">
-        {isHermes ? APPROVAL_LABELS[agent.approvalMode] : "Full access — no approval prompts"}
-      </Fact>
+      <Fact label="Command approval">{APPROVAL_LABELS[agent.approvalMode]}</Fact>
       {isHermes && (
         <Fact label="Verbose mode">
           {agent.verboseMode ? "Shows progress while working" : "Only the final reply is sent"}

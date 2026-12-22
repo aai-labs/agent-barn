@@ -145,12 +145,15 @@ def test_startup_sources_the_plugin_installer_before_installing_plugins() -> Non
     assert START_SH.index("OPENCLAW_VERSION=") < sourced < START_SH.index("install_plugin @openclaw/firecrawl-plugin")
 
 
-def test_gateway_config_has_no_command_approval_support() -> None:
-    """OpenClaw has no user-configurable command-approval control (AF-272): the
-    builder takes no approval_mode parameter and must never fabricate one.
-    """
-    config = build_openclaw_gateway_config("litellm/gpt-5", "http://litellm:4000")
+@pytest.mark.parametrize("mode", ["manual", "auto", "off"])
+def test_the_approvals_plugin_decides_commands_and_openclaw_never_asks(mode: str) -> None:
+    config = build_openclaw_gateway_config("litellm/gpt-5", "http://litellm:4000", approval_mode=mode)
 
+    plugins = config["plugins"]
+    assert plugins["entries"]["agentbarn-approvals"] == {"enabled": True, "config": {"modes": {"main": mode}}}
+    assert plugins["allow"].count("agentbarn-approvals") == 1
+    assert plugins["load"]["paths"].count("/home/node/.openclaw/local-plugins/agentbarn-approvals") == 1
+    assert config["tools"]["exec"] == {"mode": "full"}
     assert "approvals" not in config
 
 
@@ -427,6 +430,13 @@ def test_every_agent_ships_and_loads_the_live_updates_plugin_on_the_adapters_por
     ):
         assert key in config_map.data
         assert f'cp /app/config/{key} "$NOTICES_DIR/{target}"' in START_SH
+    for key, target in (
+        ("agentbarn-approvals-index.js", "index.js"),
+        ("agentbarn-approvals-package.json", "package.json"),
+        ("agentbarn-approvals-plugin.json", "openclaw.plugin.json"),
+    ):
+        assert key in config_map.data
+        assert f'cp /app/config/{key} "$APPROVALS_DIR/{target}"' in START_SH
     assert secret.string_data["AGENTBARN_LIVE_PORT"] == str(OPENCLAW_LIVE_PORT)
     assert (
         config_map.data["communications_live_events.py"]

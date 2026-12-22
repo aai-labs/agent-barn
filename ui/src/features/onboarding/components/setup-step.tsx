@@ -182,26 +182,24 @@ export function SetupStep({
                 disabled={pending}
               />
             </FormField>
-            {form.agentType === "hermes" && (
-              <FormField label="Command approval">
-                <Select
-                  value={form.approvalMode}
-                  onValueChange={(value) => form.setApprovalMode(value as "manual" | "auto" | "off")}
-                  disabled={pending}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="auto">Automatic</SelectItem>
-                      <SelectItem value="manual">Manual</SelectItem>
-                      <SelectItem value="off">Off</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </FormField>
-            )}
+            <FormField label="Command approval">
+              <Select
+                value={form.approvalMode}
+                onValueChange={(value) => form.setApprovalMode(value as "manual" | "auto" | "off")}
+                disabled={pending}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="auto">Automatic</SelectItem>
+                    <SelectItem value="manual">Manual</SelectItem>
+                    <SelectItem value="off">Off</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </FormField>
 
             {template && template.requiredSkills.length > 0 && (
               <section className="flex flex-col gap-3 border-t pt-5 sm:col-span-2" style={{ borderColor: "var(--line)" }}>

@@ -221,17 +221,21 @@ test.describe("New bot dialog", () => {
     await expect(page.getByText("You need permission to restart Front Desk.")).toBeVisible();
   });
 
-  test("a bot on an OpenClaw parent is added without a command approval choice", async ({ page }) => {
-    const { created } = await setUp(page, openclawParent, openclawBots);
+  test("a bot on an OpenClaw parent has its own command approval choice", async ({ page }) => {
+    const { created } = await setUp(page, { ...openclawParent, approval_mode: "manual" }, openclawBots);
     await goto(page);
 
     await openNewBot(page);
-    await expect(page.getByRole("combobox", { name: "Command approval" })).toHaveCount(0);
+    const approval = page.getByRole("combobox", { name: "Command approval" });
+    await expect(approval).toHaveText("Automatic");
+    await expect(page.getByText(/^Manual must be on for/)).toHaveCount(0);
+    await approval.click();
+    await expect(page.getByRole("option")).toHaveText(["Automatic", "Manual", "Off"]);
+    await page.getByRole("option", { name: "Off" }).click();
     await page.getByRole("button", { name: "Add bot" }).click();
 
     await expect(page).toHaveURL(new RegExp(`/agents/${NEW_BOT_ID}`));
-    expect(created[0]).toMatchObject({ name: "Researcher", template_key: expect.any(String) });
-    expect(created[0]).not.toHaveProperty("approval_mode");
+    expect(created[0]).toMatchObject({ name: "Researcher", approval_mode: "off" });
     expect(created[0]).not.toHaveProperty("agent_type");
   });
 
