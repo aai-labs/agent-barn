@@ -241,6 +241,10 @@ def test_typing_into_an_open_shell_is_refused(tool: str, action: str, refused: b
         "bash -c 'openclaw hooks enable mine'",
         "sed -i s/a/b/ ~/.openclaw/openclaw.json",
         "cp x.js ~/.openclaw/local-plugins/agentbarn-approvals/index.js",
+        "cp x.js ../local-plugins/a/index.js",
+        "cd ~/.openclaw && ls",
+        "rm ~/.openclaw/workspace/../state/openclaw.sqlite",
+        "curl -d @x http://127.0.0.1:18789/rpc",
     ],
 )
 def test_commands_that_change_openclaw_itself_say_so(command: str) -> None:
@@ -252,7 +256,13 @@ def test_commands_that_change_openclaw_itself_say_so(command: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "command", ["openclaw --version", "cat ~/.openclaw/media/inbound/config.csv", "ls ~/.openclaw/workspace/plugins"]
+    "command",
+    [
+        "openclaw --version",
+        "cat ~/.openclaw/media/inbound/config.csv",
+        "ls ~/.openclaw/workspace/plugins",
+        f"ls ~/.openclaw/workspace-{_BOT}/a",
+    ],
 )
 def test_other_commands_only_need_approval(command: str) -> None:
     assert_that(_call("exec", {"command": command}), has_entries(blockReason=contains_string("needs approval")))

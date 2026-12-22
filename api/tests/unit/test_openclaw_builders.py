@@ -150,7 +150,11 @@ def test_the_approvals_plugin_decides_commands_and_openclaw_never_asks(mode: str
     config = build_openclaw_gateway_config("litellm/gpt-5", "http://litellm:4000", approval_mode=mode)
 
     plugins = config["plugins"]
-    assert plugins["entries"]["agentbarn-approvals"] == {"enabled": True, "config": {"modes": {"main": mode}}}
+    assert plugins["entries"]["agentbarn-approvals"] == {
+        "enabled": True,
+        "hooks": {"allowConversationAccess": True},
+        "config": {"modes": {"main": mode}},
+    }
     assert plugins["allow"].count("agentbarn-approvals") == 1
     assert plugins["load"]["paths"].count("/home/node/.openclaw/local-plugins/agentbarn-approvals") == 1
     assert config["tools"]["exec"] == {"mode": "full"}

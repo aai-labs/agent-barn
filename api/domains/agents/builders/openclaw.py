@@ -331,6 +331,7 @@ def build_openclaw_gateway_config(
     config["messages"] = {"groupChat": {"unmentionedInbound": unmentioned}}
     config["plugins"]["entries"]["agentbarn-approvals"] = {
         "enabled": True,
+        "hooks": {"allowConversationAccess": True},
         "config": {"modes": {MAIN_AGENT_ID: approval_mode}},
     }
     config["plugins"]["entries"]["hindsight-openclaw"] = {"enabled": memory_enabled}

@@ -66,7 +66,13 @@ On OpenClaw, `tools.exec.mode` stays `full`, so OpenClaw itself never asks, and 
 
 1. Refuses it when it matches the always-blocked list, in every mode: recursive delete of `/`, a system folder or the home folder, formatting a disk, overwriting a raw disk, a fork bomb, killing every process, and shutdown or reboot. The list follows Hermes' `HARDLINE_PATTERNS`.
 2. Runs it in `off`.
-3. Refuses it otherwise, and tells the Agent that the command needs an approval it cannot ask for yet. A missing or unknown mode counts as this case.
+3. Refuses it when it touches OpenClaw's own settings or files (below).
+4. Asks the decision model in `auto`, and in `manual` when nobody can answer. `run` lets the command go ahead and `block` refuses it.
+5. Refuses it otherwise, and tells the Agent that it needs an approval it cannot ask for yet, or that nobody is there to give one. A missing or unknown mode counts as this case.
+
+Somebody can answer when the turn came from the web channel (Web Chat, Email and Workflow steps), or from a channel message with a sender that is not a listen-in room event. Schedules, sub-agents and `BOOT.md` have nobody.
+
+The plugin asks `POST /ingest/v1/agents/{agent_id}/command-check` with the Agent's own ingest key (a Bot uses its own), and waits at most 10 seconds. `CommandCheckService` (`../../api/domains/agents/command_check.py`) masks known secret shapes in the command and in the message that started the run, asks the platform's decision model with a 4-second limit, and bills the Agent. Only `run` at 80% or more counts as a yes. These always count as `ask`: a failed call, an answer outside the three, a command over 8,000 characters, masking that could hide what the command does, and a command with its own `env`, `elevated` or a node target, which the model does not see. The model reads the command's text only, not the scripts it starts.
 
 In `auto` and `manual` the plugin also closes the ways around that check:
 

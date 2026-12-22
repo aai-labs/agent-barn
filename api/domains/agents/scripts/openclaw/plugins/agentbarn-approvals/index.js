@@ -3,12 +3,23 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MODE_OFF = "off";
+const MODE_AUTO = "auto";
+const MODE_MANUAL = "manual";
 const MAIN_AGENT = "main";
 const SESSION_AGENT = /^agent:([^:]+):/;
 const HOME = process.env.HOME || "/home/node";
 const STATE_DIR = path.join(HOME, ".openclaw");
 const PAUSED_JOBS_FILE = path.join(STATE_DIR, "agentbarn-approvals", "paused-jobs.json");
 const UNCHECKED_JOBS = Symbol.for("agentbarn.uncheckedJobs");
+const SECRET_ROOT = process.env.BOT_SECRET_ROOT || "/run/agentbarn/bots";
+const AGENT_NAME = /^[A-Za-z0-9-]+$/;
+const ROOM_EVENT_MARKER = "[OpenClaw room event]";
+const WEB_CHANNEL = "webchat";
+const CHECK_TIMEOUT_MS = 10_000;
+const MAX_COMMAND_CHARS = 8_000;
+const MAX_REQUEST_CHARS = 8_000;
+const MAX_WORKDIR_CHARS = 1_000;
+const MAX_TRACKED_RUNS = 1_000;
 const FILE_TOOLS = ["write", "edit", "apply_patch"];
 const SCHEDULE_TOOLS = ["automations", "cron"];
 const PATCH_PATH = /^\s*\*\*\* (?:Add File|Delete File|Update File|Move to):\s*(.+?)\s*$/gm;
@@ -49,7 +60,9 @@ const SHELL_PAYLOAD = /\b(?:ba|da|z|k)?sh\s+(?:-\S+\s+)*-\w*c\s+(?:'([^']*)'|"((
 const OPENCLAW_CLI =
   /(?:^|[\s/"'])openclaw(?:\.mjs)?["']?\s+(?:--?\S+\s+(?:[^-\s]\S*\s+)?)*(?:config|configure|plugins?|automations|cron|gateway|daemon|hooks|doctor|setup|onboard|reset|uninstall|update|approvals)\b/i;
 const OPENCLAW_FILES =
-  /openclaw\.json|\.openclaw\/+(?:local-plugins|extensions|plugins|npm|hooks|state|cron|agentbarn-approvals)\b/i;
+  /openclaw\.json|local-plugins|agentbarn-approvals|OPENCLAW_GATEWAY_TOKEN|:18789\b|\.openclaw(?!\/+(?:workspace(?:-[\w-]+)?|media)(?![\w.-]))|\.openclaw\/\S*\/\.\./i;
+
+const runs = new Map();
 
 function markCommandStarts(command) {
   let quote = "";
@@ -98,15 +111,91 @@ function refused(blockReason) {
   return { block: true, blockReason };
 }
 
-function checkCommand(params, mode) {
+function secretValue(agent, name) {
+  try {
+    return fs.readFileSync(path.join(SECRET_ROOT, agent, name), "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
+function identityOf(agent) {
+  if (agent === MAIN_AGENT) return { agentId: process.env.AGENT_ID, key: process.env.INGEST_API_KEY };
+  if (!AGENT_NAME.test(agent) || secretValue(agent, "AGENT_ID") !== agent) return {};
+  return { agentId: agent, key: secretValue(agent, "INGEST_API_KEY") };
+}
+
+function messageText(message) {
+  const content = message?.content;
+  if (typeof content === "string") return content;
+  return Array.isArray(content) ? content.map((part) => part?.text ?? "").join("\n") : "";
+}
+
+function rememberRun(event, ctx) {
+  const runId = ctx?.runId ?? event?.runId;
+  if (!runId) return;
+  runs.delete(runId);
+  runs.set(runId, {
+    request: String(event.prompt ?? "").slice(-MAX_REQUEST_CHARS),
+    roomEvent: messageText(event.messages?.at(-1)).includes(ROOM_EVENT_MARKER),
+  });
+  if (runs.size > MAX_TRACKED_RUNS) runs.delete(runs.keys().next().value);
+}
+
+function someoneCanAnswer(requester, run) {
+  if (requester?.channel === WEB_CHANNEL) return true;
+  return Boolean(requester?.channel && requester.senderId && !run?.roomEvent);
+}
+
+function changesHowItRuns(params) {
+  return (
+    Object.keys(params.env ?? {}).length > 0 ||
+    Boolean(params.elevated || params.node) ||
+    params.host === "node"
+  );
+}
+
+async function verdictOn(params, agent, request, signal, log) {
+  const url = (process.env.INGEST_URL || "").replace(/\/+$/, "");
+  const workdir = String(params.workdir ?? "");
+  if (params.command.length > MAX_COMMAND_CHARS || workdir.length > MAX_WORKDIR_CHARS) return "ask";
+  if (!url || changesHowItRuns(params)) return "ask";
+  const { agentId, key } = identityOf(agent);
+  if (!agentId || !key) return "ask";
+  try {
+    const timeout = AbortSignal.timeout(CHECK_TIMEOUT_MS);
+    const response = await fetch(`${url}/agents/${agentId}/command-check`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ command: params.command, request, workdir }),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return (await response.json()).verdict;
+  } catch (error) {
+    log?.warn?.(`agentbarn-approvals could not check a command: ${error}`);
+    return "ask";
+  }
+}
+
+async function checkCommand(params, mode, agent, ctx, log) {
   if (typeof params.command !== "string") return refused("The command was not run: it is not text.");
   const readings = readingsOf(params.command);
   const reason = alwaysBlockedReason(readings);
   if (reason) return refused(`This command is always blocked because ${reason}. It was not run.`);
   if (mode === MODE_OFF) return undefined;
-  if (readings.some((reading) => OPENCLAW_CLI.test(reading) || OPENCLAW_FILES.test(reading))) {
+  const touchesOpenClaw = readings.some((reading) => OPENCLAW_CLI.test(reading) || OPENCLAW_FILES.test(reading));
+  if (touchesOpenClaw || (params.workdir && isGuardedSafely(String(params.workdir), agent))) {
     return refused("The command was not run: OpenClaw's own settings can't be changed while command approval is on.");
   }
+  const run = runs.get(ctx?.runId);
+  const attended = someoneCanAnswer(ctx?.requester, run);
+  if (mode === MODE_AUTO || (mode === MODE_MANUAL && !attended)) {
+    const verdict = await verdictOn(params, agent, run?.request ?? "", ctx?.abortSignal, log);
+    if (verdict === "run") return undefined;
+    if (verdict === "block") return refused("The command was not run: the safety check found it destructive or harmful.");
+  }
+  if (!attended) return refused("The command was not run: it needs approval, and nobody is here to give it.");
   return refused("The command was not run: it needs approval, and this Agent can't ask for it yet.");
 }
 
@@ -137,17 +226,21 @@ function isGuarded(name, agent) {
   );
 }
 
+function isGuardedSafely(name, agent) {
+  try {
+    return isGuarded(name, agent);
+  } catch {
+    return true;
+  }
+}
+
 function checkFile(tool, params, agent) {
   const names =
     tool === "apply_patch"
       ? [...String(params.input ?? "").matchAll(PATCH_PATH)].map((match) => match[1])
       : [params.path, params.file_path, params.filePath].filter((name) => typeof name === "string" && name.trim());
   if (names.length === 0) return refused("The file was not changed: its path could not be read.");
-  try {
-    if (!names.some((name) => isGuarded(name, agent))) return undefined;
-  } catch {
-    return refused("The file was not changed: its path could not be read.");
-  }
+  if (!names.some((name) => isGuardedSafely(name, agent))) return undefined;
   return refused("The file was not changed: OpenClaw's own files can't be changed while command approval is on.");
 }
 
@@ -249,6 +342,7 @@ export default {
     const schedules = scheduleGuard(modeOf, api.logger);
     api.on("cron_reconciled", schedules.onReconciled);
     api.on("cron_changed", schedules.onChanged);
+    api.on("before_agent_run", rememberRun);
     api.on(
       "before_tool_call",
       (event, ctx) => {
@@ -256,7 +350,7 @@ export default {
         const mode = modeOf(agent);
         const params = event.params ?? {};
         const tool = event.toolName;
-        if (tool === "exec") return checkCommand(params, mode);
+        if (tool === "exec") return checkCommand(params, mode, agent, ctx, api.logger);
         if (mode === MODE_OFF) return undefined;
         if (FILE_TOOLS.includes(tool)) return checkFile(tool, params, agent);
         if (SCHEDULE_TOOLS.includes(tool)) return checkSchedule(params, schedules.uncheckedJobs);

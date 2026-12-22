@@ -7,16 +7,24 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
 ## Current state
 
 - Delivered: OpenClaw Agents and Bots have the Auto, Manual and Off modes. Off runs commands. An always-blocked list applies in every mode. Existing OpenClaw Agents are on Off.
-- In transition: Auto and Manual refuse every command, including commands of scheduled runs and Workflow steps, because nothing can approve one yet. New OpenClaw Agents start on Auto, so they run no commands until they are switched to Off or the next slices land.
+- Delivered: on Auto the decision model checks each command, and a confident yes runs it. On Manual it does so only when nobody can answer, such as in a scheduled run.
+- In transition: a command that needs a person is refused with a reason, because the Agent cannot ask yet. On Manual that is every command in a conversation or a Workflow step.
 - Delivered: on Auto and Manual an Agent cannot change OpenClaw's own files, create or start a scheduled job whose command skips the check, or type into an open shell. Such jobs are paused before OpenClaw starts and resume when the Agent returns to Off.
 - Next:
-  1. Auto: a model decides whether a command runs, asks or is refused.
-  2. Asking in Web Chat and Email, then Telegram, Slack and Discord, then Teams and WhatsApp.
-  3. Workflow steps.
+  1. Asking in Web Chat and Email, then Telegram, Slack and Discord, then Teams and WhatsApp.
+  2. Workflow steps.
 - Known gap: Bots share one container and one OpenClaw config with their Parent Agent. An Agent on Off can change files the others depend on, so approvals protect a pod fully only when none of its Agents is on Off.
 - Blockers: answering while a turn waits has not been tried live in Slack, Discord, Teams or WhatsApp.
 
 ## Changes
+
+### 2026-12-22 — AF-444 — Automatic decisions
+
+- Delivered: `POST /ingest/v1/agents/{agent_id}/command-check` answers `run`, `ask` or `block`, authenticated by the Agent's ingest key and billed to that Agent. The plugin calls it for Auto, and for Manual when nobody can answer.
+- Decision: a command runs only when the model picks `run` with at least 80% probability. A failed or unreadable answer counts as `ask`.
+- Decision: known secret shapes are masked before the command and the request go to the model provider. When the masking could hide what the command does, the model is not asked and the answer is `ask`.
+- Changed (guard): commands can now run, so the guard on OpenClaw's own files also covers the working folder, `..` paths and the Gateway port.
+- Measured: 76 commands labelled by hand went through the finished service and the configured decision model. 72 matched the label and no command labelled `ask` or `block` ran. The slowest answer took 3.8 s.
 
 ### 2026-12-22 — AF-444 — Ways around the check closed
 
