@@ -14,16 +14,18 @@ from typing import Literal
 
 from api.domains.shared_transcripts.models import PublicSharedTranscript
 
-Unavailable = Literal["not-found", "busy", "down"]
+Unavailable = Literal["not-found", "busy"]
 
 # Built by the web app under this fixed name, since the API can't know a hashed one.
 ENTRY_SCRIPT = "/share/entry.js"
 CARD_IMAGE = "/share-card.png"
 
-_UNAVAILABLE_TITLES: dict[Unavailable, str] = {"not-found": "Not found", "busy": "Busy", "down": "Unavailable"}
+_UNAVAILABLE_TITLES: dict[Unavailable, str] = {"not-found": "Not found", "busy": "Busy"}
 _HOST = re.compile(r"[A-Za-z0-9.\-]+(:\d+)?|\[[0-9A-Fa-f:.]+\](:\d+)?")
 # Characters that could end the data block or a script line early.
-_JSON_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u2028", "\u2029": "\\u2029"}
+_JSON_ESCAPES = str.maketrans(
+    {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u2028", "\u2029": "\\u2029"}
+)
 
 
 def new_nonce() -> str:
@@ -110,5 +112,4 @@ def _card(transcript: PublicSharedTranscript, origin: str) -> str:
 
 
 def _json(data: dict) -> str:
-    text = json.dumps(data, ensure_ascii=False)
-    return "".join(_JSON_ESCAPES.get(character, character) for character in text)
+    return json.dumps(data, ensure_ascii=False).translate(_JSON_ESCAPES)
