@@ -284,6 +284,10 @@ class GatewayDeliveryPlugin(PlatformPlugin):
     def runtime_prompt(self, envelope: NormalizedCommunicationEnvelope) -> str:
         return envelope.text
 
+    def approval_answer(self, envelope: NormalizedCommunicationEnvelope) -> str:
+        """The person's own words, compared with the answers a waiting command approval offers."""
+        return envelope.text
+
     @abstractmethod
     def send(
         self,

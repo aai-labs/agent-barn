@@ -111,7 +111,7 @@ def test_a_blocked_command_says_why(mode: str) -> None:
     ids=["ask", "unknown", "empty", "error", "down"],
 )
 def test_anything_but_a_clear_yes_needs_a_person(answer: dict | None) -> None:
-    assert_that(_check("auto", answer, _PERSON)["result"], _refused("can't ask for it yet"))
+    assert_that(_check("auto", answer, _PERSON)["result"], _refused("can't ask for it here yet"))
     assert_that(_check("auto", answer, _PERSON)["result"], _refused("a reply or /approve can't approve it"))
     assert_that(_check("auto", answer)["result"], _refused("nobody is here"))
 
@@ -120,7 +120,7 @@ def test_anything_but_a_clear_yes_needs_a_person(answer: dict | None) -> None:
 def test_manual_leaves_the_decision_to_the_person(requester: dict) -> None:
     result = _check("manual", _verdict("run"), requester)
 
-    assert_that(result["result"], _refused("can't ask for it yet"))
+    assert_that(result["result"], _refused("can't ask for it here yet"))
     assert_that(result["sent"], equal_to([]))
 
 
@@ -206,6 +206,10 @@ def test_a_bot_without_its_own_key_never_uses_the_parents(tmp_path: Path) -> Non
         "echo \\ # 'x'; rm -rf /",
         "echo a#b; rm -rf /",
         "echo " + "x " * 5_000 + "\nrm -rf /",
+        "bash -lc 'rm -rf /'",
+        "sh -x -c 'rm -rf /'",
+        "/bin/sh -c 'rm -rf /'",
+        "-sh " * 1_000 + "; sh -c 'rm -rf /'",
     ],
 )
 def test_common_forms_of_a_blocked_command_never_run(command: str) -> None:
@@ -241,6 +245,7 @@ def test_ordinary_commands_are_not_mistaken_for_blocked_ones(command: str) -> No
         "dd " * 33_000,
         "sudo -a " * 12_000,
         "x " + "/../" * 25_000,
+        "-sh " * 25_000,
         "A=/env " * 1_000,
         "env " + "-/env " * 1_000,
     ],
@@ -252,6 +257,7 @@ def test_ordinary_commands_are_not_mistaken_for_blocked_ones(command: str) -> No
         "dd",
         "sudo-flags",
         "path",
+        "sh-flags",
         "assigned-wrappers",
         "wrapper-flags",
     ],

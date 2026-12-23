@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,6 +17,11 @@ const AGENT_NAME = /^[A-Za-z0-9-]+$/;
 const ROOM_EVENT_MARKER = "[OpenClaw room event]";
 const WEB_CHANNEL = "webchat";
 const CHECK_TIMEOUT_MS = 10_000;
+const ASK_WINDOW_MS = 300_000;
+const ANSWER_GRACE_MS = 5_000;
+const HOOK_TIMEOUT_MS = ASK_WINDOW_MS + 30_000;
+const ASK_PORT = Number(process.env.AGENTBARN_LIVE_PORT || 8083);
+const SUB_AGENT_SESSION = ":subagent:";
 const NO_CHAT_APPROVAL =
   "Tell the user that a reply or /approve can't approve it, and don't ask for either. Someone who manages this Agent can change its command approval setting.";
 const MAX_COMMAND_CHARS = 8_000;
@@ -24,6 +30,7 @@ const PIECE_OVERLAP = 1_000;
 const MAX_REQUEST_CHARS = 8_000;
 const MAX_WORKDIR_CHARS = 1_000;
 const MAX_TRACKED_RUNS = 1_000;
+const MAX_ALLOWED_CONVERSATIONS = 1_000;
 const FILE_TOOLS = ["write", "edit", "apply_patch"];
 const SCHEDULE_TOOLS = ["automations", "cron"];
 const PATCH_PATH = /^\s*\*\*\* (?:Add File|Delete File|Update File|Move to):\s*(.+?)\s*$/gm;
@@ -62,7 +69,7 @@ const ALWAYS_BLOCKED = [
   [`${COMMAND_START}(init|telinit)\\s+[06]\\b`, "it shuts the machine down"],
   [`${COMMAND_START}systemctl\\s+(poweroff|reboot|halt|kexec)\\b`, "it shuts the machine down"],
 ].map(([pattern, reason]) => [new RegExp(pattern, "is"), reason]);
-const SHELL_PAYLOAD = /\b(?:ba|da|z|k)?sh\s+(?:-\S+\s+)*-\w*c\s+(?:'([^']*)'|"((?:[^"\\]|\\.)*)")/gis;
+const SHELL_PAYLOAD = /\b(?:ba|da|z|k)?sh(?=\s)(?<!(?:^|\s)-\S*)\s+(?:-\S+\s+)*-\w*c\s+(?:'([^']*)'|"((?:[^"\\]|\\.)*)")/gis;
 
 const OPENCLAW_CLI =
   /(?:^|[\s/"'])openclaw(?:\.mjs)?["']?\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*(?:config|configure|plugins?|automations|cron|gateway|daemon|hooks|doctor|setup|onboard|reset|uninstall|update|approvals)\b/i;
@@ -70,6 +77,7 @@ const OPENCLAW_FILES =
   /openclaw\.json|local-plugins|agentbarn-approvals|OPENCLAW_GATEWAY_TOKEN|:18789\b|\.openclaw(?!\/+(?:workspace(?:-[\w-]+)?|media)(?![\w.-]))|\.openclaw\/\S*\/\.\./i;
 
 const runs = new Map();
+const allowedConversations = new Set();
 
 function markCommandStarts(command) {
   let quote = "";
@@ -169,7 +177,8 @@ function rememberRun(event, ctx) {
   if (runs.size > MAX_TRACKED_RUNS) runs.delete(runs.keys().next().value);
 }
 
-function someoneCanAnswer(requester, run) {
+function someoneCanAnswer(requester, run, sessionKey) {
+  if (sessionKey?.includes(SUB_AGENT_SESSION)) return false;
   if (requester?.channel === WEB_CHANNEL) return true;
   return Boolean(requester?.channel && requester.senderId && !run?.roomEvent);
 }
@@ -205,7 +214,106 @@ async function verdictOn(params, agent, request, signal, log) {
   }
 }
 
-async function checkCommand(params, mode, agent, ctx, log) {
+function forgetWindow(event, ctx) {
+  const run = runs.get(ctx?.runId ?? event?.runId);
+  if (run) run.askUntil = undefined;
+}
+
+function askUntil(run) {
+  const until = run?.askUntil ?? Date.now() + ASK_WINDOW_MS;
+  if (run) run.askUntil = until;
+  return until;
+}
+
+function describeCommand(params) {
+  const names = Object.keys(params.env ?? {});
+  return [
+    params.workdir && `Folder: ${params.workdir}`,
+    names.length > 0 && `Sets: ${names.join(", ")}`,
+    params.elevated && "Runs with elevated rights",
+    (params.node || params.host === "node") && `Runs on: ${params.node ?? "a node"}`,
+    params.command,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function describeInput(tool, params) {
+  const { action, sessionId, ...input } = params;
+  return `Type into an open shell (${tool} ${action}):\n${JSON.stringify(input)}`;
+}
+
+function postQuestion(port, question, signal) {
+  const body = JSON.stringify(question);
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      {
+        host: "127.0.0.1",
+        port,
+        method: "POST",
+        path: "/approval",
+        headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) },
+        signal,
+      },
+      (response) => {
+        let text = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk) => (text += chunk));
+        response.on("error", reject);
+        response.on("end", () => resolve({ status: response.statusCode, text }));
+      },
+    );
+    request.on("error", reject);
+    request.end(body);
+  });
+}
+
+function rememberConversation(sessionKey) {
+  allowedConversations.add(sessionKey);
+  if (allowedConversations.size > MAX_ALLOWED_CONVERSATIONS) {
+    allowedConversations.delete(allowedConversations.values().next().value);
+  }
+}
+
+async function askPerson({ shown, mode, port, run, until, ctx, log }) {
+  const sessionKey = ctx?.sessionKey;
+  const manual = mode === MODE_MANUAL;
+  if (manual && allowedConversations.has(sessionKey)) return undefined;
+  const notHere = refused(`It was not run: it needs approval, and this Agent can't ask for it here yet. ${NO_CHAT_APPROVAL}`);
+  if (ctx.requester.channel !== WEB_CHANNEL || !sessionKey) return notHere;
+  const noAnswer = refused(
+    "It was not run: it needs approval, and nobody answered in time. Tell the user, and try again only if they ask.",
+  );
+  const ignored = () => {
+    if (run) run.unanswered = true;
+    return noAnswer;
+  };
+  const remaining = until - Date.now();
+  if (remaining <= 0 || run?.unanswered) return noAnswer;
+  const choices = manual ? ["once", "session", "deny"] : ["once", "deny"];
+  const timeout = AbortSignal.timeout(remaining + ANSWER_GRACE_MS);
+  let choice;
+  try {
+    const answer = await postQuestion(
+      port,
+      { session_key: sessionKey, command: shown, choices, timeout_ms: remaining },
+      ctx.abortSignal ? AbortSignal.any([ctx.abortSignal, timeout]) : timeout,
+    );
+    if (answer.status === 404) return notHere;
+    if (answer.status !== 200) throw new Error(`HTTP ${answer.status}`);
+    choice = JSON.parse(answer.text).choice;
+  } catch (error) {
+    if (timeout.aborted) return ignored();
+    log?.warn?.(`agentbarn-approvals could not ask about a command: ${error}`);
+    return refused("It was not run: it needs approval, which could not be asked for. Tell the user.");
+  }
+  if (choice === "deny") return refused("It was not run: the user denied it. That is final: tell them it was not done, don't say it still waits for approval, and don't try to do it another way.");
+  if (!choices.includes(choice)) return ignored();
+  if (choice === "session") rememberConversation(sessionKey);
+  return undefined;
+}
+
+async function checkCommand(params, mode, agent, port, ctx, log) {
   if (typeof params.command !== "string") return refused("The command was not run: it is not text.");
   const readings = readingsOf(params.command);
   const reason = alwaysBlockedReason(readings);
@@ -216,14 +324,23 @@ async function checkCommand(params, mode, agent, ctx, log) {
     return refused("The command was not run: OpenClaw's own settings can't be changed while command approval is on.");
   }
   const run = runs.get(ctx?.runId);
-  const attended = someoneCanAnswer(ctx?.requester, run);
+  const until = askUntil(run);
+  const attended = someoneCanAnswer(ctx?.requester, run, ctx?.sessionKey);
   if (mode === MODE_AUTO || (mode === MODE_MANUAL && !attended)) {
     const verdict = await verdictOn(params, agent, run?.request ?? "", ctx?.abortSignal, log);
     if (verdict === "run") return undefined;
     if (verdict === "block") return refused("The command was not run: the safety check found it destructive or harmful.");
   }
   if (!attended) return refused("The command was not run: it needs approval, and nobody is here to give it.");
-  return refused(`The command was not run: it needs approval, and this Agent can't ask for it yet. ${NO_CHAT_APPROVAL}`);
+  return askPerson({ shown: describeCommand(params), mode, port, run, until, ctx, log });
+}
+
+async function checkInput(tool, params, mode, port, ctx, log) {
+  const run = runs.get(ctx?.runId);
+  if (!someoneCanAnswer(ctx?.requester, run, ctx?.sessionKey)) {
+    return refused("Nothing was typed: input to an open shell needs approval, and nobody is here to give it.");
+  }
+  return askPerson({ shown: describeInput(tool, params), mode, port, run, until: askUntil(run), ctx, log });
 }
 
 function workspaceOf(agent) {
@@ -366,10 +483,12 @@ export default {
   register(api) {
     const modes = new Map(Object.entries(api.pluginConfig?.modes ?? {}));
     const modeOf = (agent) => modes.get(agent);
+    const ports = new Map(Object.entries(api.pluginConfig?.agentPorts ?? {}));
     const schedules = scheduleGuard(modeOf, api.logger);
     api.on("cron_reconciled", schedules.onReconciled);
     api.on("cron_changed", schedules.onChanged);
     api.on("before_agent_run", rememberRun);
+    api.on("model_call_started", forgetWindow);
     api.on(
       "before_tool_call",
       (event, ctx) => {
@@ -377,14 +496,15 @@ export default {
         const mode = modeOf(agent);
         const params = event.params ?? {};
         const tool = event.toolName;
-        if (tool === "exec") return checkCommand(params, mode, agent, ctx, api.logger);
+        const port = ports.get(agent) ?? ASK_PORT;
+        if (tool === "exec") return checkCommand(params, mode, agent, port, ctx, api.logger);
         if (mode === MODE_OFF) return undefined;
         if (FILE_TOOLS.includes(tool)) return checkFile(tool, params, agent);
         if (SCHEDULE_TOOLS.includes(tool)) return checkSchedule(params, schedules.uncheckedJobs);
         if (QUIET_ACTIONS[tool]?.has(params.action)) return undefined;
-        return refused(`Nothing was typed: input to an open shell needs approval, and this Agent can't ask for it yet. ${NO_CHAT_APPROVAL}`);
+        return checkInput(tool, params, mode, port, ctx, api.logger);
       },
-      { matcher: ["exec", "process", "terminal", ...FILE_TOOLS, ...SCHEDULE_TOOLS] },
+      { matcher: ["exec", "process", "terminal", ...FILE_TOOLS, ...SCHEDULE_TOOLS], timeoutMs: HOOK_TIMEOUT_MS },
     );
   },
 };

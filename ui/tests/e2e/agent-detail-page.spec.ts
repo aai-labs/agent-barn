@@ -3268,10 +3268,10 @@ test.describe("Agent Detail Page — Personality tab (approval mode, OpenClaw)",
 
   test("saving a command approval mode sends it without the Hermes-only settings", async ({ page }) => {
     await agentDetailPage.editButton().click();
-    await expect(page.getByText("OpenClaw can't ask for approval yet")).toHaveCount(0);
+    await expect(page.getByText("For now OpenClaw asks only in Web Chat and Email")).toHaveCount(0);
     await page.getByRole("combobox", { name: "Command approval" }).click();
     await page.getByRole("option", { name: /Manual/ }).click();
-    await expect(page.getByText("OpenClaw can't ask for approval yet")).toBeVisible();
+    await expect(page.getByText("For now OpenClaw asks only in Web Chat and Email")).toBeVisible();
 
     const patchPromise = page.waitForRequest(
       (req) => req.url().includes(`/agents/${MOCK_AGENT_ID}`) && req.method() === "PATCH",

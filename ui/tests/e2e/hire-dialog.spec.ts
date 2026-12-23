@@ -722,7 +722,7 @@ test.describe("Hire Dialog", () => {
   test("offers Command approval, starting on Automatic, for both runtimes", async ({ page }) => {
     await dashboardPage.gotoHireDialog();
     const approval = page.getByRole("combobox", { name: "Command approval", exact: true });
-    const hint = page.getByText("OpenClaw can't ask for approval yet");
+    const hint = page.getByText("For now OpenClaw asks only in Web Chat and Email");
     await expect(approval).toHaveText("Automatic");
 
     await page.getByRole("radiogroup", { name: "Runtime" }).getByRole("radio", { name: "OpenClaw", exact: true }).click();

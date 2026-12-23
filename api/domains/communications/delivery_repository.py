@@ -608,6 +608,7 @@ class CommunicationDeliveryRepository:
         agent_id: UUID,
         lease_seconds: int = 120,
         awaiting_input: bool = False,
+        approval_answered: bool = False,
     ) -> RuntimeLeaseRenewal | None:
         """Extend a live runtime claim without allowing an expired claim to revive.
 
@@ -637,8 +638,24 @@ class CommunicationDeliveryRepository:
             delivery.lease_expires_at = now + timedelta(seconds=lease_seconds)
             delivery.awaiting_input = awaiting_input
             session.add(delivery)
+            if approval_answered:
+                self._stage_approval(session, delivery, CommunicationJournalStage.APPROVAL_ANSWERED)
             session.commit()
             return RuntimeLeaseRenewal(cancel_requested=delivery.cancel_requested_at is not None)
+
+    def _stage_approval(
+        self, session: Session, delivery: CommunicationDelivery, stage: CommunicationJournalStage
+    ) -> None:
+        if self.operations is not None:
+            self.operations.stage_journal(
+                session=session,
+                organization_id=delivery.organization_id,
+                agent_id=delivery.agent_id,
+                connection_id=delivery.connection_id,
+                delivery_id=delivery.id,
+                stage=stage,
+                attempt_number=delivery.attempt_count,
+            )
 
     def set_live(self, delivery_id: UUID, *, agent_id: UUID, text: str | None, status: str | None) -> bool:
         """Store what a live, uncancelled runtime claim is writing and doing."""
@@ -745,6 +762,8 @@ class CommunicationDeliveryRepository:
             source.live_text = None
             source.live_status = None
             session.add(source)
+            if reply.approval is not None:
+                self._stage_approval(session, source, CommunicationJournalStage.APPROVAL_REQUESTED)
             if self.operations is not None:
                 self.operations.stage_journal(
                     session=session,

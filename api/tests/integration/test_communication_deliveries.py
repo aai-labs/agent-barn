@@ -31,10 +31,12 @@ from api.domains.communications.delivery_repository import (
 from api.domains.communications.error_details import normalize_communication_error
 from api.domains.communications.gateway_service import CommunicationsGatewayService
 from api.domains.communications.models import (
+    ApprovalRequest,
     CommunicationConnection,
     CommunicationDelivery,
     CommunicationDeliveryStatus,
     CommunicationJournalEntry,
+    CommunicationJournalStage,
     CommunicationSender,
     ConnectionObservedStatus,
     ConversationLocation,
@@ -693,6 +695,42 @@ def test_runtime_can_renew_its_live_inbound_delivery_lease() -> None:
             delivery = _delivery(context, accepted.delivery_id)
             assert_that(delivery.status, equal_to(CommunicationDeliveryStatus.PROCESSING))
             assert_that(delivery.lease_expires_at, greater_than(datetime.now(UTC) + timedelta(seconds=100)))
+
+
+def test_an_approval_and_its_answer_join_the_journal_of_the_message_that_caused_them() -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        connection_id = _create_connection(context)
+        repository = context.injector.get(CommunicationDeliveryRepository)
+        accepted = repository.accept_inbound(connection_id=connection_id, envelope=_envelope("provider-1"))
+        repository.claim_next_inbound(agent_id=context.agent.id)
+
+        with when("the runtime asks about a command and later reports the answer"):
+            repository.enqueue_runtime_reply(
+                agent_id=context.agent.id,
+                source_delivery_id=accepted.delivery_id,
+                reply=RuntimeReplyCreate(
+                    idempotency_key="approval-1",
+                    text="This command needs approval",
+                    approval=ApprovalRequest(approval_id="a1", command="rm notes.md", choices=["once", "deny"]),
+                ),
+            )
+            repository.renew_runtime_delivery_lease(
+                accepted.delivery_id, agent_id=context.agent.id, awaiting_input=True
+            )
+            repository.renew_runtime_delivery_lease(
+                accepted.delivery_id, agent_id=context.agent.id, approval_answered=True
+            )
+
+        with then("each is recorded once"):
+            stages = {CommunicationJournalStage.APPROVAL_REQUESTED, CommunicationJournalStage.APPROVAL_ANSWERED}
+            delegate = context.injector.get(PostgresRepositoryDelegate)
+            with Session(delegate.engine) as session:
+                entries = session.exec(
+                    select(CommunicationJournalEntry).where(
+                        col(CommunicationJournalEntry.delivery_id) == accepted.delivery_id
+                    )
+                ).all()
+            assert_that([entry.stage for entry in entries if entry.stage in stages], contains_inanyorder(*stages))
 
 
 def test_renewing_a_cancelled_claim_tells_the_runtime_to_stop() -> None:

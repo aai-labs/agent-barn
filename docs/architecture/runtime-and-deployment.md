@@ -70,16 +70,29 @@ On OpenClaw, `tools.exec.mode` stays `full`, so OpenClaw itself never asks, and 
 2. Runs it in `off`.
 3. Refuses it when it touches OpenClaw's own settings or files (below).
 4. Asks the decision model in `auto`, and in `manual` when nobody can answer. `run` lets the command go ahead and `block` refuses it.
-5. Refuses it otherwise, and tells the Agent that it needs an approval it cannot ask for yet, or that nobody is there to give one. A missing or unknown mode counts as this case.
+5. Asks the person otherwise (below). It refuses the command when nobody is there, and in chat apps and Workflow steps, where it cannot ask yet. A missing or unknown mode asks as `auto` does.
 
 Somebody can answer when the turn came from the web channel (Web Chat, Email and Workflow steps), or from a channel message with a sender that is not a listen-in room event. Schedules, sub-agents and `BOOT.md` have nobody.
+
+To ask, the plugin posts the question to `/approval` on the local listener of the Agent's own runtime adapter (`communications_live_events.py`; each Bot's port is in the plugin's `agentPorts`) and waits for the response. The question shows the command with its folder, the names of its `env` values, `elevated` and its node target. The adapter:
+
+- finds the turn running for that session, or answers `404`, which is how a Workflow step, which no adapter runs, is told apart from Web Chat;
+- posts the question as a reply with an `approval`, and renews the claim with `awaiting_input=true`, so the next message in the conversation can be claimed;
+- takes a button press or a typed `approve`, `allow for this conversation` or `deny` as the answer, and asks again when the message is none of the offered ones;
+- ends the question without an answer when the time is up, the turn is stopped or the plugin hangs up. A later press of that button answers nothing.
+
+An email is matched by its first line, which the API sends with the claim as `answer`, because the text the model gets carries framing. This holds for Hermes too.
+
+All commands of one model reply share one five-minute window, counted from the first check. After a question nobody answered, the turn asks no more, so a model that retries cannot keep it waiting. OpenClaw asks about them one after another and ends a turn that makes no progress for about six minutes. It gives a `before_tool_call` hook 15 seconds unless the plugin sets its own limit, so this one asks for 330. The time spent waiting does not count towards the adapter's 15-minute limit for an OpenClaw turn. `session` answers are kept in the Gateway's memory, so a restart forgets them. The adapter runs each OpenClaw turn on its own thread, so a waiting conversation does not hold up the others.
+
+The API writes `approval_requested` to the Journal when a question is posted, and `approval_answered` when the adapter reports an answer, for Web Chat and Email on both runtimes.
 
 The plugin asks `POST /ingest/v1/agents/{agent_id}/command-check` with the Agent's own ingest key (a Bot uses its own), and waits at most 10 seconds. `CommandCheckService` (`../../api/domains/agents/command_check.py`) masks known secret shapes in the command and in the message that started the run, asks the platform's decision model with a 4-second limit, and bills the Agent. Only `run` at 80% or more counts as a yes. These always count as `ask`: a failed call, an answer outside the three, a command over 8,000 characters, masking that could hide what the command does, and a command with its own `env`, `elevated` or a node target, which the model does not see. The model reads the command's text only, not the scripts it starts.
 
 In `auto` and `manual` the plugin also closes the ways around that check:
 
 - `write`, `edit` and `apply_patch` cannot change anything under `~/.openclaw` except the Agent's own workspace and `media`.
-- `process` and `terminal` cannot send input to an open shell. Listing, reading and stopping still work.
+- `process` and `terminal` input to an open shell always asks in `auto`, and in `manual` unless the conversation is allowed, because the decision model cannot judge fragments. It is refused when nobody is there or the Agent cannot ask. Listing, reading and stopping still work.
 - `automations` (alias `cron`) cannot create, change or run a job that OpenClaw starts without a tool call: a `stream` or `on-exit` schedule, or a `command` payload. Commands inside a `script` job do reach the plugin, so those jobs stay.
 
 `init-openclaw.js` does the rest at every start. It drops saved `plugins.enabled` and `plugins.deny`, which would keep the plugin from loading. When any Agent in the pod is not on `off`, it restores the `hooks.internal` list to Agent Barn's own, because a hook runs code outside any tool call, and it pauses the unchecked jobs of Agents that are not on `off` in OpenClaw's job store (`~/.openclaw/state/openclaw.sqlite`), before the Gateway can start them. The paused ids are kept in `~/.openclaw/agentbarn-approvals/paused-jobs.json`. The plugin pauses such a job again if something enables it while the Gateway runs, and resumes the remembered ones once their Agent is on `off`.

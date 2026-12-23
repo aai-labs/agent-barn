@@ -547,10 +547,9 @@ def multi_agent_gateway_config(parent: dict, bots: Sequence[OpenClawBot], parent
         agent: overlay["plugins"]["entries"]["agentbarn-approvals"]["config"]["modes"][MAIN_AGENT_ID]
         for agent, overlay in overlays
     }
-    plugins["entries"]["agentbarn-live"] = {
-        "enabled": True,
-        "config": {"agentPorts": {str(bot.id): BOT_LIVE_BASE_PORT + bot.slot for bot in bots}},
-    }
+    agent_ports = {str(bot.id): BOT_LIVE_BASE_PORT + bot.slot for bot in bots}
+    plugins["entries"]["agentbarn-live"] = {"enabled": True, "config": {"agentPorts": agent_ports}}
+    plugins["entries"]["agentbarn-approvals"]["config"]["agentPorts"] = agent_ports
     plugins["entries"]["active-memory"]["config"]["agents"] = [MAIN_AGENT_ID, *(str(bot.id) for bot in bots)]
     hindsight = plugins["entries"]["hindsight-openclaw"]
     if hindsight["enabled"]:

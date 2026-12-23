@@ -17,7 +17,7 @@ export const MAX_BOT_LIMIT = 10;
 export const TEMPLATES_PAGE_SIZE = 50;
 export const CONVERSATION_MESSAGES_PAGE_SIZE = 6;
 export const TOOL_CALLS_PAGE_SIZE = 20;
-const OPENCLAW_MANUAL_HINT = "OpenClaw can't ask for approval yet, so every command in a conversation is refused.";
+const OPENCLAW_MANUAL_HINT = "For now OpenClaw asks only in Web Chat and Email. In other chats and in Workflows, every command is refused.";
 const _agentsKeyBase = createQueryKeyStructure("agents");
 
 export const templatesKey = createQueryKeyStructure("templates");

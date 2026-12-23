@@ -94,6 +94,7 @@ def _delivery_plugin() -> Mock:
     plugin.supports_progress_updates = True
     plugin.supports_live_updates = False
     plugin.runtime_prompt.side_effect = lambda envelope: envelope.text
+    plugin.approval_answer.side_effect = lambda envelope: envelope.text
     plugin.normalize_inbound.return_value = InboundAdmissionResult(
         CommunicationPolicyDisposition.ACCEPTED,
         (_envelope(),),
@@ -336,7 +337,7 @@ def test_gateway_claim_and_terminal_failure_preserve_status_wakeup() -> None:
             RuntimeDeliveryResult(succeeded=False, error_code="RuntimeError", error_message="failed"),
         )
 
-    assert claimed == delivery
+    assert claimed == delivery.model_copy(update={"answer": envelope.text})
     assert completed is True
     published_agent_id, published_signal = cast(Mock, service.signals).publish.call_args.args
     assert published_agent_id == agent.id

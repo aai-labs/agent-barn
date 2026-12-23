@@ -146,7 +146,7 @@ def test_run_delivery_posts_reply_then_completion(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(adapter, "http_request", fake_request)
     monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
 
-    adapter.run_delivery(_delivery())
+    adapter.run_delivery_chat_completions(_delivery())
 
     assert [url for url, _ in calls] == [
         "http://runtime.test/v1/chat/completions",
@@ -202,7 +202,7 @@ def test_cancel_during_runtime_work_suppresses_reply(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(adapter, "http_request", fake_request)
     monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
 
-    adapter.run_delivery(_delivery())
+    adapter.run_delivery_chat_completions(_delivery())
 
     assert not any(url.endswith("/replies") for url, _ in calls)
     assert calls[-1][1] == {
@@ -636,6 +636,28 @@ def test_approve_still_means_once(monkeypatch: pytest.MonkeyPatch) -> None:
     assert [payload for url, payload in calls if url.endswith("/approval")] == [{"choice": "once"}]
 
 
+def test_a_hermes_approval_is_answered_by_what_an_email_says_not_its_framing(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
+    session_key = adapter.session_key_for(_DELIVERY)
+    adapter._PENDING_APPROVALS[session_key] = {
+        "run_id": "run-1",
+        "approval_id": "run-1:1",
+        "delivery_id": "delivery-0",
+        "choices": ["once", "deny"],
+    }
+    sent: list[dict | None] = []
+    monkeypatch.setattr(
+        adapter,
+        "http_request",
+        lambda _method, url, *, headers, payload=None, **_: sent.append(payload) if url.endswith("/approval") else None,
+    )
+
+    framed = {**_DELIVERY["envelope"], "text": "You have received the email below\n\napprove"}
+    adapter.run_delivery({**_DELIVERY, "envelope": framed, "answer": "approve"})
+
+    assert sent == [{"choice": "once"}]
+
+
 def test_the_same_command_asked_twice_in_one_run_is_posted_twice(monkeypatch: pytest.MonkeyPatch) -> None:
     adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
     calls: list[tuple[str, dict | None]] = []
@@ -1047,7 +1069,7 @@ def _openclaw_turn_with_live_events(
     monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
     monkeypatch.setattr(adapter.time, "monotonic", lambda: next(clock))
 
-    adapter.run_delivery({**_delivery(), "live_updates": live_updates})
+    adapter.run_delivery_chat_completions({**_delivery(), "live_updates": live_updates})
     for event in events_after_call:
         adapter.live_events().apply(event)
     return adapter, calls
@@ -1415,7 +1437,7 @@ def test_stopping_an_openclaw_turn_hangs_up_on_the_runtime(monkeypatch: pytest.M
             completions.append(payload) if url.endswith("/complete") else None
         ),
     )
-    turn = threading.Thread(target=adapter.run_delivery, args=(_delivery(),), daemon=True)
+    turn = threading.Thread(target=adapter.run_delivery_chat_completions, args=(_delivery(),), daemon=True)
     turn.start()
     assert runtime.turn_received.wait(5)
 
@@ -1440,7 +1462,7 @@ def test_an_openclaw_turn_cancelled_before_it_starts_never_reaches_the_runtime(m
     )
 
     adapter.request_local_cancel("delivery-1")
-    adapter.run_delivery(_delivery())
+    adapter.run_delivery_chat_completions(_delivery())
 
     turn.assert_not_called()
     assert completions == [{"succeeded": False, "error_code": "CANCELLED", "error_message": "Cancelled by user"}]
@@ -1538,7 +1560,7 @@ def test_an_openclaw_turn_renews_its_claim_while_the_runtime_works(monkeypatch: 
     monkeypatch.setattr(adapter, "http_request", fake_http_request)
     monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
 
-    adapter.run_delivery(_delivery())
+    adapter.run_delivery_chat_completions(_delivery())
 
     assert renewed.is_set()
 
@@ -1567,7 +1589,7 @@ def test_a_cancel_whose_signal_was_missed_is_found_when_the_claim_is_renewed(
     monkeypatch.setattr(adapter, "http_request", fake_http_request)
     monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
 
-    adapter.run_delivery(_delivery())
+    adapter.run_delivery_chat_completions(_delivery())
 
     assert completions == [{"succeeded": False, "error_code": "CANCELLED", "error_message": "Cancelled by user"}]
 
@@ -1603,7 +1625,7 @@ def test_a_failed_abort_is_tried_again_until_it_stops_the_turn(monkeypatch: pyte
     monkeypatch.setattr(adapter, "http_request", fake_http_request)
     monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
 
-    adapter.run_delivery(_delivery())
+    adapter.run_delivery_chat_completions(_delivery())
 
     assert len(attempts) == 2
     assert completions == [{"succeeded": False, "error_code": "CANCELLED", "error_message": "Cancelled by user"}]
@@ -1635,7 +1657,7 @@ def test_a_turn_whose_claim_is_lost_is_stopped(
     monkeypatch.setattr(adapter, "http_request", fake_http_request)
     monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
 
-    adapter.run_delivery(_delivery())
+    adapter.run_delivery_chat_completions(_delivery())
 
     assert hung_up.is_set()
 
@@ -1668,7 +1690,7 @@ def test_renewals_that_hang_do_not_keep_a_turn_running_past_its_lease(monkeypatc
     monkeypatch.setattr(adapter, "http_request", fake_http_request)
     monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
 
-    adapter.run_delivery(_delivery())
+    adapter.run_delivery_chat_completions(_delivery())
 
     assert stopped_after[0] < 0.3 + 0.2
 
@@ -1700,7 +1722,7 @@ def test_a_renewal_slower_than_its_timeout_does_not_keep_a_turn_past_its_lease(m
     monkeypatch.setattr(adapter, "http_request", fake_http_request)
     monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
 
-    adapter.run_delivery(_delivery())
+    adapter.run_delivery_chat_completions(_delivery())
 
     assert stopped_after[0] < 0.3 + 0.15
 
@@ -1780,7 +1802,7 @@ def test_openclaw_turn_without_an_answer_says_why(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
 
-    adapter.run_delivery(_delivery())
+    adapter.run_delivery_chat_completions(_delivery())
 
     assert (replies, codes) == ([], [code])
 
