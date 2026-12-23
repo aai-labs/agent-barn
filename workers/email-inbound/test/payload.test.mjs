@@ -12,7 +12,7 @@ const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 const CONTRACT_PAYLOAD = path("../contract/inbound-payload.json");
 
 // contract/inbound-payload.json is generated, never hand-written. After changing
-// buildPayload or contract/inbound.eml, regenerate it with: UPDATE_CONTRACT=1 pnpm test
+// buildPayload or contract/inbound.eml, regenerate it with: UPDATE_CONTRACT=1 bun run test
 test("the contract payload is what buildPayload makes of the contract message", async () => {
   const payload = await payloadFor(path("../contract/inbound.eml"));
   if (process.env.UPDATE_CONTRACT) fs.writeFileSync(CONTRACT_PAYLOAD, `${JSON.stringify(payload, null, 2)}\n`);
