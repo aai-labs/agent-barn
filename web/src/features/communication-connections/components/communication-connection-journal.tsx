@@ -19,6 +19,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { admissionName } from "@/features/communication-connections/admission";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   useCommunicationConnectionJournal,
@@ -411,7 +412,7 @@ function JournalDetail({
     <div className="space-y-4 px-10 py-4" style={{ background: "var(--bg-soft)" }}>
       <DetailSection title={entry.deliveryId ? "Delivery activity" : "Connection event"}>
         <DetailRow label="Stage" value={label(entry.stage)} />
-        {entry.disposition && <DetailRow label="Admission outcome" value={label(entry.disposition)} />}
+        {entry.disposition && <DetailRow label="Admission outcome" value={label(admissionName(entry.disposition))} />}
         {entry.direction && <DetailRow label="Direction" value={label(entry.direction)} />}
         {entry.deliveryId && (
           <CopyableDetailRow

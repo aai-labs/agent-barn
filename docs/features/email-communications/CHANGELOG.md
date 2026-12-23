@@ -42,6 +42,14 @@ Confirmed against Cloudflare's documentation while planning; recorded here becau
 
 ## Changes
 
+### 2026-12-23 — An allowed sender no one can match is refused on save — PR #619
+
+- Fixed: an Email Connection on staging was saved with the allowed sender `@aai-labs`. A domain entry admits a sender only when it equals the sender's whole domain, so the entry matched nobody and every email to the Agent was dropped with a `202` and no reply.
+- Changed: saving an Email Connection refuses an allowed sender that is neither a full address nor a whole domain written as `@acme.com`, with a `400` that names the entry and shows both forms. A domain is dotted labels of letters, digits and hyphens, so `@*.acme.com` is refused too: an entry covers its own domain only, never subdomains. Blank entries are still ignored.
+- Bounds: the check runs only when a save changes the settings (`validate_submitted_settings` on the Platform Plugin). A Connection already stored with such an entry keeps receiving mail from its other entries, keeps its `CONNECTED` health through the configuration sweep, and can still be renamed or disabled, including from the web form, which sends the settings back unchanged with every save. The entry has to be fixed only when its settings are next changed.
+- Changed: the Connection's diagnostics and Journal show a refused sender as "Sender not allowed" in place of the stored `user_denied`. The Journal already recorded each refusal (`policy_rejected`); the name did not say what had happened. Who the sender was is still not recorded: the Journal holds no sender identity.
+- Not done: the sender gets no bounce. A refused sender is still answered `202`, so a stranger cannot learn that an address exists and is restricted.
+
 ### 2026-12-23 — The Worker's tooling moves from pnpm to Bun — PR #608
 
 - Changed: `workers/email-inbound` installs and runs its scripts with Bun 1.5.0, pinned in `package.json` as `web/` is. `bun.lock` replaces `pnpm-lock.yaml` and resolves the same versions. It is committed for the reason the 2026-09-03 entry gives: `--frozen-lockfile` needs it, so a transitive update cannot change the deployed Worker with nothing in the diff. The dependency cache in `worker.yml` is gone, as in `ui.yml`.
