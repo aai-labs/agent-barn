@@ -174,6 +174,24 @@ export class AuthSupport extends BaseInterceptor {
   }
 
   /**
+   * The server refuses the session refresh: the first `times` refreshes, then later ones go
+   * to the routes registered before this one. Returns how many refreshes it has seen.
+   */
+  async refuseRefresh({ times = Number.POSITIVE_INFINITY }: { times?: number } = {}) {
+    let seen = 0;
+    await this.page.route("**/api/v1/auth/refresh", async (route) => {
+      seen += 1;
+      if (seen > times) return route.fallback();
+      await route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Invalid or revoked refresh token" }),
+      });
+    });
+    return () => seen;
+  }
+
+  /**
    * Leaves the first request to `path` unanswered, as a stalled server would; later ones
    * go to the routes registered before this one.
    */

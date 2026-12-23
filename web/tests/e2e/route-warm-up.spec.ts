@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { DataSupport } from "../pages/data-support/data-support.po";
 import { LoginPage } from "../pages/login-page.po";
 
 /**
@@ -23,13 +24,7 @@ test.describe("Warming the most-visited pages", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
   test("waits for the log-in page when a signed-out visit is sent there", async ({ page }) => {
-    await page.route("**/api/v1/auth/refresh", (route) =>
-      route.fulfill({
-        status: 401,
-        contentType: "application/json",
-        body: JSON.stringify({ detail: "Refresh token is required" }),
-      }),
-    );
+    await new DataSupport(page).auth.refuseRefresh();
     // The log-in page's code arrives late, as it would behind a slow link.
     let loginCodeDeliveredAt = Number.POSITIVE_INFINITY;
     await page.route(
