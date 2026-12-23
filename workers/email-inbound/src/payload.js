@@ -8,7 +8,11 @@ export const PARSE_OPTIONS = { rfc822Attachments: true };
 // normalize_inbound. Both sides are pinned to contract/inbound-payload.json;
 // changing a key here without changing that file fails the tests on both sides.
 export function buildPayload(parsed, envelopeTo, headers) {
-  const sender = parsed.from ?? {};
+  // A message with more than one From header names no sender, and the API drops a
+  // message without one. Which of the headers a mail check or a mail client reads is
+  // not the same everywhere, so none of them is taken as the address to admit.
+  const fromHeaders = (parsed.headers ?? []).filter((entry) => entry.key === "from").length;
+  const sender = fromHeaders > 1 ? {} : (parsed.from ?? {});
   return {
     to: envelopeTo,
     from: sender.address ?? "",

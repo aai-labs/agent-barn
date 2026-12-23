@@ -52,6 +52,15 @@ test("a From header with a quoted name that looks like an address forwards the a
   assert.equal(payload.from, "jane@acme.test");
 });
 
+test("a message with more than one From header forwards no sender", async () => {
+  const payload = await payloadFor(
+    Buffer.from("From: Jane <jane@acme.test>\r\nfrom: evil@x.test\r\nSubject: hi\r\n\r\nbody\r\n"),
+  );
+
+  assert.equal(payload.from, "");
+  assert.equal(payload.from_name, "");
+});
+
 test("a message with no Cc forwards empty recipient lists", async () => {
   const payload = await payloadFor(Buffer.from("From: a@acme.test\r\nSubject: hi\r\n\r\nbody\r\n"));
 
