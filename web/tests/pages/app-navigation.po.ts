@@ -96,6 +96,15 @@ export class AppNavigation {
     return this.page.locator("header").getByRole("button", { name: new RegExp(currentSection) });
   }
 
+  /** What the route announcer last told assistive technology: a live region with no role. */
+  pageAnnouncement(): Locator {
+    return this.page.getByTestId("route-announcer").getByRole("paragraph");
+  }
+
+  pageContent(): Locator {
+    return this.page.getByRole("main");
+  }
+
   sheet(): Locator {
     return this.page.getByRole("dialog");
   }

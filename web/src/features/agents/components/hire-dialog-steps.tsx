@@ -255,6 +255,7 @@ export function SkillsStep({
                       skill={member}
                       selected={chosen}
                       status={chosen ? "Selected" : "Required by template"}
+                      // eslint-disable-next-line jsx-a11y/role-has-required-aria-props -- SkillCard sets aria-checked with the role
                       role="checkbox"
                       onClick={() => toggleGroupMember(group.key, member)}
                     />

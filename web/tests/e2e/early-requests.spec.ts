@@ -33,6 +33,22 @@ test.describe("Requests started before the app loads", () => {
     await expect(page).toHaveURL(/\/dashboard\//);
   });
 
+  test("reads the account once on a page load", async ({ page }) => {
+    const accountReads: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "GET" && new URL(request.url()).pathname === "/api/v1/auth/me") {
+        accountReads.push(request.url());
+      }
+    });
+
+    await dashboardPage.goto();
+
+    await expect(page.getByRole("heading", { name: /your team/i })).toBeVisible();
+    // The layout's hook mounts just after the page renders; a second read came then.
+    await page.waitForTimeout(1_500);
+    expect(accountReads).toHaveLength(1);
+  });
+
   test("gives up on a refresh that hangs, and the app refreshes itself", async ({ page }) => {
     const refreshes: string[] = [];
     page.on("request", (request) => {

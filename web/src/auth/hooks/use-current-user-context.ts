@@ -3,6 +3,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api } from "@/shared/api";
 import { ApiError } from "@/shared/api/error/errors";
 import { isServerUnavailable } from "@/shared/api/error/server-unavailable";
+import { WARM_STALE_MS } from "@/shared/query-client";
 import { CurrentUserContext, CurrentUserContextSchema } from "../schemas";
 import { currentUserContextKey } from "../utils";
 
@@ -41,6 +42,9 @@ export const currentUserContextQuery = queryOptions({
     });
   },
   retry: false,
+  // `_app.tsx` reads it before the page renders; without this, the layout's own hook
+  // mounting a moment later finds it stale and reads it again on every page load.
+  staleTime: WARM_STALE_MS,
 });
 
 export function useCurrentUserContext() {

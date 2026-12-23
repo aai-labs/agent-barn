@@ -161,6 +161,12 @@
 
 /* ─── Agent Barn utility classes ─────────────────────────────────── */
 
+/* The page content RouteAnnouncer focuses after a navigation: it is not a control, so it
+   carries no focus ring. */
+[data-route-focus]:focus {
+  outline: none;
+}
+
 /* Canonical dashboard page content width and margins. The dashboard shell puts it on
    <main> for every /dashboard/** page (usePageFrame in features/navigation), so a page
    never sets its own width; content width doesn't shift between pages. */

@@ -14,6 +14,7 @@ type AnchorProps = Omit<ComponentPropsWithRef<"a">, "aria-current"> & {
  * current by rules of its own (the first visible section when the address names none).
  */
 function Anchor({ current, "aria-current": _fromRouter, ...props }: AnchorProps) {
+  // eslint-disable-next-line jsx-a11y/anchor-has-content -- the caller's children arrive in `props`
   return <a {...props} aria-current={current ? "page" : undefined} />;
 }
 

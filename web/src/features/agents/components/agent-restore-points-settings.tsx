@@ -57,6 +57,7 @@ function RestoreAction({ reason, onClick }: { reason: string | null; onClick: ()
   return (
     <Tooltip>
       <TooltipTrigger asChild>
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a disabled button takes no focus; its wrapper does, so the tooltip saying why still opens */}
         <span tabIndex={0} data-testid="restore-action">
           {button}
         </span>
@@ -408,6 +409,7 @@ export function AgentRestorePointsSettings({
             {captureBlockedReason ? (
               <Tooltip>
                 <TooltipTrigger asChild>
+                  {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a disabled button takes no focus; its wrapper does, so the tooltip saying why still opens */}
                   <span tabIndex={0} data-testid="capture-action">
                     {captureButton}
                   </span>

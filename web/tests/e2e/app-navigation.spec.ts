@@ -92,6 +92,35 @@ test.describe("App navigation", () => {
       await expect(navigation.newChat()).toBeVisible();
     });
 
+    test("serves a title before the app runs, and each page then sets its own", async ({ page, request }) => {
+      expect(await (await request.get(`/dashboard/${TEST_ORG_ID}`)).text()).toContain("<title>Agent Barn</title>");
+
+      await page.goto(`/dashboard/${TEST_ORG_ID}/agents`);
+
+      await expect(page).toHaveTitle("Usage | Agent Barn");
+    });
+
+    test("announces the page it opens and moves focus to it", async ({ page }) => {
+      await navigation.gotoHome();
+      await expect(navigation.mainLink("Team")).toHaveAttribute("aria-current", "page");
+
+      await navigation.mainLink("Usage").click();
+
+      await expect(page).toHaveTitle("Usage | Agent Barn");
+      await expect(navigation.pageAnnouncement()).toHaveText("Usage | Agent Barn");
+      await expect(navigation.pageContent()).toBeFocused();
+    });
+
+    test("leaves focus alone when only the address's parameters change", async () => {
+      await navigation.gotoAgent(MOCK_AGENT_ID);
+
+      await navigation.panelLink("Tool calls").click();
+
+      await expect(navigation.breadcrumbCurrent()).toHaveText("Tool calls");
+      await expect(navigation.panelLink("Tool calls")).toBeFocused();
+      await expect(navigation.pageAnnouncement()).toHaveCount(0);
+    });
+
     test("lists the organization's pages on the rail, with no way into Platform there", async () => {
       await navigation.gotoHome();
 
