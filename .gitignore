@@ -120,7 +120,6 @@ playwright-report/
 .vscode/
 
 
-
 # local creds for k3s, etc.
 miscellaneous/
 
