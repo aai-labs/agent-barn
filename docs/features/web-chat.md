@@ -170,6 +170,17 @@ the failed one and sending again sends the rest. A sent file shows under its mes
 or as "Unavailable" once it is no longer available
 (`../../web/src/features/agents/components/web-chat-attachments.tsx`).
 
+Send's handling of running uploads depends on the assistant-ui version, which is held at
+`@assistant-ui/react` 0.15.17 and `@assistant-ui/react-markdown` 0.14.13, with
+`@assistant-ui/core`, `@assistant-ui/store`, `@assistant-ui/tap`, `assistant-stream` and
+`assistant-cloud` pinned in `../../web/package.json` `overrides`. In 0.15.45, Send clears the
+composer at once and sends the files once their uploads finish, so a file still uploading can
+no longer be removed after Send. The test "a file removed while its upload holds up Send is
+left out of the message" (`../../web/tests/e2e/agent-detail-page.spec.ts`) fails there. Files
+are no longer dropped in 0.15.45 when Send is pressed mid-upload, the reason the hold was
+first given. An upgrade either adopts the new behavior, changing that test and the paragraph
+above, or keeps Send from starting while an upload runs.
+
 An Agent's link to its own connection page (`/connect/{organization}/{agent}`) shows under
 its message as a card, in place of the bare link, whose **Add key** or **Replace key** opens the
 connection form in a dialog over the chat; see
