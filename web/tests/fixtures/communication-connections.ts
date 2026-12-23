@@ -212,6 +212,14 @@ export const mockCommunicationConnectionSummary = {
       attempt_number: 0,
       duration_ms: 12_000,
     },
+    {
+      occurred_at: "2025-12-31T23:40:00Z",
+      stage: "policy_rejected",
+      delivery_id: null,
+      disposition: "user_denied",
+      attempt_number: 0,
+      duration_ms: 3,
+    },
   ],
   connection_history: [
     {

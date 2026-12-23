@@ -2107,6 +2107,8 @@ test.describe("Agent Detail Page — Channels tab", () => {
     await expect(connectionDetailPage.latestTransitionsPanel()).toBeVisible();
     await expect(connectionDetailPage.latestTransitionRow("provider_delivered")).toContainText("Provider Delivered");
     await expect(connectionDetailPage.latestTransitionRow("connection_connected")).toContainText("Connection");
+    // A refused sender is named for what happened, not by the stored `user_denied`.
+    await expect(connectionDetailPage.latestTransitionRow("policy_rejected")).toContainText("Sender Not Allowed");
     await expect(connectionDetailPage.summaryMetric("Health signals")).toBeVisible();
     await expect(connectionDetailPage.summaryMetric("Connection health")).toBeVisible();
     await expect(connectionDetailPage.summaryMetric("Recent incidents")).toBeVisible();

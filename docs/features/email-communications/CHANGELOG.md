@@ -47,6 +47,8 @@ Confirmed against Cloudflare's documentation while planning; recorded here becau
 - Fixed: an Email Connection on staging was saved with the allowed sender `@aai-labs`. A domain entry admits a sender only when it equals the sender's whole domain, so the entry matched nobody and every email to the Agent was dropped with a `202` and no reply.
 - Changed: saving an Email Connection refuses an allowed sender that is neither a full address nor a whole domain written as `@acme.com`, with a `400` that names the entry and shows both forms. Blank entries are still ignored.
 - Bounds: the check runs only on settings someone submits (`validate_submitted_settings` on the Platform Plugin). A Connection already stored with such an entry keeps receiving mail from its other entries, keeps its `CONNECTED` health, and can still be renamed or disabled; the entry has to be fixed only when its settings are next saved.
+- Changed: the Connection's diagnostics and Journal show a refused sender as "Sender not allowed" in place of the stored `user_denied`. The Journal already recorded each refusal (`policy_rejected`); the name did not say what had happened. Who the sender was is still not recorded: the Journal holds no sender identity.
+- Not done: the sender gets no bounce. A refused sender is still answered `202`, so a stranger cannot learn that an address exists and is restricted.
 
 ### 2026-12-23 — The Worker's tooling moves from pnpm to Bun — PR #608
 

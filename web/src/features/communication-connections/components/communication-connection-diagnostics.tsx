@@ -6,6 +6,7 @@ import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { CommunicationConnectionJournal } from "@/features/communication-connections/components/communication-connection-journal";
+import { admissionName } from "@/features/communication-connections/admission";
 import {
   communicationJournalKey,
   useCommunicationConnectionActions,
@@ -249,7 +250,7 @@ function LatestTransitions({ transitions }: { transitions: CommunicationDiagnost
                     )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 capitalize" style={{ color: "var(--ink-3)" }}>
-                    {transition.disposition ? label(transition.disposition) : "—"}
+                    {transition.disposition ? label(admissionName(transition.disposition)) : "—"}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2" style={{ color: "var(--ink-3)" }}>
                     {transition.attemptNumber}
