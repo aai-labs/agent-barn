@@ -59,7 +59,8 @@ server {
     # under /s/ is the app's, and gets its not-found page.
     location ~ ^/s/([A-Za-z0-9_-]+)$ {
         proxy_pass $backend/api/v1/public/shared-transcripts/$1/page;
-        proxy_set_header Host $host;
+        # With its port, for the card image's address.
+        proxy_set_header Host $http_host;
         proxy_connect_timeout 5s;
         proxy_read_timeout 10s;
         # The API failing or unreachable: say so in the page's own look, not as a bare error.
