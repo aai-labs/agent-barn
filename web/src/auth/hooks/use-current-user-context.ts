@@ -10,10 +10,13 @@ import { currentUserContextKey } from "../utils";
 export const currentUserContextQuery = queryOptions({
   queryKey: currentUserContextKey.details(),
   queryFn: async () => {
-    // The session first. When the server refuses the refresh nobody is signed in, and the
-    // account read would only be refused too: on a slow link it can instead wait out the
-    // client's timeout and look like an outage.
+    // The session first. When the server refuses the refresh twice nobody is signed in, and
+    // the account read would only be refused too: on a slow link it can instead wait out
+    // the client's timeout and look like an outage. Twice, because a refresh sent while
+    // another tab's rotates the shared cookie is refused though the session is fine; the
+    // next one carries the cookie that tab left.
     await api.getAuthHeaders();
+    if (useAuthStore.getState().isSessionExpired) await api.getAuthHeaders(true);
     if (useAuthStore.getState().isSessionExpired) throw ApiError.unauthorizedError("Session ended");
     return api.get<CurrentUserContext>("/api/v1/auth/me", {
       schema: CurrentUserContextSchema,

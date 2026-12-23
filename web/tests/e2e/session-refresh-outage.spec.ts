@@ -84,6 +84,29 @@ test.describe("Session refresh during an API outage", () => {
     await expect(page).toHaveURL(/\/login/);
   });
 
+  // Every refresh rotates the shared cookie, so a refresh sent while another tab's is in
+  // flight presents a token that tab is using up and is refused, though the session is
+  // fine. The early refresh and the app's own both lose here; the next one, with the
+  // cookie the other tab left, succeeds.
+  test("stays signed in when the refreshes at start lose a race to another tab", async ({ page }) => {
+    let refreshes = 0;
+    await page.route("**/api/v1/auth/refresh", async (route) => {
+      refreshes += 1;
+      if (refreshes > 2) return route.fallback();
+      await route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Invalid or revoked refresh token" }),
+      });
+    });
+
+    await dashboardPage.goto();
+
+    await expect(page.getByRole("heading", { name: /your team/i })).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard\//);
+    expect(refreshes).toBe(3);
+  });
+
   // On a slow link the account read can wait past the client's timeout. Once the server
   // has refused the refresh, the page must not wait on it, nor call the visitor signed in.
   test("goes to log in without reading the account when the refresh is refused", async ({ page }) => {

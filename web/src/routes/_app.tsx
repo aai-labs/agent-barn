@@ -28,9 +28,7 @@ function SignedInLayout() {
 /** The account could not be read: an ended session goes to log in, anything else offers a retry. */
 function AccountUnavailable({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
-  const isSessionExpired = useAuthStore((state) => state.isSessionExpired);
-  // A refused refresh ends the session even when the account read then failed otherwise.
-  if (isSessionExpired || (error as { status?: number }).status === 401) return <SessionExpirationHandler />;
+  if ((error as { status?: number }).status === 401) return <SessionExpirationHandler />;
   return (
     <AccountLoadError
       error={error}
