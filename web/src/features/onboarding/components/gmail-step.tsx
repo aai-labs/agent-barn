@@ -161,27 +161,31 @@ export function GmailStep({
     >
       <div className="flex max-w-md flex-col gap-4">
         <FormField label={addressField?.label ?? "Gmail address"}>
-          <input
-            aria-label={addressField?.label ?? "Gmail address"}
-            className="af-input"
-            type="email"
-            autoComplete="email"
-            placeholder={addressField?.placeholder}
-            value={address}
-            disabled={saving || !!failure?.restartOnly}
-            onChange={(event) => setAddress(event.target.value)}
-          />
+          {(control) => (
+            <input
+              {...control}
+              className="af-input"
+              type="email"
+              autoComplete="email"
+              placeholder={addressField?.placeholder}
+              value={address}
+              disabled={saving || !!failure?.restartOnly}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          )}
         </FormField>
         <FormField label={passwordField?.label ?? "App password"} hint={passwordField?.hint}>
-          <TokenInput
-            ariaLabel={passwordField?.label ?? "App password"}
-            value={appPassword}
-            onChange={setAppPassword}
-            visible={showPassword}
-            onToggle={() => setShowPassword((shown) => !shown)}
-            placeholder={passwordField?.placeholder}
-            disabled={saving || !!failure?.restartOnly}
-          />
+          {(control) => (
+            <TokenInput
+              control={control}
+              value={appPassword}
+              onChange={setAppPassword}
+              visible={showPassword}
+              onToggle={() => setShowPassword((shown) => !shown)}
+              placeholder={passwordField?.placeholder}
+              disabled={saving || !!failure?.restartOnly}
+            />
+          )}
         </FormField>
         {saving && <StepStatus>Connecting Gmail and restarting your agent…</StepStatus>}
         {failure && <StepAlert>{failure.message}</StepAlert>}

@@ -13,12 +13,15 @@ export function AgentStorageSizeSelect({
   onChange,
   unavailable,
   disabled = false,
+  control,
 }: {
   sizes: AgentStorageSizeOption[];
   value: string;
   onChange: (size: AgentStorageSizeOption) => void;
   unavailable?: AgentStorageSizeOption | null;
   disabled?: boolean;
+  /** The id and description a visible label hands the picker (FormField); without one it names itself. */
+  control?: { id: string; "aria-describedby"?: string };
 }) {
   return (
     <Select
@@ -29,7 +32,7 @@ export function AgentStorageSizeSelect({
         if (size) onChange(size);
       }}
     >
-      <SelectTrigger aria-label="Storage" className="w-full">
+      <SelectTrigger {...control} aria-label={control ? undefined : "Storage"} className="w-full">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

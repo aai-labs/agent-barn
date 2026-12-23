@@ -94,30 +94,34 @@ export function NewBotDialog({
 
       <div className="grid flex-1 gap-5 overflow-y-auto p-6 sm:grid-cols-2">
         <FormField label="Bot name">
-          <input
-            aria-label="Bot name"
-            className="af-input"
-            value={name}
-            maxLength={255}
-            disabled={pending || suggestion.isLoading}
-            onChange={(event) => setName(event.target.value)}
-          />
+          {(control) => (
+            <input
+              {...control}
+              className="af-input"
+              value={name}
+              maxLength={255}
+              disabled={pending || suggestion.isLoading}
+              onChange={(event) => setName(event.target.value)}
+            />
+          )}
         </FormField>
         <FormField label="Template" hint="The bot's own instructions, skills and identity.">
-          <Select value={templateKey} onValueChange={handleTemplateChange} disabled={isLoading || pending}>
-            <SelectTrigger aria-label="Template" className="w-full">
-              <SelectValue placeholder={isLoading ? "Loading templates…" : "Choose a template"} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {templates.map((item) => (
-                  <SelectItem key={`${item.templateKey}:${item.version}`} value={item.templateKey}>
-                    {item.templateName} · v{item.version}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+          {(control) => (
+            <Select value={templateKey} onValueChange={handleTemplateChange} disabled={isLoading || pending}>
+              <SelectTrigger {...control} className="w-full">
+                <SelectValue placeholder={isLoading ? "Loading templates…" : "Choose a template"} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {templates.map((item) => (
+                    <SelectItem key={`${item.templateKey}:${item.version}`} value={item.templateKey}>
+                      {item.templateName} · v{item.version}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          )}
         </FormField>
         <FormField label="Model">
           <ModelChoice value={model} effectiveDefaultModel={defaultModel} onChange={setModel} disabled={pending} />
@@ -130,28 +134,30 @@ export function NewBotDialog({
               : approvalHint(parent.agentType, approvalMode)
           }
         >
-          <Select
-            value={approvalMode}
-            onValueChange={(value) => setApprovalMode(value as "manual" | "auto" | "off")}
-            disabled={pending || parentIsManual}
-          >
-            <SelectTrigger aria-label="Command approval" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {parentIsManual ? (
-                  <SelectItem value="manual">Manual</SelectItem>
-                ) : (
-                  <>
-                    <SelectItem value="auto">Automatic</SelectItem>
-                    {!sharesManual && <SelectItem value="manual">Manual</SelectItem>}
-                    <SelectItem value="off">Off</SelectItem>
-                  </>
-                )}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+          {(control) => (
+            <Select
+              value={approvalMode}
+              onValueChange={(value) => setApprovalMode(value as "manual" | "auto" | "off")}
+              disabled={pending || parentIsManual}
+            >
+              <SelectTrigger {...control} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {parentIsManual ? (
+                    <SelectItem value="manual">Manual</SelectItem>
+                  ) : (
+                    <>
+                      <SelectItem value="auto">Automatic</SelectItem>
+                      {!sharesManual && <SelectItem value="manual">Manual</SelectItem>}
+                      <SelectItem value="off">Off</SelectItem>
+                    </>
+                  )}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          )}
         </FormField>
 
         {template && template.requiredSkills.length > 0 && (

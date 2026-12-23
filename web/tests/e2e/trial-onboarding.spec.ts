@@ -224,6 +224,19 @@ test.describe("Trial onboarding", () => {
     await expect(page.getByRole("link", { name: "Connect Telegram", exact: true })).toHaveCount(0);
   });
 
+  test("custom setup names its Command approval picker", async ({ page }) => {
+    const data = await signedInTrialUser(page);
+    await data.onboarding.interceptGetOnboarding();
+    await data.agents.interceptGetTemplatesRequest();
+    await data.agents.interceptGetModelsRequest();
+    await data.agents.interceptNameSuggestionRequest();
+    const wizard = new OnboardingPage(page);
+    await wizard.goto();
+    await wizard.chooseOwnAgent();
+
+    await expect(page.getByRole("combobox", { name: "Command approval", exact: true })).toBeVisible();
+  });
+
   test("retrying completion does not create or start the agent again", async ({ page }) => {
     const data = await signedInTrialUser(page);
     await data.onboarding.interceptGetOnboarding();

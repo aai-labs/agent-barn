@@ -33,9 +33,10 @@ already reaches (a backdrop that closes beside a Close button); then the line ca
 choice are listed with their reasons beside the enabled ones in `bunfig.toml`. The rules
 read a label whose text is an expression (`<label>{label}</label>`) as possibly holding
 its control, so a shared field component that renders its label beside the control rather
-than around it, as `FormField` in `features/agents/components/hire-dialog-primitives.tsx`
-does today, passes lint unlabelled; give such a component an `htmlFor` and its control an
-`id`.
+than around it passes lint whether or not the label names anything. `FormField` in
+`features/agents/components/hire-dialog-primitives.tsx` shows the pattern: given a function
+as children it hands the one control the `id` its `<label htmlFor>` points at and the hint's
+`aria-describedby`; given a field of several controls it renders a group named by the label.
 
 ## Feature structure
 

@@ -76,11 +76,14 @@ export function IntegrationFields({
       const repos = Array.isArray(draft.content[field.key]) ? (draft.content[field.key] as string[]) : [];
       return (
         <FormField key={field.key} label={label} hint={field.hint}>
-          <RepoListField
-            repos={repos}
-            onChange={(next) => onListChange(field.key, next)}
-            placeholder={field.placeholder}
-          />
+          {(control) => (
+            <RepoListField
+              control={control}
+              repos={repos}
+              onChange={(next) => onListChange(field.key, next)}
+              placeholder={field.placeholder}
+            />
+          )}
         </FormField>
       );
     }
@@ -120,14 +123,17 @@ export function IntegrationFields({
     if (field.type === "secret") {
       return (
         <FormField key={field.key} label={label} hint={field.hint}>
-          <TokenInput
-            value={value}
-            onChange={(v) => onFieldChange(field.key, v)}
-            visible={!!visible[field.key]}
-            onToggle={() => setVisible((s) => ({ ...s, [field.key]: !s[field.key] }))}
-            placeholder={field.placeholder}
-            disabled={fieldsDisabled}
-          />
+          {(control) => (
+            <TokenInput
+              control={control}
+              value={value}
+              onChange={(v) => onFieldChange(field.key, v)}
+              visible={!!visible[field.key]}
+              onToggle={() => setVisible((s) => ({ ...s, [field.key]: !s[field.key] }))}
+              placeholder={field.placeholder}
+              disabled={fieldsDisabled}
+            />
+          )}
         </FormField>
       );
     }
@@ -160,28 +166,34 @@ export function IntegrationFields({
     if (field.fixedValue !== undefined) {
       return (
         <FormField key={field.key} label={field.label} hint={field.hint}>
-          <input
-            className="af-input"
-            value={field.fixedValue}
-            readOnly
-            aria-readonly="true"
-            style={{ color: "var(--ink-2)", cursor: "default" }}
-            autoComplete="off"
-          />
+          {(control) => (
+            <input
+              {...control}
+              className="af-input"
+              value={field.fixedValue}
+              readOnly
+              aria-readonly="true"
+              style={{ color: "var(--ink-2)", cursor: "default" }}
+              autoComplete="off"
+            />
+          )}
         </FormField>
       );
     }
 
     return (
       <FormField key={field.key} label={label} hint={field.hint}>
-        <input
-          className="af-input"
-          value={value}
-          onChange={(e) => onFieldChange(field.key, e.target.value)}
-          placeholder={field.placeholder}
-          autoComplete="off"
-          disabled={fieldsDisabled}
-        />
+        {(control) => (
+          <input
+            {...control}
+            className="af-input"
+            value={value}
+            onChange={(e) => onFieldChange(field.key, e.target.value)}
+            placeholder={field.placeholder}
+            autoComplete="off"
+            disabled={fieldsDisabled}
+          />
+        )}
       </FormField>
     );
   });
