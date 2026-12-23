@@ -17,7 +17,9 @@ export function buildPayload(parsed, envelopeTo, headers) {
     // which of them are allowed; the Worker only reports what the headers say.
     header_to: addressList(parsed.to),
     cc: addressList(parsed.cc),
-    subject: parsed.subject ?? "",
+    // A subject folded over several lines keeps the whitespace it was folded on, which
+    // can be a tab or a run of spaces. It is read as one line with single spaces.
+    subject: (parsed.subject ?? "").replace(/\s+/g, " ").trim(),
     text: (parsed.text || parsed.html || "").slice(0, MAX_BODY_CHARS),
     message_id: parsed.messageId ?? "",
     in_reply_to: parsed.inReplyTo ?? "",

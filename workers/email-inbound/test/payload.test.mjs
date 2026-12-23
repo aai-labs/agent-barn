@@ -27,6 +27,14 @@ test("everyone the sender addressed is forwarded as bare addresses, groups unfol
   assert.deepEqual(payload.cc, ["lead@acme.test", "kim@acme.test", "outsider@elsewhere.test"]);
 });
 
+test("a subject folded over several lines is forwarded as one line with single spaces", async () => {
+  const folded = "From: a@acme.test\r\nSubject: Offer for the\r\n    spring   tender\r\n\tand the next one\r\n\r\nbody\r\n";
+
+  const payload = await payloadFor(Buffer.from(folded));
+
+  assert.equal(payload.subject, "Offer for the spring tender and the next one");
+});
+
 test("a message with no Cc forwards empty recipient lists", async () => {
   const payload = await payloadFor(Buffer.from("From: a@acme.test\r\nSubject: hi\r\n\r\nbody\r\n"));
 

@@ -42,6 +42,15 @@ Confirmed against Cloudflare's documentation while planning; recorded here becau
 
 ## Changes
 
+### 2026-12-24 — Worker dependencies brought up to date — PR pending
+
+- Changed: `postal-mime` 2.4.4 → 4.3.0 and `wrangler` 4.42.2 → 4.177.0, both still pinned exactly. postal-mime 4 ships as TypeScript-built ES modules and needs Node.js 20; the bundle grows from 104.67 KiB to 155.62 KiB.
+- Changed, from the parser: the line break before a MIME boundary is no longer part of the body or of a file, so a body loses one trailing newline and an attached file one trailing byte it never had. `contract/inbound-payload.json` is regenerated for that and nothing else.
+- Fixed, from the parser: a file sent as `7bit` or `8bit` keeps its bytes (2.4.4 rewrote CRLF to LF inside it); text with no charset reads as UTF-8 or windows-1252 instead of replacement characters; a quoted `format=flowed` paragraph unfolds without a stray `>`; a broken quoted-printable sequence stays as written instead of becoming a NUL character.
+- Changed, from the parser: when a header is repeated, the first one counts (2.4.4 took the last). This decides which `From` the API checks against **Who may email this agent** on a message with two.
+- Changed: the Worker forwards a subject folded over several lines as one line with single spaces. postal-mime 3 and later keep the tab or spaces a client folded on, which would have reached the reply's subject.
+- Notes: checked by running 26 messages through `buildPayload` with both parser versions; the differences are the ones above. The upgraded Worker was also run in local `workerd` (`wrangler dev`), where it forwarded the contract message as `contract/inbound-payload.json` and 8 MiB and 17 MiB attachments intact.
+
 ### 2026-12-23 — An allowed sender no one can match is refused on save — PR #619
 
 - Fixed: an Email Connection on staging was saved with the allowed sender `@aai-labs`. A domain entry admits a sender only when it equals the sender's whole domain, so the entry matched nobody and every email to the Agent was dropped with a `202` and no reply.
