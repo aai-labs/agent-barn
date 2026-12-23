@@ -12,7 +12,7 @@ _DRIVE = """
 const { default: plugin } = await import(process.argv[1]);
 const { modes, jobs, steps } = JSON.parse(process.argv[2]);
 const hooks = {};
-plugin.register({ pluginConfig: { modes }, logger: { warn() {} }, on: (name, handler) => { hooks[name] = handler; } });
+plugin.register({ pluginConfig: { modes }, logger: { warn() {} }, registerInteractiveHandler() {}, on: (name, handler) => { hooks[name] = handler; } });
 const writes = [];
 const cron = {
   list: async () => structuredClone(jobs),

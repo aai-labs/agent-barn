@@ -10,7 +10,7 @@ from hamcrest import assert_that, contains_string, equal_to, has_entries, less_t
 
 _PLUGIN = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "openclaw" / "plugins" / "agentbarn-approvals"
 _BOT = "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee"
-_PERSON = {"channel": "telegram", "senderId": "7"}
+_PERSON = {"channel": "whatsapp", "senderId": "7"}
 _WEB = {"channel": "webchat"}
 _SUB_AGENT = {"channel": "telegram"}
 _MAX_CHECK_SECONDS = 5
@@ -25,7 +25,7 @@ globalThis.fetch = async (url, options) => {
   return { ok: answer.status === 200, status: answer.status, json: async () => answer.body };
 };
 const hooks = {};
-plugin.register({ pluginConfig: { modes }, logger: { warn() {} }, on: (name, handler) => { hooks[name] = handler; } });
+plugin.register({ pluginConfig: { modes }, logger: { warn() {} }, registerInteractiveHandler() {}, on: (name, handler) => { hooks[name] = handler; } });
 if (run) hooks.before_agent_run(run, { runId: "r1" });
 const result = await hooks.before_tool_call({ toolName: "exec", params }, { runId: "r1", ...ctx });
 console.log(JSON.stringify({ sent, result: result ?? {} }));
@@ -35,7 +35,7 @@ _TIMED = """
 import fs from "node:fs";
 const { default: plugin } = await import(process.argv[2]);
 const hooks = {};
-plugin.register({ pluginConfig: { modes: { main: process.argv[3] } }, on: (name, handler) => { hooks[name] = handler; } });
+plugin.register({ pluginConfig: { modes: { main: process.argv[3] } }, registerInteractiveHandler() {}, on: (name, handler) => { hooks[name] = handler; } });
 const params = { command: fs.readFileSync(process.argv[4], "utf8") };
 await hooks.before_tool_call({ toolName: "exec", params }, { agentId: "main" });
 """

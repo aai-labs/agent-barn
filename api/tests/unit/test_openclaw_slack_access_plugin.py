@@ -12,6 +12,7 @@ _PLUGIN = (
 )
 _DRIVER = Path(__file__).parents[1] / "fixtures" / "openclaw_hook_driver.mjs"
 _ROOM_GATE = "agentbarn.slackBotRoomAccess"
+_SENDER_CHECK = "agentbarn.slackSenderIsPerson"
 _ROOM = "agent:main:slack:channel:c0room:thread:1.0"
 _DM = "agent:main:slack:direct:u0bot1"
 _SDK_STOP_WORDS = 'export const isAbortRequestText = (text) => ["stop", "please stop"].includes(text.toLowerCase());\n'
@@ -182,6 +183,19 @@ def test_a_person_or_a_failed_lookup_is_answered_and_looked_up_once(slack: dict,
 
     assert_that(output["results"], equal_to([None, None, None]))
     assert_that(output["requests"], has_length(1))
+
+
+@pytest.mark.parametrize(
+    ("slack", "person"),
+    [(_IS_PERSON, True), (_IS_BOT, False), ({"users.info": {"ok": False, "error": "ratelimited"}}, False)],
+    ids=["person", "bot", "failed lookup"],
+)
+def test_a_sender_counts_as_a_person_only_when_slack_says_so(slack: dict, person: bool, tmp_path: Path) -> None:
+    check = {"global": _SENDER_CHECK, "event": {"accountId": "default", "senderId": "U0SOMEONE"}}
+
+    output = _run([check], tmp_path, _OPEN, slack)
+
+    assert_that(output["results"], equal_to([person]))
 
 
 def test_a_failed_lookup_is_tried_again_after_a_minute(tmp_path: Path) -> None:

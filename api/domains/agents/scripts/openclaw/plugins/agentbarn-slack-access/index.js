@@ -7,6 +7,7 @@ const SECRET_ROOT = process.env.BOT_SECRET_ROOT || "/run/agentbarn/bots";
 const AGENT_NAME = /^[A-Za-z0-9-]+$/;
 const DEFAULT_ACCOUNT = "default";
 const ROOM_GATE = Symbol.for("agentbarn.slackBotRoomAccess");
+const SENDER_CHECK = Symbol.for("agentbarn.slackSenderIsPerson");
 const STATE = Symbol.for("agentbarn.slackAccessState");
 const SLACK_API = "https://slack.com/api";
 const LOOKUP_TIMEOUT_MS = 5000;
@@ -314,6 +315,12 @@ export default {
       if (!chat || !chat.messages || chat.threads.has(sessionKey)) {
         remember(chats, key, newChat({ role: "person", sender: senderId, text: clip(text), thread: sessionKey }));
       }
+    };
+
+    globalThis[SENDER_CHECK] = async ({ accountId, senderId }) => {
+      const agent = agentOfAccount(accountId);
+      await isBot(agent, senderId);
+      return lookups.get(`${agent} ${senderId}`) === false;
     };
 
     globalThis[ROOM_GATE] = ({ accountId, channelId, senderId }) => {

@@ -8,16 +8,26 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
 
 - Delivered: OpenClaw Agents and Bots have the Auto, Manual and Off modes. Off runs commands. An always-blocked list applies in every mode. Existing OpenClaw Agents are on Off.
 - Delivered: on Auto the decision model checks each command, and a confident yes runs it. On Manual it does so only when nobody can answer, such as in a scheduled run.
-- Delivered: in Web Chat and Email a command that needs a person is asked about and waits up to five minutes.
-- In transition: in chat apps and Workflow steps such a command is refused with a reason, because the Agent cannot ask there yet. On Manual that is every command there.
+- Delivered: in Web Chat, Email, Slack, Telegram and Discord a command that needs a person is asked about and waits up to five minutes.
+- In transition: in Teams, WhatsApp and Workflow steps such a command is refused with a reason, because the Agent cannot ask there yet. On Manual that is every command there.
 - Delivered: on Auto and Manual an Agent cannot change OpenClaw's own files, or create or start a scheduled job whose command skips the check. Typing into an open shell needs a person. Such jobs are paused before OpenClaw starts and resume when the Agent returns to Off.
 - Next:
-  1. Asking in Telegram, Slack and Discord, then Teams and WhatsApp.
+  1. Asking in Teams and WhatsApp.
   2. Workflow steps.
 - Known gap: Bots share one container and one OpenClaw config with their Parent Agent. An Agent on Off can change files the others depend on, so approvals protect a pod fully only when none of its Agents is on Off.
-- Blockers: answering while a turn waits has not been tried live in Slack, Discord, Teams or WhatsApp.
+- Blockers: answering while a turn waits has not been tried in Teams or WhatsApp.
 
 ## Changes
+
+### 2026-12-23 — AF-603 — Asking in Slack, Telegram and Discord
+
+- Delivered: the plugin asks in the conversation and thread the message came from, with buttons and typed answers. Anyone the Connection lets talk to the Agent may answer.
+- Decision: a bot let into Slack cannot approve. When Slack does not confirm the sender is a person, a typed answer does not count; buttons still work.
+- Decision: in a room, a message that is not an answer goes to the Agent, so people can keep talking while a question is open.
+- Learned: a text a `before_dispatch` hook returns is held back until the running turn ends, and in Slack it also blocks the next message of that conversation. The plugin sends its own reminder instead.
+- Learned: OpenClaw leaves out Telegram buttons whose data is longer than 64 bytes, and passes `<!channel>` in a command on to Slack as it is. Button ids are short, and the plugin defuses such text.
+- Checked: the published Slack and Discord plugins and the bundled Telegram channel ran in a container against stand-ins for each provider's API, with presses by a second person, typed answers, threads, old buttons and a restricted Slack list.
+- Changed (UI): the Manual hint names the places where an OpenClaw Agent still cannot ask.
 
 ### 2026-12-23 — AF-444 — Asking in Web Chat and Email
 

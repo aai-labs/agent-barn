@@ -70,16 +70,25 @@ On OpenClaw, `tools.exec.mode` stays `full`, so OpenClaw itself never asks, and 
 2. Runs it in `off`.
 3. Refuses it when it touches OpenClaw's own settings or files (below).
 4. Asks the decision model in `auto`, and in `manual` when nobody can answer. `run` lets the command go ahead and `block` refuses it.
-5. Asks the person otherwise (below). It refuses the command when nobody is there, and in chat apps and Workflow steps, where it cannot ask yet. A missing or unknown mode asks as `auto` does.
+5. Asks the person otherwise (below). It refuses the command when nobody is there, and in Teams, WhatsApp and Workflow steps, where it cannot ask yet. A missing or unknown mode asks as `auto` does.
 
 Somebody can answer when the turn came from the web channel (Web Chat, Email and Workflow steps), or from a channel message with a sender that is not a listen-in room event. Schedules, sub-agents and `BOOT.md` have nobody.
 
-To ask, the plugin posts the question to `/approval` on the local listener of the Agent's own runtime adapter (`communications_live_events.py`; each Bot's port is in the plugin's `agentPorts`) and waits for the response. The question shows the command with its folder, the names of its `env` values, `elevated` and its node target. The adapter:
+To ask in Web Chat and Email, the plugin posts the question to `/approval` on the local listener of the Agent's own runtime adapter (`communications_live_events.py`; each Bot's port is in the plugin's `agentPorts`) and waits for the response. The question shows the command with its folder, the names of its `env` values, `elevated` and its node target. The adapter:
 
 - finds the turn running for that session, or answers `404`, which is how a Workflow step, which no adapter runs, is told apart from Web Chat;
 - posts the question as a reply with an `approval`, and renews the claim with `awaiting_input=true`, so the next message in the conversation can be claimed;
 - takes a button press or a typed `approve`, `allow for this conversation` or `deny` as the answer, and asks again when the message is none of the offered ones;
 - ends the question without an answer when the time is up, the turn is stopped or the plugin hangs up. A later press of that button answers nothing.
+
+In Slack, Telegram and Discord the plugin sends the question itself, through OpenClaw's own channel adapter, to the conversation and thread the last message came from. It remembers those per session from the `message_received` and `before_dispatch` hooks. An answer counts only while the question is open, and only from the same session or, for a button, through the same channel account:
+
+- **Buttons** arrive at the plugin's interactive handler after OpenClaw has checked that the sender may talk to the Agent. A press on a closed question is told so. Discord buttons stay usable until the question closes. Slack apps created before the manifest turned on Interactivity need it switched on.
+- **Typed answers** are the same words as in Web Chat, with or without a mention. Other messages in a room go to the Agent as usual; in a direct chat the plugin repeats which answers count. It sends that itself, because OpenClaw holds a hook's reply back while the turn runs. The question says how to answer in a room: mention the Agent in Slack and Telegram, reply to the question in Discord.
+- **Slack Connections whose direct messages are limited to listed people** let only those people press buttons in channels. That is OpenClaw's rule; the question says so, and others type their answer.
+- **Bots** cannot answer. OpenClaw drops their messages unless a Slack Connection lets bots in; there `agentbarn-slack-access` looks the sender up, and only a confirmed person counts.
+
+The question shows at most 1,500 characters of the command and says how many are left out. Text a chat app would turn into a mention or a link is defused, in the question and after it is decided. These questions are not written to the Journal.
 
 An email is matched by its first line, which the API sends with the claim as `answer`, because the text the model gets carries framing. This holds for Hermes too.
 

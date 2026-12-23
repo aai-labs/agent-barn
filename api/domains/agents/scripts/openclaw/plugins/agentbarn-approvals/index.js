@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -22,6 +23,26 @@ const ANSWER_GRACE_MS = 5_000;
 const HOOK_TIMEOUT_MS = ASK_WINDOW_MS + 30_000;
 const ASK_PORT = Number(process.env.AGENTBARN_LIVE_PORT || 8083);
 const SUB_AGENT_SESSION = ":subagent:";
+const CHAT_CHANNELS = ["telegram", "slack", "discord"];
+const SLACK_SENDER_CHECK = Symbol.for("agentbarn.slackSenderIsPerson");
+const AFTER_OTHER_PLUGINS = -100;
+const BUTTON_NAMESPACE = "agentbarn-approval";
+const QUESTION_ID_BYTES = 9;
+const CHOICES = {
+  once: { label: "Allow once", style: "success", words: "approve", done: "Allowed once" },
+  session: {
+    label: "Allow for this conversation",
+    words: "allow for this conversation",
+    done: "Allowed for this conversation",
+  },
+  deny: { label: "Deny", style: "danger", words: "deny", done: "Denied" },
+};
+const MENTION = /<@!?[^>]+>|(?:^|\s)@\S+/g;
+const CHAT_MARKUP = /<(?=\S)/g;
+const MAX_SHOWN_CHARS = 1_500;
+const NOT_ACTIVE = "That approval is no longer active.";
+const SLACK_LISTED_ONLY =
+  "Only people who may message me directly can use the buttons. Everyone else can mention me with their answer.";
 const NO_CHAT_APPROVAL =
   "Tell the user that a reply or /approve can't approve it, and don't ask for either. Someone who manages this Agent can change its command approval setting.";
 const MAX_COMMAND_CHARS = 8_000;
@@ -31,6 +52,7 @@ const MAX_REQUEST_CHARS = 8_000;
 const MAX_WORKDIR_CHARS = 1_000;
 const MAX_TRACKED_RUNS = 1_000;
 const MAX_ALLOWED_CONVERSATIONS = 1_000;
+const MAX_ROUTES = 1_000;
 const FILE_TOOLS = ["write", "edit", "apply_patch"];
 const SCHEDULE_TOOLS = ["automations", "cron"];
 const PATCH_PATH = /^\s*\*\*\* (?:Add File|Delete File|Update File|Move to):\s*(.+?)\s*$/gm;
@@ -78,6 +100,8 @@ const OPENCLAW_FILES =
 
 const runs = new Map();
 const allowedConversations = new Set();
+const routes = new Map();
+const questions = new Map();
 
 function markCommandStarts(command) {
   let quote = "";
@@ -275,45 +299,208 @@ function rememberConversation(sessionKey) {
   }
 }
 
-async function askPerson({ shown, mode, port, run, until, ctx, log }) {
-  const sessionKey = ctx?.sessionKey;
-  const manual = mode === MODE_MANUAL;
-  if (manual && allowedConversations.has(sessionKey)) return undefined;
-  const notHere = refused(`It was not run: it needs approval, and this Agent can't ask for it here yet. ${NO_CHAT_APPROVAL}`);
-  if (ctx.requester.channel !== WEB_CHANNEL || !sessionKey) return notHere;
-  const noAnswer = refused(
-    "It was not run: it needs approval, and nobody answered in time. Tell the user, and try again only if they ask.",
-  );
-  const ignored = () => {
-    if (run) run.unanswered = true;
-    return noAnswer;
-  };
-  const remaining = until - Date.now();
-  if (remaining <= 0 || run?.unanswered) return noAnswer;
-  const choices = manual ? ["once", "session", "deny"] : ["once", "deny"];
+function routeOf(sessionKey) {
+  const route = routes.get(sessionKey) ?? {};
+  routes.delete(sessionKey);
+  routes.set(sessionKey, route);
+  if (routes.size > MAX_ROUTES) routes.delete(routes.keys().next().value);
+  return route;
+}
+
+function rememberThread(event, ctx) {
+  const sessionKey = event.sessionKey ?? ctx?.sessionKey;
+  if (sessionKey && !questionIn(sessionKey)) routeOf(sessionKey).threadId = event.threadId;
+}
+
+function questionIn(sessionKey) {
+  return [...questions.values()].find((question) => question.sessionKey === sessionKey);
+}
+
+function typedAnswers(choices) {
+  return choices.map((choice) => CHOICES[choice].words).join(", ");
+}
+
+async function mayAnswer(event, ctx, config) {
+  if (!event.senderId) return false;
+  if ((event.channel ?? ctx?.channelId) !== "slack") return true;
+  const slack = config?.channels?.slack;
+  if (!(slack?.accounts?.[ctx?.accountId]?.allowBots ?? slack?.allowBots)) return true;
+  return (await globalThis[SLACK_SENDER_CHECK]?.({ accountId: ctx?.accountId, senderId: event.senderId })) === true;
+}
+
+async function readMessage(event, ctx, runtime, log) {
+  const sessionKey = event.sessionKey ?? ctx?.sessionKey;
+  const channel = event.channel ?? ctx?.channelId;
+  if (!sessionKey || !CHAT_CHANNELS.includes(channel)) return undefined;
+  const question = questionIn(sessionKey);
+  if (question && (await mayAnswer(event, ctx, runtime.config.current()))) {
+    const words = String(event.content ?? "").replace(MENTION, " ").replace(/\s+/g, " ").trim().replace(/[.!,]+$/, "");
+    const choice = question.choices.find((offered) => CHOICES[offered].words === words.toLowerCase());
+    if (choice) {
+      question.answer(choice);
+      return { handled: true };
+    }
+    if (!event.isGroup) {
+      const text = `A command is waiting. Please reply with one of: ${typedAnswers(question.choices)}`;
+      sendToChat(runtime, question.route, { text }).catch((error) =>
+        log?.warn?.(`agentbarn-approvals could not say which answers count: ${error}`),
+      );
+      return { handled: true };
+    }
+  }
+  Object.assign(routeOf(sessionKey), {
+    channel,
+    to: ctx?.conversationId,
+    accountId: ctx?.accountId,
+    isGroup: Boolean(event.isGroup),
+  });
+  return undefined;
+}
+
+async function readPress(channel, press, log) {
+  const [id, choice] = String((press.callback ?? press.interaction)?.payload ?? "").split(":");
+  const question = questions.get(id);
+  const answered =
+    question?.route.channel === channel && question.route.accountId === press.accountId && question.choices.includes(choice);
+  if (answered) question.answer(choice);
+  try {
+    if (!answered) await press.respond.reply({ text: NOT_ACTIVE });
+    else await showDecision(channel, press.respond, `${CHOICES[choice].done}:\n${question.shown}`);
+  } catch (error) {
+    log?.warn?.(`agentbarn-approvals could not update a question: ${error}`);
+  }
+  return { handled: true };
+}
+
+function showDecision(channel, respond, text) {
+  if (channel === "telegram") return respond.editMessage({ text, buttons: [] });
+  if (channel === "discord") return respond.reply({ text: text.split(":", 1)[0], ephemeral: false });
+  const escaped = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return respond.editMessage({ text: escaped, blocks: [] });
+}
+
+function shorten(shown) {
+  const text = shown.replaceAll("```", "`\u200b``").replace(CHAT_MARKUP, "<\u200b");
+  if (text.length <= MAX_SHOWN_CHARS) return text;
+  return `${text.slice(0, MAX_SHOWN_CHARS)}\n[${text.length - MAX_SHOWN_CHARS} more characters not shown]`;
+}
+
+function onlyListedCanPress(route, config) {
+  if (route.channel !== "slack" || !route.isGroup) return false;
+  const slack = config?.channels?.slack;
+  const allowed = slack?.accounts?.[route.accountId]?.allowFrom ?? slack?.allowFrom ?? [];
+  return allowed.length > 0 && !allowed.includes("*");
+}
+
+function questionText(shown, choices, minutes, route, config) {
+  const inRoom = route.channel === "discord" ? "reply to this message with" : "mention me with";
+  const answer = route.isGroup ? inRoom : "reply with";
+  return [
+    `This command needs approval:\n\`\`\`\n${shown}\n\`\`\``,
+    `Press a button, or ${answer} one of: ${typedAnswers(choices)}. It won't run without an answer within ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
+    onlyListedCanPress(route, config) && SLACK_LISTED_ONLY,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function sendQuestion(runtime, route, id, text, choices) {
+  const buttons = choices.map((choice) => ({
+    label: CHOICES[choice].label,
+    action: { type: "callback", value: `${BUTTON_NAMESPACE}:${id}:${choice}` },
+    ...(CHOICES[choice].style && { style: CHOICES[choice].style }),
+    reusable: true,
+  }));
+  await sendToChat(runtime, route, { text, presentation: { blocks: [{ type: "buttons", buttons }] } });
+}
+
+async function sendToChat(runtime, route, payload) {
+  const { channel, to, accountId, threadId } = route;
+  const adapter = await runtime.channel.outbound.loadAdapter(channel);
+  const target = { cfg: runtime.config.current(), to, text: payload.text, accountId, threadId, payload };
+  const { presentation } = payload;
+  const rendered = presentation && (await adapter.renderPresentation({ payload, presentation, ctx: target }));
+  await adapter.sendPayload({ ...target, payload: rendered ?? payload });
+}
+
+async function askInChat(runtime, sessionKey, shown, choices, remaining, signal) {
+  const route = { ...routes.get(sessionKey) };
+  if (!route.to) return { nowhere: true };
+  const id = randomBytes(QUESTION_ID_BYTES).toString("base64url");
+  const text = shorten(shown);
+  let answer;
+  const answered = new Promise((resolve) => (answer = resolve));
+  const giveUp = () => answer(undefined);
+  const timer = setTimeout(giveUp, remaining);
+  signal?.addEventListener("abort", giveUp, { once: true });
+  questions.set(id, { sessionKey, route, choices, shown: text, answer });
+  try {
+    const minutes = Math.max(1, Math.round(remaining / 60_000));
+    await sendQuestion(runtime, route, id, questionText(text, choices, minutes, route, runtime.config.current()), choices);
+    const choice = signal?.aborted ? undefined : await answered;
+    signal?.throwIfAborted();
+    return { choice };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", giveUp);
+    questions.delete(id);
+  }
+}
+
+async function askThroughAdapter(port, sessionKey, shown, choices, remaining, signal) {
   const timeout = AbortSignal.timeout(remaining + ANSWER_GRACE_MS);
-  let choice;
   try {
     const answer = await postQuestion(
       port,
       { session_key: sessionKey, command: shown, choices, timeout_ms: remaining },
-      ctx.abortSignal ? AbortSignal.any([ctx.abortSignal, timeout]) : timeout,
+      signal ? AbortSignal.any([signal, timeout]) : timeout,
     );
-    if (answer.status === 404) return notHere;
+    if (answer.status === 404) return { nowhere: true };
     if (answer.status !== 200) throw new Error(`HTTP ${answer.status}`);
-    choice = JSON.parse(answer.text).choice;
+    return { choice: JSON.parse(answer.text).choice };
   } catch (error) {
-    if (timeout.aborted) return ignored();
-    log?.warn?.(`agentbarn-approvals could not ask about a command: ${error}`);
-    return refused("It was not run: it needs approval, which could not be asked for. Tell the user.");
+    if (timeout.aborted) return {};
+    throw error;
   }
-  if (choice === "deny") return refused("It was not run: the user denied it. That is final: tell them it was not done, don't say it still waits for approval, and don't try to do it another way.");
-  if (!choices.includes(choice)) return ignored();
-  if (choice === "session") rememberConversation(sessionKey);
+}
+
+async function askPerson({ shown, mode, port, run, until, ctx, runtime, log }) {
+  const sessionKey = ctx?.sessionKey;
+  const channel = ctx.requester.channel;
+  const manual = mode === MODE_MANUAL;
+  if (manual && allowedConversations.has(sessionKey)) return undefined;
+  const notHere = refused(`It was not run: it needs approval, and this Agent can't ask for it here yet. ${NO_CHAT_APPROVAL}`);
+  if (!sessionKey || (channel !== WEB_CHANNEL && !CHAT_CHANNELS.includes(channel))) return notHere;
+  const noAnswer = refused(
+    "It was not run: it needs approval, and nobody answered in time. Tell the user, and try again only if they ask.",
+  );
+  const notAsked = refused("It was not run: it needs approval, which could not be asked for. Tell the user.");
+  const remaining = until - Date.now();
+  if (remaining <= 0 || run?.unanswered) return noAnswer;
+  const choices = manual ? ["once", "session", "deny"] : ["once", "deny"];
+  let answer;
+  try {
+    answer =
+      channel === WEB_CHANNEL
+        ? await askThroughAdapter(port, sessionKey, shown, choices, remaining, ctx.abortSignal)
+        : await askInChat(runtime, sessionKey, shown, choices, remaining, ctx.abortSignal);
+  } catch (error) {
+    log?.warn?.(`agentbarn-approvals could not ask about a command: ${error}`);
+    return notAsked;
+  }
+  if (answer.nowhere) return channel === WEB_CHANNEL ? notHere : notAsked;
+  if (answer.choice === "deny") {
+    return refused("It was not run: the user denied it. That is final: tell them it was not done, don't say it still waits for approval, and don't try to do it another way.");
+  }
+  if (!choices.includes(answer.choice)) {
+    if (run) run.unanswered = true;
+    return noAnswer;
+  }
+  if (answer.choice === "session") rememberConversation(sessionKey);
   return undefined;
 }
 
-async function checkCommand(params, mode, agent, port, ctx, log) {
+async function checkCommand(params, mode, agent, port, ctx, runtime, log) {
   if (typeof params.command !== "string") return refused("The command was not run: it is not text.");
   const readings = readingsOf(params.command);
   const reason = alwaysBlockedReason(readings);
@@ -332,15 +519,15 @@ async function checkCommand(params, mode, agent, port, ctx, log) {
     if (verdict === "block") return refused("The command was not run: the safety check found it destructive or harmful.");
   }
   if (!attended) return refused("The command was not run: it needs approval, and nobody is here to give it.");
-  return askPerson({ shown: describeCommand(params), mode, port, run, until, ctx, log });
+  return askPerson({ shown: describeCommand(params), mode, port, run, until, ctx, runtime, log });
 }
 
-async function checkInput(tool, params, mode, port, ctx, log) {
+async function checkInput(tool, params, mode, port, ctx, runtime, log) {
   const run = runs.get(ctx?.runId);
   if (!someoneCanAnswer(ctx?.requester, run, ctx?.sessionKey)) {
     return refused("Nothing was typed: input to an open shell needs approval, and nobody is here to give it.");
   }
-  return askPerson({ shown: describeInput(tool, params), mode, port, run, until: askUntil(run), ctx, log });
+  return askPerson({ shown: describeInput(tool, params), mode, port, run, until: askUntil(run), ctx, runtime, log });
 }
 
 function workspaceOf(agent) {
@@ -489,6 +676,15 @@ export default {
     api.on("cron_changed", schedules.onChanged);
     api.on("before_agent_run", rememberRun);
     api.on("model_call_started", forgetWindow);
+    api.on("message_received", rememberThread);
+    api.on("before_dispatch", (event, ctx) => readMessage(event, ctx, api.runtime, api.logger), { priority: AFTER_OTHER_PLUGINS });
+    for (const channel of CHAT_CHANNELS) {
+      api.registerInteractiveHandler({
+        channel,
+        namespace: BUTTON_NAMESPACE,
+        handler: (press) => readPress(channel, press, api.logger),
+      });
+    }
     api.on(
       "before_tool_call",
       (event, ctx) => {
@@ -497,12 +693,12 @@ export default {
         const params = event.params ?? {};
         const tool = event.toolName;
         const port = ports.get(agent) ?? ASK_PORT;
-        if (tool === "exec") return checkCommand(params, mode, agent, port, ctx, api.logger);
+        if (tool === "exec") return checkCommand(params, mode, agent, port, ctx, api.runtime, api.logger);
         if (mode === MODE_OFF) return undefined;
         if (FILE_TOOLS.includes(tool)) return checkFile(tool, params, agent);
         if (SCHEDULE_TOOLS.includes(tool)) return checkSchedule(params, schedules.uncheckedJobs);
         if (QUIET_ACTIONS[tool]?.has(params.action)) return undefined;
-        return checkInput(tool, params, mode, port, ctx, api.logger);
+        return checkInput(tool, params, mode, port, ctx, api.runtime, api.logger);
       },
       { matcher: ["exec", "process", "terminal", ...FILE_TOOLS, ...SCHEDULE_TOOLS], timeoutMs: HOOK_TIMEOUT_MS },
     );
