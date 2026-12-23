@@ -173,4 +173,11 @@ export class AuthInterceptor {
   public async refresh(): Promise<AuthTokens | null> {
     return this.tryRefreshTokens();
   }
+
+  /** Valid tokens, refreshing when needed or asked to. Rejects with the refresh's failure. */
+  public async requireTokens(forceRefresh = false): Promise<AuthTokens> {
+    const tokens = this.config.getTokens();
+    if (!forceRefresh && tokens && !this.isTokenNearExpiry(tokens)) return tokens;
+    return this.refreshTokens();
+  }
 }

@@ -51,6 +51,23 @@ test.describe("Session refresh during an API outage", () => {
     });
   }
 
+  // A refresh that got no answer is the outage: asking again, or for the account, only adds
+  // another wait of the client's timeout before the page can say so.
+  test("reports the outage from the refresh, without asking again or reading the account", async ({ page }) => {
+    const sent: string[] = [];
+    const outage = (route: Route) => {
+      sent.push(new URL(route.request().url()).pathname);
+      return route.abort("connectionrefused");
+    };
+    await page.route("**/api/**", outage);
+
+    await dashboardPage.goto();
+
+    await expect(page.getByText("Can't reach Agent Barn")).toBeVisible();
+    // index.html's early refresh, then the app's own.
+    expect(sent).toEqual(["/api/v1/auth/refresh", "/api/v1/auth/refresh"]);
+  });
+
   test("shows the account error, not the outage one, when the API refuses the account", async ({ page }) => {
     await page.route("**/api/v1/auth/me", (route) =>
       route.fulfill({
