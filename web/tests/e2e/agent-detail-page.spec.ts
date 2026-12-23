@@ -1600,6 +1600,19 @@ test.describe("Agent Detail Page — Tool calls tab", () => {
     await expect(page.getByText("No tool calls yet")).toBeVisible();
   });
 
+  test("a keyboard opens a tool call's details", async ({ page }) => {
+    await agentDetailPage.goto(MOCK_AGENT_ID);
+    await agentDetailPage.toolCallsTab().click();
+
+    const toggle = agentDetailPage.toolCallDetailsToggle("read");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByText("Arguments")).toBeVisible();
+  });
+
   test("expanding a row reveals arguments JSON", async ({ page }) => {
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.toolCallsTab().click();

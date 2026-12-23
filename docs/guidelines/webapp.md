@@ -29,9 +29,13 @@ errors. A finding is fixed, not silenced, unless the rule cannot see what makes 
 right (a role whose required attribute a Radix trigger or a component adds, a wrapper that
 passes its children through), or the handler is a pointer shortcut for something a keyboard
 already reaches (a backdrop that closes beside a Close button); then the line carries
-`// eslint-disable-next-line <rule> -- <why>` with the reason. The rules not yet enabled,
-and the ones left off by choice, are listed with their reasons beside the enabled ones in
-`bunfig.toml`.
+`// eslint-disable-next-line <rule> -- <why>` with the reason. The rules left off by
+choice are listed with their reasons beside the enabled ones in `bunfig.toml`. The rules
+read a label whose text is an expression (`<label>{label}</label>`) as possibly holding
+its control, so a shared field component that renders its label beside the control rather
+than around it, as `FormField` in `features/agents/components/hire-dialog-primitives.tsx`
+does today, passes lint unlabelled; give such a component an `htmlFor` and its control an
+`id`.
 
 ## Feature structure
 
