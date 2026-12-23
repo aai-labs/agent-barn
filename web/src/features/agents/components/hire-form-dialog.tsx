@@ -124,22 +124,28 @@ export function HireFormDialog({ onClose, onHired }: HireDialogProps) {
             </FormField>
             {sizeChoices && (
               <FormField label="CPU & memory" hint="You can change it later; a change applies when the agent restarts.">
-                <AgentSizeSelect
-                  sizes={sizeChoices}
-                  value={agentSizeId ?? sizeChoices.find((size) => size.isDefault)?.id ?? ""}
-                  onChange={(size) => setAgentSizeId(size.isDefault ? null : size.id)}
-                  disabled={pending}
-                />
+                {(control) => (
+                  <AgentSizeSelect
+                    control={control}
+                    sizes={sizeChoices}
+                    value={agentSizeId ?? sizeChoices.find((size) => size.isDefault)?.id ?? ""}
+                    onChange={(size) => setAgentSizeId(size.isDefault ? null : size.id)}
+                    disabled={pending}
+                  />
+                )}
               </FormField>
             )}
             {storageChoices && (
               <FormField label="Storage" hint="You can change it later.">
-                <AgentStorageSizeSelect
-                  sizes={storageChoices}
-                  value={agentStorageSizeId ?? storageChoices.find((size) => size.isDefault)?.id ?? ""}
-                  onChange={(size) => setAgentStorageSizeId(size.isDefault ? null : size.id)}
-                  disabled={pending}
-                />
+                {(control) => (
+                  <AgentStorageSizeSelect
+                    control={control}
+                    sizes={storageChoices}
+                    value={agentStorageSizeId ?? storageChoices.find((size) => size.isDefault)?.id ?? ""}
+                    onChange={(size) => setAgentStorageSizeId(size.isDefault ? null : size.id)}
+                    disabled={pending}
+                  />
+                )}
               </FormField>
             )}
             <FormField label="Template" hint="Communication connections do not belong to templates or runtimes.">

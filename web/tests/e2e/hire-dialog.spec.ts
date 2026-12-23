@@ -5,6 +5,7 @@ import {
   mockCustomSkill,
   mockGmailSkill,
   mockJiraSkill,
+  mockPlatformSkill,
   mockSharePointSkill,
 } from "../pages/data-support/skill-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
@@ -332,6 +333,33 @@ test.describe("Hire Dialog", () => {
     await expect(dashboardPage.agentNameInput()).toHaveValue("Benny the Assistant");
   });
 
+  test("names a repository list by its label and describes it with its hint", async ({ page }) => {
+    const githubSkill = {
+      id: mockPlatformSkill.id,
+      name: mockPlatformSkill.name,
+      source: mockPlatformSkill.source,
+      required_providers: mockPlatformSkill.requiredProviders,
+      tools_pointer: mockPlatformSkill.toolsPointer,
+      required: true,
+      created_at: mockPlatformSkill.createdAt,
+      updated_at: mockPlatformSkill.updatedAt,
+      group_key: null,
+    };
+    await dataSupport.agents.interceptGetTemplatesRequest({
+      body: { page: 1, page_size: 50, total: 1, items: [{ ...mockTemplates[0], required_skills: [githubSkill] }] },
+    });
+    await dataSupport.skills.interceptGetSkillsRequest({ body: [mockPlatformSkill] });
+
+    await dashboardPage.gotoHireDialog();
+    await chooseTemplate(page);
+
+    await expect(
+      page.getByRole("textbox", { name: "Repositories (optional)", exact: true }),
+    ).toHaveAccessibleDescription(/Leave empty to allow access to any repository/);
+    await expect(page.getByRole("textbox", { name: "Owner / Org", exact: true })).toBeVisible();
+    await expect(page.getByLabel("Personal access token", { exact: true })).toBeVisible();
+  });
+
   test("configures template-required skill credentials before creating the Agent", async ({ page }) => {
     const jiraRequiredSkill = {
       id: mockJiraSkill.id,
@@ -363,10 +391,13 @@ test.describe("Hire Dialog", () => {
     await expect(page.getByText("Template skills and credentials")).toBeVisible();
     await expect(page.getByText("jira", { exact: true })).toBeVisible();
 
-    await page.getByPlaceholder("https://your-domain.atlassian.net").fill("https://acme.atlassian.net");
-    await page.getByText("Non-scoped token", { exact: true }).click();
-    await page.getByPlaceholder("you@example.com").fill("user@example.com");
-    await page.locator('input[type="password"]').fill("jira-token");
+    await page.getByRole("textbox", { name: "Site URL", exact: true }).fill("https://acme.atlassian.net");
+    await page
+      .getByRole("group", { name: "Authentication Type", exact: true })
+      .getByRole("radio", { name: "Non-scoped token" })
+      .check();
+    await page.getByRole("textbox", { name: "Email", exact: true }).fill("user@example.com");
+    await page.getByLabel("API token", { exact: true }).fill("jira-token");
 
     const createRequest = page.waitForRequest(
       (request) => request.url().endsWith("/agents") && request.method() === "POST",
@@ -462,8 +493,11 @@ test.describe("Hire Dialog", () => {
       await chooseTemplate(page);
       await page.getByRole("checkbox", { name: "Gmail" }).check();
       await page.getByRole("radio", { name: "Read-only" }).check();
-      await page.getByPlaceholder("1234567890-abc….apps.googleusercontent.com").fill("own.apps.googleusercontent.com");
-      await page.getByPlaceholder("GOCSPX-…").fill("GOCSPX-secret");
+      await expect(page.getByLabel("Client JSON", { exact: true })).toHaveAccessibleDescription(
+        "Reads the client ID and secret out of the downloaded file.",
+      );
+      await page.getByRole("textbox", { name: "Client ID", exact: true }).fill("own.apps.googleusercontent.com");
+      await page.getByLabel("Client secret", { exact: true }).fill("GOCSPX-secret");
     }
 
     function authenticateButton(page: Page) {

@@ -107,22 +107,20 @@ export function NewBotDialog({
         </FormField>
         <FormField label="Template" hint="The bot's own instructions, skills and identity.">
           {(control) => (
-            <>
-              <Select value={templateKey} onValueChange={handleTemplateChange} disabled={isLoading || pending}>
-                <SelectTrigger {...control} className="w-full">
-                  <SelectValue placeholder={isLoading ? "Loading templates…" : "Choose a template"} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {templates.map((item) => (
-                      <SelectItem key={`${item.templateKey}:${item.version}`} value={item.templateKey}>
-                        {item.templateName} · v{item.version}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </>
+            <Select value={templateKey} onValueChange={handleTemplateChange} disabled={isLoading || pending}>
+              <SelectTrigger {...control} className="w-full">
+                <SelectValue placeholder={isLoading ? "Loading templates…" : "Choose a template"} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {templates.map((item) => (
+                    <SelectItem key={`${item.templateKey}:${item.version}`} value={item.templateKey}>
+                      {item.templateName} · v{item.version}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           )}
         </FormField>
         <FormField label="Model">
