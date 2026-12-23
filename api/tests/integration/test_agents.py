@@ -85,6 +85,7 @@ from api.infrastructure.google.gmail_imap import MailSignInFailed
 from api.infrastructure.integration_validators.result import IntegrationValidationResult
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError
+from api.infrastructure.openrouter.client import OpenRouterClient, OpenRouterError
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import (
@@ -2396,6 +2397,35 @@ def test_start_agent_configmap_has_overlay():
                 overlay["models"]["providers"]["litellm"]["baseUrl"],
                 equal_to("http://localhost:8090"),
             )
+
+
+def _started_model_entry(context) -> dict:
+    response = context.client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+    assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+    config_map = context.injector.get(KubernetesClient).create_config_map.call_args.args[1]
+    overlay = json.loads(config_map.data["openclaw-config-overlay.json"])
+    [model] = overlay["models"]["providers"]["litellm"]["models"]
+    return model
+
+
+@pytest.mark.parametrize(
+    ("catalogue", "declared"),
+    [
+        ([{"id": "openai/gpt-4o", "input_modalities": ["text", "image"]}], ["text", "image"]),
+        ([{"id": "openai/gpt-4o", "input_modalities": ["text"]}], ["text"]),
+        (OpenRouterError("down"), ["text"]),
+    ],
+)
+def test_an_openclaw_agent_starts_with_image_input_only_when_its_model_is_known_to_accept_it(catalogue, declared):
+    with given([*_GIVEN, there_is_an_agent(model="litellm/openrouter/openai/gpt-4o")]) as context:
+        openrouter = context.injector.get(OpenRouterClient)
+        reply = {"side_effect": catalogue} if isinstance(catalogue, Exception) else {"return_value": catalogue}
+
+        with patch.object(openrouter, "list_models", **reply), when("I start the agent"):
+            model = _started_model_entry(context)
+
+        with then("the model entry declares what OpenRouter says the model takes"):
+            assert_that(model["input"], equal_to(declared))
 
 
 def test_start_agent_configmap_has_init_script():

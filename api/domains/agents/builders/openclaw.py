@@ -171,7 +171,7 @@ def _openclaw_config_core(
             "providers": {
                 provider: {
                     "baseUrl": litellm_base_url,
-                    "models": [{"id": model_name, "name": model_name}],
+                    "models": [{"id": model_name, "name": model_name, "input": ["text"]}],
                 }
             }
         },
@@ -307,6 +307,13 @@ def _stop_auto_threads_outside_listen_in(discord: dict) -> None:
         for room in (guild.get("channels") or {}).values():
             if room.get("systemPrompt") != LISTEN_IN_SYSTEM_PROMPT:
                 room["autoThread"] = False
+
+
+def declare_image_input(config: dict) -> None:
+    """Say the model reads images; OpenClaw drops every image sent to one that doesn't declare it."""
+    for provider in config["models"]["providers"].values():
+        for model in provider["models"]:
+            model["input"] = ["text", "image"]
 
 
 def build_openclaw_gateway_config(

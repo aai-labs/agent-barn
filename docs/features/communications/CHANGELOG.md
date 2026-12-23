@@ -16,6 +16,12 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ## Changes
 
+### 2026-12-22 — Images and earlier files on OpenClaw — PR pending
+
+- Fixed: OpenClaw Agents never saw images, from any chat platform, because the generated config didn't say their model accepts them. Now it does for models OpenRouter's catalogue or LiteLLM's model map says accept images. See [Runtime and Deployment](../../architecture/runtime-and-deployment.md#agent-runtime-assembly).
+- Fixed: an OpenClaw Agent can open a file from an earlier message in its Slack channel or direct message. OpenClaw refused every such download. A file from another conversation is still refused.
+- Restart an affected Agent to apply both.
+
 ### 2026-12-21 — Slack Bot access open by default — PR pending
 
 - Changed: Open is the default Bot access for a Slack Connection, and the policy is always stored, Off included. An Agent answers any Slack bot that @mentions it in a channel it may use, unless its Connection says Off or Allowlist.

@@ -35,6 +35,7 @@ from api.domains.users.organization_users.models import OrganizationRole
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError
+from api.infrastructure.openrouter.client import OpenRouterClient
 from api.tests.core.givenpy import given
 from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector, set_env_variable
 from api.tests.integration.test_communication_connections import _discord_payload, _slack_payload
@@ -1802,6 +1803,31 @@ def test_an_openclaw_parent_with_bots_runs_them_as_agents_of_its_gateway():
         )
         names = overlay["plugins"]["entries"]["agentbarn-bot-env"]["config"]["parentNames"]
         assert_that(names, equal_to(sorted(secret)))
+
+
+@pytest.mark.parametrize("reads_images", ["parent", "bot"])
+def test_an_openclaw_parent_and_its_bot_each_get_images_by_their_own_model(reads_images):
+    models = {"parent": "contract/parent-model", "bot": "contract/bot-model"}
+    catalogue = [
+        {"id": model_id, "input_modalities": ["text", "image"] if owner == reads_images else ["text"]}
+        for owner, model_id in models.items()
+    ]
+    with given([*_GIVEN, _openclaw_parent_with_bots(1)]) as context:
+        for owner, agent in (("parent", context.parent), ("bot", context.bot)):
+            agent.model = f"litellm/openrouter/{models[owner]}"
+            context.injector.get(AgentRepository).save(agent)
+
+        with patch.object(context.injector.get(OpenRouterClient), "list_models", return_value=catalogue):
+            response = _start(context)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        providers = _overlay(context, context.parent)["models"]["providers"]
+        inputs = {model["id"]: model["input"] for provider in providers.values() for model in provider["models"]}
+        expected = {
+            f"openrouter/{model_id}": ["text", "image"] if owner == reads_images else ["text"]
+            for owner, model_id in models.items()
+        }
+        assert_that(inputs, equal_to(expected))
 
 
 def test_an_openclaw_parent_ships_the_bot_manifest_and_boot_scripts():
