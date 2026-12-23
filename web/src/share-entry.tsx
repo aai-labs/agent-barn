@@ -1,3 +1,4 @@
+import { Component, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { PublicSharedTranscriptSchema } from "@/features/shared-transcripts/schemas";
@@ -27,4 +28,17 @@ function page() {
   return <TranscriptPage transcript={parsed.data} nonce={nonce} />;
 }
 
-createRoot(document.getElementById("root")!).render(page());
+/** Data the page can read but not draw is the API's fault too: say so instead of a blank page. */
+class DrawOrUnavailable extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? <UnavailablePage reason="down" nonce={nonce} /> : this.props.children;
+  }
+}
+
+createRoot(document.getElementById("root")!).render(<DrawOrUnavailable>{page()}</DrawOrUnavailable>);

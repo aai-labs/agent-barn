@@ -37,6 +37,7 @@ const SAFE_SCHEME = /^(https?|mailto):/i;
 /** Keep absolute http(s) and mailto URLs; drop everything else, relative URLs included. */
 export function safeUrl(value: string): string {
   // Browsers ignore C0 controls and whitespace inside a scheme, so strip them before checking.
+  // eslint-disable-next-line no-control-regex -- the control characters are what is stripped
   const url = value.replace(/[\u0000- \u007f]/g, "");
   return SAFE_SCHEME.test(url) ? url : "";
 }

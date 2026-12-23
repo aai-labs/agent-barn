@@ -116,6 +116,12 @@ export const PUBLIC_TRANSCRIPTS = {
       { from_agent: true, sender_label: "Ella", content: "**Too long** " + "word ".repeat(7_000) },
       { from_agent: true, sender_label: "Ella", content: "**Too many cells**\n\n" + "| a ".repeat(2_001) },
       { from_agent: true, sender_label: "Ella", content: "| a | b |\n| - | - |\n| 1 | 2 |" },
+      // Few pipes, but every short line below the header becomes a row as wide as it is.
+      {
+        from_agent: true,
+        sender_label: "Ella",
+        content: "| a ".repeat(1_000) + "\n" + "|-".repeat(1_000) + "\n" + "a\n".repeat(3_000),
+      },
     ],
     show_signup_cta: false,
   },

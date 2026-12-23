@@ -55,7 +55,7 @@ export const FINISHED_TASK_STATUSES: AgentTaskStatus[] = ["done", "failed"];
 const _tasksKeyBase = createQueryKeyStructure("agent-tasks");
 
 /** Agent-level keys live under the Agent's detail family; Organization-level ones in their own,
- * evicted on an Organization switch and keyed by the Organization API base. */
+ * keyed by the Organization API base. */
 export const tasksKey = {
   ..._tasksKeyBase,
   agentTasks: (agentId: string, orgApiBase: string, status: AgentTaskStatus | null, dates: TaskWindow) =>

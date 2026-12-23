@@ -104,6 +104,7 @@ coverage.xml
 
 # debug
 npm-debug.log*
+.pnpm-debug.log*
 
 # env files (can opt-in for committing if needed)
 .env
@@ -119,6 +120,8 @@ playwright-report/
 # Visual Studio Code
 .vscode/
 
+# workers/email-inbound uses pnpm
+.pnpm-store
 
 
 # local creds for k3s, etc.

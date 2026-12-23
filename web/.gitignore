@@ -16,6 +16,9 @@
 # build output
 /dist/
 
+# router plugin scratch files
+/.tanstack/
+
 # production
 /build
 

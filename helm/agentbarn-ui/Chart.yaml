@@ -1,4 +1,4 @@
 apiVersion: v2
 name: agentbarn-ui
 description: Web frontend for Agent Barn
-version: 0.7.0
+version: 0.8.0

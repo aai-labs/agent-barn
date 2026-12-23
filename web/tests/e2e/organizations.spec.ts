@@ -278,6 +278,50 @@ test.describe("Organization detail — delete", () => {
     await expect(switcherMenu.getByRole("menuitem", { name: /globex/i })).toBeVisible();
     await expect(switcherMenu.getByRole("menuitem", { name: /aai labs/i })).toHaveCount(0);
   });
+
+  test("takes an Owner who deletes their Organization to one they still belong to", async ({ page }) => {
+    // Not a Platform admin, so the delete lands on "/", which picks an Organization from
+    // the account. It must be the account as it is after the delete, not the cached one.
+    let deleted = false;
+    await page.route("**/api/v1/auth/me", async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      const context = userWithOrgMemberships({ isPlatformAdmin: false });
+      if (deleted) {
+        context.organization_users = context.organization_users.filter(
+          (membership) => membership.organization_id !== ORG_A_ID,
+        );
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(context) });
+    });
+    await page.route(`**/api/v1/organizations/${ORG_A_ID}`, async (route) => {
+      if (route.request().method() !== "DELETE") {
+        await route.fallback();
+        return;
+      }
+      deleted = true;
+      await route.fulfill({ status: 204, body: "" });
+    });
+    await data.agents.interceptGetAgentsRequest();
+    // Every address the page is at after the delete; in-page navigations count too.
+    const visited: string[] = [];
+    page.on("framenavigated", (frame) => {
+      if (deleted && frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
+    });
+
+    await page.goto(DETAIL_URL);
+    await page.getByRole("button", { name: /delete organization/i }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel(/confirm organization name/i).fill("AAI Labs");
+    await dialog.getByRole("button", { name: /delete organization/i }).click();
+
+    await expect(page.getByText(/organization deleted/i)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/dashboard/${ORG_B_ID}(/|$)`));
+    // Never back to the deleted Organization's dashboard on the way.
+    expect(visited.filter((path) => path === `/dashboard/${ORG_A_ID}`)).toEqual([]);
+  });
 });
 
 test.describe("Organization detail — members", () => {

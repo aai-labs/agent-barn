@@ -61,6 +61,15 @@ server {
         proxy_pass $backend/api/v1/public/shared-transcripts/$1/page;
         # With its port, for the card image's address.
         proxy_set_header Host $http_host;
+        # A public read: the API is asked the same thing whoever asks. The reader's session,
+        # any body they sent and any cookie the API might set stay out of it.
+        limit_except GET { deny all; }
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+        proxy_hide_header Set-Cookie;
         proxy_connect_timeout 5s;
         proxy_read_timeout 10s;
         # The API failing or unreachable: say so in the page's own look, not as a bare error.

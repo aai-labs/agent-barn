@@ -53,6 +53,9 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.66.1-noble
     steps:
       - uses: actions/checkout@v5
+      # setup-bun unpacks a zip, and the Playwright image has no unzip.
+      - name: Install unzip
+        run: apt-get update && apt-get install -y --no-install-recommends unzip
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: web/package.json

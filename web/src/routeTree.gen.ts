@@ -43,6 +43,7 @@ import { Route as AppDashboardPlatformEventDeliveriesRouteImport } from './route
 import { Route as AppDashboardPlatformResourceUsageRouteImport } from './routes/_app/dashboard/platform/resource-usage'
 import { Route as AppDashboardPlatformSettingsRouteImport } from './routes/_app/dashboard/platform/settings'
 import { Route as AppDashboardOrgIdAgentsIndexRouteImport } from './routes/_app/dashboard/$orgId/agents/index'
+import { Route as AppDashboardOrgIdAgentsIdRouteRouteImport } from './routes/_app/dashboard/$orgId/agents/$id/route'
 import { Route as AppDashboardOrgIdSettingsIndexRouteImport } from './routes/_app/dashboard/$orgId/settings/index'
 import { Route as AppDashboardPlatformAgentsIndexRouteImport } from './routes/_app/dashboard/platform/agents/index'
 import { Route as AppDashboardPlatformAgentsResourceUsageRouteImport } from './routes/_app/dashboard/platform/agents/resource-usage'
@@ -253,6 +254,12 @@ const AppDashboardOrgIdAgentsIndexRoute =
     path: '/agents/',
     getParentRoute: () => AppDashboardOrgIdRouteRoute,
   } as any)
+const AppDashboardOrgIdAgentsIdRouteRoute =
+  AppDashboardOrgIdAgentsIdRouteRouteImport.update({
+    id: '/agents/$id',
+    path: '/agents/$id',
+    getParentRoute: () => AppDashboardOrgIdRouteRoute,
+  } as any)
 const AppDashboardOrgIdSettingsIndexRoute =
   AppDashboardOrgIdSettingsIndexRouteImport.update({
     id: '/settings/',
@@ -357,21 +364,21 @@ const AppDashboardPlatformUsersIdRoute =
   } as any)
 const AppDashboardOrgIdAgentsIdIndexRoute =
   AppDashboardOrgIdAgentsIdIndexRouteImport.update({
-    id: '/agents/$id/',
-    path: '/agents/$id/',
-    getParentRoute: () => AppDashboardOrgIdRouteRoute,
+    id: '/',
+    path: '/',
+    getParentRoute: () => AppDashboardOrgIdAgentsIdRouteRoute,
   } as any)
 const AppDashboardOrgIdAgentsIdConfigurationRoute =
   AppDashboardOrgIdAgentsIdConfigurationRouteImport.update({
-    id: '/agents/$id/configuration',
-    path: '/agents/$id/configuration',
-    getParentRoute: () => AppDashboardOrgIdRouteRoute,
+    id: '/configuration',
+    path: '/configuration',
+    getParentRoute: () => AppDashboardOrgIdAgentsIdRouteRoute,
   } as any)
 const AppDashboardOrgIdAgentsIdWorkflowsRoute =
   AppDashboardOrgIdAgentsIdWorkflowsRouteImport.update({
-    id: '/agents/$id/workflows',
-    path: '/agents/$id/workflows',
-    getParentRoute: () => AppDashboardOrgIdRouteRoute,
+    id: '/workflows',
+    path: '/workflows',
+    getParentRoute: () => AppDashboardOrgIdAgentsIdRouteRoute,
   } as any)
 const AppDashboardOrgIdSettingsSkillsSkillIdRoute =
   AppDashboardOrgIdSettingsSkillsSkillIdRouteImport.update({
@@ -399,21 +406,21 @@ const AppDashboardOrgIdSettingsTemplatesNewRoute =
   } as any)
 const AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute =
   AppDashboardOrgIdAgentsIdConnectionsConnectionIdRouteImport.update({
-    id: '/agents/$id/connections/$connectionId',
-    path: '/agents/$id/connections/$connectionId',
-    getParentRoute: () => AppDashboardOrgIdRouteRoute,
+    id: '/connections/$connectionId',
+    path: '/connections/$connectionId',
+    getParentRoute: () => AppDashboardOrgIdAgentsIdRouteRoute,
   } as any)
 const AppDashboardOrgIdAgentsIdSkillsSkillIdRoute =
   AppDashboardOrgIdAgentsIdSkillsSkillIdRouteImport.update({
-    id: '/agents/$id/skills/$skillId',
-    path: '/agents/$id/skills/$skillId',
-    getParentRoute: () => AppDashboardOrgIdRouteRoute,
+    id: '/skills/$skillId',
+    path: '/skills/$skillId',
+    getParentRoute: () => AppDashboardOrgIdAgentsIdRouteRoute,
   } as any)
 const AppDashboardOrgIdAgentsIdSkillsNewRoute =
   AppDashboardOrgIdAgentsIdSkillsNewRouteImport.update({
-    id: '/agents/$id/skills/new',
-    path: '/agents/$id/skills/new',
-    getParentRoute: () => AppDashboardOrgIdRouteRoute,
+    id: '/skills/new',
+    path: '/skills/new',
+    getParentRoute: () => AppDashboardOrgIdAgentsIdRouteRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -448,6 +455,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/platform/settings': typeof AppDashboardPlatformSettingsRoute
   '/dashboard/$orgId/': typeof AppDashboardOrgIdIndexRoute
   '/dashboard/platform/': typeof AppDashboardPlatformIndexRoute
+  '/dashboard/$orgId/agents/$id': typeof AppDashboardOrgIdAgentsIdRouteRouteWithChildren
   '/dashboard/platform/agents/resource-usage': typeof AppDashboardPlatformAgentsResourceUsageRoute
   '/dashboard/platform/environment-health/agents': typeof AppDashboardPlatformEnvironmentHealthAgentsRoute
   '/dashboard/platform/environment-health/storage': typeof AppDashboardPlatformEnvironmentHealthStorageRoute
@@ -570,6 +578,7 @@ export interface FileRoutesById {
   '/_app/dashboard/platform/settings': typeof AppDashboardPlatformSettingsRoute
   '/_app/dashboard/$orgId/': typeof AppDashboardOrgIdIndexRoute
   '/_app/dashboard/platform/': typeof AppDashboardPlatformIndexRoute
+  '/_app/dashboard/$orgId/agents/$id': typeof AppDashboardOrgIdAgentsIdRouteRouteWithChildren
   '/_app/dashboard/platform/agents/resource-usage': typeof AppDashboardPlatformAgentsResourceUsageRoute
   '/_app/dashboard/platform/environment-health/agents': typeof AppDashboardPlatformEnvironmentHealthAgentsRoute
   '/_app/dashboard/platform/environment-health/storage': typeof AppDashboardPlatformEnvironmentHealthStorageRoute
@@ -633,6 +642,7 @@ export interface FileRouteTypes {
     | '/dashboard/platform/settings'
     | '/dashboard/$orgId/'
     | '/dashboard/platform/'
+    | '/dashboard/$orgId/agents/$id'
     | '/dashboard/platform/agents/resource-usage'
     | '/dashboard/platform/environment-health/agents'
     | '/dashboard/platform/environment-health/storage'
@@ -754,6 +764,7 @@ export interface FileRouteTypes {
     | '/_app/dashboard/platform/settings'
     | '/_app/dashboard/$orgId/'
     | '/_app/dashboard/platform/'
+    | '/_app/dashboard/$orgId/agents/$id'
     | '/_app/dashboard/platform/agents/resource-usage'
     | '/_app/dashboard/platform/environment-health/agents'
     | '/_app/dashboard/platform/environment-health/storage'
@@ -1031,6 +1042,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDashboardOrgIdAgentsIndexRouteImport
       parentRoute: typeof AppDashboardOrgIdRouteRoute
     }
+    '/_app/dashboard/$orgId/agents/$id': {
+      id: '/_app/dashboard/$orgId/agents/$id'
+      path: '/agents/$id'
+      fullPath: '/dashboard/$orgId/agents/$id'
+      preLoaderRoute: typeof AppDashboardOrgIdAgentsIdRouteRouteImport
+      parentRoute: typeof AppDashboardOrgIdRouteRoute
+    }
     '/_app/dashboard/$orgId/settings/': {
       id: '/_app/dashboard/$orgId/settings/'
       path: '/settings'
@@ -1152,24 +1170,24 @@ declare module '@tanstack/react-router' {
     }
     '/_app/dashboard/$orgId/agents/$id/': {
       id: '/_app/dashboard/$orgId/agents/$id/'
-      path: '/agents/$id'
+      path: '/'
       fullPath: '/dashboard/$orgId/agents/$id/'
       preLoaderRoute: typeof AppDashboardOrgIdAgentsIdIndexRouteImport
-      parentRoute: typeof AppDashboardOrgIdRouteRoute
+      parentRoute: typeof AppDashboardOrgIdAgentsIdRouteRoute
     }
     '/_app/dashboard/$orgId/agents/$id/configuration': {
       id: '/_app/dashboard/$orgId/agents/$id/configuration'
-      path: '/agents/$id/configuration'
+      path: '/configuration'
       fullPath: '/dashboard/$orgId/agents/$id/configuration'
       preLoaderRoute: typeof AppDashboardOrgIdAgentsIdConfigurationRouteImport
-      parentRoute: typeof AppDashboardOrgIdRouteRoute
+      parentRoute: typeof AppDashboardOrgIdAgentsIdRouteRoute
     }
     '/_app/dashboard/$orgId/agents/$id/workflows': {
       id: '/_app/dashboard/$orgId/agents/$id/workflows'
-      path: '/agents/$id/workflows'
+      path: '/workflows'
       fullPath: '/dashboard/$orgId/agents/$id/workflows'
       preLoaderRoute: typeof AppDashboardOrgIdAgentsIdWorkflowsRouteImport
-      parentRoute: typeof AppDashboardOrgIdRouteRoute
+      parentRoute: typeof AppDashboardOrgIdAgentsIdRouteRoute
     }
     '/_app/dashboard/$orgId/settings/skills/$skillId': {
       id: '/_app/dashboard/$orgId/settings/skills/$skillId'
@@ -1201,27 +1219,56 @@ declare module '@tanstack/react-router' {
     }
     '/_app/dashboard/$orgId/agents/$id/connections/$connectionId': {
       id: '/_app/dashboard/$orgId/agents/$id/connections/$connectionId'
-      path: '/agents/$id/connections/$connectionId'
+      path: '/connections/$connectionId'
       fullPath: '/dashboard/$orgId/agents/$id/connections/$connectionId'
       preLoaderRoute: typeof AppDashboardOrgIdAgentsIdConnectionsConnectionIdRouteImport
-      parentRoute: typeof AppDashboardOrgIdRouteRoute
+      parentRoute: typeof AppDashboardOrgIdAgentsIdRouteRoute
     }
     '/_app/dashboard/$orgId/agents/$id/skills/$skillId': {
       id: '/_app/dashboard/$orgId/agents/$id/skills/$skillId'
-      path: '/agents/$id/skills/$skillId'
+      path: '/skills/$skillId'
       fullPath: '/dashboard/$orgId/agents/$id/skills/$skillId'
       preLoaderRoute: typeof AppDashboardOrgIdAgentsIdSkillsSkillIdRouteImport
-      parentRoute: typeof AppDashboardOrgIdRouteRoute
+      parentRoute: typeof AppDashboardOrgIdAgentsIdRouteRoute
     }
     '/_app/dashboard/$orgId/agents/$id/skills/new': {
       id: '/_app/dashboard/$orgId/agents/$id/skills/new'
-      path: '/agents/$id/skills/new'
+      path: '/skills/new'
       fullPath: '/dashboard/$orgId/agents/$id/skills/new'
       preLoaderRoute: typeof AppDashboardOrgIdAgentsIdSkillsNewRouteImport
-      parentRoute: typeof AppDashboardOrgIdRouteRoute
+      parentRoute: typeof AppDashboardOrgIdAgentsIdRouteRoute
     }
   }
 }
+
+interface AppDashboardOrgIdAgentsIdRouteRouteChildren {
+  AppDashboardOrgIdAgentsIdConfigurationRoute: typeof AppDashboardOrgIdAgentsIdConfigurationRoute
+  AppDashboardOrgIdAgentsIdWorkflowsRoute: typeof AppDashboardOrgIdAgentsIdWorkflowsRoute
+  AppDashboardOrgIdAgentsIdIndexRoute: typeof AppDashboardOrgIdAgentsIdIndexRoute
+  AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute: typeof AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute
+  AppDashboardOrgIdAgentsIdSkillsSkillIdRoute: typeof AppDashboardOrgIdAgentsIdSkillsSkillIdRoute
+  AppDashboardOrgIdAgentsIdSkillsNewRoute: typeof AppDashboardOrgIdAgentsIdSkillsNewRoute
+}
+
+const AppDashboardOrgIdAgentsIdRouteRouteChildren: AppDashboardOrgIdAgentsIdRouteRouteChildren =
+  {
+    AppDashboardOrgIdAgentsIdConfigurationRoute:
+      AppDashboardOrgIdAgentsIdConfigurationRoute,
+    AppDashboardOrgIdAgentsIdWorkflowsRoute:
+      AppDashboardOrgIdAgentsIdWorkflowsRoute,
+    AppDashboardOrgIdAgentsIdIndexRoute: AppDashboardOrgIdAgentsIdIndexRoute,
+    AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute:
+      AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute,
+    AppDashboardOrgIdAgentsIdSkillsSkillIdRoute:
+      AppDashboardOrgIdAgentsIdSkillsSkillIdRoute,
+    AppDashboardOrgIdAgentsIdSkillsNewRoute:
+      AppDashboardOrgIdAgentsIdSkillsNewRoute,
+  }
+
+const AppDashboardOrgIdAgentsIdRouteRouteWithChildren =
+  AppDashboardOrgIdAgentsIdRouteRoute._addFileChildren(
+    AppDashboardOrgIdAgentsIdRouteRouteChildren,
+  )
 
 interface AppDashboardOrgIdRouteRouteChildren {
   AppDashboardOrgIdActivityRoute: typeof AppDashboardOrgIdActivityRoute
@@ -1234,18 +1281,13 @@ interface AppDashboardOrgIdRouteRouteChildren {
   AppDashboardOrgIdUnusualActivityRoute: typeof AppDashboardOrgIdUnusualActivityRoute
   AppDashboardOrgIdWorkflowsRoute: typeof AppDashboardOrgIdWorkflowsRoute
   AppDashboardOrgIdIndexRoute: typeof AppDashboardOrgIdIndexRoute
+  AppDashboardOrgIdAgentsIdRouteRoute: typeof AppDashboardOrgIdAgentsIdRouteRouteWithChildren
   AppDashboardOrgIdAgentsIndexRoute: typeof AppDashboardOrgIdAgentsIndexRoute
   AppDashboardOrgIdSettingsIndexRoute: typeof AppDashboardOrgIdSettingsIndexRoute
-  AppDashboardOrgIdAgentsIdConfigurationRoute: typeof AppDashboardOrgIdAgentsIdConfigurationRoute
-  AppDashboardOrgIdAgentsIdWorkflowsRoute: typeof AppDashboardOrgIdAgentsIdWorkflowsRoute
   AppDashboardOrgIdSettingsSkillsSkillIdRoute: typeof AppDashboardOrgIdSettingsSkillsSkillIdRoute
   AppDashboardOrgIdSettingsSkillsNewRoute: typeof AppDashboardOrgIdSettingsSkillsNewRoute
   AppDashboardOrgIdSettingsTemplatesTemplateKeyRoute: typeof AppDashboardOrgIdSettingsTemplatesTemplateKeyRoute
   AppDashboardOrgIdSettingsTemplatesNewRoute: typeof AppDashboardOrgIdSettingsTemplatesNewRoute
-  AppDashboardOrgIdAgentsIdIndexRoute: typeof AppDashboardOrgIdAgentsIdIndexRoute
-  AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute: typeof AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute
-  AppDashboardOrgIdAgentsIdSkillsSkillIdRoute: typeof AppDashboardOrgIdAgentsIdSkillsSkillIdRoute
-  AppDashboardOrgIdAgentsIdSkillsNewRoute: typeof AppDashboardOrgIdAgentsIdSkillsNewRoute
 }
 
 const AppDashboardOrgIdRouteRouteChildren: AppDashboardOrgIdRouteRouteChildren =
@@ -1261,12 +1303,10 @@ const AppDashboardOrgIdRouteRouteChildren: AppDashboardOrgIdRouteRouteChildren =
       AppDashboardOrgIdUnusualActivityRoute,
     AppDashboardOrgIdWorkflowsRoute: AppDashboardOrgIdWorkflowsRoute,
     AppDashboardOrgIdIndexRoute: AppDashboardOrgIdIndexRoute,
+    AppDashboardOrgIdAgentsIdRouteRoute:
+      AppDashboardOrgIdAgentsIdRouteRouteWithChildren,
     AppDashboardOrgIdAgentsIndexRoute: AppDashboardOrgIdAgentsIndexRoute,
     AppDashboardOrgIdSettingsIndexRoute: AppDashboardOrgIdSettingsIndexRoute,
-    AppDashboardOrgIdAgentsIdConfigurationRoute:
-      AppDashboardOrgIdAgentsIdConfigurationRoute,
-    AppDashboardOrgIdAgentsIdWorkflowsRoute:
-      AppDashboardOrgIdAgentsIdWorkflowsRoute,
     AppDashboardOrgIdSettingsSkillsSkillIdRoute:
       AppDashboardOrgIdSettingsSkillsSkillIdRoute,
     AppDashboardOrgIdSettingsSkillsNewRoute:
@@ -1275,13 +1315,6 @@ const AppDashboardOrgIdRouteRouteChildren: AppDashboardOrgIdRouteRouteChildren =
       AppDashboardOrgIdSettingsTemplatesTemplateKeyRoute,
     AppDashboardOrgIdSettingsTemplatesNewRoute:
       AppDashboardOrgIdSettingsTemplatesNewRoute,
-    AppDashboardOrgIdAgentsIdIndexRoute: AppDashboardOrgIdAgentsIdIndexRoute,
-    AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute:
-      AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute,
-    AppDashboardOrgIdAgentsIdSkillsSkillIdRoute:
-      AppDashboardOrgIdAgentsIdSkillsSkillIdRoute,
-    AppDashboardOrgIdAgentsIdSkillsNewRoute:
-      AppDashboardOrgIdAgentsIdSkillsNewRoute,
   }
 
 const AppDashboardOrgIdRouteRouteWithChildren =

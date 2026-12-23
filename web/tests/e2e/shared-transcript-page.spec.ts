@@ -240,6 +240,9 @@ test.describe("Shared Transcript page", () => {
     }
     await expect(bodies.nth(2)).toContainText("**Too long**");
     await expect(bodies.nth(4).getByRole("table")).toHaveCount(1);
+    // A wide header over thousands of one-word lines: millions of cells if drawn as a table.
+    await expect(bodies.nth(5).locator("> p.plain")).toHaveCount(1);
+    await expect(bodies.nth(5).locator("table")).toHaveCount(0);
   });
 
   test("fades the rendered markdown in over the text it replaces, unless the reader asks for less motion", async ({

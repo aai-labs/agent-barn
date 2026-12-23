@@ -54,7 +54,7 @@ A Connected App is a person's OAuth grant letting one AI app act for them in one
 - MCP endpoint `401` answers carry `WWW-Authenticate: Bearer resource_metadata="{base}/.well-known/oauth-protected-resource/api/v1/organizations/{organization_id}/mcp"`.
 - That document (RFC 9728) names the endpoint as `resource`, `{base}/api/v1/oauth` as its authorization server, and the two scopes. It is built from configuration without a database lookup.
 - `{base}/.well-known/oauth-authorization-server/api/v1/oauth` (RFC 8414) lists the authorize, token, registration and revocation endpoints, `S256`, the `none` client authentication method, Client ID Metadata Document support and `iss` in authorization responses.
-- Both documents are served by the API at the host root. The UI chart's ingress sends the two `/.well-known/` prefixes to the API Service, and the Next server rewrites them to the API in local development.
+- Both documents are served by the API at the host root. The UI chart's ingress sends the two `/.well-known/` prefixes to the API Service, and the Vite dev server proxies them to the API in local development.
 
 ## Data
 

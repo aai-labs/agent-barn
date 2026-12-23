@@ -10,7 +10,7 @@ const PLATFORM_LABELS: Record<string, string> = {
 };
 
 export function platformLabel(platformKey: string): string {
-  return PLATFORM_LABELS[platformKey] ?? "Chat";
+  return Object.hasOwn(PLATFORM_LABELS, platformKey) ? PLATFORM_LABELS[platformKey] : "Chat";
 }
 
 /** "3 December 2026", the same for every visitor. */

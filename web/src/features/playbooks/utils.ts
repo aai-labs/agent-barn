@@ -12,7 +12,7 @@ export const MAX_SESSION_OPTIONS = [10, 20, 50] as const;
 const _playbookRunsKeyBase = createQueryKeyStructure("playbook-extractions");
 
 /** Agent-level keys live under the Agent's detail family; Organization-level ones in their own,
- * evicted on an Organization switch and keyed by the Organization API base. */
+ * keyed by the Organization API base. */
 export const playbooksKey = {
   ..._playbookRunsKeyBase,
   agentRuns: (agentId: string) => [...agentsKey.detail(agentId), "playbook-extractions"] as const,

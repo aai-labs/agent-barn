@@ -13,9 +13,8 @@ import { organizationApiBase } from "@/features/organizations/api-base";
  *
  * A period change keeps the last answer on screen while the new period loads, so the
  * table stays mounted and its opened rows stay open. Only an answer for the same
- * Organization is kept: on a switch, the new page's first render can still see the old
- * Organization's answer before the provider evicts it, so the key names the Organization
- * and a different one starts from a skeleton.
+ * Organization is kept: the key names the Organization, and a different one starts from a
+ * skeleton.
  */
 export function useAgentsOverview(period: OverviewPeriod) {
   const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
@@ -30,6 +29,7 @@ export function useAgentsOverview(period: OverviewPeriod) {
       );
       return response.data;
     },
+    enabled: Boolean(organizationId),
     refetchInterval: RESOURCE_USAGE_REFETCH_MS,
     placeholderData: (previous, previousQuery) => {
       const filters = previousQuery?.queryKey[3] as { organizationId?: string } | undefined;

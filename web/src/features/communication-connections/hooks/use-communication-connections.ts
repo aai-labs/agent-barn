@@ -56,6 +56,7 @@ export function useCommunicationPlatforms() {
       );
       return response.data;
     },
+    enabled: Boolean(organizationId),
   });
 }
 
@@ -89,7 +90,7 @@ export function useCommunicationConnections(agentId: string) {
       );
       return response.data;
     },
-    enabled: Boolean(agentId),
+    enabled: Boolean(organizationId && agentId),
   });
 }
 
@@ -117,7 +118,7 @@ export function useCommunicationConnectionDirectory(
       );
       return response.data;
     },
-    enabled: enabled && Boolean(agentId && connectionId),
+    enabled: enabled && Boolean(organizationId && agentId && connectionId),
   });
 }
 
@@ -144,7 +145,7 @@ export function useCommunicationConnectionDiagnostics(
       );
       return response.data;
     },
-    enabled: enabled && Boolean(agentId && connectionId),
+    enabled: enabled && Boolean(organizationId && agentId && connectionId),
   });
 }
 
@@ -187,7 +188,7 @@ export function useCommunicationConnectionJournal(
       const nextPage = lastPage.page + 1;
       return nextPage <= Math.ceil(lastPage.total / lastPage.pageSize) ? nextPage : undefined;
     },
-    enabled: Boolean(agentId && connectionId),
+    enabled: Boolean(organizationId && agentId && connectionId),
   });
   // Offset pages can overlap when a new journal record arrives between requests.
   // Keep the append-only record ID canonical so a live refresh never renders a row twice.
@@ -229,7 +230,7 @@ export function useCommunicationDeliveryLifecycle(agentId: string, connectionId:
       const nextPage = lastPage.page + 1;
       return nextPage <= Math.ceil(lastPage.total / lastPage.pageSize) ? nextPage : undefined;
     },
-    enabled: Boolean(agentId && connectionId && deliveryId),
+    enabled: Boolean(organizationId && agentId && connectionId && deliveryId),
   });
   const { fetchNextPage, hasNextPage, isFetchNextPageError, isFetchingNextPage } = query;
   useEffect(() => {

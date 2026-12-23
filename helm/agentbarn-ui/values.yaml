@@ -19,8 +19,9 @@ imagePullSecrets:
 service:
   port: 3000
 
-# The API Service that the ingress sends /api to directly, and that the web server
-# fetches /llms.txt from. It must live in the same namespace as this release.
+# Required. The API Service that the ingress sends /api to directly, and that the web
+# server fetches /llms.txt and the Share Link page from. It must live in the same
+# namespace as this release.
 apiBackend:
   serviceName: agentbarn-api
   port: 8000
