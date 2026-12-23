@@ -15,7 +15,18 @@
         var path = location.pathname;
         if (/^\/(login|signup|set-password|reset-password|forgot-password)(\/|$)/.test(path)) return;
         var reads = (window.__earlyReads = {});
-        window.__earlyRefresh = fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" })
+        // The app waits on these before its own first requests, so none may hang: one that
+        // takes longer gives up and the app sends its own. A refresh rotates the session's
+        // token, so this stays well above any healthy refresh: giving up after the server
+        // has rotated drops the new cookie.
+        function timeout() {
+          return AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined;
+        }
+        window.__earlyRefresh = fetch("/api/v1/auth/refresh", {
+          method: "POST",
+          credentials: "same-origin",
+          signal: timeout(),
+        })
           .then(function (response) {
             return response.ok ? response.json() : null;
           })
@@ -28,6 +39,7 @@
             reads[url] = fetch(url, {
               credentials: "same-origin",
               headers: { Accept: "application/json", Authorization: "Bearer " + tokens.access_token },
+              signal: timeout(),
             })
               .then(function (response) {
                 return response.ok ? response.json() : null;
