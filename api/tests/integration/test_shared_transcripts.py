@@ -347,14 +347,14 @@ def test_the_page_names_the_share_in_its_card_and_carries_the_transcript_as_data
         with then("the messages are data the page's script draws, and cannot end the data block"):
             body = response.text.split("</head>")[1]
             assert_that(body, not_(contains_string("</script><script>alert")))
-            data = json.loads(re.search(r'id="share-data" nonce="[^"]+">(.*?)</script>', body).group(1))
+            data = json.loads(_data_block(body).group(2))
             assert_that(data["kind"], equal_to("found"))
             assert_that(data["transcript"]["messages"][0]["content"], equal_to(thread[0][1]))
             assert_that(body, contains_string('<script type="module" src="/share/entry.js"></script>'))
 
         with then("only the app's own files may load, and the page is never stored or indexed"):
             policy = response.headers["content-security-policy"]
-            nonce = re.search(r'id="share-data" nonce="([^"]+)"', response.text).group(1)
+            nonce = _data_block(response.text).group(1)
             assert_that(policy, contains_string("default-src 'none'"))
             assert_that(policy, contains_string("script-src 'self';"))
             assert_that(policy, contains_string(f"style-src 'self' 'nonce-{nonce}'"))
@@ -370,6 +370,13 @@ def test_the_page_names_the_share_in_its_card_and_carries_the_transcript_as_data
                     select(SharedTranscript).where(SharedTranscript.id == UUID(created["shared_transcript"]["id"]))
                 ).one()
             assert_that(transcript.view_count, equal_to(1))
+
+
+def _data_block(page: str) -> re.Match[str]:
+    """The page's data block: its nonce, then what the API read."""
+    found = re.search(r'id="share-data" nonce="([^"]+)">(.*?)</script>', page)
+    assert found is not None, page
+    return found
 
 
 def test_a_link_that_does_not_open_gets_the_same_not_found_page():
