@@ -1,8 +1,7 @@
-import json
-import re
-
 """Shared Transcripts: sharing a Web Chat thread and reading it through its Share Link."""
 
+import json
+import re
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import UUID, uuid7
@@ -342,7 +341,32 @@ def test_the_page_names_the_share_in_its_card_and_carries_the_transcript_as_data
             assert_that(head, contains_string('property="og:title" content="Pricing &quot;Q3&quot; &lt;b&gt;"'))
             assert_that(head, contains_string(f"A conversation with {context.agent.name}, shared from Agent Barn."))
             assert_that(head, contains_string('property="og:image" content="https://barn.example/share-card.png"'))
-            assert_that(head, not_(contains_string("safe")))
+            assert_that(
+                set(re.findall(r'<meta (?:name|property)="([^"]+)"', head)),
+                equal_to(
+                    {
+                        "viewport",
+                        "color-scheme",
+                        "robots",
+                        "referrer",
+                        "description",
+                        "og:title",
+                        "og:description",
+                        "og:site_name",
+                        "og:type",
+                        "og:image",
+                        "og:image:width",
+                        "og:image:height",
+                        "og:image:alt",
+                        "twitter:card",
+                        "twitter:title",
+                        "twitter:description",
+                        "twitter:image",
+                    }
+                ),
+            )
+            for _, text in thread:
+                assert_that(head, not_(contains_string(text[:12])))
 
         with then("the messages are data the page's script draws, and cannot end the data block"):
             body = response.text.split("</head>")[1]
@@ -355,21 +379,36 @@ def test_the_page_names_the_share_in_its_card_and_carries_the_transcript_as_data
         with then("only the app's own files may load, and the page is never stored or indexed"):
             policy = response.headers["content-security-policy"]
             nonce = _data_block(response.text).group(1)
-            assert_that(policy, contains_string("default-src 'none'"))
-            assert_that(policy, contains_string("script-src 'self';"))
-            assert_that(policy, contains_string(f"style-src 'self' 'nonce-{nonce}'"))
-            assert_that(policy, contains_string("connect-src 'none'"))
-            assert_that(policy, contains_string("frame-ancestors 'none'"))
+            assert_that(
+                policy,
+                equal_to(
+                    "default-src 'none'; script-src 'self'; "
+                    f"style-src 'self' 'nonce-{nonce}'; "
+                    "img-src 'self' data:; font-src 'self'; connect-src 'none'; manifest-src 'self'; "
+                    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
+                ),
+            )
+            assert_that(response.headers["x-frame-options"], equal_to("DENY"))
+            assert_that(response.headers["x-content-type-options"], equal_to("nosniff"))
             assert_that(response.headers["cache-control"], equal_to("private, no-store"))
             assert_that(response.headers["x-robots-tag"], equal_to("noindex, nofollow"))
             assert_that(response.headers["referrer-policy"], equal_to("no-referrer"))
 
-        with then("reading the page counted one view"):
+        with when("it is read again, with a Host that is not a host name"):
+            again = context.client.get(
+                _PUBLIC.format(token=created["token"]) + "/page", headers={"x-forwarded-host": 'a"><b'}
+            )
+
+        with then("the nonce is new, and the forged Host is not used"):
+            assert_that(_data_block(again.text).group(1), not_(equal_to(nonce)))
+            assert_that(again.text, contains_string('property="og:image" content="http://localhost/share-card.png"'))
+
+        with then("each read of the page counted one view"):
             with Session(_delegate(context).engine) as session:
                 transcript = session.exec(
                     select(SharedTranscript).where(SharedTranscript.id == UUID(created["shared_transcript"]["id"]))
                 ).one()
-            assert_that(transcript.view_count, equal_to(1))
+            assert_that(transcript.view_count, equal_to(2))
 
 
 def _data_block(page: str) -> re.Match[str]:
@@ -556,6 +595,29 @@ def test_a_busy_link_is_rate_limited():
             assert_that(codes[:30], equal_to([200] * 30))
             assert_that(codes[30], equal_to(status.HTTP_429_TOO_MANY_REQUESTS))
             assert_that(retry_after, is_(not_(None)))
+
+
+def test_a_busy_links_page_says_so_with_a_retry_hint():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        created = _shared(context)
+        page = _PUBLIC.format(token=created["token"]) + "/page"
+        with when("the link's page is read more often than its burst allows, all in the same instant"):
+            with patch("api.domains.shared_transcripts.service.time.monotonic", return_value=1_000_000.0):
+                codes = [context.client.get(page).status_code for _ in range(30)]
+                refused = context.client.get(page)
+        with then("the extra read gets the busy page, under the same policy, and counts no view"):
+            assert_that(codes, equal_to([200] * 30))
+            assert_that(refused.status_code, equal_to(status.HTTP_429_TOO_MANY_REQUESTS))
+            assert_that(refused.headers["content-type"], contains_string("text/html"))
+            assert_that(refused.headers.get("retry-after"), is_(not_(None)))
+            assert_that(refused.headers["content-security-policy"], contains_string("default-src 'none'"))
+            assert_that(refused.text, contains_string("<title>Busy · Agent Barn</title>"))
+            assert_that(json.loads(_data_block(refused.text).group(2)), equal_to({"kind": "busy"}))
+            with Session(_delegate(context).engine) as session:
+                transcript = session.exec(
+                    select(SharedTranscript).where(SharedTranscript.id == UUID(created["shared_transcript"]["id"]))
+                ).one()
+            assert_that(transcript.view_count, equal_to(30))
 
 
 def test_reads_of_unknown_links_do_not_spend_the_real_links_limit():
