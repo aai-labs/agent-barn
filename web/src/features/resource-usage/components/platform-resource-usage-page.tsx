@@ -1,4 +1,4 @@
-import { parseAsString, parseAsStringEnum, useQueryState } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -10,13 +10,7 @@ import { ChartCard } from "@/features/costs/components/cost-charts-panel";
 import { formatBytes, formatCores } from "../format";
 import { usePlatformResourceUsage } from "../hooks/use-platform-resource-usage";
 import type { PlatformResourceUsage, ResourceUsageRange } from "../schemas";
-import {
-  DEFAULT_USAGE_RANGE,
-  METER_CRITICAL_RATIO,
-  RESOURCE_USAGE_RANGES,
-  THROTTLING_WARN_RATIO,
-  usageRatio,
-} from "../utils";
+import { METER_CRITICAL_RATIO, RESOURCE_USAGE_RANGES, THROTTLING_WARN_RATIO, usageRatio } from "../utils";
 import { CapacitySection } from "./capacity-section";
 import { OrganizationsByUsage } from "./organizations-by-usage";
 import { PlatformAgentsUsageTable } from "./platform-agents-usage-table";
@@ -25,7 +19,8 @@ import { RefreshFailedNotice } from "./refresh-failed-notice";
 import { ResourceUsageNotice } from "./resource-usage-notice";
 import { UsageStatCard } from "./usage-stat-card";
 
-const RANGE_VALUES = RESOURCE_USAGE_RANGES.map((range) => range.value);
+const platformUsage = getRouteApi("/_app/dashboard/platform/resource-usage");
+const agentUsage = getRouteApi("/_app/dashboard/platform/agents/resource-usage");
 const STAT_GRID_STYLE = { gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" };
 // min(..., 100%) keeps a column from being wider than the screen it is on.
 const CHART_GRID_STYLE = { gridTemplateColumns: "repeat(auto-fit, minmax(min(420px, 100%), 1fr))" };
@@ -38,14 +33,12 @@ const CHART_GRID_STYLE = { gridTemplateColumns: "repeat(auto-fit, minmax(min(420
  * resource usage as Platform Oversight Data.
  */
 export function PlatformResourceUsagePage({ agentsOnly = false }: { agentsOnly?: boolean }) {
-  const [range, setRange] = useQueryState(
-    "range",
-    parseAsStringEnum<ResourceUsageRange>(RANGE_VALUES)
-      .withDefault(DEFAULT_USAGE_RANGE)
-      .withOptions({ scroll: false, history: "replace" }),
-  );
-  const [orgId, setOrgId] = useQueryState("orgId", parseAsString.withOptions({ history: "replace" }));
-  const [orgName, setOrgName] = useQueryState("orgName", parseAsString.withOptions({ history: "replace" }));
+  // The page serves two routes with the same address; `agentsOnly` never changes for a mounted page.
+  const routeApi = agentsOnly ? agentUsage : platformUsage;
+  const { range, orgId = null, orgName = null } = routeApi.useSearch();
+  const navigate = routeApi.useNavigate();
+  const setSearch = (patch: { range?: ResourceUsageRange; orgId?: string; orgName?: string }) =>
+    void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true, resetScroll: false });
   const { usage, isLoadingUsage, isShowingPrevious, isFetching, updatedAt, error, refetch } = usePlatformResourceUsage(
     range,
     orgId,
@@ -57,8 +50,7 @@ export function PlatformResourceUsagePage({ agentsOnly = false }: { agentsOnly?:
     RESOURCE_USAGE_RANGES.find((option) => option.value === shownRange)?.label.toLowerCase() ?? shownRange;
 
   const selectOrganization = (organization: { id: string; name: string } | null) => {
-    void setOrgId(organization?.id ?? null);
-    void setOrgName(organization?.name ?? null);
+    setSearch({ orgId: organization?.id, orgName: organization?.name });
   };
 
   return (
@@ -74,7 +66,7 @@ export function PlatformResourceUsagePage({ agentsOnly = false }: { agentsOnly?:
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <OrganizationCombobox organizationId={orgId} organizationName={orgName} onChange={selectOrganization} />
-          <Select value={range} onValueChange={(value) => void setRange(value as ResourceUsageRange)}>
+          <Select value={range} onValueChange={(value) => setSearch({ range: value as ResourceUsageRange })}>
             <SelectTrigger
               className="af-input !h-auto"
               style={{ width: "12rem" }}

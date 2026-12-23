@@ -11,7 +11,7 @@ import {
   Plus,
   Share2,
 } from "lucide-react";
-import { useQueryState, parseAsString } from "nuqs";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   AssistantRuntimeProvider,
   useExternalStoreRuntime,
@@ -473,11 +473,18 @@ function ArchivedThreadList({ agentId, openThreadId, onSelect }: ArchivedThreadL
 }
 
 /**
- * The open chat lives in the URL, so the thread list and the chat beside it stay in
- * step wherever each is mounted.
+ * The open chat lives in the Agent page's address (`thread`), so the thread list and the
+ * chat beside it stay in step wherever each is mounted. Read from the location, not the
+ * page's route: the navigation panel shows the list as soon as a navigation to the page
+ * starts, before the page itself is on screen.
  */
 function useOpenChatThread(agentId: string) {
-  const [threadParam, setThreadId] = useQueryState("thread", parseAsString.withOptions({ history: "replace" }));
+  const threadParam = useLocation({ select: (location) => location.search.thread }) ?? null;
+  const navigate = useNavigate();
+  const setThreadId = useCallback(
+    (thread: string) => void navigate({ to: ".", search: (prev) => ({ ...prev, thread }), replace: true }),
+    [navigate],
+  );
   const archived = useArchivedWebChatThreads(agentId, true);
   const main = useWebChatThread(agentId, MAIN_THREAD_ID);
   const open = useWebChatThread(agentId, threadParam ?? MAIN_THREAD_ID);
@@ -502,7 +509,7 @@ export function ChatThreadList({ agentId, onOpenThread }: { agentId: string; onO
   const [showArchived, setShowArchived] = useState(false);
 
   function openThread(id: string) {
-    void setThreadId(id);
+    setThreadId(id);
     onOpenThread?.();
   }
 
@@ -538,7 +545,7 @@ export function ChatThreadList({ agentId, onOpenThread }: { agentId: string; onO
   function handleArchive(archivedId: string) {
     const nextId = sidebarThreads.find((t) => t.threadId !== archivedId)?.threadId;
     void deleteThread(archivedId).then(() => {
-      if (archivedId === threadId) void setThreadId(nextId ?? crypto.randomUUID());
+      if (archivedId === threadId) setThreadId(nextId ?? crypto.randomUUID());
     });
   }
 
@@ -611,7 +618,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
 
   useEffect(() => {
     if (needsPick && !isLoadingThreads) {
-      void setThreadId(threads[0]?.threadId ?? crypto.randomUUID());
+      setThreadId(threads[0]?.threadId ?? crypto.randomUUID());
     }
   }, [needsPick, isLoadingThreads, threads, setThreadId]);
 

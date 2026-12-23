@@ -14,7 +14,7 @@ export function TaskFilterSelect({
 }: {
   label: string;
   allLabel: string;
-  value: string | null;
+  value: string | null | undefined;
   options: { value: string; label: string }[];
   onChange: (value: string | null) => void;
 }) {

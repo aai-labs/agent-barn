@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "@/shared/navigation";
+import { getRouteApi } from "@tanstack/react-router";
+import { useRouter } from "@/shared/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
@@ -27,6 +28,8 @@ import { SetupStep } from "./setup-step";
 import { TelegramStep } from "./telegram-step";
 import { TierStep } from "./tier-step";
 
+const routeApi = getRouteApi("/_app/onboarding");
+
 export function OnboardingFlow() {
   const router = useRouter();
   const { user } = useCurrentUser();
@@ -49,12 +52,13 @@ export function OnboardingFlow() {
   const { organization } = useOrganization(trialOrganizationId ?? "");
   const organizationReady = selectedOrganization?.id === trialOrganizationId;
   // The tier step comes first while there is a tier to choose, and once only.
-  const searchParams = useSearchParams();
-  const requestedTier = searchParams?.get("tier") ?? null;
+  const search = routeApi.useSearch();
+  const navigate = routeApi.useNavigate();
+  const requestedTier = search.tier ?? null;
   // The page that sent this person to sign in; once onboarding is done they go back to it.
-  const [returnPath] = useState(() => rememberOnboardingReturnPath(searchParams?.get("next")));
+  const [returnPath] = useState(() => rememberOnboardingReturnPath(search.next));
   // Back from a payment provider's page: wait for its confirmation before going on.
-  const [subscriptionReturn] = useState(() => searchParams?.get("subscription") ?? null);
+  const [subscriptionReturn] = useState(() => search.subscription ?? null);
   const [confirmSlow, setConfirmSlow] = useState(false);
   const { billing } = useOrganizationBilling(trialOrganizationId ?? undefined, {
     awaitingPayment: subscriptionReturn === "started",
@@ -70,10 +74,8 @@ export function OnboardingFlow() {
   const paid = organization ? !organization.isTrial : false;
 
   useEffect(() => {
-    // The browser's own history call: Next's router keeps it in step, and unlike
-    // router.replace it doesn't depend on the router being ready during hydration.
-    if (searchParams?.get("subscription")) window.history.replaceState(null, "", "/onboarding");
-  }, [searchParams]);
+    if (search.subscription) void navigate({ search: {}, replace: true });
+  }, [search.subscription, navigate]);
 
   useEffect(() => {
     if (subscriptionReturn !== "started") return;

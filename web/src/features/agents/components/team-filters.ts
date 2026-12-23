@@ -37,9 +37,9 @@ export const TEAM_STATUSES = TEAM_STATUS_OPTIONS.map((option) => option.value);
 
 export type TeamFilters = {
   search: string;
-  status: TeamStatusFilter | null;
-  model: string | null;
-  channel: string | null;
+  status?: TeamStatusFilter;
+  model?: string;
+  channel?: string;
 };
 
 /** Whether the viewer reads this Agent's health on the Team page, as its card does. */

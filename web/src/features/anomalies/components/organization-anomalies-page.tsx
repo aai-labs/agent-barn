@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Link } from "@/shared/navigation";
 import { useRouter } from "@/shared/navigation";
 import { Loader2 } from "lucide-react";
-import { parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { useAllAgents } from "@/features/agents/hooks/use-all-agents";
@@ -13,10 +13,11 @@ import { useOrganizationAnomalies } from "../hooks/use-agent-anomalies";
 import { useAnomalyDetection } from "../hooks/use-anomaly-detection";
 import { useAnomalyAvailability } from "../hooks/use-anomaly-availability";
 import { AnomalySeveritySchema, type AnomalySeverity } from "../schemas";
-import { REVIEW_FILTERS, REVIEW_PARAM_CHOICES, SEVERITY_LABELS, paramFromReview, reviewFromParam } from "../utils";
+import { REVIEW_FILTERS, SEVERITY_LABELS, paramFromReview, reviewFromParam } from "../utils";
 import { AnomalyRow } from "./agent-anomalies-tab";
 
 const SEVERITIES = AnomalySeveritySchema.options;
+const routeApi = getRouteApi("/_app/dashboard/$orgId/unusual-activity");
 
 function Muted({ children }: { children: React.ReactNode }) {
   return (
@@ -33,21 +34,17 @@ export function OrganizationAnomaliesPage() {
   // Owners and Admins, while the checks are on for the platform and in the tier.
   const availability = useAnomalyAvailability();
   const canRead = availability.activity;
-  const [filters, setFilters] = useQueryStates(
-    {
-      agent: parseAsString,
-      status: parseAsStringEnum([...REVIEW_PARAM_CHOICES]),
-      severity: parseAsStringEnum<AnomalySeverity>([...SEVERITIES]),
-    },
-    { history: "replace", scroll: false },
-  );
+  const filters = routeApi.useSearch();
+  const navigate = routeApi.useNavigate();
+  const setFilters = (patch: Partial<typeof filters>) =>
+    void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true, resetScroll: false });
   const review = reviewFromParam(filters.status);
   const { agents } = useAllAgents({ includeBots: true });
   const { settings } = useAnomalyDetection();
   const { anomalies, isLoading, error, refetch, hasMore, loadMore, isLoadingMore } = useOrganizationAnomalies({
-    agentId: filters.agent,
+    agentId: filters.agent ?? null,
     statuses: review ? REVIEW_FILTERS[review].statuses : [],
-    severity: filters.severity,
+    severity: filters.severity ?? null,
   });
 
   useEffect(() => {
@@ -77,7 +74,7 @@ export function OrganizationAnomaliesPage() {
             allLabel="Any status"
             value={review}
             options={Object.entries(REVIEW_FILTERS).map(([value, { label }]) => ({ value, label }))}
-            onChange={(next) => void setFilters({ status: paramFromReview(next) })}
+            onChange={(next) => setFilters({ status: paramFromReview(next) })}
           />
           <TaskFilterSelect
             label="Severity"
@@ -87,14 +84,14 @@ export function OrganizationAnomaliesPage() {
               value: level,
               label: SEVERITY_LABELS[level].replace(" severity", ""),
             }))}
-            onChange={(next) => void setFilters({ severity: next as AnomalySeverity | null })}
+            onChange={(next) => setFilters({ severity: (next ?? undefined) as AnomalySeverity | undefined })}
           />
           <TaskFilterSelect
             label="Agent"
             allLabel="All agents"
             value={filters.agent}
             options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
-            onChange={(agent) => void setFilters({ agent })}
+            onChange={(agent) => setFilters({ agent: agent ?? undefined })}
           />
         </div>
       </div>

@@ -3,7 +3,8 @@
 ## Project-defining frontend rules
 
 - The web app is a client-rendered single-page app: Vite builds it and TanStack Router routes it. There is no web server of its own behind it, so nothing in `web/` runs on a server; a page reads data through the API. Do not add `"use client"` directives.
-- Import `Link`, `useRouter`, `usePathname`, `useSearchParams` and `useParams` from `../../web/src/shared/navigation`, which take plain href strings. Only route files under `../../web/src/routes/` import from `@tanstack/react-router`.
+- Import `Link`, `useRouter`, `usePathname` and `useParams` from `../../web/src/shared/navigation`, which take plain href strings.
+- State kept in the address belongs to the route: add the key to the route's `validateSearch` schema (pieces in `../../web/src/shared/search.ts`), read it with `Route.useSearch()` or `getRouteApi(id).useSearch()`, and change it with `navigate({ search: (prev) => ({ ...prev, ... }) })`. Do not read `window.location.search` or build a query string by hand for a page of this app.
 - Use the shared branded `ConfirmationDialog` from `../../web/src/components/confirmation-dialog.tsx` for every user confirmation, including publish, discard, destructive, and unsaved-change flows. Never use browser-native `window.confirm`, `window.alert`, or `alert()` in the UI.
 - Use the shadcn `Select` primitives from `../../web/src/components/ui/select.tsx` for user-facing option selectors; do not add native `<select>` controls. Keep `SelectItem` elements inside a `SelectGroup`.
 

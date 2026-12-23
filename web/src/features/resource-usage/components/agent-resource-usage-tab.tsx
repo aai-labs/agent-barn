@@ -1,4 +1,3 @@
-import { parseAsStringEnum, useQueryState } from "nuqs";
 import { TriangleAlert } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -7,17 +6,17 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ChartCard } from "@/features/costs/components/cost-charts-panel";
 import { formatPercent } from "@/features/costs/format";
 import { useAgentRuntimeDiagnostics } from "@/features/agents/hooks/use-agent-runtime-diagnostics";
+import { useAgentPageSearch } from "@/features/agents/hooks/use-agent-page-search";
 import type { Agent } from "@/features/agents/schemas";
 
 import { formatBytes, formatCores } from "../format";
 import { useAgentResourceUsage } from "../hooks/use-agent-resource-usage";
 import type { AgentResourceUsage, ResourceUsageRange } from "../schemas";
-import { DEFAULT_USAGE_RANGE, meterTone, RESOURCE_USAGE_RANGES, THROTTLING_WARN_RATIO, usageRatio } from "../utils";
+import { meterTone, RESOURCE_USAGE_RANGES, THROTTLING_WARN_RATIO, usageRatio } from "../utils";
 import { CpuChart, MemoryChart, ThrottlingChart } from "./resource-usage-charts";
 import { ResourceUsageNotice } from "./resource-usage-notice";
 import { UsageStatCard } from "./usage-stat-card";
 
-const RANGE_VALUES = RESOURCE_USAGE_RANGES.map((range) => range.value);
 const STAT_GRID_STYLE = { gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" };
 // min(..., 100%) keeps a column from being wider than the screen it is on.
 const CHART_GRID_STYLE = { gridTemplateColumns: "repeat(auto-fit, minmax(min(420px, 100%), 1fr))" };
@@ -35,12 +34,7 @@ interface AgentResourceUsageTabProps {
  * the container is doing.
  */
 export function AgentResourceUsageTab({ agent, onOpenActivity }: AgentResourceUsageTabProps) {
-  const [range, setRange] = useQueryState(
-    "range",
-    parseAsStringEnum<ResourceUsageRange>(RANGE_VALUES)
-      .withDefault(DEFAULT_USAGE_RANGE)
-      .withOptions({ scroll: false, history: "replace" }),
-  );
+  const [{ range }, setSearch] = useAgentPageSearch();
   const { usage, isLoadingUsage, isFetching, error, refetch } = useAgentResourceUsage(agent.id, range);
   const rangeLabel = RESOURCE_USAGE_RANGES.find((option) => option.value === range)?.label.toLowerCase() ?? range;
   // A stopped Agent has no container, so there is nothing for diagnostics to say.
@@ -57,7 +51,7 @@ export function AgentResourceUsageTab({ agent, onOpenActivity }: AgentResourceUs
             CPU and memory of this agent&apos;s container, against the limits it runs with.
           </p>
         </div>
-        <Select value={range} onValueChange={(value) => void setRange(value as ResourceUsageRange)}>
+        <Select value={range} onValueChange={(value) => setSearch({ range: value as ResourceUsageRange })}>
           <SelectTrigger
             className="af-input !h-auto"
             style={{ width: "12rem" }}

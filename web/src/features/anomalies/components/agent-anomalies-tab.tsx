@@ -1,7 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "@/shared/navigation";
 import { Loader2 } from "lucide-react";
-import { parseAsStringEnum, useQueryState } from "nuqs";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { Badge } from "@/components/badge";
@@ -9,6 +8,7 @@ import { SettingsErrorText } from "@/components/settings/settings-error-text";
 import { SettingsSection } from "@/components/settings/settings-section";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useAgentPageSearch } from "@/features/agents/hooks/use-agent-page-search";
 import type { Agent } from "@/features/agents/schemas";
 import { Fact } from "@/features/spend-limits/components/fact";
 import { TaskFilterSelect } from "@/features/tasks/components/task-filter-select";
@@ -23,7 +23,6 @@ import {
   CATEGORY_LABELS,
   MIN_ACTIVE_DAYS,
   REVIEW_FILTERS,
-  REVIEW_PARAM_CHOICES,
   SENSITIVITY_HINTS,
   SENSITIVITY_LABELS,
   SEVERITY_BADGES,
@@ -191,10 +190,7 @@ function FlaggedActivity({
   // Opens on what still needs review, as the Organization's page does, so resolved
   // items stop crowding the list without being deleted. Kept in the address like that
   // page's filter, so a reload or a shared link keeps it.
-  const [status, setStatus] = useQueryState(
-    "anomalyStatus",
-    parseAsStringEnum([...REVIEW_PARAM_CHOICES]).withOptions({ history: "replace", scroll: false }),
-  );
+  const [{ anomalyStatus: status }, setSearch] = useAgentPageSearch();
   const review = reviewFromParam(status);
   const { anomalies, isLoading, error, refetch, hasMore, loadMore, isLoadingMore } = useAgentAnomalies(
     agent.id,
@@ -223,7 +219,7 @@ function FlaggedActivity({
           allLabel="Any status"
           value={review}
           options={Object.entries(REVIEW_FILTERS).map(([value, { label }]) => ({ value, label }))}
-          onChange={(next) => void setStatus(paramFromReview(next))}
+          onChange={(next) => setSearch({ anomalyStatus: paramFromReview(next) })}
         />
       </header>
       <ChecksOffNotice agent={agent} detectionEnabled={detectionEnabled} />

@@ -1,6 +1,7 @@
 import { Link } from "@/shared/navigation";
 import { Fragment, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "@/shared/navigation";
+import { useLocation } from "@tanstack/react-router";
+import { usePathname, useRouter } from "@/shared/navigation";
 import { Check, ChevronRight, ChevronsUpDown, Plus } from "lucide-react";
 
 import { ShareIcon } from "@/components/icons";
@@ -38,7 +39,7 @@ import { UserMenu } from "./user-menu";
 
 // Query parameters that name a place inside the page rather than one Agent's thing, so
 // they carry over to another Agent. A thread or channel id is one Agent's and does not.
-const PORTABLE_PARAMS = ["tab", "section", "range"];
+const PORTABLE_PARAMS = ["tab", "section", "range"] as const;
 
 /**
  * The desktop path bar: where you are, as a path you can switch at each step. The
@@ -190,7 +191,7 @@ function AgentSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: strin
 }
 
 function useAgentTarget(orgId: string, rest?: string) {
-  const searchParams = useSearchParams();
+  const current = useLocation({ select: (location) => location.search });
   const orgBase = `/dashboard/${orgId}`;
   // A connection or skill page belongs to the Agent it was opened from, so moving from
   // one lands on the other Agent's own page instead.
@@ -199,8 +200,8 @@ function useAgentTarget(orgId: string, rest?: string) {
     if (!keepsPlace) return `${orgBase}/agents/${nextId}`;
     const query = new URLSearchParams();
     for (const key of PORTABLE_PARAMS) {
-      const value = searchParams.get(key);
-      if (value !== null) query.set(key, value);
+      const value = current[key];
+      if (value !== undefined) query.set(key, value);
     }
     const search = query.toString();
     return `${orgBase}/agents/${nextId}${rest ? `/${rest}` : ""}${search ? `?${search}` : ""}`;

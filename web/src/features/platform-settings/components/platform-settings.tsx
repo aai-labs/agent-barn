@@ -13,7 +13,7 @@ import {
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
-import { parseAsStringEnum, useQueryState } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
 
 import { SettingsPageLayout } from "@/components/settings/settings-page-layout";
 import { PlatformMemorySettings } from "@/features/agent-memory/components/platform-memory-settings";
@@ -101,16 +101,12 @@ export const PLATFORM_SETTINGS_SECTIONS = {
 } as const;
 
 export type PlatformSettingsSectionKey = keyof typeof PLATFORM_SETTINGS_SECTIONS;
-type SectionKey = PlatformSettingsSectionKey;
+export const PLATFORM_SETTINGS_SECTION_KEYS = Object.keys(PLATFORM_SETTINGS_SECTIONS) as PlatformSettingsSectionKey[];
+
+const routeApi = getRouteApi("/_app/dashboard/platform/settings");
 
 export function PlatformSettings() {
-  // In the URL so a section can be linked to, e.g. ?section=playbooks.
-  const [active] = useQueryState(
-    "section",
-    parseAsStringEnum<SectionKey>(Object.keys(PLATFORM_SETTINGS_SECTIONS) as SectionKey[])
-      .withDefault("agent-memory")
-      .withOptions({ scroll: false, history: "replace" }),
-  );
+  const active = routeApi.useSearch({ select: (search) => search.section });
   const section = PLATFORM_SETTINGS_SECTIONS[active];
 
   return (

@@ -18,11 +18,6 @@ export function safeReturnPath(path: unknown): string | null {
   return path;
 }
 
-/** A query parameter's first value: one given more than once arrives as a list. */
-export function firstValue(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
-
 export function loginPathReturningTo(path: string): string {
   const returnPath = safeReturnPath(path);
   return returnPath ? `/login?next=${encodeURIComponent(returnPath)}` : "/login";

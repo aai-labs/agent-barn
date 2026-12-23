@@ -1,4 +1,4 @@
-import { parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { DateRangePicker } from "@/components/date-range-picker";
@@ -14,32 +14,25 @@ import {
   DEFAULT_TASK_WINDOW_LABEL,
   isUuid,
   taskWindow,
-  TASK_STATUSES,
   TASK_STATUS_OPTIONS,
   TASK_VIEW_OPTIONS,
-  TASK_VIEWS,
   windowEmptyMessage,
-  type TaskView,
 } from "../utils";
 import { TaskBoard } from "./task-board";
 import { TaskDetailDialog } from "./task-detail-dialog";
 import { TaskFilterSelect } from "./task-filter-select";
 import { TaskList } from "./task-list";
 
+const routeApi = getRouteApi("/_app/dashboard/$orgId/tasks");
+
 const EMPTY = "Your Agents haven't recorded any tasks yet.";
 
 /** Tasks across every Agent whose Tasks the viewer can see. */
 export function OrganizationTasksPage() {
-  const [filters, setFilters] = useQueryStates(
-    {
-      agent: parseAsString,
-      status: parseAsStringEnum<AgentTaskStatus>(TASK_STATUSES),
-      view: parseAsStringEnum<TaskView>(TASK_VIEWS).withDefault("board"),
-      from: parseAsString,
-      to: parseAsString,
-    },
-    { history: "replace", scroll: false },
-  );
+  const filters = routeApi.useSearch();
+  const navigate = routeApi.useNavigate();
+  const setFilters = (patch: Partial<typeof filters>) =>
+    void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true, resetScroll: false });
   const [openTask, setOpenTask] = useOpenTask();
   const { selectedOrganization } = useOrganizationContext();
   const { agents, error: agentsError, refetch: refetchAgents } = useAllAgents({ includeBots: true });
@@ -70,12 +63,12 @@ export function OrganizationTasksPage() {
             allLabel="All agents"
             value={agentFilter}
             options={taskAgents.map((agent) => ({ value: agent.id, label: agentNames.get(agent.id) ?? agent.name }))}
-            onChange={(agent) => void setFilters({ agent })}
+            onChange={(agent) => setFilters({ agent: agent ?? undefined })}
           />
           <DateRangePicker
             from={filters.from ?? ""}
             to={filters.to ?? ""}
-            onChange={(from, to) => void setFilters({ from: from || null, to: to || null })}
+            onChange={(from, to) => setFilters({ from: from || undefined, to: to || undefined })}
             placeholder={DEFAULT_TASK_WINDOW_LABEL}
             width="16rem"
             ariaLabel="Date range"
@@ -87,14 +80,14 @@ export function OrganizationTasksPage() {
               allLabel="All statuses"
               value={filters.status}
               options={TASK_STATUS_OPTIONS}
-              onChange={(status) => void setFilters({ status: status as AgentTaskStatus | null })}
+              onChange={(status) => setFilters({ status: (status ?? undefined) as AgentTaskStatus | undefined })}
             />
           )}
           {/* The board has no status filter, so one left over must not narrow the list later. */}
           <ViewToggle
             views={TASK_VIEW_OPTIONS}
             value={filters.view}
-            onChange={(view) => void setFilters(view === "board" ? { view, status: null } : { view })}
+            onChange={(view) => setFilters(view === "board" ? { view, status: undefined } : { view })}
           />
         </div>
       </div>
@@ -116,7 +109,7 @@ export function OrganizationTasksPage() {
       ) : (
         <TaskList
           scope={scope}
-          status={filters.status}
+          status={filters.status ?? null}
           dates={dates}
           agentName={agentName}
           emptyMessage={

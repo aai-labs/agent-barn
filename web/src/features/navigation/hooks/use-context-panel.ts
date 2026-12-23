@@ -1,4 +1,5 @@
-import { usePathname, useSearchParams } from "@/shared/navigation";
+import { useLocation } from "@tanstack/react-router";
+import { usePathname } from "@/shared/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Scaling, Settings2 } from "lucide-react";
 
@@ -61,7 +62,8 @@ export type ContextPanelModel = {
  */
 export function useContextPanel(): ContextPanelModel | null {
   const pathname = usePathname() ?? "";
-  const searchParams = useSearchParams();
+  // The address as it is being navigated to, like the path: the panel follows a click at once.
+  const search = useLocation({ select: (location) => location.search });
   const { role, canManage, selectedOrganization } = useActiveOrgRole();
   const agentRoute = parseAgentRoute(pathname);
   const agent = useCachedAgent(agentRoute?.agentId);
@@ -71,7 +73,7 @@ export function useContextPanel(): ContextPanelModel | null {
   const anomalies = useAnomalyAvailability();
 
   if (pathname.startsWith(PLATFORM_BASE)) {
-    return platformPanel(pathname, searchParams.get("section"));
+    return platformPanel(pathname, search.section ?? null);
   }
 
   if (agentRoute) {
@@ -81,7 +83,7 @@ export function useContextPanel(): ContextPanelModel | null {
 
     if (rest === "configuration") {
       const sections = visibleAgentConfigurationSections(agent);
-      const requested = searchParams.get("section");
+      const requested = search.section;
       const activeKey = sections.some((section) => section.key === requested) ? requested : "profile";
       return {
         title: agent?.name ?? "Agent",
@@ -108,7 +110,7 @@ export function useContextPanel(): ContextPanelModel | null {
     }
 
     const tabs = agent ? visibleAgentPageTabs(agent, role, anomalies.activity) : [];
-    const requested = searchParams.get("tab") as AgentPageTab | null;
+    const requested = search.tab as AgentPageTab | undefined;
     // Only the Agent page itself has a selected section; its sub-pages (a connection,
     // a skill) are reached from settings and leave every section unselected.
     const activeTab = rest ? null : requested && tabs.includes(requested) ? requested : DEFAULT_AGENT_TAB;
@@ -166,7 +168,7 @@ export function useContextPanel(): ContextPanelModel | null {
       role === "OWNER" || role === "ADMIN",
       anomalies.settings,
     );
-    const requested = subPage ?? searchParams.get("tab");
+    const requested = subPage ?? search.tab;
     const activeKey = sections.some((section) => section.key === requested) ? requested : sections[0]?.key;
     return {
       title: "Settings",

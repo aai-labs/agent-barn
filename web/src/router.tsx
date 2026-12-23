@@ -6,28 +6,24 @@ import { queryClient } from "@/shared/query-client";
 import { routeTree } from "./routeTree.gen";
 
 /**
- * Search params stay plain strings, as the pages and nuqs read them. The router's default
- * JSON-parses each value, which would turn `?thread=123` into a number and rewrite ids
- * and quoted values in the address.
+ * The address keeps plain text: `?thread=123&page=2&bots=a,b`. The router's default writes
+ * JSON, which would quote ids that look like numbers and rewrite links people already hold.
+ * Each route's `validateSearch` turns the text into typed values (see `shared/search.ts`).
  */
-function parseSearch(searchStr: string): Record<string, string | string[]> {
-  const search: Record<string, string | string[]> = {};
-  for (const [key, value] of new URLSearchParams(searchStr)) {
-    const current = search[key];
-    if (current === undefined) search[key] = value;
-    else if (Array.isArray(current)) current.push(value);
-    else search[key] = [current, value];
-  }
+function parseSearch(searchStr: string): Record<string, string> {
+  const search: Record<string, string> = {};
+  // A key given more than once keeps its first value: lists are one comma-joined value.
+  for (const [key, value] of new URLSearchParams(searchStr)) search[key] ??= value;
   return search;
 }
 
 function stringifySearch(search: Record<string, unknown>): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(search)) {
-    if (value === undefined || value === null) continue;
-    for (const item of Array.isArray(value) ? value : [value]) {
-      params.append(key, typeof item === "string" ? item : JSON.stringify(item));
-    }
+    if (value === undefined || value === null || value === "") continue;
+    if (Array.isArray(value)) {
+      if (value.length > 0) params.set(key, value.join(","));
+    } else params.set(key, typeof value === "string" ? value : JSON.stringify(value));
   }
   const query = params.toString();
   return query ? `?${query}` : "";

@@ -1,6 +1,6 @@
 import { Link } from "@/shared/navigation";
 import { useState } from "react";
-import { parseAsBoolean, parseAsStringEnum, useQueryState } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -21,7 +21,6 @@ import { AgentAvatar } from "./agent-avatar";
 import { AgentChannelSettings } from "./agent-channel-settings";
 import { AgentCommandApprovals } from "./agent-command-approvals";
 import {
-  AGENT_CONFIGURATION_SECTIONS,
   configurationSectionLabel,
   visibleAgentConfigurationSections,
   type AgentConfigurationSectionKey,
@@ -37,6 +36,8 @@ import { AgentRestorePointsSettings } from "./agent-restore-points-settings";
 import { AgentSkillsSettings } from "./agent-skills-settings";
 import { AgentSpendLimitSettings } from "./agent-spend-limit-settings";
 import { AgentTemplateSelectionSettings } from "./agent-template-selection-settings";
+
+const routeApi = getRouteApi("/_app/dashboard/$orgId/agents/$id/configuration");
 
 export function AgentConfigurationPage({ agentId }: { agentId: string }) {
   const { agent: loadedAgent, isLoading: agentLoading, error: agentError, refetch: refetchAgent } = useAgent(agentId);
@@ -56,17 +57,8 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
   );
   const canReadCosts = canAgent(agent, "cost.read");
   const sections = visibleAgentConfigurationSections(agent);
-  // Parsed against every section, and narrowed to the visible ones below: the visible
-  // list depends on the Agent, which has not loaded on first render, and parsing
-  // against it then would discard a deep link like ?section=spend.
-  const [requestedSection] = useQueryState(
-    "section",
-    parseAsStringEnum<AgentConfigurationSectionKey>(AGENT_CONFIGURATION_SECTIONS.map((item) => item.key))
-      .withDefault("profile")
-      .withOptions({ scroll: false, history: "replace" }),
-  );
+  const { section: requestedSection, connect } = routeApi.useSearch();
   const activeSection = sections.some((item) => item.key === requestedSection) ? requestedSection : "profile";
-  const [connect] = useQueryState("connect", parseAsBoolean.withDefault(false));
   const [editingSection, setEditingSection] = useState<AgentConfigurationSectionKey | null>(null);
 
   if (agentLoading || configurationLoading) {

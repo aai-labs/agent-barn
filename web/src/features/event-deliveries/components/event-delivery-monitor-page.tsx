@@ -1,39 +1,44 @@
+import { getRouteApi } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
 
 import { useEventDeliveryEventTypes } from "../hooks/use-event-delivery-event-types";
 import { useEventDeliverySummary } from "../hooks/use-event-delivery-summary";
 import { useEventDeliveries } from "../hooks/use-event-deliveries";
-import { EventDeliverySortDirectionSchema, EventDeliveryStatusSchema, type EventDeliveryStatus } from "../schemas";
+import type { EventDeliveryStatus } from "../schemas";
 import { type EventDeliveryFilters } from "../utils";
 import { EventDeliveryFilterBar } from "./event-delivery-filter-bar";
 import { EventDeliveryList } from "./event-delivery-list";
 import { EventDeliverySummaryCards } from "./event-delivery-summary-cards";
 
-const filterParsers = {
-  q: parseAsString.withDefault(""),
-  status: parseAsStringEnum(EventDeliveryStatusSchema.options),
-  orgId: parseAsString.withDefault(""),
-  orgName: parseAsString.withDefault(""),
-  eventName: parseAsString,
-  from: parseAsString.withDefault(""),
-  to: parseAsString.withDefault(""),
-  sort: parseAsStringEnum(EventDeliverySortDirectionSchema.options).withDefault("NEWEST_FIRST"),
-};
+const routeApi = getRouteApi("/_app/dashboard/platform/event-deliveries");
 
 export function EventDeliveryMonitorPage() {
-  const [urlFilters, setUrlFilters] = useQueryStates(filterParsers, {
-    history: "replace",
-  });
+  const search = routeApi.useSearch();
+  const navigate = routeApi.useNavigate();
+  const setUrlFilters = useCallback(
+    (patch: Partial<typeof search>) => void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true }),
+    [navigate],
+  );
+  const urlFilters = useMemo(
+    () => ({
+      ...search,
+      q: search.q ?? "",
+      orgId: search.orgId ?? "",
+      orgName: search.orgName ?? "",
+      from: search.from ?? "",
+      to: search.to ?? "",
+    }),
+    [search],
+  );
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const filters: EventDeliveryFilters = useMemo(
     () => ({
       search: urlFilters.q || undefined,
-      status: urlFilters.status ?? undefined,
+      status: urlFilters.status,
       organizationId: urlFilters.orgId || undefined,
-      eventName: urlFilters.eventName ?? undefined,
+      eventName: urlFilters.eventName,
       createdFrom: urlFilters.from || undefined,
       createdTo: urlFilters.to || undefined,
       sort: urlFilters.sort,
@@ -66,28 +71,28 @@ export function EventDeliveryMonitorPage() {
 
   const handleChange = useCallback(
     (key: keyof typeof urlFilters, value: string | null) => {
-      setUrlFilters({ [key]: value || null });
+      setUrlFilters({ [key]: value || undefined });
     },
     [setUrlFilters],
   );
 
   const handleClear = useCallback(() => {
     setUrlFilters({
-      q: null,
-      status: null,
-      orgId: null,
-      orgName: null,
-      eventName: null,
-      from: null,
-      to: null,
+      q: undefined,
+      status: undefined,
+      orgId: undefined,
+      orgName: undefined,
+      eventName: undefined,
+      from: undefined,
+      to: undefined,
     });
   }, [setUrlFilters]);
 
   const handleOrganizationChange = useCallback(
     (organization: { id: string; name: string } | null) => {
       setUrlFilters({
-        orgId: organization?.id ?? null,
-        orgName: organization?.name ?? null,
+        orgId: organization?.id,
+        orgName: organization?.name,
       });
     },
     [setUrlFilters],
@@ -95,14 +100,14 @@ export function EventDeliveryMonitorPage() {
 
   const handleDateRangeChange = useCallback(
     (from: string, to: string) => {
-      setUrlFilters({ from: from || null, to: to || null });
+      setUrlFilters({ from: from || undefined, to: to || undefined });
     },
     [setUrlFilters],
   );
 
   const handleSelectStatus = useCallback(
     (status: EventDeliveryStatus) => {
-      setUrlFilters({ status: urlFilters.status === status ? null : status });
+      setUrlFilters({ status: urlFilters.status === status ? undefined : status });
     },
     [setUrlFilters, urlFilters.status],
   );

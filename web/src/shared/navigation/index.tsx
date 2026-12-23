@@ -1,10 +1,5 @@
 import { type ComponentPropsWithRef, type MouseEvent, useEffect, useMemo, useRef } from "react";
-import {
-  useLocation,
-  useParams as useRouteParams,
-  useRouter as useTanStackRouter,
-  useRouterState,
-} from "@tanstack/react-router";
+import { useLocation, useParams as useRouteParams, useRouter as useTanStackRouter } from "@tanstack/react-router";
 
 /**
  * The app's navigation surface: links and hooks that take a plain href string, over
@@ -157,12 +152,6 @@ export function useRouter(): AppRouter {
 /** The address's path. It changes as soon as a navigation starts, before the new page renders. */
 export function usePathname(): string {
   return useLocation({ select: (location) => location.pathname });
-}
-
-/** The address's query, read-only. A new object only when the query changes. */
-export function useSearchParams(): URLSearchParams {
-  const searchStr = useLocation({ select: (location) => location.searchStr });
-  return useMemo(() => new URLSearchParams(searchStr), [searchStr]);
 }
 
 /** Every path parameter of the matched routes, by name. */

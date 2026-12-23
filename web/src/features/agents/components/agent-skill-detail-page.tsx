@@ -7,7 +7,15 @@ import { canAgent } from "../utils";
 /** Author/view one of this Agent's visible Skills (its own private lineage, or a
  * read-only Platform/Organization Skill it can fork). Thin wrapper: the shared
  * SkillDetailPage does the real work, scoped to this Agent. */
-export function AgentSkillDetailPage({ agentId, skillId }: { agentId: string; skillId: string }) {
+export function AgentSkillDetailPage({
+  agentId,
+  skillId,
+  autoOpenEditor,
+}: {
+  agentId: string;
+  skillId: string;
+  autoOpenEditor?: boolean;
+}) {
   const { agent, isLoading, error, refetch } = useAgent(agentId);
 
   if (isLoading) {
@@ -32,6 +40,7 @@ export function AgentSkillDetailPage({ agentId, skillId }: { agentId: string; sk
       skillId={skillId}
       scope={{ kind: "agent", agentId: agent.id }}
       canManage={canAgent(agent, "agent.update")}
+      autoOpenEditor={autoOpenEditor}
     />
   );
 }

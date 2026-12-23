@@ -1,3 +1,4 @@
+import { getRouteApi } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 import { RefreshCw } from "lucide-react";
 
@@ -11,7 +12,6 @@ import {
   usePlatformCosts,
   usePlatformMonthlyCosts,
 } from "../hooks/use-platform-costs";
-import { useCostUrlFilters } from "../hooks/use-cost-url-filters";
 import type { CostFilters } from "../utils";
 import { CostChartsPanel } from "./cost-charts-panel";
 import { CostFilterBar } from "./cost-filter-bar";
@@ -21,19 +21,29 @@ import { MonthlyCosts } from "./monthly-costs";
 import { OpenRouterCreditsCard, OpenRouterCreditsWarning } from "./openrouter-credits";
 import { OrganizationsBySpend } from "./organizations-by-spend";
 
-const FILTER_DEFAULTS = {
-  q: "",
-  orgId: "",
-  orgName: "",
-  agentId: "",
-  model: "",
-  from: "",
-  to: "",
-  sort: "newest_first",
-};
+const routeApi = getRouteApi("/_app/dashboard/platform/costs");
 
 export function PlatformCostsPage() {
-  const [urlFilters, setUrlFilters] = useCostUrlFilters(FILTER_DEFAULTS);
+  const search = routeApi.useSearch();
+  const navigate = routeApi.useNavigate();
+  const setUrlFilters = useCallback(
+    (patch: Partial<typeof search>) =>
+      void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true, resetScroll: false }),
+    [navigate],
+  );
+  const urlFilters = useMemo(
+    () => ({
+      q: search.q ?? "",
+      orgId: search.orgId ?? "",
+      orgName: search.orgName ?? "",
+      agentId: search.agentId ?? "",
+      model: search.model ?? "",
+      from: search.from ?? "",
+      to: search.to ?? "",
+      sort: search.sort,
+    }),
+    [search],
+  );
 
   const filters: CostFilters = useMemo(
     () => ({
@@ -43,7 +53,7 @@ export function PlatformCostsPage() {
       model: urlFilters.model || undefined,
       fromDate: urlFilters.from || undefined,
       toDate: urlFilters.to || undefined,
-      sort: urlFilters.sort as CostFilters["sort"],
+      sort: urlFilters.sort,
     }),
     [urlFilters],
   );
@@ -76,7 +86,7 @@ export function PlatformCostsPage() {
 
   const handleChange = useCallback(
     (key: keyof typeof urlFilters, value: string | null) => {
-      setUrlFilters({ [key]: value || null });
+      setUrlFilters({ [key]: value || undefined });
     },
     [setUrlFilters],
   );
@@ -88,9 +98,9 @@ export function PlatformCostsPage() {
       // no longer in the options and the table would read as empty for no
       // visible reason.
       setUrlFilters({
-        orgId: organization?.id ?? null,
-        orgName: organization?.name ?? null,
-        agentId: null,
+        orgId: organization?.id,
+        orgName: organization?.name,
+        agentId: undefined,
       });
     },
     [setUrlFilters],
@@ -98,20 +108,20 @@ export function PlatformCostsPage() {
 
   const handleDateRangeChange = useCallback(
     (from: string, to: string) => {
-      setUrlFilters({ from: from || null, to: to || null });
+      setUrlFilters({ from: from || undefined, to: to || undefined });
     },
     [setUrlFilters],
   );
 
   const handleClear = useCallback(() => {
     setUrlFilters({
-      q: null,
-      orgId: null,
-      orgName: null,
-      agentId: null,
-      model: null,
-      from: null,
-      to: null,
+      q: undefined,
+      orgId: undefined,
+      orgName: undefined,
+      agentId: undefined,
+      model: undefined,
+      from: undefined,
+      to: undefined,
     });
   }, [setUrlFilters]);
 

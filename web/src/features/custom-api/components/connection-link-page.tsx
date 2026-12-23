@@ -1,5 +1,5 @@
 import { Link } from "@/shared/navigation";
-import { useSearchParams } from "@/shared/navigation";
+import { getRouteApi } from "@tanstack/react-router";
 import { ExternalLink, Plug } from "lucide-react";
 
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
@@ -10,6 +10,8 @@ import type { Agent } from "@/features/agents/schemas";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
 import { ConnectionLinkFlow } from "./connection-link-flow";
+
+const routeApi = getRouteApi("/_app/connect/$orgId/$agentId");
 
 /** Who asked for this, and the one way from here to the rest of the Agent's integrations. */
 function AgentCard({ agent }: { agent: Agent }) {
@@ -49,13 +51,13 @@ function AgentCard({ agent }: { agent: Agent }) {
  * dashboard's shell.
  */
 export function ConnectionLinkPage({ agentId }: { agentId: string }) {
-  const params = useSearchParams();
+  const search = routeApi.useSearch();
   const { user } = useCurrentUser();
   const { agent } = useAgent(agentId);
   const body = (
     <ConnectionLinkFlow
       agentId={agentId}
-      target={{ connection: params.get("connection"), name: params.get("name"), baseUrl: params.get("base_url") }}
+      target={{ connection: search.connection ?? null, name: search.name ?? null, baseUrl: search.base_url ?? null }}
     />
   );
 

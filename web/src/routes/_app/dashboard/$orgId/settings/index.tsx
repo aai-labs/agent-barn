@@ -1,5 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { parseAsStringEnum, useQueryState } from "nuqs";
+import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
+import { z } from "zod";
+
+import { oneOfOr } from "@/shared/search";
 
 import { SettingsPageLayout } from "@/components/settings/settings-page-layout";
 import { MemoryItemsViewer } from "@/features/agent-memory/components/memory-items-viewer";
@@ -14,7 +16,6 @@ import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-
 import {
   ORGANIZATION_SETTINGS_SECTION_KEYS,
   visibleOrganizationSettingsSections,
-  type OrganizationSettingsSectionKey,
 } from "@/features/organizations/components/organization-settings-utils";
 import { McpServersPanel } from "@/features/mcp-servers/components/mcp-servers-panel";
 import { SharedCredentialsPanel } from "@/features/shared-credentials/components/shared-credentials-panel";
@@ -27,12 +28,7 @@ import { TierHoldsPanel } from "@/features/tiers/components/tier-holds-panel";
 function SettingsPage() {
   const { role, canManage, selectedOrganization } = useActiveOrgRole();
   const isMembershipAdmin = role === "OWNER" || role === "ADMIN";
-  const [activeSection] = useQueryState(
-    "tab",
-    parseAsStringEnum<OrganizationSettingsSectionKey>(ORGANIZATION_SETTINGS_SECTION_KEYS)
-      .withDefault("agents")
-      .withOptions({ scroll: false, history: "replace" }),
-  );
+  const activeSection = Route.useSearch({ select: (search) => search.tab });
 
   const anomalies = useAnomalyAvailability();
   const visibleSections = visibleOrganizationSettingsSections(canManage, isMembershipAdmin, anomalies.settings);
@@ -88,5 +84,7 @@ function SettingsPage() {
 }
 
 export const Route = createFileRoute("/_app/dashboard/$orgId/settings/")({
+  validateSearch: z.object({ tab: oneOfOr(ORGANIZATION_SETTINGS_SECTION_KEYS, "agents") }),
+  search: { middlewares: [stripSearchParams({ tab: "agents" })] },
   component: SettingsPage,
 });

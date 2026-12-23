@@ -1,5 +1,5 @@
 import { Archive, Copy, MoreHorizontal, PlayCircle, Plus } from "lucide-react";
-import { parseAsString, useQueryState } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
@@ -18,7 +18,6 @@ import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 import { useLatestWorkflowRun } from "../hooks/use-workflow-runs";
 import { useWorkflow, useWorkflowActions, useWorkflowCapabilities } from "../hooks/use-workflows";
 import { type WorkflowVersion } from "../schemas";
-import { workflowFilterParser, workflowPageParser, workflowsTabParser, workflowViewParser } from "../url-state";
 import { WorkflowApprovalInbox } from "./workflow-approval-inbox";
 import { WorkflowEditorDialog, type WorkflowEditorTarget } from "./workflow-editor-dialog";
 import { WorkflowHistory } from "./workflow-history";
@@ -32,26 +31,32 @@ import { WorkflowSnapshot } from "./workflow-snapshot";
 const pill =
   "h-9 flex-none rounded-full px-4 data-active:border-[var(--line-strong)] data-active:bg-[var(--bg-elev)] data-active:text-[var(--ink)] data-active:shadow-sm";
 const line = "h-full flex-none border-0 px-4 group-data-horizontal/tabs:after:bottom-[-1px]";
-const urlText = parseAsString.withDefault("").withOptions({ history: "push", scroll: false });
+const routeApi = getRouteApi("/_app/dashboard/$orgId/workflows");
 
 /**
  * The Organization's Workflows: every saved workflow and the runs the viewer can see.
  * Workflows are created, edited and started here; a run names the Agent that runs it.
  */
 export function WorkflowsPage({ organizationId }: { organizationId: string }) {
-  const [selected, setSelected] = useQueryState("workflow", urlText);
-  const [runId, setRunId] = useQueryState("workflowRun", urlText);
-  // A proposal an Agent made in chat, opened from its link to be confirmed or cancelled.
-  const [proposalId, setProposalId] = useQueryState("workflowProposal", urlText);
-  const [landingTab, setLandingTab] = useQueryState("workflowsTab", workflowsTabParser);
-  const [view, setView] = useQueryState("workflowView", workflowViewParser);
-  const [page, setPage] = useQueryState("workflowPage", workflowPageParser);
-  const [filter, setFilter] = useQueryState("workflowFilter", workflowFilterParser);
-  const [recentPage, setRecentPage] = useQueryState("workflowRunPage", workflowPageParser);
-  const [activePage, setActivePage] = useQueryState("workflowActivePage", workflowPageParser);
-  const [versionPage, setVersionPage] = useQueryState("workflowVersionPage", workflowPageParser);
-  // The Agent a link asked to run as, such as "Run a workflow" on an Agent's page.
-  const [preferredAgent, setPreferredAgent] = useQueryState("agent", parseAsString.withDefault(""));
+  const search = routeApi.useSearch();
+  const navigate = routeApi.useNavigate();
+  type Search = typeof search;
+  /** Moving between what is open is a step Back can undo; paging and filtering are not. */
+  const setSearch = (patch: Partial<Search>, history: "push" | "replace") =>
+    void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: history === "replace", resetScroll: false });
+  const {
+    workflow: selected = "",
+    workflowRun: runId,
+    workflowProposal: proposalId,
+    workflowsTab: landingTab,
+    workflowView: view = "overview",
+    workflowPage: page,
+    workflowFilter: filter,
+    workflowRunPage: recentPage,
+    workflowActivePage: activePage,
+    workflowVersionPage: versionPage,
+    agent: preferredAgent,
+  } = search;
   const capabilities = useWorkflowCapabilities();
   const detail = useWorkflow(selected);
   const actions = useWorkflowActions();
@@ -72,29 +77,38 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
   const canCreate = tierAllowsWorkflows;
   const canRun = capabilities.data?.execution === true && tierAllowsWorkflows;
 
-  const openRun = (id: string) => {
+  const openRun = (id: string, also?: Partial<Search>) => {
     setRunning(null);
     setHistoric(null);
-    void setSelected("");
-    void setView(null);
-    void setRunId(id);
+    setSearch({ ...also, workflow: undefined, workflowView: undefined, workflowRun: id }, "push");
   };
-  const openWorkflow = (id: string) => {
+  const openWorkflow = (id: string, also?: Partial<Search>) => {
     setHistoric(null);
     // The workflow's own runs start on their first page, not the landing list's.
-    void setRecentPage(1);
-    void setVersionPage(1);
-    void setView("overview");
-    void setRunId("");
-    void setSelected(id);
+    setSearch(
+      {
+        ...also,
+        workflowRunPage: 1,
+        workflowVersionPage: 1,
+        workflowView: "overview",
+        workflowRun: undefined,
+        workflow: id,
+      },
+      "push",
+    );
   };
   const toLanding = (tab: "runs" | "workflows") => {
     setHistoric(null);
-    if (selected) void setRecentPage(1);
-    void setView(null);
-    void setRunId("");
-    void setSelected("");
-    void setLandingTab(tab);
+    setSearch(
+      {
+        ...(selected && { workflowRunPage: 1 }),
+        workflowView: undefined,
+        workflowRun: undefined,
+        workflow: undefined,
+        workflowsTab: tab,
+      },
+      "push",
+    );
   };
   const openLatestRun = async (workflowId: string) => {
     try {
@@ -144,23 +158,16 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
           onClose={() => setRunning(null)}
           onStarted={(run) => {
             // The link's Agent was for this run; later runs start from each workflow's default.
-            void setPreferredAgent(null);
-            openRun(run.id);
+            openRun(run.id, { agent: undefined });
           }}
         />
       )}
       {proposalId && (
         <WorkflowProposalDialog
           proposalId={proposalId}
-          onClose={() => void setProposalId("")}
-          onOpenRun={(id) => {
-            void setProposalId("");
-            openRun(id);
-          }}
-          onOpenWorkflow={(id) => {
-            void setProposalId("");
-            openWorkflow(id);
-          }}
+          onClose={() => setSearch({ workflowProposal: undefined }, "push")}
+          onOpenRun={(id) => openRun(id, { workflowProposal: undefined })}
+          onOpenWorkflow={(id) => openWorkflow(id, { workflowProposal: undefined })}
         />
       )}
       <ConfirmationDialog
@@ -315,7 +322,7 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
             value={view}
             onValueChange={(value) => {
               if (value !== "overview" && value !== "history" && value !== "runs") return;
-              void setView(value);
+              setSearch({ workflowView: value }, "push");
               if (value !== "history") setHistoric(null);
             }}
             className="gap-6"
@@ -340,7 +347,7 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
                 title="Runs of this workflow"
                 filters={{ workflowId: detail.data.id }}
                 page={recentPage}
-                onPageChange={setRecentPage}
+                onPageChange={(workflowRunPage) => setSearch({ workflowRunPage }, "replace")}
                 onOpen={(run) => openRun(run.id)}
                 empty={
                   <p className="af-card p-6 text-sm text-[var(--ink-3)]">
@@ -354,10 +361,10 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
                 workflowId={detail.data.id}
                 currentNumber={detail.data.version.number}
                 page={versionPage}
-                onPageChange={setVersionPage}
+                onPageChange={(workflowVersionPage) => setSearch({ workflowVersionPage }, "replace")}
                 onView={(version) => {
                   setHistoric(version);
-                  void setView("overview");
+                  setSearch({ workflowView: "overview" }, "push");
                 }}
               />
             </TabsContent>
@@ -400,7 +407,7 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
       <Tabs
         value={landingTab}
         onValueChange={(value) => {
-          if (value === "runs" || value === "workflows") void setLandingTab(value);
+          if (value === "runs" || value === "workflows") setSearch({ workflowsTab: value }, "push");
         }}
         className="gap-6"
       >
@@ -418,14 +425,14 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
             title="Active"
             filters={{ status: "active", pageSize: 50 }}
             page={activePage}
-            onPageChange={setActivePage}
+            onPageChange={(workflowActivePage) => setSearch({ workflowActivePage }, "replace")}
             onOpen={(run) => openRun(run.id)}
           />
           <WorkflowRunList
             title="Recent"
             filters={{ status: "settled" }}
             page={recentPage}
-            onPageChange={setRecentPage}
+            onPageChange={(workflowRunPage) => setSearch({ workflowRunPage }, "replace")}
             onOpen={(run) => openRun(run.id)}
             empty={
               <div className="flex flex-col items-center pt-12 pb-12 text-center">
@@ -438,7 +445,7 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
                   <button
                     type="button"
                     className="underline hover:text-[var(--ink)]"
-                    onClick={() => void setLandingTab("workflows")}
+                    onClick={() => setSearch({ workflowsTab: "workflows" }, "push")}
                   >
                     saved workflow
                   </button>
@@ -451,11 +458,10 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
         <TabsContent value="workflows">
           <WorkflowList
             page={page}
-            onPageChange={setPage}
+            onPageChange={(workflowPage) => setSearch({ workflowPage }, "replace")}
             filter={filter}
             onFilterChange={(next) => {
-              void setPage(1);
-              void setFilter(next);
+              setSearch({ workflowPage: 1, workflowFilter: next }, "replace");
             }}
             canCreate={canCreate}
             canRun={canRun}

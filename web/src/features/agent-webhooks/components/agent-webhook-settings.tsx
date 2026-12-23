@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChevronRight, CircleAlert, Copy, Plus, Trash2, Webhook as WebhookIcon } from "lucide-react";
-import { parseAsString, useQueryState } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
@@ -90,6 +90,8 @@ export function PayloadHint({ authMode }: { authMode: WebhookAuthMode }) {
 
 type Reveal = { webhook: AgentWebhook; secret: string };
 
+const routeApi = getRouteApi("/_app/dashboard/$orgId/agents/$id/configuration");
+
 export function AgentWebhookSettings({
   agent,
   canEdit,
@@ -105,10 +107,10 @@ export function AgentWebhookSettings({
   const { createWebhook, retireWebhook } = useAgentWebhookActions();
   const { tier, hasFeature } = useTierEntitlements();
   const tierAllowsWebhooks = hasFeature("agent_webhooks");
-  const [selectedId, setSelectedId] = useQueryState(
-    "webhook",
-    parseAsString.withOptions({ history: "replace", scroll: false }),
-  );
+  const selectedId = routeApi.useSearch({ select: (search) => search.webhook });
+  const navigate = routeApi.useNavigate();
+  const setSelectedId = (webhook: string | undefined) =>
+    void navigate({ search: (prev) => ({ ...prev, webhook }), replace: true, resetScroll: false });
   const [adding, setAdding] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [authMode, setAuthMode] = useState<WebhookAuthMode>("signed");
@@ -139,7 +141,7 @@ export function AgentWebhookSettings({
       setFormError(null);
       const secret = revealedCredential(created);
       if (secret) setReveal({ webhook: created, secret });
-      else void setSelectedId(created.id);
+      else setSelectedId(created.id);
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Could not create the webhook.");
     }
@@ -158,7 +160,7 @@ export function AgentWebhookSettings({
       return;
     }
     setRetiring(null);
-    if (selectedId === retiring.id) void setSelectedId(null);
+    if (selectedId === retiring.id) setSelectedId(undefined);
   }
 
   return (
@@ -167,7 +169,7 @@ export function AgentWebhookSettings({
         <SecretReveal
           reveal={reveal}
           onAcknowledge={() => {
-            void setSelectedId(reveal.webhook.id);
+            setSelectedId(reveal.webhook.id);
             setReveal(null);
           }}
         />
@@ -178,7 +180,7 @@ export function AgentWebhookSettings({
           platforms={platforms.data ?? []}
           canEdit={canEdit}
           canManageSecrets={canManageSecrets}
-          onBack={() => void setSelectedId(null)}
+          onBack={() => setSelectedId(undefined)}
           onSecretRotated={(webhook, secret) => setReveal({ webhook, secret })}
           onRetire={() => setRetiring(selected)}
         />
@@ -223,7 +225,7 @@ export function AgentWebhookSettings({
                 key={webhook.id}
                 type="button"
                 className="af-card af-card-hover flex w-full items-center justify-between gap-3 p-4 text-left"
-                onClick={() => void setSelectedId(webhook.id)}
+                onClick={() => setSelectedId(webhook.id)}
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">

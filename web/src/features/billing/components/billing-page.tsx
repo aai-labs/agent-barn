@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "@/shared/navigation";
+import { getRouteApi } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 
@@ -29,16 +29,15 @@ function Notice({ children }: { children: React.ReactNode }) {
   );
 }
 
+const routeApi = getRouteApi("/_app/dashboard/$orgId/billing");
+
 /** The organization's credit: what's left, buying more, and every change to it. */
 export function BillingPage() {
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id;
-  const router = useRouter();
-  const pathname = usePathname();
   const queryClient = useQueryClient();
-  const searchParams = useSearchParams();
-  const checkout = searchParams?.get("checkout");
-  const subscriptionReturn = searchParams?.get("subscription");
+  const { checkout, subscription: subscriptionReturn } = routeApi.useSearch();
+  const navigate = routeApi.useNavigate();
   // Read once: the address is cleaned straight away, so a reload doesn't repeat it.
   const [payment, setPayment] = useState<Payment>(() =>
     checkout === "success" ? "waiting" : checkout === "cancelled" ? "cancelled" : "none",
@@ -56,8 +55,8 @@ export function BillingPage() {
   const creditBefore = useRef<number | null>(null);
 
   useEffect(() => {
-    if ((checkout || subscriptionReturn) && pathname) router.replace(pathname);
-  }, [checkout, subscriptionReturn, pathname, router]);
+    if (checkout || subscriptionReturn) void navigate({ search: {}, replace: true });
+  }, [checkout, subscriptionReturn, navigate]);
 
   useEffect(() => {
     if (subscribing !== "waiting") return;

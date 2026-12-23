@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useParams } from "@/shared/navigation";
-import { useQueryState, parseAsStringEnum, parseAsString } from "nuqs";
 import { canAgent, currentModelOf, formatModelName } from "../utils";
 import { ModelSourceBadge } from "./model-source-badge";
 import { useAgent } from "../hooks/use-agent";
+import { useAgentPageSearch } from "../hooks/use-agent-page-search";
 import { useAgentHealth } from "../hooks/use-agent-health";
 import { usePodAgent } from "../hooks/use-pod-agent";
 import { ShareIcon } from "@/components/icons";
@@ -37,13 +37,7 @@ import { SharedTranscriptsPanel } from "@/features/shared-transcripts/components
 import { AgentDetailHeaderSkeleton } from "./agent-detail-header-skeleton";
 import { useIsDesktop } from "@/features/navigation/hooks/use-is-desktop";
 import { cn } from "@/lib/utils";
-import {
-  AGENT_PAGE_TABS,
-  AGENT_PAGE_TAB_LABELS,
-  DEFAULT_AGENT_TAB,
-  visibleAgentPageTabs,
-  type AgentPageTab,
-} from "../agent-page-tabs";
+import { AGENT_PAGE_TAB_LABELS, DEFAULT_AGENT_TAB, visibleAgentPageTabs, type AgentPageTab } from "../agent-page-tabs";
 
 interface AgentDetailPageProps {
   agentId: string;
@@ -64,31 +58,18 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
     agentId,
     canReadActivity && (agent?.status === "RUNNING" || agent?.status === "ERROR"),
   );
-  const [tab, setTab] = useQueryState(
-    "tab",
-    parseAsStringEnum<AgentPageTab>(AGENT_PAGE_TABS)
-      .withDefault(DEFAULT_AGENT_TAB)
-      .withOptions({ scroll: false, history: "replace" }),
-  );
-  const [, setChannel] = useQueryState("channel", parseAsString.withOptions({ history: "replace" }));
-  const [, setUsageRange] = useQueryState("range", parseAsString.withOptions({ history: "replace" }));
-  const [workflowRun, setWorkflowRun] = useQueryState("workflowRun", parseAsString.withOptions({ history: "replace" }));
-  const [, setWorkflowRunPage] = useQueryState(
-    "workflowRunPage",
-    parseAsString.withOptions({ history: "replace", scroll: false }),
-  );
+  const [{ tab, workflowRun }, setSearch] = useAgentPageSearch();
 
   function selectTab(next: AgentPageTab) {
-    void setTab(next);
-    // channel is only meaningful on the conversations tab; drop it elsewhere
-    if (next !== "conversations") void setChannel(null);
-    // likewise the time range, which only the resource usage tab reads
-    if (next !== "resource-usage") void setUsageRange(null);
-    // and the open run, which only the workflows tab reads
-    if (next !== "workflows") {
-      void setWorkflowRun(null);
-      void setWorkflowRunPage(null);
-    }
+    setSearch({
+      tab: next,
+      // channel is only meaningful on the conversations tab; drop it elsewhere
+      ...(next !== "conversations" && { channel: undefined }),
+      // likewise the time range, which only the resource usage tab reads
+      ...(next !== "resource-usage" && { range: undefined }),
+      // and the open run, which only the workflows tab reads
+      ...(next !== "workflows" && { workflowRun: undefined, workflowRunPage: undefined }),
+    });
   }
 
   // Overview is always visible, and a section the viewer cannot open falls back to it.

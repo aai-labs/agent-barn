@@ -272,7 +272,7 @@ export function PanelLink({
 // A section of the page you are on differs only in its query (?tab=, ?section=), and
 // every such page reads it itself. Changing it in place, as the tab rows did, keeps
 // the page mounted instead of navigating to it again.
-// The router picks up pushState, so useSearchParams follows. A modified click still opens normally.
+// The router picks up pushState, so the pages reading the address follow. A modified click still opens normally.
 function navigateInPlace(event: MouseEvent<HTMLAnchorElement>, href: string) {
   if (
     event.defaultPrevented ||

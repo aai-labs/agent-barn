@@ -1,11 +1,12 @@
 import { useResetPassword } from "@/auth/hooks/use-reset-password";
 import { TokenPasswordCard } from "@/auth/components/token-password-card";
 
-export function ResetPasswordForm() {
+export function ResetPasswordForm({ token }: { token: string }) {
   const resetPassword = useResetPassword();
 
   return (
     <TokenPasswordCard
+      token={token}
       title="Reset your password"
       subtitle="Choose a new password for your account."
       submitLabel="Reset password"

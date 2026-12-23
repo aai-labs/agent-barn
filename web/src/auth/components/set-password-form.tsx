@@ -1,11 +1,12 @@
 import { useSetPassword } from "@/auth/hooks/use-set-password";
 import { TokenPasswordCard } from "@/auth/components/token-password-card";
 
-export function SetPasswordForm() {
+export function SetPasswordForm({ token }: { token: string }) {
   const setPassword = useSetPassword();
 
   return (
     <TokenPasswordCard
+      token={token}
       collectName
       title="Set your password"
       subtitle="Choose a password to finish setting up your account."

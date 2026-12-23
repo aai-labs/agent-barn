@@ -7,7 +7,7 @@ import { AppErrorState } from "@/components/app-error-state";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatSpend, formatTokens } from "@/features/costs/format";
-import { useCostUrlFilters } from "@/features/costs/hooks/use-cost-url-filters";
+import { useAgentPageSearch } from "../hooks/use-agent-page-search";
 import { formatBucketLong } from "@/features/platform-stats/format";
 import type { Granularity } from "@/features/platform-stats/schemas";
 import { ApiError } from "@/shared/api/error/errors";
@@ -34,14 +34,6 @@ import { Pagination } from "./pagination";
 import { RuntimeDiagnostics } from "./runtime-diagnostics";
 
 // Stable reference: the hook reads its keys from this object's shape.
-const ACTIVITY_FILTER_DEFAULTS = {
-  from: "",
-  to: "",
-  trigger: "",
-  focusFrom: "",
-  focusTo: "",
-};
-
 const BUCKET_MS: Record<Granularity, number> = {
   minute: 60_000,
   hour: 3_600_000,
@@ -81,7 +73,7 @@ function RuntimeOnly({ agent }: { agent: Agent }) {
 }
 
 function ActivityUsage({ agent }: { agent: Agent }) {
-  const [filters, setFilters] = useCostUrlFilters(ACTIVITY_FILTER_DEFAULTS);
+  const [filters, setFilters] = useAgentPageSearch();
   const [wakesPage, setWakesPage] = useState(1);
   const [callsPage, setCallsPage] = useState(1);
 
@@ -129,13 +121,13 @@ function ActivityUsage({ agent }: { agent: Agent }) {
   }
 
   function clearFocus() {
-    setFilters({ focusFrom: null, focusTo: null });
+    setFilters({ focusFrom: undefined, focusTo: undefined });
     setWakesPage(1);
     setCallsPage(1);
   }
 
   function selectTrigger(next: ActivityTrigger | "") {
-    setFilters({ trigger: next || null });
+    setFilters({ trigger: next || undefined });
     setWakesPage(1);
     setCallsPage(1);
   }
@@ -168,10 +160,10 @@ function ActivityUsage({ agent }: { agent: Agent }) {
         description="Every billed model call, grouped into the bursts of work that produced them."
         action={
           <DateRangePicker
-            from={filters.from}
-            to={filters.to}
+            from={filters.from ?? ""}
+            to={filters.to ?? ""}
             onChange={(from, to) => {
-              setFilters({ from: from || null, to: to || null, focusFrom: null, focusTo: null });
+              setFilters({ from: from || undefined, to: to || undefined, focusFrom: undefined, focusTo: undefined });
               setWakesPage(1);
               setCallsPage(1);
             }}
@@ -425,8 +417,16 @@ function TriggerFilter({
   );
 }
 
-function FocusNote({ focusFrom, focusTo, onClear }: { focusFrom: string; focusTo: string; onClear: () => void }) {
-  if (!focusFrom) return null;
+function FocusNote({
+  focusFrom,
+  focusTo,
+  onClear,
+}: {
+  focusFrom: string | undefined;
+  focusTo: string | undefined;
+  onClear: () => void;
+}) {
+  if (!focusFrom || !focusTo) return null;
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2 text-[12.5px]" style={{ color: "var(--ink-3)" }}>
       <span>

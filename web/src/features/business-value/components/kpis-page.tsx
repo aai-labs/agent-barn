@@ -1,12 +1,11 @@
+import { getRouteApi } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 
 import { DateRangePicker } from "@/components/date-range-picker";
 import { formatWindowLabel } from "@/features/costs/format";
-import { useCostUrlFilters } from "@/features/costs/hooks/use-cost-url-filters";
 import { useRequireOrgManager } from "@/features/organizations/hooks/use-require-org-manager";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
-import { FILTER_DEFAULTS } from "../constants";
 import { useOrganizationActivity } from "../hooks/use-organization-activity";
 import { useOrganizationValue } from "../hooks/use-organization-value";
 import { costsHref, type KpiWindow } from "../utils";
@@ -24,9 +23,13 @@ export function KpisPage() {
   return <KpiDashboard />;
 }
 
+const routeApi = getRouteApi("/_app/dashboard/$orgId/kpis");
+
 function KpiDashboard() {
   const { selectedOrganization } = useOrganizationContext();
-  const [urlFilters, setUrlFilters] = useCostUrlFilters(FILTER_DEFAULTS);
+  const search = routeApi.useSearch();
+  const navigate = routeApi.useNavigate();
+  const urlFilters = useMemo(() => ({ from: search.from ?? "", to: search.to ?? "" }), [search.from, search.to]);
 
   const range: KpiWindow = useMemo(
     () => ({
@@ -41,9 +44,13 @@ function KpiDashboard() {
 
   const handleDateRangeChange = useCallback(
     (from: string, to: string) => {
-      setUrlFilters({ from: from || null, to: to || null });
+      void navigate({
+        search: (prev) => ({ ...prev, from: from || undefined, to: to || undefined }),
+        replace: true,
+        resetScroll: false,
+      });
     },
-    [setUrlFilters],
+    [navigate],
   );
 
   const valueSource = { data: value, error: valueError, onRetry: () => void refetchValue() };

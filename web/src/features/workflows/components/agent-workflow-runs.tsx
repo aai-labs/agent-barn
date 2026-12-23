@@ -1,8 +1,8 @@
 import { PlayCircle } from "lucide-react";
 import { Link } from "@/shared/navigation";
-import { parseAsString, useQueryState } from "nuqs";
 
-import { workflowPageParser } from "../url-state";
+import { useAgentPageSearch } from "@/features/agents/hooks/use-agent-page-search";
+
 import { WorkflowApprovalInbox } from "./workflow-approval-inbox";
 import { WorkflowRunList } from "./workflow-run-list";
 import { WorkflowRunDetail } from "./workflow-runs";
@@ -21,11 +21,9 @@ export function AgentWorkflowRuns({
   /** Whether the viewer may start runs on this Agent. */
   canRun: boolean;
 }) {
-  const [runId, setRunId] = useQueryState(
-    "workflowRun",
-    parseAsString.withDefault("").withOptions({ history: "push", scroll: false }),
-  );
-  const [page, setPage] = useQueryState("workflowRunPage", workflowPageParser);
+  const [{ workflowRun: runId, workflowRunPage: page }, setSearch] = useAgentPageSearch();
+  // Opening and closing a run is a step Back can undo.
+  const setRunId = (workflowRun: string | undefined) => setSearch({ workflowRun }, { push: true });
   const workflows = `/dashboard/${organizationId}/workflows`;
   const startHref = `${workflows}?workflowsTab=workflows&agent=${agentId}`;
   if (runId)
@@ -36,7 +34,7 @@ export function AgentWorkflowRuns({
             type="button"
             className="hover:text-[var(--ink)]"
             aria-label="All workflows"
-            onClick={() => void setRunId("")}
+            onClick={() => setRunId(undefined)}
           >
             Workflows
           </button>
@@ -45,7 +43,7 @@ export function AgentWorkflowRuns({
             Run detail
           </span>
         </nav>
-        <WorkflowRunDetail organizationId={organizationId} runId={runId} onOpenRun={(id) => void setRunId(id)} />
+        <WorkflowRunDetail organizationId={organizationId} runId={runId} onOpenRun={setRunId} />
       </div>
     );
   return (
@@ -61,13 +59,13 @@ export function AgentWorkflowRuns({
           {canRun ? "Run a workflow" : "View workflows"}
         </Link>
       </div>
-      <WorkflowApprovalInbox agentId={agentId} onOpen={(run) => void setRunId(run.id)} />
+      <WorkflowApprovalInbox agentId={agentId} onOpen={(run) => setRunId(run.id)} />
       <WorkflowRunList
         title="Recent runs"
         filters={{ agentId }}
         page={page}
-        onPageChange={setPage}
-        onOpen={(run) => void setRunId(run.id)}
+        onPageChange={(workflowRunPage) => setSearch({ workflowRunPage })}
+        onOpen={(run) => setRunId(run.id)}
         showAgent={false}
         empty={
           <div className="flex flex-col items-center pt-16 pb-12 text-center">

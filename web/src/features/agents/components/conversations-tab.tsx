@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { useQueryState, parseAsString } from "nuqs";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Share2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -16,8 +16,17 @@ interface ConversationsTabProps {
   agent: Agent;
 }
 
+/**
+ * The open channel, in the Agent page's address (`channel`). Read from the location, not
+ * the page's route: the navigation panel lists the channels as soon as a navigation to the
+ * page starts.
+ */
 function useSelectedChannel() {
-  return useQueryState("channel", parseAsString.withOptions({ history: "replace", scroll: false }));
+  const selected = useLocation({ select: (location) => location.search.channel });
+  const navigate = useNavigate();
+  const select = (channel: string) =>
+    void navigate({ to: ".", search: (prev) => ({ ...prev, channel }), replace: true, resetScroll: false });
+  return [selected, select] as const;
 }
 
 function channelLabel(ch: ConversationChannel): string {
@@ -165,7 +174,7 @@ export function ConversationChannelList({ agentId }: { agentId: string }) {
                 key={key}
                 type="button"
                 aria-current={active ? "true" : undefined}
-                onClick={() => void setSelectedChannel(key)}
+                onClick={() => setSelectedChannel(key)}
                 className={`w-full rounded-lg px-2.5 py-2 text-left ${active ? "" : "af-hover-bg"}`}
                 style={{ background: active ? "var(--bg-soft)" : undefined }}
               >

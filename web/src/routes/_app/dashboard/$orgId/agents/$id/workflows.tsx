@@ -1,25 +1,34 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { z } from "zod";
 
-const WORKFLOW_KEYS = ["workflowView", "workflowVersionPage"];
-const RUN_KEYS = ["workflowRun", "workflowRunPage"];
+import { oneOf, page, text } from "@/shared/search";
 
+/** The Agent's old Workflows page. Its links still open: each goes to where its subject lives now. */
 export const Route = createFileRoute("/_app/dashboard/$orgId/agents/$id/workflows")({
+  validateSearch: z.object({
+    workflow: text,
+    workflowView: oneOf(["overview", "history", "runs"]),
+    workflowVersionPage: page,
+    workflowRun: text,
+    workflowRunPage: page,
+  }),
   beforeLoad: ({ params, search }) => {
-    const current = search as Record<string, string | string[] | undefined>;
-    const pick = (keys: string[]) =>
-      Object.fromEntries(keys.flatMap((key) => (typeof current[key] === "string" ? [[key, current[key]]] : [])));
     // A saved workflow belongs to the Organization now, so old workflow links open it there.
-    if (typeof current.workflow === "string" && typeof current.workflowRun !== "string") {
+    if (search.workflow && !search.workflowRun) {
       throw redirect({
         to: "/dashboard/$orgId/workflows",
         params: { orgId: params.orgId },
-        search: { workflow: current.workflow, ...pick(WORKFLOW_KEYS) } as never,
+        search: {
+          workflow: search.workflow,
+          workflowView: search.workflowView,
+          workflowVersionPage: search.workflowVersionPage,
+        },
       });
     }
     throw redirect({
       to: "/dashboard/$orgId/agents/$id",
       params,
-      search: { tab: "workflows", ...pick(RUN_KEYS) } as never,
+      search: { tab: "workflows", workflowRun: search.workflowRun, workflowRunPage: search.workflowRunPage },
     });
   },
 });

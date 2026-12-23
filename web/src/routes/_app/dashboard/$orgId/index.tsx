@@ -2,8 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useParams } from "@/shared/navigation";
 import { Plus } from "lucide-react";
-import { parseAsArrayOf, parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
+import { z } from "zod";
 import { toast } from "sonner";
+
+import { idList, oneOf, text } from "@/shared/search";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { Input } from "@/components/ui/input";
@@ -88,23 +90,17 @@ function DashboardPage() {
   const view = useTeamViewStore((state) => state.view);
   const setView = useTeamViewStore((state) => state.setView);
   // In the URL, as the Task pages keep theirs, so a reload or a shared link keeps them.
-  const [filters, setFilters] = useQueryStates(
-    {
-      status: parseAsStringEnum<TeamStatusFilter>(TEAM_STATUSES),
-      model: parseAsString,
-      channel: parseAsString,
-      // The list's opened Parent Agents, so a reload or a shared link shows the same Bots.
-      bots: parseAsArrayOf(parseAsString),
-    },
-    { history: "replace", scroll: false },
-  );
+  const filters = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const setFilters = (patch: Partial<typeof filters>) =>
+    void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true, resetScroll: false });
   const filtering = !!(filters.status || filters.model || filters.channel);
-  const clearFilters = () => void setFilters({ status: null, model: null, channel: null });
+  const clearFilters = () => setFilters({ status: undefined, model: undefined, channel: undefined });
   const expanded = useMemo(() => new Set(filters.bots ?? []), [filters.bots]);
   const toggleBots = (agentId: string) => {
     const next = new Set(expanded);
     if (!next.delete(agentId)) next.add(agentId);
-    void setFilters({ bots: next.size > 0 ? [...next] : null });
+    setFilters({ bots: next.size > 0 ? [...next] : undefined });
   };
   const { user } = useCurrentUser();
   const { selectedOrganization } = useOrganizationContext();
@@ -214,21 +210,21 @@ function DashboardPage() {
               allLabel="All statuses"
               value={filters.status}
               options={TEAM_STATUS_OPTIONS}
-              onChange={(next) => void setFilters({ status: next as TeamStatusFilter | null })}
+              onChange={(next) => setFilters({ status: (next ?? undefined) as TeamStatusFilter | undefined })}
             />
             <TaskFilterSelect
               label="Model"
               allLabel="All models"
               value={filters.model}
               options={filterOptions.models}
-              onChange={(next) => void setFilters({ model: next })}
+              onChange={(next) => setFilters({ model: next ?? undefined })}
             />
             <TaskFilterSelect
               label="Channel"
               allLabel="All channels"
               value={filters.channel}
               options={filterOptions.channels}
-              onChange={(next) => void setFilters({ channel: next })}
+              onChange={(next) => setFilters({ channel: next ?? undefined })}
             />
           </div>
         )}
@@ -326,6 +322,14 @@ function DashboardPage() {
 }
 
 export const Route = createFileRoute("/_app/dashboard/$orgId/")({
+  // The team's filters, and the list's opened Parent Agents, so a reload or a shared link
+  // shows the same teammates and Bots.
+  validateSearch: z.object({
+    status: oneOf(TEAM_STATUSES),
+    model: text,
+    channel: text,
+    bots: idList,
+  }),
   loader: ({ context, params }) =>
     warm(context.queryClient, allAgentsQuery(`/api/v1/organizations/${params.orgId}`, true)),
   component: DashboardPage,

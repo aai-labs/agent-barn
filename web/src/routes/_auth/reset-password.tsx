@@ -1,16 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Suspense } from "react";
+import { z } from "zod";
 
+import { text } from "@/shared/search";
 import { ResetPasswordForm } from "@/auth/components/reset-password-form";
 
 function ResetPasswordPage() {
-  return (
-    <Suspense fallback={null}>
-      <ResetPasswordForm />
-    </Suspense>
-  );
+  const { token } = Route.useSearch();
+  return <ResetPasswordForm token={token ?? ""} />;
 }
 
 export const Route = createFileRoute("/_auth/reset-password")({
+  validateSearch: z.object({ token: text }),
   component: ResetPasswordPage,
 });

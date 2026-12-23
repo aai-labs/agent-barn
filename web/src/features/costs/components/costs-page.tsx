@@ -1,3 +1,4 @@
+import { getRouteApi } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 import { RefreshCw } from "lucide-react";
 
@@ -9,7 +10,6 @@ import { useCostFilterOptions } from "../hooks/use-cost-filter-options";
 import { useCostSummary } from "../hooks/use-cost-summary";
 import { useCosts } from "../hooks/use-costs";
 import { useAgentSpend } from "../hooks/use-agent-spend";
-import { useCostUrlFilters } from "../hooks/use-cost-url-filters";
 import { useMonthlyCosts } from "../hooks/use-monthly-costs";
 import type { CostFilters } from "../utils";
 import { AgentsBySpend } from "./agents-by-spend";
@@ -19,21 +19,31 @@ import { CostList } from "./cost-list";
 import { CostSummaryCards } from "./cost-summary-cards";
 import { MonthlyCosts } from "./monthly-costs";
 
-const FILTER_DEFAULTS = {
-  q: "",
-  agentId: "",
-  model: "",
-  from: "",
-  to: "",
-  sort: "newest_first",
-};
+const routeApi = getRouteApi("/_app/dashboard/$orgId/costs");
 
 export function CostsPage() {
   // Costs are owner/admin-only; a member who lands here (e.g. by switching org)
   // is redirected to the org home.
   const canManage = useRequireOrgManager();
 
-  const [urlFilters, setUrlFilters] = useCostUrlFilters(FILTER_DEFAULTS);
+  const search = routeApi.useSearch();
+  const navigate = routeApi.useNavigate();
+  const setUrlFilters = useCallback(
+    (patch: Partial<typeof search>) =>
+      void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true, resetScroll: false }),
+    [navigate],
+  );
+  const urlFilters = useMemo(
+    () => ({
+      q: search.q ?? "",
+      agentId: search.agentId ?? "",
+      model: search.model ?? "",
+      from: search.from ?? "",
+      to: search.to ?? "",
+      sort: search.sort,
+    }),
+    [search],
+  );
 
   // Memoised: an object rebuilt every render would change the query key every
   // render, and every hook below would refetch forever.
@@ -44,7 +54,7 @@ export function CostsPage() {
       model: urlFilters.model || undefined,
       fromDate: urlFilters.from || undefined,
       toDate: urlFilters.to || undefined,
-      sort: urlFilters.sort as CostFilters["sort"],
+      sort: urlFilters.sort,
     }),
     [urlFilters],
   );
@@ -74,20 +84,20 @@ export function CostsPage() {
 
   const handleChange = useCallback(
     (key: keyof typeof urlFilters, value: string | null) => {
-      setUrlFilters({ [key]: value || null });
+      setUrlFilters({ [key]: value || undefined });
     },
     [setUrlFilters],
   );
 
   const handleDateRangeChange = useCallback(
     (from: string, to: string) => {
-      setUrlFilters({ from: from || null, to: to || null });
+      setUrlFilters({ from: from || undefined, to: to || undefined });
     },
     [setUrlFilters],
   );
 
   const handleClear = useCallback(() => {
-    setUrlFilters({ q: null, agentId: null, model: null, from: null, to: null });
+    setUrlFilters({ q: undefined, agentId: undefined, model: undefined, from: undefined, to: undefined });
   }, [setUrlFilters]);
 
   const handleRefresh = useCallback(() => {
@@ -146,7 +156,7 @@ export function CostsPage() {
         agents={agents}
         isLoading={isLoadingAgents}
         selectedAgentId={filters.agentId}
-        onSelectAgent={(agentId) => setUrlFilters({ agentId })}
+        onSelectAgent={(agentId) => setUrlFilters({ agentId: agentId ?? undefined })}
       />
 
       <p className="text-[13px] mb-3" style={{ color: "var(--ink-4)" }}>

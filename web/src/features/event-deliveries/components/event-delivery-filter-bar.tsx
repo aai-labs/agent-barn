@@ -9,10 +9,10 @@ const STATUS_OPTIONS = EventDeliveryStatusSchema.options;
 
 export interface EventDeliveryFilterBarValues {
   q: string;
-  status: string | null;
+  status?: string;
   orgId: string;
   orgName: string;
-  eventName: string | null;
+  eventName?: string;
   from: string;
   to: string;
   sort: "NEWEST_FIRST" | "OLDEST_FIRST";

@@ -37,7 +37,7 @@ export const DEFAULT_TASK_WINDOW_LABEL = `Last ${DEFAULT_TASK_DAYS} days`;
 
 /** The bounds a list asks for. Unset dates count from midnight, so the time, and the lists'
  * cache keys, hold for the day. */
-export function taskWindow(from: string | null, to: string | null) {
+export function taskWindow(from: string | null | undefined, to: string | null | undefined) {
   if (from || to) return { since: from || null, before: to || null, picked: true };
   const start = new Date();
   start.setHours(0, 0, 0, 0);
@@ -84,15 +84,13 @@ export type OpenTask = { agentId: string; taskId: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Ids from the URL, which anyone can edit: anything that isn't one is ignored rather than sent. */
-export function isUuid(value: string | null): value is string {
-  return value !== null && UUID.test(value);
+export function isUuid(value: string | null | undefined): value is string {
+  return typeof value === "string" && UUID.test(value);
 }
 
-export function parseOpenTask(value: string | null): OpenTask | null {
+export function parseOpenTask(value: string | null | undefined): OpenTask | null {
   const [agentId, taskId, ...rest] = value?.split(".") ?? [];
-  return isUuid(agentId ?? null) && isUuid(taskId ?? null) && rest.length === 0
-    ? { agentId: agentId!, taskId: taskId! }
-    : null;
+  return isUuid(agentId) && isUuid(taskId) && rest.length === 0 ? { agentId: agentId!, taskId: taskId! } : null;
 }
 
 export function serializeOpenTask(task: OpenTask | null): string | null {

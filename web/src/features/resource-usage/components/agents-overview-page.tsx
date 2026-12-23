@@ -1,6 +1,6 @@
 import { Link } from "@/shared/navigation";
 import { useParams } from "@/shared/navigation";
-import { parseAsStringEnum, useQueryState } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -9,12 +9,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatWindowLabel } from "@/features/costs/format";
 
 import { useAgentsOverview } from "../hooks/use-agents-overview";
-import { DEFAULT_OVERVIEW_PERIOD, OVERVIEW_PERIODS, type OverviewPeriod } from "../utils";
+import { OVERVIEW_PERIODS, type OverviewPeriod } from "../utils";
 import { AgentsOverviewTable } from "./agents-overview-table";
 import { RefreshFailedNotice } from "./refresh-failed-notice";
 import { ResourceUsageNotice } from "./resource-usage-notice";
 
-const PERIOD_VALUES: OverviewPeriod[] = OVERVIEW_PERIODS.map((period) => period.value);
+const routeApi = getRouteApi("/_app/dashboard/$orgId/agents/");
 
 /**
  * Every Agent the viewer can read, in one table: status, what it cost, and what it is
@@ -26,12 +26,8 @@ const PERIOD_VALUES: OverviewPeriod[] = OVERVIEW_PERIODS.map((period) => period.
 export function AgentsOverviewPage() {
   const params = useParams();
   const orgId = typeof params?.orgId === "string" ? params.orgId : "";
-  const [period, setPeriod] = useQueryState(
-    "period",
-    parseAsStringEnum<OverviewPeriod>(PERIOD_VALUES)
-      .withDefault(DEFAULT_OVERVIEW_PERIOD)
-      .withOptions({ scroll: false, history: "replace" }),
-  );
+  const period = routeApi.useSearch({ select: (search) => search.period });
+  const navigate = routeApi.useNavigate();
   const { overview, isLoadingOverview, isShowingPrevious, isFetching, updatedAt, error, refetch } =
     useAgentsOverview(period);
 
@@ -47,7 +43,16 @@ export function AgentsOverviewPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Select value={period} onValueChange={(value) => void setPeriod(value as OverviewPeriod)}>
+          <Select
+            value={period}
+            onValueChange={(value) =>
+              void navigate({
+                search: (prev) => ({ ...prev, period: value as OverviewPeriod }),
+                replace: true,
+                resetScroll: false,
+              })
+            }
+          >
             <SelectTrigger
               className="af-input !h-auto"
               style={{ width: "10.5rem" }}

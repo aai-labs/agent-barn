@@ -3,6 +3,7 @@ import { format, formatDistanceToNowStrict } from "date-fns";
 import { RefreshCw } from "lucide-react";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAgentPageSearch } from "@/features/agents/hooks/use-agent-page-search";
 import { ApiError } from "@/shared/api/error/errors";
 
 import { formatCallSpend, formatDuration, formatPercent, formatSpend, formatTokens } from "../format";
@@ -14,7 +15,6 @@ import {
   useAgentMonthlyCosts,
   type AgentCostFilters,
 } from "../hooks/use-agent-cost";
-import { useCostUrlFilters } from "../hooks/use-cost-url-filters";
 import type { AgentCost, MonthlyCost } from "../schemas";
 import { AgentModelBreakdown } from "./agent-model-breakdown";
 import { CallsOverTimeChart } from "./calls-over-time-chart";
@@ -26,14 +26,6 @@ import { StatCard } from "./cost-summary-cards";
 import { MonthlyCosts } from "./monthly-costs";
 import { PromptTokensChart } from "./prompt-tokens-chart";
 import { SpendOverTimeChart } from "./spend-over-time-chart";
-
-const FILTER_DEFAULTS = {
-  q: "",
-  model: "",
-  from: "",
-  to: "",
-  sort: "newest_first",
-};
 
 const STAT_CARD_COUNT = 9;
 
@@ -49,7 +41,17 @@ const STAT_CARD_COUNT = 9;
  * filter but not the date range.
  */
 export function AgentCostsPanel({ agentId }: { agentId: string }) {
-  const [urlFilters, setUrlFilters] = useCostUrlFilters(FILTER_DEFAULTS);
+  const [search, setSearch] = useAgentPageSearch();
+  const urlFilters = useMemo(
+    () => ({
+      q: search.q ?? "",
+      model: search.model ?? "",
+      from: search.from ?? "",
+      to: search.to ?? "",
+      sort: search.sort,
+    }),
+    [search.q, search.model, search.from, search.to, search.sort],
+  );
 
   // Memoised: an object rebuilt every render would change the query key every
   // render, and every hook below would refetch forever.
@@ -59,7 +61,7 @@ export function AgentCostsPanel({ agentId }: { agentId: string }) {
       model: urlFilters.model || undefined,
       fromDate: urlFilters.from || undefined,
       toDate: urlFilters.to || undefined,
-      sort: urlFilters.sort as AgentCostFilters["sort"],
+      sort: urlFilters.sort,
     }),
     [urlFilters],
   );
@@ -77,24 +79,28 @@ export function AgentCostsPanel({ agentId }: { agentId: string }) {
   const page = callsPage.filterKey === filterKey ? callsPage.page : 1;
   const calls = useAgentCostCalls(agentId, filters, page);
   const handlePageChange = useCallback((next: number) => setCallsPage({ filterKey, page: next }), [filterKey]);
-  const handleSortChange = useCallback((sort: string) => setUrlFilters({ sort }), [setUrlFilters]);
+  const handleSortChange = useCallback(
+    (sort: string) => setSearch({ sort: sort as AgentCostFilters["sort"] }),
+    [setSearch],
+  );
 
   const handleChange = useCallback(
     (key: keyof CostFilterBarValues, value: string | null) => {
       if (key === "agentId") return;
-      setUrlFilters({ [key]: value || null });
+      if (key === "sort") setSearch({ sort: (value ?? undefined) as AgentCostFilters["sort"] | undefined });
+      else setSearch({ [key]: value || undefined });
     },
-    [setUrlFilters],
+    [setSearch],
   );
   const handleDateRangeChange = useCallback(
     (from: string, to: string) => {
-      setUrlFilters({ from: from || null, to: to || null });
+      setSearch({ from: from || undefined, to: to || undefined });
     },
-    [setUrlFilters],
+    [setSearch],
   );
   const handleClear = useCallback(() => {
-    setUrlFilters({ q: null, model: null, from: null, to: null });
-  }, [setUrlFilters]);
+    setSearch({ q: undefined, model: undefined, from: undefined, to: undefined });
+  }, [setSearch]);
 
   const { refetch: refetchMonthly } = monthly;
   const { refetch: refetchCalls } = calls;

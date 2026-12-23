@@ -1,7 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, HeadContent, Outlet } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect } from "react";
-import { NuqsAdapter } from "nuqs/adapters/tanstack-router";
 
 import { NotFound } from "@/components/not-found";
 import { RouteErrorState } from "@/components/route-error-state";
@@ -40,12 +39,10 @@ function RootLayout() {
   return (
     <>
       <HeadContent />
-      <NuqsAdapter>
-        <TooltipProvider>
-          <Outlet />
-          <Toaster />
-        </TooltipProvider>
-      </NuqsAdapter>
+      <TooltipProvider>
+        <Outlet />
+        <Toaster />
+      </TooltipProvider>
       {Devtools && (
         <Suspense>
           <Devtools />

@@ -28,12 +28,12 @@ export type ReviewFilter = keyof typeof REVIEW_FILTERS;
 export const REVIEW_PARAM_CHOICES = ["resolved", "all"] as const;
 export type ReviewParam = (typeof REVIEW_PARAM_CHOICES)[number];
 
-export function reviewFromParam(param: ReviewParam | null): ReviewFilter | null {
+export function reviewFromParam(param: ReviewParam | null | undefined): ReviewFilter | null {
   return param === "all" ? null : (param ?? "unresolved");
 }
 
-export function paramFromReview(review: string | null): ReviewParam | null {
-  return review === null ? "all" : review === "resolved" ? "resolved" : null;
+export function paramFromReview(review: string | null): ReviewParam | undefined {
+  return review === null ? "all" : review === "resolved" ? "resolved" : undefined;
 }
 
 /** Agents need activity on this many different days before anything is flagged. */

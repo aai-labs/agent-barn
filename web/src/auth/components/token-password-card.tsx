@@ -1,5 +1,5 @@
 import { Link } from "@/shared/navigation";
-import { useRouter, useSearchParams } from "@/shared/navigation";
+import { useRouter } from "@/shared/navigation";
 import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -31,6 +31,8 @@ type TokenPasswordFormData = {
 };
 
 export interface TokenPasswordCardProps {
+  /** The one-time token from the link; empty when the link carries none. */
+  token: string;
   /** Heading + subtext for the form state. */
   title: string;
   subtitle: string;
@@ -53,10 +55,11 @@ export interface TokenPasswordCardProps {
 
 /**
  * Shared card for the two token-driven "choose a password" flows — accepting an invite
- * (set-password) and resetting a forgotten password. Both read a one-time token from the
- * URL, validate a new password, and return the user to /login on success.
+ * (set-password) and resetting a forgotten password. Both take the one-time token from the
+ * link, validate a new password, and return the user to /login on success.
  */
 export function TokenPasswordCard({
+  token,
   title,
   subtitle,
   submitLabel,
@@ -70,8 +73,6 @@ export function TokenPasswordCard({
   isPending,
 }: TokenPasswordCardProps) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const token = searchParams.get("token") ?? "";
   const [showPassword, setShowPassword] = useState(false);
 
   const schema = useMemo(() => makeSchema(collectName), [collectName]);

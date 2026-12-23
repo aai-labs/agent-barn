@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "@/shared/navigation";
-import { useParams, useRouter, useSearchParams } from "@/shared/navigation";
+import { useParams, useRouter } from "@/shared/navigation";
 import { ArrowLeft, GitFork, Loader2, Pencil, Save, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 
@@ -42,6 +42,7 @@ export function SkillDetailPage({
   skillId,
   scope,
   canManage,
+  autoOpenEditor = false,
 }: {
   skillId: string;
   scope: SkillScopeRef;
@@ -49,6 +50,8 @@ export function SkillDetailPage({
    * Organization manager, or this Agent's editor access) — computed by the route
    * wrapper, which knows which permission source applies to its own scope. */
   canManage: boolean;
+  /** Opens the editor at once: the address carried `?edit=1`. */
+  autoOpenEditor?: boolean;
 }) {
   const router = useRouter();
   const params = useParams();
@@ -59,13 +62,10 @@ export function SkillDetailPage({
   const { detail, isLoading, error, refetch } = useSkillFiles(skillId, scope);
   const { versions, isLoading: versionsLoading } = useSkillVersions(skillId, scope);
 
-  // After forking a built-in, the router lands here with ?edit=1. The editor
+  // After forking a built-in, the router lands here with ?edit=1 (`autoOpenEditor`). The editor
   // opens immediately, seeded from the persisted draft (fetched via useSkillDraft)
   // rather than the published version, so a page reload preserves unpublished
   // edits instead of overwriting them.
-  const searchParams = useSearchParams();
-  const autoOpenEditor = searchParams.get("edit") === "1";
-
   const [section, setSection] = useState<SkillDetailSection>("files");
   const [editing, setEditing] = useState(autoOpenEditor);
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);

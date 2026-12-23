@@ -11,6 +11,8 @@ export const RESOURCE_USAGE_RANGES: { value: ResourceUsageRange; label: string }
   { value: "14d", label: "Last 14 days" },
 ];
 
+export const RESOURCE_USAGE_RANGE_VALUES = RESOURCE_USAGE_RANGES.map((range) => range.value);
+
 export const DEFAULT_USAGE_RANGE: ResourceUsageRange = "24h";
 
 /** The periods the agents overview can total spend over. */
@@ -21,6 +23,8 @@ export const OVERVIEW_PERIODS = [
 ] as const;
 
 export type OverviewPeriod = (typeof OVERVIEW_PERIODS)[number]["value"];
+export const OVERVIEW_PERIOD_VALUES = OVERVIEW_PERIODS.map((period) => period.value);
+
 export const DEFAULT_OVERVIEW_PERIOD: OverviewPeriod = "THIRTY_DAYS";
 
 /** Prometheus keeps 15 days, so the longer periods stop at 14 and the panel's labels say so. */
