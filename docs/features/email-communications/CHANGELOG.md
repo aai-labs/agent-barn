@@ -42,6 +42,13 @@ Confirmed against Cloudflare's documentation while planning; recorded here becau
 
 ## Changes
 
+### 2026-12-23 — The Worker's tooling moves from pnpm to Bun — PR #608
+
+- Changed: `workers/email-inbound` installs and runs its scripts with Bun 1.5.0, pinned in `package.json` as `web/` is. `bun.lock` replaces `pnpm-lock.yaml` and resolves the same versions. It is committed for the reason the 2026-09-03 entry gives: `--frozen-lockfile` needs it, so a transitive update cannot change the deployed Worker with nothing in the diff. The dependency cache in `worker.yml` is gone, as in `ui.yml`.
+- Changed: `worker.yml`'s Publish job runs `bun install --frozen-lockfile` before `cloudflare/wrangler-action`. The action publishes with the Wrangler it finds installed, and with none it installs the newest 4.x. `pnpm exec` installed from the lockfile on its own; Bun does not.
+- Unchanged: the Worker, Wrangler 4.42.2, and the tests, which are still plain `node --test` on Node.js 24. Run them with `bun run test`; `bun test` is Bun's own test runner.
+- Follow-up: the Publish job is first exercised by the staging deploy of this change. Its log should say "using pre-installed wrangler version 4.42.2".
+
 ### 2026-12-17 — Who a reply copies follows who may email the Agent — PR pending
 
 - Changed: an open Connection now copies everyone the sender put on `To` or `Cc`, as an allowlist one copies its allowed senders, so copying follows the same rule as who may email the Agent. Open had copied nobody, which read as reply-all being broken.

@@ -115,8 +115,8 @@ version with screenshots is at
 - **curl** — used by the verification steps.
 
 Containerized startup still needs uv/Python for storage bootstrap; installing uv
-lets it supply the managed Python interpreter. Bun is needed only for native UI development, lint and type checks, and Node.js
-for the Playwright tests (see [Development](#development)).
+lets it supply the managed Python interpreter. Bun is needed only for native UI development, lint and type checks and for the
+email Worker in `workers/email-inbound`; Node.js is needed for the Playwright tests and the Worker's tests (see [Development](#development)).
 
 **Required credentials**
 
