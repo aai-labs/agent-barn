@@ -83,4 +83,27 @@ test.describe("Session refresh during an API outage", () => {
 
     await expect(page).toHaveURL(/\/login/);
   });
+
+  // On a slow link the account read can wait past the client's timeout. Once the server
+  // has refused the refresh, the page must not wait on it, nor call the visitor signed in.
+  test("goes to log in without reading the account when the refresh is refused", async ({ page }) => {
+    await page.route("**/api/v1/auth/refresh", (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Refresh token is required" }),
+      }),
+    );
+    const accountReads: string[] = [];
+    // Never answered: the read would time out after 30 seconds.
+    await page.route("**/api/v1/auth/me", (route) => {
+      accountReads.push(route.request().url());
+    });
+
+    await page.goto("/dashboard");
+
+    await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);
+    await expect(page.getByText("Can't reach Agent Barn")).toHaveCount(0);
+    expect(accountReads).toEqual([]);
+  });
 });
