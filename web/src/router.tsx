@@ -1,4 +1,7 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
+
+import { queryClient } from "@/shared/query-client";
 
 import { routeTree } from "./routeTree.gen";
 
@@ -35,6 +38,9 @@ const pageRouteIds = new Set<string>();
 
 export const router = createRouter({
   routeTree,
+  // Loaders and guards read and fill the same cache the components subscribe to.
+  context: { queryClient },
+  Wrap: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
   parseSearch,
   stringifySearch,
   // Hovering or touching a link loads the route's code before the click.

@@ -71,7 +71,7 @@ The API chart's `oauth-purge` job runs hourly (`../../api/domains/connected_apps
 - `../../api/domains/connected_apps/`: models, client metadata checks, redirect matching and fetcher (`clients.py`), repository, services, tokens (`tokens.py`), routes including discovery, rate limits (`rate_limit.py`), and purge.
 - `../../api/domains/auth/utils.py` (`get_authenticated_user`) and `../../api/domains/inbound_mcp/routes.py` (`get_mcp_caller`): where access tokens are accepted.
 - `../../helm/agentbarn-ui/templates/ingress.yaml` (and `../../web/vite.config.mts` for local development): discovery routing.
-- `../../web/src/routes/oauth/consent.tsx`, `../../web/src/features/connected-apps/`: the consent page, the account page's Connected Apps section, and the connect panel shown in Organization Settings → AI apps (`../../web/src/routes/dashboard/$orgId/settings/index.tsx`); `../../web/tests/e2e/oauth-consent.spec.ts`, `../../web/tests/e2e/connected-apps.spec.ts`.
+- `../../web/src/routes/_app/oauth/consent.tsx`, `../../web/src/features/connected-apps/`: the consent page, the account page's Connected Apps section, and the connect panel shown in Organization Settings → AI apps (`../../web/src/routes/_app/dashboard/$orgId/settings/index.tsx`); `../../web/tests/e2e/oauth-consent.spec.ts`, `../../web/tests/e2e/connected-apps.spec.ts`.
 - Changing the consent routes changes `../../api/developer_docs/operations-v1.json`.
 - `../../api/migrations/versions/a7c3e9f41b28_add_connected_apps.py`: the four tables.
 - `../../api/jobs_app.py` (schedule and time limit): the cleanup schedule.

@@ -406,7 +406,7 @@ When either setting is blank, OneDrive is listed as "OneDrive is not configured 
 | Routes | `../../../api/domains/sync_provider/routes.py` |
 | Folder location for other domains | `../../../api/domains/sync_provider/lookup.py`, used by `../../../api/domains/agents/sharepoint_service.py` |
 | Microsoft identity and Graph calls | `../../../api/domains/agents/microsoft_identity.py`, `microsoft_graph_sites.py` |
-| UI | `../../../web/src/features/sync-provider/`, registered as `sync` in `../../../web/src/features/organizations/components/organization-settings-utils.ts` and `../../../web/src/routes/dashboard/$orgId/settings/index.tsx` |
+| UI | `../../../web/src/features/sync-provider/`, registered as `sync` in `../../../web/src/features/organizations/components/organization-settings-utils.ts` and `../../../web/src/routes/_app/dashboard/$orgId/settings/index.tsx` |
 | Agent file sync: rules, models, engine pass, Ingest service and routes, folder removal on disconnect, the per-Agent switch | `../../../api/domains/file_sync/` (`rules.py`, `models.py`, `engine.py`, `repository.py`; `ingest_service.py` and `ingest_routes.py` for the pod, registered in `../../../api/ingest_app.py`; `service.py` and `routes.py` for folder removal and the switch, registered in `../../../api/api_app.py`) |
 | Pod helper and its start | `../../../api/domains/agents/scripts/file-sync.py`, shipped by `../../../api/domains/agents/builders/hermes.py` and `openclaw.py`, started by both runtimes' `start.sh` |
 | Sync Engine process and deployment | `../../../api/sync_engine_main.py`, `../../../helm/agentbarn-api/templates/sync-engine-deployment.yaml` |

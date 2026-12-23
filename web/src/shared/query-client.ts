@@ -5,7 +5,7 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 
-/** The app's one query cache: read by components through the provider, and by route loaders. */
+/** The app's one query cache: the router carries it in its context for loaders and guards, and provides it to components. */
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -23,13 +23,17 @@ export const WARM_STALE_MS = 5_000;
  * page's code on a navigation or a reload. Never waited on, and never an error: the page's
  * own hook reads the same key and reports what happened.
  */
-export function warm<TData, TKey extends QueryKey>(query: FetchQueryOptions<TData, Error, TData, TKey>): void {
-  void queryClient.prefetchQuery({ ...query, staleTime: WARM_STALE_MS });
+export function warm<TData, TKey extends QueryKey>(
+  client: QueryClient,
+  query: FetchQueryOptions<TData, Error, TData, TKey>,
+): void {
+  void client.prefetchQuery({ ...query, staleTime: WARM_STALE_MS });
 }
 
 /** `warm` for a paged read: its first page. A read that sets its own `staleTime` keeps it. */
 export function warmPaged<TData, TKey extends QueryKey, TPageParam>(
+  client: QueryClient,
   query: FetchInfiniteQueryOptions<TData, Error, TData, TKey, TPageParam>,
 ): void {
-  void queryClient.prefetchInfiniteQuery({ staleTime: WARM_STALE_MS, ...query });
+  void client.prefetchInfiniteQuery({ staleTime: WARM_STALE_MS, ...query });
 }

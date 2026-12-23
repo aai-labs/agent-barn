@@ -21,17 +21,17 @@ createRoot(document.getElementById("root")!).render(
  * itself.
  */
 const EAGER_ROUTES = [
-  "/dashboard",
-  "/dashboard/$orgId",
-  "/dashboard/$orgId/",
-  "/dashboard/$orgId/agents/",
-  "/dashboard/$orgId/agents/$id/",
-  "/dashboard/$orgId/agents/$id/configuration",
-  "/dashboard/$orgId/workflows",
-  "/dashboard/$orgId/tasks",
-  "/dashboard/$orgId/activity",
-  "/dashboard/$orgId/costs",
-  "/dashboard/$orgId/settings/",
+  "/_app/dashboard",
+  "/_app/dashboard/$orgId",
+  "/_app/dashboard/$orgId/",
+  "/_app/dashboard/$orgId/agents/",
+  "/_app/dashboard/$orgId/agents/$id/",
+  "/_app/dashboard/$orgId/agents/$id/configuration",
+  "/_app/dashboard/$orgId/workflows",
+  "/_app/dashboard/$orgId/tasks",
+  "/_app/dashboard/$orgId/activity",
+  "/_app/dashboard/$orgId/costs",
+  "/_app/dashboard/$orgId/settings/",
 ] as const;
 
 if (!location.pathname.startsWith("/s/")) {
