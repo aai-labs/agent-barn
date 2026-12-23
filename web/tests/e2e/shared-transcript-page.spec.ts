@@ -3,8 +3,9 @@ import { expect, test } from "@playwright/test";
 import { SHARE_TOKENS } from "../support/shared-transcript-fixtures.mjs";
 
 /**
- * The public Share Link page (/s/{token}). The stub backend serves the transcript
- * fixtures, because the page reads them from the web app's server, not the browser.
+ * The public Share Link page (/s/{token}). The API sends the page and the web server
+ * forwards the link to it, so the stub backend answers with that page from fixtures. The
+ * API's own page (its card, policy and statuses) is covered by the API's tests.
  */
 test.describe("Shared Transcript page", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
@@ -20,9 +21,11 @@ test.describe("Shared Transcript page", () => {
     expect(response?.status()).toBe(200);
     const headers = response?.headers() ?? {};
     expect(headers["content-security-policy"]).toContain("default-src 'none'");
-    // Only scripts carrying the request's nonce run: Next's own, never one in a message.
-    expect(headers["content-security-policy"]).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
-    expect(headers["content-security-policy"]).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+    // Only the app's own script files run, never a script in a message; nothing is fetched.
+    expect(headers["content-security-policy"]).toContain("script-src 'self';");
+    expect(headers["content-security-policy"]).toMatch(/style-src 'self' 'nonce-[^']+'/);
+    expect(headers["content-security-policy"]).not.toContain("'unsafe-inline'");
+    expect(headers["content-security-policy"]).toContain("connect-src 'none'");
     expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
     expect(headers["content-security-policy"]).toContain("font-src 'self'");
     expect(headers["x-robots-tag"]).toBe("noindex, nofollow");
@@ -116,16 +119,15 @@ test.describe("Shared Transcript page", () => {
     await page.goto(`/s/${SHARE_TOKENS.hostile}`);
     await expect(page.getByRole("link", { name: /download/i })).toHaveCount(0);
 
-    const response = await page.goto(`/s/${SHARE_TOKENS.hostile}/download`);
-    expect(response?.status()).toBe(404);
+    await page.goto(`/s/${SHARE_TOKENS.hostile}/download`);
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
   });
 
-  test("paths around the page get the dashboard's own 404, outside the page's policy", async ({ page }) => {
+  test("paths around the page get the dashboard's own not-found page, outside the page's policy", async ({ page }) => {
     for (const path of ["/s", `/s/${SHARE_TOKENS.hostile}/download`]) {
       const response = await page.goto(path);
 
-      expect(response?.status()).toBe(404);
-      // The page's nonce policy would block the prerendered 404's scripts and leave it loading.
+      // The page's policy would block the dashboard's own scripts and leave it loading.
       expect(response?.headers()["content-security-policy"]).toBeUndefined();
       await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
     }
@@ -174,6 +176,7 @@ test.describe("Shared Transcript page", () => {
 
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto(`/s/${SHARE_TOKENS.threads}`);
+    await expect(button).toBeVisible();
     expect(await background()).toBe("rgb(245, 245, 243)");
     await expect(page.getByRole("checkbox", { name: "Switch to dark theme" })).toHaveCount(1);
     await button.click();
@@ -183,6 +186,7 @@ test.describe("Shared Transcript page", () => {
     // On a dark system the page starts dark and the same control offers light.
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
+    await expect(button).toBeVisible();
     expect(await background()).toBe("rgb(23, 24, 27)");
     await expect(page.getByRole("checkbox", { name: "Switch to light theme" })).toHaveCount(1);
     await button.click();
@@ -251,15 +255,13 @@ test.describe("Shared Transcript page", () => {
     expect(await animation()).toBe("none");
   });
 
-  test("the server sends each message as written; the reader's browser renders the markdown", async ({ browser }) => {
+  test("says it needs script to a browser that runs none, and still names the share", async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false, storageState: { cookies: [], origins: [] } });
     const page = await context.newPage();
     await page.goto(`/s/${SHARE_TOKENS.hostile}`);
 
-    const reply = page.locator(".message.agent .body");
-    await expect(reply.locator("> p.plain")).toContainText("## Summary");
-    await expect(reply.locator("> p.plain")).toContainText("| Build | done |");
-    await expect(reply.locator("table, h2, code")).toHaveCount(0);
+    await expect(page).toHaveTitle("Fixing the greeting <b>bug</b> · Agent Barn");
+    await expect(page.locator(".message")).toHaveCount(0);
     await context.close();
   });
 
@@ -276,8 +278,7 @@ test.describe("Shared Transcript page", () => {
   });
 
   test("answers unknown links with the same not-found page", async ({ page }) => {
-    // A path that isn't a token's shape is refused before the API is asked, even though the
-    // stub would serve a transcript for it.
+    // A path that isn't a token's shape opens nothing either.
     for (const path of [`/s/${SHARE_TOKENS.unknown}`, `/s/${SHARE_TOKENS.malformed}`]) {
       const response = await page.goto(path);
       expect(response?.status()).toBe(404);
@@ -302,23 +303,41 @@ test.describe("Shared Transcript page", () => {
   test("tells readers to come back when the link is busy", async ({ page }) => {
     const response = await page.goto(`/s/${SHARE_TOKENS.busy}`);
 
-    // A page can't answer 429: the status is 200 and the page says to come back.
-    expect(response?.status()).toBe(200);
+    expect(response?.status()).toBe(429);
     await expect(page.getByRole("heading", { name: "This page is busy" })).toBeVisible();
   });
 
-  for (const token of [SHARE_TOKENS.failing, SHARE_TOKENS.unreachable, SHARE_TOKENS.garbled]) {
+  for (const token of [SHARE_TOKENS.failing, SHARE_TOKENS.unreachable]) {
     test(`says the chat can't be shown, not that the link is gone, when the API fails (${token.slice(0, 7)})`, async ({
       page,
     }) => {
       const response = await page.goto(`/s/${token}`);
 
-      // A page can't answer 503: the status is 200 and the page says what happened.
-      expect(response?.status()).toBe(200);
+      // The web server answers for the API, with a page that shows nothing anyone wrote.
+      expect(response?.status()).toBe(503);
+      expect(response?.headers()["content-security-policy"]).toContain("default-src 'none'");
       await expect(page.getByRole("heading", { name: "This chat can't be shown right now" })).toBeVisible();
       await expect(page.getByRole("list", { name: "Why a link stops working" })).toHaveCount(0);
     });
   }
+
+  test("says the chat can't be shown when the page can't read what the API sent", async ({ page }) => {
+    await page.goto(`/s/${SHARE_TOKENS.garbled}`);
+
+    await expect(page.getByRole("heading", { name: "This chat can't be shown right now" })).toBeVisible();
+  });
+
+  test("loads none of the dashboard: only the page's own script and what it imports", async ({ page }) => {
+    const scripts: string[] = [];
+    page.on("request", (request) => {
+      if (request.resourceType() === "script") scripts.push(new URL(request.url()).pathname);
+    });
+    await page.goto(`/s/${SHARE_TOKENS.hostile}`);
+    await expect(page.locator(".message.agent .body > .rendered")).toBeVisible();
+
+    expect(scripts[0]).toBe("/share/entry.js");
+    expect(await page.evaluate(() => "__earlyRefresh" in window)).toBe(false);
+  });
 
   test("serves the page's fonts from its own origin", async ({ request }) => {
     const response = await request.get("/fonts/share/general-sans-700.woff2");

@@ -54,18 +54,37 @@ server {
         try_files /index.html =404;
     }
 
-    # A Share Link page shows text written outside the Organization on the same origin as
-    # signed-in dashboard sessions: only the app's own files load, nothing from another
-    # origin, and the page can't be framed or submit a form. The token is the whole
-    # credential, so it is never sent to a site a link points to.
-    location /s/ {
-        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'" always;
+    # A Share Link page comes from the API, which answers with the link's own status, the
+    # card link previews read, and its own restrictive policy. Any other shape of path
+    # under /s/ is the app's, and gets its not-found page.
+    location ~ ^/s/([A-Za-z0-9_-]+)$ {
+        proxy_pass $backend/api/v1/public/shared-transcripts/$1/page;
+        proxy_set_header Host $host;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 10s;
+        # The API failing or unreachable: say so in the page's own look, not as a bare error.
+        proxy_intercept_errors on;
+        error_page 500 502 503 504 =503 /share/unavailable.html;
+    }
+
+    # Shown when the API can't send the page. It is a file, so its stylesheet can't carry
+    # a per-response nonce the way the API's page does; it shows nothing anyone wrote.
+    location = /share/unavailable.html {
+        internal;
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'" always;
         add_header X-Frame-Options "DENY" always;
         add_header X-Robots-Tag "noindex, nofollow" always;
         add_header Referrer-Policy "no-referrer" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Cache-Control "private, no-store" always;
-        try_files /index.html =404;
+    }
+
+    # The Share Link page's script keeps one name, which the API's page refers to, so it
+    # is checked for a newer build on every use. What it imports is under /assets/.
+    location = /share/entry.js {
+        add_header X-Frame-Options "DENY" always;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri =404;
     }
 
     location / {

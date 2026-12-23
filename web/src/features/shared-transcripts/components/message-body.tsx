@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useSyncExternalStore, type ReactNode } from "react";
+import { Component, lazy, Suspense, type ReactNode } from "react";
 
 import { markdownIsCheap } from "../markdown-cost";
 
@@ -7,23 +7,14 @@ const TranscriptMarkdown = lazy(() =>
   import("../transcript-markdown").then((module) => ({ default: module.TranscriptMarkdown })),
 );
 
-const noSubscription = () => () => {};
-
 /**
- * One message's body on the Share Link page. The server sends it as plain text, so the
- * page reads without script and the server never parses markdown; once the page runs in
- * the reader's browser, the markdown is rendered there. A message too costly to render,
- * or one that fails to, stays as written.
+ * One message's body on the Share Link page: shown as written until the markdown renderer
+ * arrives, then rendered. A message too costly to render, or one that fails to, stays as
+ * written.
  */
 export function MessageBody({ content }: { content: string }) {
-  // False on the server and while hydrating, true after: the first render matches the server's.
-  const inBrowser = useSyncExternalStore(
-    noSubscription,
-    () => true,
-    () => false,
-  );
   const plain = <p className="plain">{content}</p>;
-  if (!inBrowser || !markdownIsCheap(content)) return plain;
+  if (!markdownIsCheap(content)) return plain;
   return (
     <ShowAsWritten fallback={plain}>
       <Suspense fallback={plain}>

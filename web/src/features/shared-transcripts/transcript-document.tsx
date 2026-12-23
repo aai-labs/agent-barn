@@ -12,15 +12,14 @@ const AGENT_BARN_SITE = "https://agentbarn.dev";
 
 /**
  * The Share Link page's content, in the agentbarn.dev look, for the /s/{token} page. The
- * server sends each message as plain text, so the page reads without script and the
- * server never parses markdown; the reader's browser then renders it (MessageBody).
+ * API sends each message as data and never parses markdown; the reader's browser renders
+ * it (MessageBody).
  */
 const PAGE_CSS = fontFaces((font) => `/fonts/share/${font.file}`) + TRANSCRIPT_STYLES;
 
-/** The page's stylesheet, allowed by the Content Security Policy's per-request nonce. */
+/** The page's stylesheet, allowed by the Content Security Policy's per-response nonce. */
 function Styles({ nonce }: { nonce: string | undefined }) {
-  // Browsers hide a nonce from the DOM once applied, so hydration sees an empty one.
-  return <style nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />;
+  return <style nonce={nonce} dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />;
 }
 
 /** A transcript's page. */
@@ -152,11 +151,6 @@ export function UnavailablePage({ reason, nonce }: { reason: Unavailable; nonce?
       <CtaBand href={AGENT_BARN_SITE} />
     </div>
   );
-}
-
-/** The browser tab's title for a page that shows no chat. */
-export function unavailableTitle(reason: Unavailable): string {
-  return `${UNAVAILABLE[reason].title} · Agent Barn`;
 }
 
 /** Closes every Share Link page: what Agent Barn is, and where to start. */

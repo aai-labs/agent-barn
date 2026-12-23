@@ -20,7 +20,6 @@ import { Route as AuthLoginRouteImport } from './routes/_auth/login'
 import { Route as AuthResetPasswordRouteImport } from './routes/_auth/reset-password'
 import { Route as AuthSetPasswordRouteImport } from './routes/_auth/set-password'
 import { Route as AuthSignupRouteImport } from './routes/_auth/signup'
-import { Route as STokenRouteImport } from './routes/s/$token'
 import { Route as AppDashboardIndexRouteImport } from './routes/_app/dashboard/index'
 import { Route as AppDashboardOrgIdRouteRouteImport } from './routes/_app/dashboard/$orgId/route'
 import { Route as AppDashboardAccountRouteImport } from './routes/_app/dashboard/account'
@@ -124,11 +123,6 @@ const AuthSignupRoute = AuthSignupRouteImport.update({
   id: '/signup',
   path: '/signup',
   getParentRoute: () => AuthRoute,
-} as any)
-const STokenRoute = STokenRouteImport.update({
-  id: '/s/$token',
-  path: '/s/$token',
-  getParentRoute: () => rootRouteImport,
 } as any)
 const AppDashboardIndexRoute = AppDashboardIndexRouteImport.update({
   id: '/',
@@ -432,7 +426,6 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof AuthResetPasswordRoute
   '/set-password': typeof AuthSetPasswordRoute
   '/signup': typeof AuthSignupRoute
-  '/s/$token': typeof STokenRoute
   '/dashboard/$orgId': typeof AppDashboardOrgIdRouteRouteWithChildren
   '/dashboard/platform': typeof AppDashboardPlatformRouteRouteWithChildren
   '/dashboard/account': typeof AppDashboardAccountRoute
@@ -493,7 +486,6 @@ export interface FileRoutesByTo {
   '/reset-password': typeof AuthResetPasswordRoute
   '/set-password': typeof AuthSetPasswordRoute
   '/signup': typeof AuthSignupRoute
-  '/s/$token': typeof STokenRoute
   '/dashboard/account': typeof AppDashboardAccountRoute
   '/oauth/consent': typeof AppOauthConsentRoute
   '/dashboard': typeof AppDashboardIndexRoute
@@ -556,7 +548,6 @@ export interface FileRoutesById {
   '/_auth/reset-password': typeof AuthResetPasswordRoute
   '/_auth/set-password': typeof AuthSetPasswordRoute
   '/_auth/signup': typeof AuthSignupRoute
-  '/s/$token': typeof STokenRoute
   '/_app/dashboard/$orgId': typeof AppDashboardOrgIdRouteRouteWithChildren
   '/_app/dashboard/platform': typeof AppDashboardPlatformRouteRouteWithChildren
   '/_app/dashboard/account': typeof AppDashboardAccountRoute
@@ -620,7 +611,6 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/set-password'
     | '/signup'
-    | '/s/$token'
     | '/dashboard/$orgId'
     | '/dashboard/platform'
     | '/dashboard/account'
@@ -681,7 +671,6 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/set-password'
     | '/signup'
-    | '/s/$token'
     | '/dashboard/account'
     | '/oauth/consent'
     | '/dashboard'
@@ -743,7 +732,6 @@ export interface FileRouteTypes {
     | '/_auth/reset-password'
     | '/_auth/set-password'
     | '/_auth/signup'
-    | '/s/$token'
     | '/_app/dashboard/$orgId'
     | '/_app/dashboard/platform'
     | '/_app/dashboard/account'
@@ -801,7 +789,6 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AuthRoute: typeof AuthRouteWithChildren
   NoOrganizationRoute: typeof NoOrganizationRoute
-  STokenRoute: typeof STokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -882,13 +869,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/signup'
       preLoaderRoute: typeof AuthSignupRouteImport
       parentRoute: typeof AuthRoute
-    }
-    '/s/$token': {
-      id: '/s/$token'
-      path: '/s/$token'
-      fullPath: '/s/$token'
-      preLoaderRoute: typeof STokenRouteImport
-      parentRoute: typeof rootRouteImport
     }
     '/_app/dashboard/': {
       id: '/_app/dashboard/'
@@ -1434,7 +1414,6 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AuthRoute: AuthRouteWithChildren,
   NoOrganizationRoute: NoOrganizationRoute,
-  STokenRoute: STokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

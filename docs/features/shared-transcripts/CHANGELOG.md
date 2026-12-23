@@ -7,7 +7,7 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 ## Current state
 
 - Delivered: slice 1. A Web Chat thread can be shared and read at `/s/{token}`; the sharer can revoke. (Its `SHARED_TRANSCRIPTS_ENABLED` flag was removed in slice 3.)
-- The public page is a Next page: the server sends each message as plain text and the reader's browser renders the markdown, under a nonce CSP. (It was a script-free, server-rendered document until 2026-12-05; its download was removed on 2026-12-04.)
+- The public page is sent by the API (status, link-preview card, the transcript as data, its own CSP) and drawn by a script from the web app, which is now static files. (It was a Next page until the move to TanStack Router, and a script-free, server-rendered document until 2026-12-05; its download was removed on 2026-12-04.)
 - Delivered: slice 2. The sharer previews the thread, picks a range minus exclusions (at most 500 in a row), may show their own name, and can rename the share after creating it.
 - Delivered: slice 3. Owners and Admins list, rename and revoke any share in Settings → Shared chats; Members see their own. The deployment flag is gone: sharing is on everywhere.
 - Delivered: slice 4. Agent Owners and Organization Owners/Admins share a channel, direct message or thread from the Conversations tab, always anonymized, with a warning for direct messages.

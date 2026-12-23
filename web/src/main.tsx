@@ -17,8 +17,7 @@ createRoot(document.getElementById("root")!).render(
 /**
  * The pages people go to most, fetched once the first page has settled: the click that
  * opens one then never waits for its code. On the login page this runs while the person
- * types, so the dashboard's code is there when they arrive. A Share Link page loads only
- * itself.
+ * types, so the dashboard's code is there when they arrive.
  */
 const EAGER_ROUTES = [
   "/_app/dashboard",
@@ -34,14 +33,12 @@ const EAGER_ROUTES = [
   "/_app/dashboard/$orgId/settings/",
 ] as const;
 
-if (!location.pathname.startsWith("/s/")) {
-  const whenIdle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1_500));
-  window.addEventListener(
-    "load",
-    () =>
-      whenIdle(() => {
-        for (const id of EAGER_ROUTES) void router.loadRouteChunk(router.routesById[id])?.catch(() => {});
-      }),
-    { once: true },
-  );
-}
+const whenIdle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1_500));
+window.addEventListener(
+  "load",
+  () =>
+    whenIdle(() => {
+      for (const id of EAGER_ROUTES) void router.loadRouteChunk(router.routesById[id])?.catch(() => {});
+    }),
+  { once: true },
+);

@@ -1,3 +1,6 @@
+import json
+import re
+
 """Shared Transcripts: sharing a Web Chat thread and reading it through its Share Link."""
 
 from datetime import UTC, datetime, timedelta
@@ -318,6 +321,77 @@ def test_sharing_and_revoking_stage_security_audit_events_without_message_conten
                     ),
                 )
                 assert_that(str(events[0].payload), not_(contains_string(_THREAD[1][1])))
+
+
+def test_the_page_names_the_share_in_its_card_and_carries_the_transcript_as_data():
+    thread = [("user", "Is </script><script>alert(1)</script> safe & sound?"), ("agent", "Yes.")]
+    with given([*_given(), web_chat_thread_has_messages(thread)]) as context:
+        created = _shared(context, title='Pricing "Q3" <b>')
+
+        with when("the link's page is read as a link preview would, behind the web server"):
+            response = context.client.get(
+                _PUBLIC.format(token=created["token"]) + "/page",
+                headers={"x-forwarded-host": "barn.example", "x-forwarded-proto": "https"},
+            )
+
+        with then("it is a page that names the share and the Agent, never a message"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            assert_that(response.headers["content-type"], contains_string("text/html"))
+            head = response.text.split("</head>")[0]
+            assert_that(head, contains_string("<title>Pricing &quot;Q3&quot; &lt;b&gt; · Agent Barn</title>"))
+            assert_that(head, contains_string('property="og:title" content="Pricing &quot;Q3&quot; &lt;b&gt;"'))
+            assert_that(head, contains_string(f"A conversation with {context.agent.name}, shared from Agent Barn."))
+            assert_that(head, contains_string('property="og:image" content="https://barn.example/share-card.png"'))
+            assert_that(head, not_(contains_string("safe")))
+
+        with then("the messages are data the page's script draws, and cannot end the data block"):
+            body = response.text.split("</head>")[1]
+            assert_that(body, not_(contains_string("</script><script>alert")))
+            data = json.loads(re.search(r'id="share-data" nonce="[^"]+">(.*?)</script>', body).group(1))
+            assert_that(data["kind"], equal_to("found"))
+            assert_that(data["transcript"]["messages"][0]["content"], equal_to(thread[0][1]))
+            assert_that(body, contains_string('<script type="module" src="/share/entry.js"></script>'))
+
+        with then("only the app's own files may load, and the page is never stored or indexed"):
+            policy = response.headers["content-security-policy"]
+            nonce = re.search(r'id="share-data" nonce="([^"]+)"', response.text).group(1)
+            assert_that(policy, contains_string("default-src 'none'"))
+            assert_that(policy, contains_string("script-src 'self';"))
+            assert_that(policy, contains_string(f"style-src 'self' 'nonce-{nonce}'"))
+            assert_that(policy, contains_string("connect-src 'none'"))
+            assert_that(policy, contains_string("frame-ancestors 'none'"))
+            assert_that(response.headers["cache-control"], equal_to("private, no-store"))
+            assert_that(response.headers["x-robots-tag"], equal_to("noindex, nofollow"))
+            assert_that(response.headers["referrer-policy"], equal_to("no-referrer"))
+
+        with then("reading the page counted one view"):
+            with Session(_delegate(context).engine) as session:
+                transcript = session.exec(
+                    select(SharedTranscript).where(SharedTranscript.id == UUID(created["shared_transcript"]["id"]))
+                ).one()
+            assert_that(transcript.view_count, equal_to(1))
+
+
+def test_a_link_that_does_not_open_gets_the_same_not_found_page():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        created = _shared(context)
+        _revoke(context, created["shared_transcript"]["id"])
+
+        with when("the page of a revoked, an unknown, a malformed and an overlong link is read"):
+            responses = [
+                context.client.get(_PUBLIC.format(token=token) + "/page")
+                for token in (created["token"], "A" * 43, "not-a-token", "A" * 200)
+            ]
+
+        with then("each is the same 404 page, with no card"):
+            assert_that({r.status_code for r in responses}, equal_to({status.HTTP_404_NOT_FOUND}))
+            pages = {re.sub(r"nonce=\"[^\"]+\"", "", r.text) for r in responses}
+            assert_that(pages, has_length(1))
+            page = responses[0].text
+            assert_that(page, contains_string("<title>Not found · Agent Barn</title>"))
+            assert_that(page, contains_string('{"kind": "not-found"}'))
+            assert_that(page, not_(contains_string("og:title")))
+            assert_that(responses[0].headers["content-security-policy"], contains_string("default-src 'none'"))
 
 
 def _events(context, name: str) -> list[OutboxMessage]:

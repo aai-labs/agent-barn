@@ -10,7 +10,7 @@ import { OrganizationProvider } from "@/features/organizations/providers/organiz
 /**
  * Every page that needs a session sits under this layout: it loads the account and its
  * Organizations before a page renders, and sends an ended session to log in. The
- * signed-out pages (`_auth`) and a Share Link page (`s`) are outside it.
+ * signed-out pages (`_auth`) are outside it.
  */
 function SignedInLayout() {
   const isSessionExpired = useAuthStore((state) => state.isSessionExpired);
