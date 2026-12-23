@@ -371,6 +371,30 @@ def test_a_bot_with_memory_gets_its_own_key_for_setup(pod):
     assert pod.dotenv(pod.home() / ".env")["HINDSIGHT_API_KEY"] == "bot-memory"
 
 
+@pytest.mark.parametrize("parent_on", [True, False])
+@pytest.mark.parametrize("bot_on", [True, False])
+def test_a_bots_memory_follows_its_own_setting_not_its_parents(pod, parent_on, bot_on):
+    def config(enabled):
+        memory = {"provider": "hindsight", "hindsight": {"bank_id": "agentbarn"}} if enabled else {"provider": ""}
+        return {**BOT_CONFIG, "memory": memory}
+
+    shutil.copy(SCRIPTS / "memory-setup.py", pod.config / "memory-setup.py")
+    (pod.config / "hermes-config.yaml").write_text(yaml.safe_dump(config(parent_on)))
+    pod.manifest(passthrough=("MEMORY_API_KEY", "MEMORY_URL"))
+    pod.bot(
+        secret={"MEMORY_API_KEY": "bot-memory", "MEMORY_URL": "http://bot-memory"} if bot_on else None,
+        config=config(bot_on),
+    )
+
+    _ok(pod.setup())
+
+    assert pod.served() == [BOT_A]
+    settings = pod.home() / "hindsight/config.json"
+    assert settings.exists() is bot_on
+    if bot_on:
+        assert json.loads(settings.read_text()) == {"bank_id": "agentbarn", "api_url": "http://bot-memory"}
+
+
 def test_skills_go_in_the_bots_own_folder_and_stale_ones_go(pod):
     pod.manifest()
     pod.bot(skills=[{"path": "a/SKILL.md", "content": "skill"}, {"path": "../../escape.md", "content": "no"}])

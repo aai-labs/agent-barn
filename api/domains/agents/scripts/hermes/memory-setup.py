@@ -8,9 +8,11 @@ import yaml
 
 
 def main() -> int:
-    managed = yaml.safe_load(Path("/app/config/hermes-config.yaml").read_text())
+    # bot-setup.py also runs this for each Bot, so read the profile's own config, not the Parent Agent's.
+    home = Path(os.environ.get("HERMES_HOME", "/opt/data"))
+    managed = yaml.safe_load((home / "config.yaml").read_text())
     memory = managed.get("memory", {})
-    target = Path(os.environ.get("HERMES_HOME", "/opt/data")) / "hindsight" / "config.json"
+    target = home / "hindsight" / "config.json"
     if memory.get("provider") != "hindsight":
         target.unlink(missing_ok=True)
         return 0
