@@ -81,7 +81,7 @@ From a spike on 2026-11-11 against OpenClaw `2026.8.2` in local k3d: a real Open
 
 ### 2026-12-23 — A Hermes Bot's memory follows its own setting
 
-- Fixed: `memory-setup.py` read the Parent Agent's config for every Bot, so a Bot with Agent Memory off could not start under a Parent Agent with it on, and a Bot with it on under a Parent Agent with it off started without it. It now reads the config of the profile it sets up. Restart the Parent Agent to pick up the fix.
+- Fixed: `memory-setup.py` read the Parent Agent's config for every Bot, so a Bot with Agent Memory off could not start under a Parent Agent with it on, and a Bot with it on under a Parent Agent with it off started without `hindsight/config.json`. Hermes' Hindsight plugin then falls back to its public cloud endpoint, with automatic recall and retain on, instead of the memory gateway. It now reads the config of the profile it sets up. Restart the Parent Agent to pick up the fix.
 
 ### 2026-12-10 — The Platform Agents page lists Parent Agents and names their Bots
 
