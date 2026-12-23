@@ -26,7 +26,8 @@ async function settleSession(): Promise<void> {
     if (isOutage(error)) throw error;
   }
   try {
-    await api.settleSession(true);
+    // The refusal ended the session and dropped its tokens, so this refreshes again.
+    await api.settleSession();
   } catch (error) {
     throw isOutage(error) ? error : ApiError.unauthorizedError("Session ended");
   }

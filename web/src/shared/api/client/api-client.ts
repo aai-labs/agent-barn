@@ -62,13 +62,13 @@ export class ApiClient {
   }
 
   /**
-   * Resolves once the client holds a valid access token, refreshing when needed or asked
-   * to; rejects with the refresh's failure. A refusal has also ended the session.
+   * Resolves once the client holds a valid access token, refreshing when needed; rejects
+   * with the refresh's failure. A refusal has also ended the session.
    */
-  async settleSession(forceRefresh = false): Promise<void> {
+  async settleSession(): Promise<void> {
     if (!this.authInterceptor) return;
     try {
-      await this.authInterceptor.requireTokens(forceRefresh);
+      await this.authInterceptor.requireTokens();
     } catch (error) {
       throw handleError(error);
     }
