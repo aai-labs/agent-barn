@@ -779,6 +779,20 @@ test.describe("Hire Dialog", () => {
     });
   });
 
+  test("names each field by its label and describes it with its hint", async ({ page }) => {
+    await dashboardPage.gotoHireDialog();
+    const dialog = page.getByRole("dialog");
+
+    // A click on a label reaches the field it names.
+    await dialog.getByText("Agent name", { exact: true }).click();
+    await expect(dashboardPage.agentNameInput()).toBeFocused();
+    await expect(dialog.getByRole("combobox", { name: "Template", exact: true })).toHaveAccessibleDescription(
+      "Communication connections do not belong to templates or runtimes.",
+    );
+    // A field of several controls is a group named by its label.
+    await expect(dialog.getByRole("group", { name: "Model", exact: true })).toContainText("Use organization default");
+  });
+
   test("offers Command approval, starting on Automatic, for both runtimes", async ({ page }) => {
     await dashboardPage.gotoHireDialog();
     const approval = page.getByRole("combobox", { name: "Command approval", exact: true });

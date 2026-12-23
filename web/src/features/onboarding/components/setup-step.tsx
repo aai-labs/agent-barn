@@ -92,22 +92,26 @@ export function SetupStep({
         {!createdAgent && (
           <>
             <FormField label="Agent name">
-              <input
-                aria-label="Agent name"
-                className="af-input"
-                value={form.name}
-                maxLength={255}
-                onChange={(event) => form.setName(event.target.value)}
-              />
-              {form.suggestion.isLoading && <span role="status">Suggesting a name…</span>}
-              {form.suggestion.error && (
-                <span role="alert">
-                  Could not suggest a name. Enter one or{" "}
-                  <button type="button" onClick={() => void form.suggestion.retry()}>
-                    Retry name suggestion
-                  </button>
-                  .
-                </span>
+              {(control) => (
+                <>
+                  <input
+                    {...control}
+                    className="af-input"
+                    value={form.name}
+                    maxLength={255}
+                    onChange={(event) => form.setName(event.target.value)}
+                  />
+                  {form.suggestion.isLoading && <span role="status">Suggesting a name…</span>}
+                  {form.suggestion.error && (
+                    <span role="alert">
+                      Could not suggest a name. Enter one or{" "}
+                      <button type="button" onClick={() => void form.suggestion.retry()}>
+                        Retry name suggestion
+                      </button>
+                      .
+                    </span>
+                  )}
+                </>
               )}
             </FormField>
             <FormField label="Runtime">
@@ -208,22 +212,24 @@ export function SetupStep({
               />
             </FormField>
             <FormField label="Command approval" hint={approvalHint(form.agentType, form.approvalMode)}>
-              <Select
-                value={form.approvalMode}
-                onValueChange={(value) => form.setApprovalMode(value as "manual" | "auto" | "off")}
-                disabled={pending}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="auto">Automatic</SelectItem>
-                    <SelectItem value="manual">Manual</SelectItem>
-                    <SelectItem value="off">Off</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              {(control) => (
+                <Select
+                  value={form.approvalMode}
+                  onValueChange={(value) => form.setApprovalMode(value as "manual" | "auto" | "off")}
+                  disabled={pending}
+                >
+                  <SelectTrigger {...control} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="auto">Automatic</SelectItem>
+                      <SelectItem value="manual">Manual</SelectItem>
+                      <SelectItem value="off">Off</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              )}
             </FormField>
 
             {template && template.requiredSkills.length > 0 && (

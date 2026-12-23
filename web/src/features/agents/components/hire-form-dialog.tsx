@@ -95,24 +95,28 @@ export function HireFormDialog({ onClose, onHired }: HireDialogProps) {
         {!createdAgent && (
           <>
             <FormField label="Agent name">
-              <input
-                aria-label="Agent name"
-                className="af-input"
-                value={name}
-                maxLength={255}
-                disabled={pending || suggestion.isLoading}
-                onChange={(event) => setManualName(event.target.value)}
-                autoFocus
-              />
-              {suggestion.isLoading && <span role="status">Suggesting a name…</span>}
-              {suggestion.error && (
-                <span role="alert">
-                  Could not suggest a name. Enter one or{" "}
-                  <button type="button" onClick={() => void suggestion.retry()}>
-                    Retry name suggestion
-                  </button>
-                  .
-                </span>
+              {(control) => (
+                <>
+                  <input
+                    {...control}
+                    className="af-input"
+                    value={name}
+                    maxLength={255}
+                    disabled={pending || suggestion.isLoading}
+                    onChange={(event) => setManualName(event.target.value)}
+                    autoFocus
+                  />
+                  {suggestion.isLoading && <span role="status">Suggesting a name…</span>}
+                  {suggestion.error && (
+                    <span role="alert">
+                      Could not suggest a name. Enter one or{" "}
+                      <button type="button" onClick={() => void suggestion.retry()}>
+                        Retry name suggestion
+                      </button>
+                      .
+                    </span>
+                  )}
+                </>
               )}
             </FormField>
             <FormField label="Runtime">
@@ -139,46 +143,52 @@ export function HireFormDialog({ onClose, onHired }: HireDialogProps) {
               </FormField>
             )}
             <FormField label="Template" hint="Communication connections do not belong to templates or runtimes.">
-              <Select value={templateKey} onValueChange={handleTemplateChange} disabled={isLoading || pending}>
-                <SelectTrigger aria-label="Template" className="w-full">
-                  <SelectValue placeholder={isLoading ? "Loading templates…" : "Choose a template"} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {templates.map((item) => (
-                      <SelectItem key={`${item.templateKey}:${item.version}`} value={item.templateKey}>
-                        {item.templateName} · v{item.version}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              {template?.description && (
-                <p className="m-0 text-[0.8125rem] leading-[1.45]" style={{ color: "var(--ink-3)" }}>
-                  {template.description}
-                </p>
+              {(control) => (
+                <>
+                  <Select value={templateKey} onValueChange={handleTemplateChange} disabled={isLoading || pending}>
+                    <SelectTrigger {...control} className="w-full">
+                      <SelectValue placeholder={isLoading ? "Loading templates…" : "Choose a template"} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {templates.map((item) => (
+                          <SelectItem key={`${item.templateKey}:${item.version}`} value={item.templateKey}>
+                            {item.templateName} · v{item.version}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  {template?.description && (
+                    <p className="m-0 text-[0.8125rem] leading-[1.45]" style={{ color: "var(--ink-3)" }}>
+                      {template.description}
+                    </p>
+                  )}
+                </>
               )}
             </FormField>
             <FormField label="Model">
               <ModelChoice value={model} effectiveDefaultModel={defaultModel} onChange={setModel} disabled={pending} />
             </FormField>
             <FormField label="Command approval" hint={approvalHint(agentType, approvalMode)}>
-              <Select
-                value={approvalMode}
-                onValueChange={(value) => setApprovalMode(value as "manual" | "auto" | "off")}
-                disabled={pending}
-              >
-                <SelectTrigger aria-label="Command approval" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="auto">Automatic</SelectItem>
-                    <SelectItem value="manual">Manual</SelectItem>
-                    <SelectItem value="off">Off</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              {(control) => (
+                <Select
+                  value={approvalMode}
+                  onValueChange={(value) => setApprovalMode(value as "manual" | "auto" | "off")}
+                  disabled={pending}
+                >
+                  <SelectTrigger {...control} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="auto">Automatic</SelectItem>
+                      <SelectItem value="manual">Manual</SelectItem>
+                      <SelectItem value="off">Off</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              )}
             </FormField>
             {fileSyncProvider && (
               <div className="flex items-center justify-between gap-4">

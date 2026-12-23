@@ -45,8 +45,8 @@ ignorePatterns = [
 "jsx-a11y/img-redundant-alt" = "error"
 "jsx-a11y/interactive-supports-focus" = "error"
 # A <label> wrapping one of these names the <input>, or the switch, checkbox or combobox
-# <button>, it renders. The rule cannot see a label rendered beside its control from an
-# expression (FormField; see docs/guidelines/webapp.md, Accessibility).
+# <button>, it renders. The rule cannot see whether a label rendered beside its control
+# from an expression names it (see FormField and docs/guidelines/webapp.md, Accessibility).
 "jsx-a11y/label-has-associated-control" = [
   "error",
   { controlComponents = ["Checkbox", "Input", "Select", "ModelSelect", "button"], depth = 4 },

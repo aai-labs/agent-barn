@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import { EyeIcon, EyeOffIcon, PlusIcon, XIcon } from "@/components/icons";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { CredentialErrorAlert } from "./credential-error-alert";
@@ -40,15 +40,50 @@ export function DialogShell({
   );
 }
 
-export function FormField({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+/** The props FormField hands its one control, so the label names it and the hint describes it. */
+export type FormFieldControl = { id: string; "aria-describedby"?: string };
+
+/**
+ * A labelled field. Pass a function as children when the field is one control: it
+ * receives the id the `<label>` points at, and the hint's id. Pass plain children when
+ * the field holds several controls (a radio list, a picker with its own buttons): the
+ * field becomes a group named by the label, and each control keeps its own name.
+ */
+export function FormField({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode | ((control: FormFieldControl) => React.ReactNode);
+}) {
+  const id = useId();
+  const labelId = `${id}-label`;
+  const hintId = hint ? `${id}-hint` : undefined;
+  const labelClass = "font-medium text-[0.844rem]";
+  const labelStyle = { color: "var(--ink)" };
+  const single = typeof children === "function";
+
   return (
-    <div className="flex flex-col gap-1.5">
-      <label className="font-medium text-[0.844rem]" style={{ color: "var(--ink)" }}>
-        {label}
-      </label>
-      {children}
+    <div
+      className="flex flex-col gap-1.5"
+      role={single ? undefined : "group"}
+      aria-labelledby={single ? undefined : labelId}
+      aria-describedby={single ? undefined : hintId}
+    >
+      {single ? (
+        <label htmlFor={id} className={labelClass} style={labelStyle}>
+          {label}
+        </label>
+      ) : (
+        <span id={labelId} className={labelClass} style={labelStyle}>
+          {label}
+        </span>
+      )}
+      {single ? children({ id, "aria-describedby": hintId }) : children}
       {hint && (
-        <span className="text-xs" style={{ color: "var(--ink-4)" }}>
+        <span id={hintId} className="text-xs" style={{ color: "var(--ink-4)" }}>
           {hint}
         </span>
       )}
@@ -63,7 +98,7 @@ export function TokenInput({
   onToggle,
   placeholder,
   disabled,
-  ariaLabel,
+  control,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -71,12 +106,12 @@ export function TokenInput({
   onToggle: () => void;
   placeholder?: string;
   disabled?: boolean;
-  ariaLabel?: string;
+  control?: FormFieldControl;
 }) {
   return (
     <div className="relative">
       <input
-        aria-label={ariaLabel}
+        {...control}
         className="af-input font-mono text-[0.8125rem] pr-10"
         type={visible ? "text" : "password"}
         value={value}
@@ -307,40 +342,49 @@ export function GoogleAuthButton({
             </p>
           )}
           <FormField label="Client JSON" hint="Reads the client ID and secret out of the downloaded file.">
-            <input
-              ref={clientFileRef}
-              type="file"
-              accept=".json,application/json"
-              className="af-input text-[0.8125rem]"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleClientFile(file);
-              }}
-              disabled={disabled || isConnecting}
-            />
+            {(control) => (
+              <input
+                {...control}
+                ref={clientFileRef}
+                type="file"
+                accept=".json,application/json"
+                className="af-input text-[0.8125rem]"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleClientFile(file);
+                }}
+                disabled={disabled || isConnecting}
+              />
+            )}
           </FormField>
           <FormField label="Client ID">
-            <input
-              className="af-input font-mono text-[0.8125rem]"
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-              placeholder="1234567890-abc….apps.googleusercontent.com"
-              autoComplete="off"
-              data-lpignore="true"
-              data-1p-ignore
-              data-form-type="other"
-              disabled={disabled || isConnecting}
-            />
+            {(control) => (
+              <input
+                {...control}
+                className="af-input font-mono text-[0.8125rem]"
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value)}
+                placeholder="1234567890-abc….apps.googleusercontent.com"
+                autoComplete="off"
+                data-lpignore="true"
+                data-1p-ignore
+                data-form-type="other"
+                disabled={disabled || isConnecting}
+              />
+            )}
           </FormField>
           <FormField label="Client secret">
-            <TokenInput
-              value={clientSecret}
-              onChange={setClientSecret}
-              visible={showSecret}
-              onToggle={() => setShowSecret((v) => !v)}
-              placeholder="GOCSPX-…"
-              disabled={disabled || isConnecting}
-            />
+            {(control) => (
+              <TokenInput
+                control={control}
+                value={clientSecret}
+                onChange={setClientSecret}
+                visible={showSecret}
+                onToggle={() => setShowSecret((v) => !v)}
+                placeholder="GOCSPX-…"
+                disabled={disabled || isConnecting}
+              />
+            )}
           </FormField>
         </div>
       )}
@@ -404,10 +448,12 @@ export function RepoListField({
   repos,
   onChange,
   placeholder,
+  control,
 }: {
   repos: string[];
   onChange: (repos: string[]) => void;
   placeholder?: string;
+  control?: FormFieldControl;
 }) {
   const [draft, setDraft] = useState("");
 
@@ -445,6 +491,7 @@ export function RepoListField({
       )}
       <div className="flex items-stretch gap-2">
         <input
+          {...control}
           className="af-input flex-1"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
