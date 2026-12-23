@@ -72,14 +72,14 @@ async function openSharedCredentials(page: Page) {
   await page.getByRole("complementary").getByRole("link", { name: "Shared Credentials", exact: true }).click();
 }
 
-// FormField renders a bare <label> with no htmlFor, so getByLabel cannot resolve
-// these inputs; target them within the drawer instead.
+// The provider's own fields render a bare <label> with no htmlFor (FormField), so
+// getByLabel cannot resolve them; target those within the drawer instead.
 function drawerOf(page: Page) {
   const drawer = page.locator("aside.af-drawer-panel");
   return {
     drawer,
-    providerSelect: drawer.locator("select.af-select"),
-    name: drawer.getByPlaceholder("e.g. Production Jira"),
+    providerSelect: drawer.getByLabel("Provider"),
+    name: drawer.getByLabel("Name"),
     siteUrl: drawer.getByPlaceholder("https://your-domain.atlassian.net"),
     email: drawer.getByPlaceholder("you@example.com"),
     apiToken: drawer.locator('input[type="password"]'),

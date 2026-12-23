@@ -194,10 +194,19 @@ export function SharedCredentialDrawer({ mode, onClose }: SharedCredentialDrawer
 
               {isCreate && (
                 <div className="flex flex-col gap-1.5">
-                  <label className="font-medium text-[0.844rem]" style={{ color: "var(--ink)" }}>
+                  <label
+                    htmlFor="shared-credential-provider"
+                    className="font-medium text-[0.844rem]"
+                    style={{ color: "var(--ink)" }}
+                  >
                     Provider <span style={{ color: "var(--err)" }}>*</span>
                   </label>
-                  <select className="af-select" value={provider} onChange={(e) => handleProviderChange(e.target.value)}>
+                  <select
+                    id="shared-credential-provider"
+                    className="af-select"
+                    value={provider}
+                    onChange={(e) => handleProviderChange(e.target.value)}
+                  >
                     <option value="">Select a provider…</option>
                     {SHARED_CREDENTIAL_PROVIDERS.map((p) => (
                       <option key={p.value} value={p.value}>
@@ -209,10 +218,15 @@ export function SharedCredentialDrawer({ mode, onClose }: SharedCredentialDrawer
               )}
 
               <div className="flex flex-col gap-1.5">
-                <label className="font-medium text-[0.844rem]" style={{ color: "var(--ink)" }}>
+                <label
+                  htmlFor="shared-credential-name"
+                  className="font-medium text-[0.844rem]"
+                  style={{ color: "var(--ink)" }}
+                >
                   Name <span style={{ color: "var(--err)" }}>*</span>
                 </label>
                 <input
+                  id="shared-credential-name"
                   className="af-input"
                   value={name}
                   onChange={(e) => setName(e.target.value)}

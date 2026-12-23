@@ -346,20 +346,22 @@ function MessagePanel({
           </button>
         )}
         <div className="flex items-center gap-2 ml-auto">
-          <label className="text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
+          <label htmlFor="conversations-from" className="text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
             From
           </label>
           <input
+            id="conversations-from"
             type="datetime-local"
             className="af-input"
             style={{ width: "13rem" }}
             value={fromDate}
             onChange={(e) => setFromDate(e.target.value)}
           />
-          <label className="text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
+          <label htmlFor="conversations-to" className="text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
             To
           </label>
           <input
+            id="conversations-to"
             type="datetime-local"
             className="af-input"
             style={{ width: "13rem" }}

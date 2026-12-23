@@ -145,6 +145,10 @@ export class AgentDetailPage {
     return this.page.getByRole("row").filter({ hasText: toolName });
   }
 
+  toolCallDetailsToggle(toolName: string): Locator {
+    return this.page.getByRole("button", { name: `Details for ${toolName}` });
+  }
+
   channelsTab(): Locator {
     return this.sectionLink("Messaging");
   }

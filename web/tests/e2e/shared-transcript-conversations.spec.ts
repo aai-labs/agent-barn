@@ -292,6 +292,13 @@ test.describe("Share from Conversations", () => {
     await expect(dialog.getByText("Thread · left out")).toBeVisible();
   });
 
+  test("names the date filters by their labels", async ({ page }) => {
+    await openConversations(page, OWNER);
+
+    await expect(page.getByLabel("From", { exact: true })).toHaveAttribute("type", "datetime-local");
+    await expect(page.getByLabel("To", { exact: true })).toHaveAttribute("type", "datetime-local");
+  });
+
   test("searching a channel finds one thread to share on its own", async ({ page }) => {
     const sent = await openConversations(page, OWNER);
 

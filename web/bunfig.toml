@@ -23,12 +23,11 @@ ignorePatterns = [
 "@tanstack/query/infinite-query-property-order" = "error"
 "@tanstack/query/mutation-property-order" = "error"
 
-# Accessibility. Not yet on, each reporting what is still to fix (see
-# docs/guidelines/webapp.md, Accessibility): label-has-associated-control,
-# control-has-associated-label.
-# Off by choice: prefer-tag-over-role (it asks for <output> and <fieldset> in place of
-# role="status" and role="group", which change nothing for assistive technology), and
-# no-autofocus (each autofocus is a deliberate first field).
+# Accessibility (see docs/guidelines/webapp.md, Accessibility). Off by choice:
+# prefer-tag-over-role (it asks for <output> and <fieldset> in place of role="status" and
+# role="group", which change nothing for assistive technology); no-autofocus (each
+# autofocus is a deliberate first field); control-has-associated-label (it cannot see a
+# <label htmlFor> naming a switch button, and reads table cells as controls).
 "jsx-a11y/alt-text" = "error"
 "jsx-a11y/anchor-ambiguous-text" = "error"
 "jsx-a11y/anchor-has-content" = "error"
@@ -45,6 +44,13 @@ ignorePatterns = [
 "jsx-a11y/iframe-has-title" = "error"
 "jsx-a11y/img-redundant-alt" = "error"
 "jsx-a11y/interactive-supports-focus" = "error"
+# A <label> wrapping one of these names the <input>, or the switch, checkbox or combobox
+# <button>, it renders. The rule cannot see a label rendered beside its control from an
+# expression (FormField; see docs/guidelines/webapp.md, Accessibility).
+"jsx-a11y/label-has-associated-control" = [
+  "error",
+  { controlComponents = ["Checkbox", "Input", "Select", "ModelSelect", "button"], depth = 4 },
+]
 "jsx-a11y/lang" = "error"
 "jsx-a11y/media-has-caption" = "error"
 "jsx-a11y/mouse-events-have-key-events" = "error"

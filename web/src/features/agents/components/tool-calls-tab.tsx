@@ -105,7 +105,9 @@ export function ToolCallsTab({ agent }: ToolCallsTabProps) {
                     <Th>Tool</Th>
                     <Th>Status</Th>
                     <Th>Duration</Th>
-                    <th style={{ width: "2.5rem" }} />
+                    <th style={{ width: "2.5rem" }}>
+                      <span className="sr-only">Details</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -136,7 +138,19 @@ export function ToolCallsTab({ agent }: ToolCallsTabProps) {
                           {item.durationMs != null ? formatDuration(item.durationMs) : "—"}
                         </Td>
                         <td className="px-3 py-3 text-right">
-                          <ChevronIcon open={expanded.has(item.id)} />
+                          {/* The row opens on a click too; this is the way in for a keyboard. */}
+                          <button
+                            type="button"
+                            aria-expanded={expanded.has(item.id)}
+                            aria-label={`Details for ${item.toolName}`}
+                            className="af-btn af-btn-ghost af-btn-icon"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              toggleExpanded(item.id);
+                            }}
+                          >
+                            <ChevronIcon open={expanded.has(item.id)} />
+                          </button>
                         </td>
                       </tr>
                       {expanded.has(item.id) && (
