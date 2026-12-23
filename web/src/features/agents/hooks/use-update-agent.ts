@@ -47,7 +47,7 @@ export function useUpdateAgent() {
       return response.data;
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(agentsKey.detail(data.id), data);
+      queryClient.setQueryData(agentsKey.agent(data.organizationId, data.id), data);
       void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
     },
     onSettled: async (_data, _error, { agentId, restart, customApi, policies }) => {

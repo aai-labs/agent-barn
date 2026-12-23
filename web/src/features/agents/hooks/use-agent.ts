@@ -4,7 +4,7 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/shared/api";
 import { WARM_STALE_MS } from "@/shared/query-client";
 import { mcpServersKey } from "@/features/mcp-servers/utils";
-import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
+import { useOrganizationApiBase, useOrganizationId } from "@/features/organizations/hooks/use-organization-api-base";
 
 import { Agent, AgentSchema } from "../schemas";
 import { agentsKey } from "../utils";
@@ -26,10 +26,10 @@ const UPDATE_POLL_INTERVAL_MS = 5_000;
  */
 const STATUS_POLL_INTERVAL_MS = 10_000;
 
-export function agentQuery(orgApiBase: string, agentId: string) {
-  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
+export function agentQuery(organizationId: string, agentId: string) {
+  const agentApiBase = `/api/v1/organizations/${organizationId}/agents/${agentId}`;
   return queryOptions({
-    queryKey: agentsKey.detail(agentId),
+    queryKey: agentsKey.agent(organizationId, agentId),
     staleTime: WARM_STALE_MS,
     queryFn: async () => {
       const response = await api.get<Agent>(`${agentApiBase}`, {
@@ -41,10 +41,10 @@ export function agentQuery(orgApiBase: string, agentId: string) {
 }
 
 export function useAgent(agentId: string) {
-  const orgApiBase = useOrganizationApiBase();
+  const organizationId = useOrganizationId();
   const queryClient = useQueryClient();
   const query = useQuery({
-    ...agentQuery(orgApiBase, agentId),
+    ...agentQuery(organizationId, agentId),
     enabled: !!agentId,
     refetchInterval: (query) => {
       if (query.state.status === "error") return false;
@@ -107,7 +107,7 @@ export function useFetchAgent() {
       const response = await api.get<Agent>(`${orgApiBase}/agents/${agentId}`, {
         schema: AgentSchema,
       });
-      queryClient.setQueryData(agentsKey.detail(agentId), response.data);
+      queryClient.setQueryData(agentsKey.agent(response.data.organizationId, agentId), response.data);
       return response.data;
     },
     [orgApiBase, queryClient],

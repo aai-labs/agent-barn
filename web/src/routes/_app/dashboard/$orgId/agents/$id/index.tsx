@@ -59,7 +59,7 @@ export const Route = createFileRoute("/_app/dashboard/$orgId/agents/$id/")({
   loaderDeps: ({ search }) => ({ tab: search.tab, thread: search.thread }),
   loader: ({ context, params, deps }) => {
     const orgApiBase = `/api/v1/organizations/${params.orgId}`;
-    warm(context.queryClient, agentQuery(orgApiBase, params.id));
+    warm(context.queryClient, agentQuery(params.orgId, params.id));
     if (deps.tab !== "chat") return;
     // Chat reads the open chat's details, then its messages. Starting both here turns
     // that chain into one round trip. With no chat named, it is the main one.

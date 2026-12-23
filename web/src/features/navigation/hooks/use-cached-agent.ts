@@ -32,10 +32,13 @@ function useCachedData<T>(queryKey: QueryKey): T | undefined {
   );
 }
 
-/** The Agent the page beside the panel has loaded. Every Agent route loads it already. */
-export function useCachedAgent(agentId: string | undefined): Agent | undefined {
-  const data = useCachedData<Agent>(agentsKey.detail(agentId ?? ""));
-  return agentId ? data : undefined;
+/**
+ * The Agent the page beside the panel has loaded under the address's Organization. Every
+ * Agent route loads it already.
+ */
+export function useCachedAgent(organizationId: string | undefined, agentId: string | undefined): Agent | undefined {
+  const data = useCachedData<Agent>(agentsKey.agent(organizationId ?? "", agentId ?? ""));
+  return organizationId && agentId ? data : undefined;
 }
 
 /** The health the Agent page polls, when it polls it. */

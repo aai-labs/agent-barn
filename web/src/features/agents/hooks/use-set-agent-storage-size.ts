@@ -34,7 +34,7 @@ export function useSetAgentStorageSize() {
         )
       ).data,
     onSuccess: (agent) => {
-      queryClient.setQueryData(agentsKey.detail(agent.id), agent);
+      queryClient.setQueryData(agentsKey.agent(agent.organizationId, agent.id), agent);
       void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
     },
   });
@@ -50,7 +50,7 @@ export function useFinishStorageMove() {
       (await api.post<Agent>(`${orgApiBase}/agents/${agentId}/storage-move/finish`, undefined, { schema: AgentSchema }))
         .data,
     onSuccess: (agent) => {
-      queryClient.setQueryData(agentsKey.detail(agent.id), agent);
+      queryClient.setQueryData(agentsKey.agent(agent.organizationId, agent.id), agent);
       void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
     },
   });

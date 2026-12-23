@@ -9,6 +9,17 @@ export class AgentDetailPage {
     await this.page.goto(`/dashboard/${TEST_ORG_ID}/agents/${agentId}`);
   }
 
+  /**
+   * Opens an Agent's address without reloading, as an in-app link or the back button would,
+   * so what the page has cached survives the move.
+   */
+  async gotoWithinApp(organizationId: string, agentId: string) {
+    await this.page.evaluate((path) => {
+      window.history.pushState(window.history.state, "", path);
+      window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
+    }, `/dashboard/${organizationId}/agents/${agentId}`);
+  }
+
   /** The Agent's Chat; an Agent opens on its Overview. */
   async gotoChat(agentId = "33333333-3333-4333-8333-333333333333") {
     await this.page.goto(`/dashboard/${TEST_ORG_ID}/agents/${agentId}?tab=chat`);

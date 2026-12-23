@@ -20,7 +20,7 @@ export function useIntegrationIsolation(agentId: string) {
       );
       return response.data;
     },
-    onSuccess: (agent) => queryClient.setQueryData(agentsKey.detail(agentId), agent),
+    onSuccess: (agent) => queryClient.setQueryData(agentsKey.agent(agent.organizationId, agentId), agent),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: agentsKey.detail(agentId) });
       void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
