@@ -11,8 +11,9 @@ const ORG_SKILLS_PAGE_SIZE = 200;
 export function useTemplateSkills(scope: TemplateScopeRef, enabled = true) {
   const basePath = useTemplateSkillsBasePath(scope);
   const isPlatform = scope.kind === "platform";
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- basePath names the scope, Platform or Organization
   const query = useQuery({
-    queryKey: templateSkillsKey(scope),
+    queryKey: templateSkillsKey(basePath),
     queryFn: async (): Promise<TemplateSkill[]> => {
       if (isPlatform) {
         const response = await api.get<TemplateSkill[]>(basePath, {

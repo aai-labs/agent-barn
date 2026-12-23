@@ -97,7 +97,7 @@ Optional additions include `providers/`, `stores/`, `constants.ts`, and a small 
 For a typical UI feature:
 
 1. Add or update Zod schemas and inferred types.
-2. Add or update centralized query keys.
+2. Add or update centralized query keys. An Organization-scoped key MUST name its Organization (see `../architecture/ui.md`, API and query invariants).
 3. Add query and mutation hooks through the shared API client.
 4. Build feature components.
 5. Compose them from a route file under `../../web/src/routes/` (a page is a file named for its last path segment, such as `dashboard/$orgId/tasks.tsx`; `$name` is a path parameter; only a path that also has pages beneath it uses a folder with `index.tsx`).

@@ -32,11 +32,12 @@ export type ScheduleEdit = {
 /** The skills one of the Agent's jobs can attach, read while a form needs them. */
 export function useAgentScheduleSkills(agentId: string, enabled: boolean) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const query = useQuery({
     queryKey: [...agentsKey.schedules(agentId), "skills"],
     queryFn: async () =>
       (
-        await api.get<{ skills: AgentSkill[] }>(`${orgApiBase}/agents/${agentId}/schedules/skills`, {
+        await api.get<{ skills: AgentSkill[] }>(`${agentApiBase}/schedules/skills`, {
           schema: AgentSkillsSchema,
         })
       ).data.skills,
@@ -49,11 +50,12 @@ export function useAgentScheduleSkills(agentId: string, enabled: boolean) {
 /** The tools one of the Agent's jobs can be limited to, read while a form needs them. */
 export function useAgentScheduleTools(agentId: string, enabled: boolean) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const query = useQuery({
     queryKey: [...agentsKey.schedules(agentId), "tools"],
     queryFn: async () =>
       (
-        await api.get<{ tools: AgentTool[] }>(`${orgApiBase}/agents/${agentId}/schedules/tools`, {
+        await api.get<{ tools: AgentTool[] }>(`${agentApiBase}/schedules/tools`, {
           schema: AgentToolsSchema,
         })
       ).data.tools,
@@ -66,13 +68,14 @@ export function useAgentScheduleTools(agentId: string, enabled: boolean) {
 /** The Agent's scheduled jobs (with its Bots' on a Parent Agent), and pausing or removing one. */
 export function useAgentSchedules(agent: Agent) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agent.id}`;
   const queryClient = useQueryClient();
 
   const query = useQuery({
     queryKey: agentsKey.schedules(agent.id),
     queryFn: async () =>
       (
-        await api.get<AgentSchedules>(`${orgApiBase}/agents/${agent.id}/schedules`, {
+        await api.get<AgentSchedules>(`${agentApiBase}/schedules`, {
           schema: AgentSchedulesSchema,
         })
       ).data,

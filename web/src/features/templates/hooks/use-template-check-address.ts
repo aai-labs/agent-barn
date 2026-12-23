@@ -6,11 +6,12 @@ export function useTemplateCheckAddress(
   templateKey: string,
   source: TemplateCheckSource,
 ): TemplateCheckAddress {
+  const basePath = useTemplatesBasePath(scope);
   return {
-    path: `${useTemplatesBasePath(scope)}/${templateKey}/check`,
+    path: `${basePath}/${templateKey}/check`,
     query: `?source=${source}`,
     source,
-    queryKey: templateCheckKey(templateKey, scope, source),
-    relatedKey: templateChecksKey(templateKey, scope),
+    queryKey: templateCheckKey(templateKey, basePath, source),
+    relatedKey: templateChecksKey(templateKey, basePath),
   };
 }

@@ -45,7 +45,7 @@ export function useAgentTemplateSelectionOptions({
   );
   const versionQueries = useQueries({
     queries: templateKeys.map((templateKey) => ({
-      queryKey: [...templatesKey.detail(templateKey), "versions"],
+      queryKey: [...templatesKey.detail(templateKey), "versions", orgApiBase],
       queryFn: async (): Promise<AgentTemplateRead[]> => {
         const response = await api.get<AgentTemplateRead[]>(`${orgApiBase}/templates/${templateKey}/versions`, {
           schema: TemplateVersionsSchema,

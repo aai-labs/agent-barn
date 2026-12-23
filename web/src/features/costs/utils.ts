@@ -20,14 +20,11 @@ export const costsPollingOptions = {
   refetchOnWindowFocus: true,
 } as const;
 
-// Every org-scoped cost query hangs off the single "cost" base key, distinguished
-// by scope rather than by its own key. ORG_SCOPED_QUERY_KEYS matches the base key
-// exactly, so a separate "cost-summary" key would quietly survive an org switch and
-// render the previous organization's spend.
+// Every Organization cost query hangs off the single "cost" base key and names its
+// Organization in the scope.
 export const costKey = createQueryKeyStructure("cost");
 
-// The platform key is deliberately absent from ORG_SCOPED_QUERY_KEYS: platform data
-// is not org-scoped and must survive a switch.
+// Platform costs belong to no Organization.
 export const platformCostKey = createQueryKeyStructure("platform-cost");
 
 export type CostFilters = {

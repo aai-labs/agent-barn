@@ -1,21 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { api } from "@/shared/api";
 
 import { ValueSettingsSchema, type ValueSettings } from "../schemas";
 import { valueSettingsKey } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 export function useValueSettings() {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
 
   const query = useQuery({
     queryKey: valueSettingsKey.detail(organizationId),
     queryFn: async () => {
-      const response = await api.get<ValueSettings>(`${orgApiBase}/value-settings`, {
+      const response = await api.get<ValueSettings>(`${organizationApiBase(organizationId)}/value-settings`, {
         schema: ValueSettingsSchema,
       });
       return response.data;

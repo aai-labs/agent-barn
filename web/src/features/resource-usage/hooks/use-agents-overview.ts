@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { api } from "@/shared/api";
 
 import { AgentOverviewSchema, type AgentOverview } from "../schemas";
 import { RESOURCE_USAGE_REFETCH_MS, resourceUsageKey, type OverviewPeriod } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 /**
  * Every Agent the caller can read, with status, spend over the period, and current
@@ -18,14 +18,16 @@ import { RESOURCE_USAGE_REFETCH_MS, resourceUsageKey, type OverviewPeriod } from
  * and a different one starts from a skeleton.
  */
 export function useAgentsOverview(period: OverviewPeriod) {
-  const orgApiBase = useOrganizationApiBase();
   const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
   const query = useQuery({
     queryKey: resourceUsageKey.overview(organizationId, period),
     queryFn: async () => {
-      const response = await api.get<AgentOverview>(`${orgApiBase}/agent-overview?period=${period}`, {
-        schema: AgentOverviewSchema,
-      });
+      const response = await api.get<AgentOverview>(
+        `${organizationApiBase(organizationId)}/agent-overview?period=${period}`,
+        {
+          schema: AgentOverviewSchema,
+        },
+      );
       return response.data;
     },
     refetchInterval: RESOURCE_USAGE_REFETCH_MS,

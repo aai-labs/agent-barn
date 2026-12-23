@@ -13,6 +13,7 @@ import {
   type ArtifactList,
   type ArtifactLink,
 } from "../schemas";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 export function useArtifacts(agentId: string, runId?: string, stepId?: string, polling = false) {
   const client = useQueryClient();
@@ -27,7 +28,12 @@ export function useArtifacts(agentId: string, runId?: string, stepId?: string, p
       const parameters = new URLSearchParams({ page: String(pageParam), page_size: "20" });
       if (runId) parameters.set("run_id", runId);
       if (stepId) parameters.set("step_id", stepId);
-      return (await api.get<ArtifactList>(`${base}?${parameters}`, { schema: ArtifactListSchema })).data;
+      return (
+        await api.get<ArtifactList>(
+          `${organizationApiBase(organizationId)}/agents/${agentId}/artifacts?${parameters}`,
+          { schema: ArtifactListSchema },
+        )
+      ).data;
     },
     enabled: Boolean(organizationId && agentId),
     refetchOnWindowFocus: true,
@@ -55,7 +61,12 @@ export function useArtifactStorage(agentId: string) {
   const storage = useQuery({
     queryKey: key,
     enabled: Boolean(organizationId && agentId),
-    queryFn: async () => (await api.get<ArtifactStorage>(base, { schema: ArtifactStorageSchema })).data,
+    queryFn: async () =>
+      (
+        await api.get<ArtifactStorage>(`${organizationApiBase(organizationId)}/agents/${agentId}/artifacts/storage`, {
+          schema: ArtifactStorageSchema,
+        })
+      ).data,
     refetchInterval: (query) =>
       ["PROVISIONING", "FAILED"].includes(query.state.data?.state ?? "") && !query.state.error ? 2000 : false,
   });

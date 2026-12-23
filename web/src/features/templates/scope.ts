@@ -6,10 +6,6 @@ import type { LinkTarget } from "@/shared/link";
 
 export type TemplateScopeRef = { kind: "platform" } | { kind: "organization" };
 
-export function templateScopeCacheKey(scope: TemplateScopeRef): string {
-  return scope.kind;
-}
-
 export function useTemplatesBasePath(scope: TemplateScopeRef): string {
   const { selectedOrganization } = useOrganizationContext();
   if (scope.kind === "platform") return "/api/v1/platform/templates";

@@ -17,7 +17,7 @@ export const organizationMemoryKey = {
 const _memoryGrantsKeyBase = createQueryKeyStructure("memory-grants");
 
 // Keyed by the organization API base so one organization's grants are never served
-// under another's key, on top of the organization-switch eviction of this family.
+// under another's key.
 export const memoryGrantsKey = {
   ..._memoryGrantsKeyBase,
   forOrganization: (orgApiBase: string) => [..._memoryGrantsKeyBase.all, orgApiBase] as const,

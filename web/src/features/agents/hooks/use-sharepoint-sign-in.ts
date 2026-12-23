@@ -43,17 +43,18 @@ export type SharePointMode = z.infer<typeof ModeSchema>;
 export type SharePointSignInResult = z.infer<typeof SignInSchema>;
 export type SharePointSetup = z.infer<typeof SetupSchema>;
 
-function sharepointBase(orgApiBase: string, agentId: string) {
-  return `${orgApiBase}/agents/${agentId}/integrations/sharepoint`;
+function sharepointBase(agentApiBase: string) {
+  return `${agentApiBase}/integrations/sharepoint`;
 }
 
 /** The agent's Teams app details the customer needs to set it up. Nothing secret. */
 export function useSharePointSetup(agentId: string, connectionId: string | undefined) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   return useQuery({
     queryKey: [...agentsKey.detail(agentId), "sharepoint-setup", connectionId],
     queryFn: async () => {
-      const { data } = await api.get<SharePointSetup>(`${sharepointBase(orgApiBase, agentId)}/setup`, {
+      const { data } = await api.get<SharePointSetup>(`${sharepointBase(agentApiBase)}/setup`, {
         schema: SetupSchema,
         params: { connection_id: connectionId },
       });
@@ -66,12 +67,13 @@ export function useSharePointSetup(agentId: string, connectionId: string | undef
 /** The agent's current SharePoint access, or null when it has none. Nothing secret. */
 export function useSharePointAccess(agentId: string, { enabled = true }: { enabled?: boolean } = {}) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   return useQuery({
     enabled,
     queryKey: [...agentsKey.detail(agentId), "sharepoint-access"],
     queryFn: async () => {
       try {
-        const { data } = await api.get<SharePointSignInResult>(sharepointBase(orgApiBase, agentId), {
+        const { data } = await api.get<SharePointSignInResult>(sharepointBase(agentApiBase), {
           schema: SignInSchema,
         });
         return data;
@@ -92,6 +94,7 @@ export function useSharePointAccess(agentId: string, { enabled = true }: { enabl
  */
 export function useSharePointSignIn(agentId: string) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const queryClient = useQueryClient();
   const [isSigningIn, setIsSigningIn] = useState(false);
 
@@ -113,7 +116,7 @@ export function useSharePointSignIn(agentId: string) {
     }): Promise<SharePointSignInResult | null> => {
       const popup = openOAuthPopup("microsoft-sign-in");
       setIsSigningIn(true);
-      const base = sharepointBase(orgApiBase, agentId);
+      const base = sharepointBase(agentApiBase);
       try {
         try {
           // Query params are sent as-is (not decamelized), so use snake_case keys. One
@@ -147,7 +150,7 @@ export function useSharePointSignIn(agentId: string) {
         setIsSigningIn(false);
       }
     },
-    [agentId, orgApiBase, queryClient],
+    [agentId, agentApiBase, queryClient],
   );
 
   return { signIn, isSigningIn };

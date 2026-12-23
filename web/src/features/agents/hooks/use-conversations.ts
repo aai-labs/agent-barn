@@ -20,10 +20,11 @@ const ChannelsListSchema = z.array(ConversationChannelSchema);
  * fetches them ahead of a visit (the navigation panel, on intent to open Conversations).
  */
 export function conversationChannelsQuery(orgApiBase: string, agentId: string) {
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   return queryOptions({
     queryKey: agentsKey.conversationChannels(agentId),
     queryFn: async () => {
-      const response = await api.get<ConversationChannel[]>(`${orgApiBase}/agents/${agentId}/conversations/channels`, {
+      const response = await api.get<ConversationChannel[]>(`${agentApiBase}/conversations/channels`, {
         schema: ChannelsListSchema,
       });
       return response.data;
@@ -49,6 +50,7 @@ export function useChannelMessages(
   filters: ConversationsFiltersKey,
 ) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const query = useInfiniteQuery({
     queryKey: channel
       ? agentsKey.conversationMessages(agentId, channel.connectionId, channel.channelId, filters)
@@ -65,7 +67,7 @@ export function useChannelMessages(
         params.set("before_id", pageParam.beforeId);
       }
       const response = await api.get<ConversationThreadsPage>(
-        `${orgApiBase}/agents/${agentId}/conversations/connections/${channel?.connectionId}/channels/${encodeURIComponent(channel?.channelId ?? "")}/messages?${params.toString()}`,
+        `${agentApiBase}/conversations/connections/${channel?.connectionId}/channels/${encodeURIComponent(channel?.channelId ?? "")}/messages?${params.toString()}`,
         { schema: ConversationThreadsPageSchema },
       );
       return response.data;

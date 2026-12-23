@@ -16,11 +16,12 @@ export function refreshBotsOf(queryClient: QueryClient, parentAgentId: string) {
 
 export function useBots(parentAgentId: string, { enabled = true }: { enabled?: boolean } = {}) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${parentAgentId}`;
   const query = useQuery({
     queryKey: agentsKey.bots(parentAgentId),
     enabled,
     queryFn: async () => {
-      const response = await api.get<Agent[]>(`${orgApiBase}/agents/${parentAgentId}/bots`, {
+      const response = await api.get<Agent[]>(`${agentApiBase}/bots`, {
         schema: z.array(AgentSchema),
       });
       return response.data;

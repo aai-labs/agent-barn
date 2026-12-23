@@ -10,10 +10,11 @@ import { agentsKey } from "../utils";
 
 export function useAgentLlmBudget(agentId: string, enabled = true) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const query = useQuery({
     queryKey: agentsKey.llmBudget(agentId),
     queryFn: async () => {
-      const response = await api.get<AgentLlmBudget>(`${orgApiBase}/agents/${agentId}/llm-budget`, {
+      const response = await api.get<AgentLlmBudget>(`${agentApiBase}/llm-budget`, {
         schema: AgentLlmBudgetSchema,
       });
       return response.data;

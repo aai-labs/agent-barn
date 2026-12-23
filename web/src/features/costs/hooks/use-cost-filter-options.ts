@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { api } from "@/shared/api";
 
 import { CostFilterOptionSchema, type CostFilterOption } from "../schemas";
 import { costFilterParams, costKey, type CostFilters } from "../utils";
 
 import { z } from "zod";
+import { organizationApiBase } from "@/features/organizations/api-base";
+import { useActiveOrganizationId } from "@/features/organizations/hooks/use-active-organization-id";
 
 const OptionsSchema = z.array(CostFilterOptionSchema);
 
@@ -19,19 +20,19 @@ const OptionsSchema = z.array(CostFilterOptionSchema);
  * agent as the only option and the filter could never be changed, only cleared.
  */
 export function useCostFilterOptions(filters: CostFilters) {
-  const orgApiBase = useOrganizationApiBase();
+  const organizationId = useActiveOrganizationId();
 
   const agentFilters = { ...filters, agentId: undefined };
   const modelFilters = { ...filters, model: undefined };
 
   const agents = useQuery({
     queryKey: costKey.list({
-      scope: { view: "filter-options", dimension: "agents" },
+      scope: { organizationId, view: "filter-options", dimension: "agents" },
       filters: agentFilters,
     }),
     queryFn: async () => {
       const response = await api.get<CostFilterOption[]>(
-        `${orgApiBase}/costs/filters/agents?${costFilterParams(agentFilters).toString()}`,
+        `${organizationApiBase(organizationId)}/costs/filters/agents?${costFilterParams(agentFilters).toString()}`,
         { schema: OptionsSchema },
       );
       return response.data;
@@ -40,12 +41,12 @@ export function useCostFilterOptions(filters: CostFilters) {
 
   const models = useQuery({
     queryKey: costKey.list({
-      scope: { view: "filter-options", dimension: "models" },
+      scope: { organizationId, view: "filter-options", dimension: "models" },
       filters: modelFilters,
     }),
     queryFn: async () => {
       const response = await api.get<CostFilterOption[]>(
-        `${orgApiBase}/costs/filters/models?${costFilterParams(modelFilters).toString()}`,
+        `${organizationApiBase(organizationId)}/costs/filters/models?${costFilterParams(modelFilters).toString()}`,
         { schema: OptionsSchema },
       );
       return response.data;

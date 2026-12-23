@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { organizationApiBase } from "@/features/organizations/api-base";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { api } from "@/shared/api";
 import {
@@ -19,12 +20,16 @@ const HISTORY_PAGE = 100;
 const AWAITING_PAGE = 100;
 
 /** Runs are addressed by their own id; the Agent that runs one is a filter or a field, never the path. */
+const runsBase = (organizationId: string) => `${organizationApiBase(organizationId)}/workflow-runs`;
+const runsKey = (organizationId: string) => [...workflowsKey.all, "runs", { organizationId }] as const;
+
 function useRunScope() {
+  // The navigation badge also runs with no Organization, where every read stays off.
   const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
   return {
-    // Not useOrganizationApiBase, which throws: the navigation badge also runs with no Organization.
-    base: `/api/v1/organizations/${organizationId}/workflow-runs`,
-    key: [...workflowsKey.all, "runs", { organizationId }] as const,
+    organizationId,
+    base: runsBase(organizationId),
+    key: runsKey(organizationId),
     /** Workflow cards carry a run count, so a new run makes them stale too. */
     workflowLists: workflowKeys.lists({ organizationId }),
     enabled: Boolean(organizationId),
@@ -53,8 +58,9 @@ const runQuery = (filters: WorkflowRunFilters, extra: Record<string, string>) =>
 /** Runs on every Agent the viewer can read, newest first, narrowed by the filters. */
 export function useWorkflowRuns(filters: WorkflowRunFilters, page: number, enabled = true) {
   const scope = useRunScope();
+  const { organizationId } = scope;
   return useQuery({
-    queryKey: [...scope.key, "list", filters, page],
+    queryKey: [...runsKey(organizationId), "list", filters, page],
     enabled: scope.enabled && enabled,
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
@@ -62,7 +68,7 @@ export function useWorkflowRuns(filters: WorkflowRunFilters, page: number, enabl
       !query.state.error && query.state.data?.items.some((run) => isRunProgressing(run.state)) ? 3000 : false,
     queryFn: async () =>
       (
-        await api.get<WorkflowRunList>(`${scope.base}?${runQuery(filters, { page: String(page) })}`, {
+        await api.get<WorkflowRunList>(`${runsBase(organizationId)}?${runQuery(filters, { page: String(page) })}`, {
           schema: WorkflowRunListSchema,
         })
       ).data,
@@ -72,15 +78,16 @@ export function useWorkflowRuns(filters: WorkflowRunFilters, page: number, enabl
 /** Reads the newest run of a workflow the viewer can see, on demand. */
 export function useLatestWorkflowRun() {
   const scope = useRunScope();
+  const { organizationId } = scope;
   const client = useQueryClient();
   return async (workflowId: string) =>
     (
       await client.fetchQuery({
-        queryKey: [...scope.key, "latest", workflowId],
+        queryKey: [...runsKey(organizationId), "latest", workflowId],
         staleTime: 0,
         queryFn: async () =>
           (
-            await api.get<WorkflowRunList>(`${scope.base}?${runQuery({ workflowId, pageSize: 1 }, {})}`, {
+            await api.get<WorkflowRunList>(`${runsBase(organizationId)}?${runQuery({ workflowId, pageSize: 1 }, {})}`, {
               schema: WorkflowRunListSchema,
             })
           ).data,
@@ -99,8 +106,9 @@ export function useAwaitingApprovals(
   interval = 10_000,
 ) {
   const scope = useRunScope();
+  const { organizationId } = scope;
   return useQuery({
-    queryKey: [...scope.key, "awaiting-decision", agentId ?? "all"],
+    queryKey: [...runsKey(organizationId), "awaiting-decision", agentId ?? "all"],
     enabled: scope.enabled && enabled,
     refetchOnWindowFocus: true,
     // A live request closes within minutes, so the inbox checks often.
@@ -108,7 +116,7 @@ export function useAwaitingApprovals(
     queryFn: async () =>
       (
         await api.get<WorkflowRunList>(
-          `${scope.base}?${runQuery({ agentId, pageSize: AWAITING_PAGE }, { awaiting_decision: "true" })}`,
+          `${runsBase(organizationId)}?${runQuery({ agentId, pageSize: AWAITING_PAGE }, { awaiting_decision: "true" })}`,
           { schema: WorkflowRunListSchema },
         )
       ).data,
@@ -130,9 +138,10 @@ export function useWorkflowRun(
   } = {},
 ) {
   const scope = useRunScope();
+  const { organizationId } = scope;
   const [followingSince] = useState(() => Date.now());
   return useQuery({
-    queryKey: [...scope.key, runId],
+    queryKey: [...runsKey(organizationId), runId],
     enabled: scope.enabled && Boolean(runId),
     refetchOnWindowFocus: true,
     refetchInterval: (query) => {
@@ -144,7 +153,7 @@ export function useWorkflowRun(
     },
     queryFn: async () =>
       (
-        await api.get<WorkflowRun>(`${scope.base}/${runId}`, {
+        await api.get<WorkflowRun>(`${runsBase(organizationId)}/${runId}`, {
           schema: WorkflowRunSchema,
         })
       ).data,
@@ -153,15 +162,16 @@ export function useWorkflowRun(
 
 export function useWorkflowRunHistory(runId: string, revision: number) {
   const scope = useRunScope();
+  const { organizationId } = scope;
   return useQuery({
     // Every history event bumps the run revision, so the key refetches exactly when it changes.
-    queryKey: [...scope.key, runId, "history", revision],
+    queryKey: [...runsKey(organizationId), runId, "history", revision],
     enabled: scope.enabled && Boolean(runId),
     placeholderData: keepPreviousData,
     queryFn: async () =>
       (
         await api.get<WorkflowRunHistory>(
-          `${scope.base}/${runId}/history?page_size=${HISTORY_PAGE}&newest_first=true`,
+          `${runsBase(organizationId)}/${runId}/history?page_size=${HISTORY_PAGE}&newest_first=true`,
           { schema: WorkflowRunHistorySchema },
         )
       ).data,

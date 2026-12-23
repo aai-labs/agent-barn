@@ -9,7 +9,7 @@ import { templateDraftKey } from "../utils";
 export function useTemplateDraft(scope: TemplateScopeRef, templateKey: string | null, enabled = true) {
   const basePath = useTemplatesBasePath(scope);
   const query = useQuery({
-    queryKey: templateDraftKey(templateKey ?? "", scope),
+    queryKey: templateDraftKey(templateKey ?? "", basePath),
     queryFn: async () => {
       const response = await api.get<TemplateDraft>(`${basePath}/${templateKey}/draft`, {
         schema: TemplateDraftReadSchema,

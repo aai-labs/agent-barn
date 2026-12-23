@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
-import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 
 import { PaginatedSharedCredentialsSchema, type PaginatedSharedCredentials } from "../schemas";
 import { SHARED_CREDENTIALS_PAGE_SIZE, sharedCredentialsKey } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
+import { useActiveOrganizationId } from "@/features/organizations/hooks/use-active-organization-id";
 
 export type SharedCredentialsFilters = {
   search?: string;
@@ -14,11 +15,11 @@ export type SharedCredentialsFilters = {
 };
 
 export function useSharedCredentials(filters: SharedCredentialsFilters = {}) {
-  const orgApiBase = useOrganizationApiBase();
+  const organizationId = useActiveOrganizationId();
   const { search, provider, page = 1, pageSize = SHARED_CREDENTIALS_PAGE_SIZE } = filters;
 
   const query = useQuery({
-    queryKey: sharedCredentialsKey.list({ filters }),
+    queryKey: sharedCredentialsKey.list({ organizationId, filters: { search, provider, page, pageSize } }),
     queryFn: async () => {
       const params = new URLSearchParams();
       params.set("page", String(page));
@@ -26,7 +27,7 @@ export function useSharedCredentials(filters: SharedCredentialsFilters = {}) {
       if (search) params.set("search", search);
       if (provider) params.set("provider", provider);
       const response = await api.get<PaginatedSharedCredentials>(
-        `${orgApiBase}/shared-credentials?${params.toString()}`,
+        `${organizationApiBase(organizationId)}/shared-credentials?${params.toString()}`,
         { schema: PaginatedSharedCredentialsSchema },
       );
       return response.data;

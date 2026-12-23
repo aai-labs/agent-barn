@@ -1,21 +1,18 @@
 import { createQueryKeyStructure } from "@/shared/query-keys";
 
-import { skillScopeCacheKey, type SkillScopeRef } from "./scope";
-
 export const skillsKey = createQueryKeyStructure("skills");
 
-// Scoped, not just skillId-keyed: the same skill row reads differently
-// depending on which scope's endpoint fetched it (e.g. isAssignedToAgent/
-// isPinnedByAgent/hasDraft are computed relative to the caller's scope), so a
-// cache hit from one scope's lens must never leak into another's.
-export const skillDetailKey = (skillId: string, scope: SkillScopeRef) =>
-  [...skillsKey.detail(skillId), skillScopeCacheKey(scope)] as const;
-export const skillDraftKey = (skillId: string, scope: SkillScopeRef) =>
-  [...skillDetailKey(skillId, scope), "draft"] as const;
-export const skillVersionsKey = (skillId: string, scope: SkillScopeRef) =>
-  [...skillDetailKey(skillId, scope), "versions"] as const;
-export const skillVersionKey = (skillId: string, version: number, scope: SkillScopeRef) =>
-  [...skillDetailKey(skillId, scope), "versions", version] as const;
+// Keyed by the endpoint as well as the skill: `basePath` (from `useSkillsBasePath`) names
+// the scope and its Organization. The same skill row reads differently depending on which
+// scope's endpoint fetched it (isAssignedToAgent, isPinnedByAgent and hasDraft are relative
+// to the caller's scope), so a cache hit from one scope must never serve another.
+export const skillDetailKey = (skillId: string, basePath: string) => [...skillsKey.detail(skillId), basePath] as const;
+export const skillDraftKey = (skillId: string, basePath: string) =>
+  [...skillDetailKey(skillId, basePath), "draft"] as const;
+export const skillVersionsKey = (skillId: string, basePath: string) =>
+  [...skillDetailKey(skillId, basePath), "versions"] as const;
+export const skillVersionKey = (skillId: string, version: number, basePath: string) =>
+  [...skillDetailKey(skillId, basePath), "versions", version] as const;
 export const SKILLS_PAGE_SIZE = 15;
 
 export const SKILL_PROVIDER_LABELS: Record<string, string> = {

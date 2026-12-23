@@ -12,11 +12,12 @@ import { agentsKey, canAgent } from "../utils";
  */
 export function useAgentIdleAutostop(agent: Agent) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agent.id}`;
   const query = useQuery({
     queryKey: agentsKey.idleAutostop(agent.id),
     queryFn: async () =>
       (
-        await api.get<AgentIdleAutostop>(`${orgApiBase}/agents/${agent.id}/idle-autostop`, {
+        await api.get<AgentIdleAutostop>(`${agentApiBase}/idle-autostop`, {
           schema: AgentIdleAutostopSchema,
         })
       ).data,

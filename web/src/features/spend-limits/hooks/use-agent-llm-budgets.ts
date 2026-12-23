@@ -4,8 +4,8 @@ import { z } from "zod";
 import { api } from "@/shared/api";
 import { AgentLlmBudgetSchema } from "@/features/agents/schemas";
 import { agentsKey } from "@/features/agents/utils";
-import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 export const AgentLlmBudgetRowSchema = AgentLlmBudgetSchema.pick({
   limitUsd: true,
@@ -22,14 +22,13 @@ export type AgentLlmBudgetRow = z.infer<typeof AgentLlmBudgetRowSchema>;
 
 /** Every Agent's limit in force and where it comes from. Owners and Admins only. */
 export function useAgentLlmBudgets(enabled = true) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
 
   const query = useQuery({
     queryKey: agentsKey.llmBudgets(organizationId),
     queryFn: async () => {
-      const response = await api.get<AgentLlmBudgetRow[]>(`${orgApiBase}/agents/llm-budgets`, {
+      const response = await api.get<AgentLlmBudgetRow[]>(`${organizationApiBase(organizationId)}/agents/llm-budgets`, {
         schema: z.array(AgentLlmBudgetRowSchema),
       });
       return response.data;

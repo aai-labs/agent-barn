@@ -15,7 +15,7 @@ export function useSkillDraft(skillId: string | null, enabled: boolean, scope: S
   const basePath = useSkillsBasePath(scope);
 
   const query = useQuery({
-    queryKey: skillDraftKey(skillId ?? "none", scope),
+    queryKey: skillDraftKey(skillId ?? "none", basePath),
     enabled: skillId !== null && enabled,
     queryFn: async () => {
       const response = await api.get<SkillDraft>(`${basePath}/${skillId}/draft`, {

@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api } from "@/shared/api";
 
 import { PaginatedSkillsSchema, SkillSchema, type PaginatedSkills, type Skill, type SkillSource } from "../schemas";
-import { skillScopeCacheKey, useSkillsBasePath, type SkillScopeRef } from "../scope";
+import { useSkillsBasePath, type SkillScopeRef } from "../scope";
 import { SKILLS_PAGE_SIZE, skillsKey } from "../utils";
 
 export type SkillsFilters = {
@@ -33,7 +33,7 @@ export function useSkills(filters: SkillsFilters) {
   const isPlatform = scope.kind === "platform";
 
   const platformQuery = useQuery({
-    queryKey: skillsKey.list({ scope: { scope: skillScopeCacheKey(scope) } }),
+    queryKey: skillsKey.list({ scope: { scope: basePath } }),
     enabled: isPlatform,
     queryFn: async () => {
       const response = await api.get<Skill[]>(basePath, { schema: SkillSchema.array() });
@@ -43,7 +43,7 @@ export function useSkills(filters: SkillsFilters) {
 
   const tenantQuery = useQuery({
     queryKey: skillsKey.list({
-      scope: { scope: skillScopeCacheKey(scope) },
+      scope: { scope: basePath },
       filters: { search, source, page, pageSize },
     }),
     enabled: !isPlatform,
@@ -105,7 +105,7 @@ export function useInfiniteSkills(filters: Omit<SkillsFilters, "page">) {
 
   const query = useInfiniteQuery({
     queryKey: skillsKey.list({
-      scope: { scope: skillScopeCacheKey(scope), mode: "infinite" },
+      scope: { scope: basePath, mode: "infinite" },
       filters: { search: normalizedSearch, source, pageSize },
     }),
     queryFn: async ({ pageParam = 1 }) => {

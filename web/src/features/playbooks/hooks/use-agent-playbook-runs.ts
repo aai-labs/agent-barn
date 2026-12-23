@@ -74,11 +74,12 @@ export function usePlaybookPreview(agentId: string, windowDays: number, maxSessi
 /** One run with its generated playbook, loaded only when someone opens it. */
 export function usePlaybookRun(agentId: string, runId: string | null) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const query = useQuery({
     queryKey: playbooksKey.run(agentId, runId ?? ""),
     queryFn: async () =>
       (
-        await api.get<PlaybookExtractionDetail>(`${orgApiBase}/agents/${agentId}/playbook-extractions/${runId}`, {
+        await api.get<PlaybookExtractionDetail>(`${agentApiBase}/playbook-extractions/${runId}`, {
           schema: PlaybookExtractionDetailSchema,
         })
       ).data,

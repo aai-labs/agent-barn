@@ -1,24 +1,21 @@
 import { createQueryKeyStructure } from "@/shared/query-keys";
 
 import type { TemplateConflict } from "./schemas";
-import { templateScopeCacheKey, type TemplateScopeRef } from "./scope";
 
 export const templatesKey = createQueryKeyStructure("templates");
 
-export const templateDetailKey = (templateKey: string, scope: TemplateScopeRef) =>
-  [...templatesKey.detail(templateKey), templateScopeCacheKey(scope)] as const;
-export const templateDraftKey = (templateKey: string, scope: TemplateScopeRef) =>
-  [...templateDetailKey(templateKey, scope), "draft"] as const;
-export const templateVersionsKey = (templateKey: string, scope: TemplateScopeRef) =>
-  [...templateDetailKey(templateKey, scope), "versions"] as const;
-export const templateChecksKey = (templateKey: string, scope: TemplateScopeRef) =>
-  [...templateDetailKey(templateKey, scope), "check"] as const;
-export const templateCheckKey = (templateKey: string, scope: TemplateScopeRef, source: TemplateCheckSource) =>
-  [...templateChecksKey(templateKey, scope), source] as const;
-export const templateLineagesKey = (scope: TemplateScopeRef) =>
-  templatesKey.list({ scope: { scope: templateScopeCacheKey(scope) } });
-export const templateSkillsKey = (scope: TemplateScopeRef) =>
-  [...templatesKey.all, "skills", templateScopeCacheKey(scope)] as const;
+export const templateDetailKey = (templateKey: string, basePath: string) =>
+  [...templatesKey.detail(templateKey), basePath] as const;
+export const templateDraftKey = (templateKey: string, basePath: string) =>
+  [...templateDetailKey(templateKey, basePath), "draft"] as const;
+export const templateVersionsKey = (templateKey: string, basePath: string) =>
+  [...templateDetailKey(templateKey, basePath), "versions"] as const;
+export const templateChecksKey = (templateKey: string, basePath: string) =>
+  [...templateDetailKey(templateKey, basePath), "check"] as const;
+export const templateCheckKey = (templateKey: string, basePath: string, source: TemplateCheckSource) =>
+  [...templateChecksKey(templateKey, basePath), source] as const;
+export const templateLineagesKey = (basePath: string) => templatesKey.list({ scope: { scope: basePath } });
+export const templateSkillsKey = (basePath: string) => [...templatesKey.all, "skills", basePath] as const;
 
 type Place = { start: number; line: number; wording: string; hasQuote: boolean; before: string };
 

@@ -18,20 +18,23 @@ import {
   type WebhookDeliveryPlatformRead,
   type WebhookInvocation,
 } from "../schemas";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 export const agentWebhooksKey = createQueryKeyStructure("agent-webhooks");
 export const webhookInvocationsKey = createQueryKeyStructure("webhook-invocations");
 const PAGE_SIZE = 20;
 
 export function useAgentWebhooks(agentId: string) {
-  const orgApiBase = useOrganizationApiBase();
   const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
   return useQuery({
     queryKey: agentWebhooksKey.list({ organizationId, agentId }),
     queryFn: async () => {
-      const response = await api.get<AgentWebhook[]>(`${orgApiBase}/agents/${agentId}/webhooks`, {
-        schema: z.array(AgentWebhookSchema),
-      });
+      const response = await api.get<AgentWebhook[]>(
+        `${organizationApiBase(organizationId)}/agents/${agentId}/webhooks`,
+        {
+          schema: z.array(AgentWebhookSchema),
+        },
+      );
       return response.data;
     },
     enabled: Boolean(agentId && organizationId),
@@ -39,13 +42,12 @@ export function useAgentWebhooks(agentId: string) {
 }
 
 export function useWebhookDeliveryPlatforms(agentId: string) {
-  const orgApiBase = useOrganizationApiBase();
   const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
   return useQuery({
     queryKey: agentWebhooksKey.detail(`${organizationId}:${agentId}:delivery-platforms`),
     queryFn: async () => {
       const response = await api.get<WebhookDeliveryPlatformRead[]>(
-        `${orgApiBase}/agents/${agentId}/webhooks/delivery-platforms`,
+        `${organizationApiBase(organizationId)}/agents/${agentId}/webhooks/delivery-platforms`,
         { schema: z.array(WebhookDeliveryPlatformReadSchema) },
       );
       return response.data;
@@ -55,7 +57,6 @@ export function useWebhookDeliveryPlatforms(agentId: string) {
 }
 
 export function useWebhookInvocations(agentId: string, webhookId: string) {
-  const orgApiBase = useOrganizationApiBase();
   const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
   const query = useInfiniteQuery({
     queryKey: webhookInvocationsKey.list({
@@ -65,7 +66,7 @@ export function useWebhookInvocations(agentId: string, webhookId: string) {
     }),
     queryFn: async ({ pageParam }) => {
       const response = await api.get<PaginatedWebhookInvocations>(
-        `${orgApiBase}/agents/${agentId}/webhooks/${webhookId}/invocations?page=${pageParam}&page_size=${PAGE_SIZE}`,
+        `${organizationApiBase(organizationId)}/agents/${agentId}/webhooks/${webhookId}/invocations?page=${pageParam}&page_size=${PAGE_SIZE}`,
         { schema: PaginatedWebhookInvocationsSchema },
       );
       return response.data;

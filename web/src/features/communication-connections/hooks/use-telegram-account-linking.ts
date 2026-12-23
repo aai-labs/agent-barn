@@ -12,6 +12,7 @@ import {
   type TelegramLinkedAccount,
   type TelegramLinkToken,
 } from "../schemas";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 export const telegramLinkedAccountsKey = createQueryKeyStructure("telegram-linked-accounts");
 export const telegramLinkTokenKey = createQueryKeyStructure("telegram-link-token");
@@ -23,19 +24,22 @@ function connectionPath(orgApiBase: string, agentId: string, connectionId: strin
   return `${orgApiBase}/agents/${agentId}/connections/${connectionId}`;
 }
 
+/** The status of one link token. Shared with whoever drops it once the link has run out. */
+export const telegramLinkStatusKey = (organizationId: string, agentId: string, connectionId: string, tokenId: string) =>
+  telegramLinkTokenKey.detail(`${organizationId}:${agentId}:${connectionId}:${tokenId}`);
+
 export function useTelegramLinkedAccounts(
   agentId: string,
   connectionId: string,
   { whileLinking = false, stopWhenLinked = false }: { whileLinking?: boolean; stopWhenLinked?: boolean } = {},
 ) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
   const query = useQuery({
     queryKey: telegramLinkedAccountsKey.list({ organizationId, agentId, connectionId }),
     queryFn: async () => {
       const response = await api.get<TelegramLinkedAccount[]>(
-        `${connectionPath(orgApiBase, agentId, connectionId)}/telegram-links`,
+        `${connectionPath(organizationApiBase(organizationId), agentId, connectionId)}/telegram-links`,
         { schema: z.array(TelegramLinkedAccountSchema) },
       );
       return response.data;
@@ -50,15 +54,14 @@ export function useTelegramLinkedAccounts(
 }
 
 export function useTelegramLinkStatus(agentId: string, connectionId: string, tokenId: string | null) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
   const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: telegramLinkTokenKey.detail(`${organizationId}:${connectionId}:${tokenId ?? ""}`),
+    queryKey: telegramLinkStatusKey(organizationId, agentId, connectionId, tokenId ?? ""),
     queryFn: async () => {
       const response = await api.get<TelegramLinkToken>(
-        `${connectionPath(orgApiBase, agentId, connectionId)}/telegram-link-tokens/${tokenId}`,
+        `${connectionPath(organizationApiBase(organizationId), agentId, connectionId)}/telegram-link-tokens/${tokenId}`,
         { schema: TelegramLinkTokenSchema },
       );
       if (response.data.status === "linked") {

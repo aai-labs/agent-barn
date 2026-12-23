@@ -1,18 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { api } from "@/shared/api";
 
 import { CostSummarySchema, type CostSummary } from "../schemas";
 import { costFilterParams, costKey, costsPollingOptions, type CostFilters } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
+import { useActiveOrganizationId } from "@/features/organizations/hooks/use-active-organization-id";
 
 export function useCostSummary(filters: CostFilters) {
-  const orgApiBase = useOrganizationApiBase();
+  const organizationId = useActiveOrganizationId();
   const query = useQuery({
-    queryKey: costKey.list({ scope: { view: "summary" }, filters }),
+    queryKey: costKey.list({ scope: { organizationId, view: "summary" }, filters }),
     queryFn: async () => {
       const response = await api.get<CostSummary>(
-        `${orgApiBase}/costs/summary?${costFilterParams(filters).toString()}`,
+        `${organizationApiBase(organizationId)}/costs/summary?${costFilterParams(filters).toString()}`,
         { schema: CostSummarySchema },
       );
       return response.data;

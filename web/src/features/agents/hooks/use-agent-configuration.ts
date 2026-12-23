@@ -8,10 +8,11 @@ import { agentsKey } from "../utils";
 
 export function useAgentConfiguration(agentId: string) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const query = useQuery({
     queryKey: agentsKey.configuration(agentId),
     queryFn: async () => {
-      const response = await api.get<AgentConfiguration>(`${orgApiBase}/agents/${agentId}/configuration`, {
+      const response = await api.get<AgentConfiguration>(`${agentApiBase}/configuration`, {
         schema: AgentConfigurationSchema,
       });
       return response.data;

@@ -11,7 +11,7 @@ export function useSkillFiles(skillId: string | null, scope: SkillScopeRef) {
   const basePath = useSkillsBasePath(scope);
 
   const query = useQuery({
-    queryKey: skillDetailKey(skillId ?? "none", scope),
+    queryKey: skillDetailKey(skillId ?? "none", basePath),
     enabled: skillId !== null,
     queryFn: async () => {
       const response = await api.get<SkillDetail>(`${basePath}/${skillId}/files`, {

@@ -15,18 +15,23 @@ export function hasCommandApprovals(agent: Pick<Agent, "agentType" | "parentAgen
 export function useCommandApprovals(agent: Agent) {
   const orgApiBase = useOrganizationApiBase();
   const queryClient = useQueryClient();
-  const path = `${orgApiBase}/agents/${agent.id}/command-approvals`;
+  const agentApiBase = `${orgApiBase}/agents/${agent.id}`;
 
   const query = useQuery({
     queryKey: agentsKey.commandApprovals(agent.id),
-    queryFn: async () => (await api.get<AgentCommandApprovals>(path, { schema: AgentCommandApprovalsSchema })).data,
+    queryFn: async () =>
+      (
+        await api.get<AgentCommandApprovals>(`${agentApiBase}/command-approvals`, {
+          schema: AgentCommandApprovalsSchema,
+        })
+      ).data,
     enabled: hasCommandApprovals(agent) && agent.status === "RUNNING" && canAgent(agent, "agent.read"),
   });
 
   const revoke = useMutation({
     // Revoking restarts the Agent, so it can take as long as a start.
     mutationFn: async (pattern: string) => {
-      await api.post(`${path}/revoke`, { pattern }, { timeout: 120_000 });
+      await api.post(`${agentApiBase}/command-approvals/revoke`, { pattern }, { timeout: 120_000 });
     },
     // The Agent is restarting and can't be read yet, so drop the pattern here instead of
     // asking it again; only a failed revoke reads the list back.

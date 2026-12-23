@@ -16,7 +16,7 @@ export const FALLBACK_MODELS: ModelOption[] = [
 export function useModels({ catalog = false }: { catalog?: boolean } = {}) {
   const orgApiBase = useOrganizationApiBase();
   const query = useQuery({
-    queryKey: [...agentsKey.models(), { catalog }],
+    queryKey: [...agentsKey.models(), orgApiBase, { catalog }],
     queryFn: async () => {
       const response = await api.get<ModelOption[]>(`${orgApiBase}/agents/models${catalog ? "?catalog=true" : ""}`, {
         schema: z.array(ModelOptionSchema),

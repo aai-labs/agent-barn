@@ -10,29 +10,10 @@ import type { Organization } from "../schemas";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { organizationLink } from "@/features/organizations/links";
 
-// Org-scoped query base-keys dropped on org switch so the previous org's data can't
-// linger under the new org (these keys aren't org-dimensioned). Deny-list, not an
-// allow-list: user/session queries (current-user-context, etc.) and global lists
-// (organizations, users) must survive — evicting current-user-context would unmount the
-// whole authenticated tree behind UserContextProvider's loading fallback on every switch.
-const ORG_SCOPED_QUERY_KEYS = new Set([
-  "agents",
-  "templates",
-  "tool-calls",
-  "cost",
-  "skills",
-  "shared-credentials",
-  "mcp-servers",
-  "memory-grants",
-  "organization-memory-items",
-  "playbook-extractions",
-  "agent-tasks",
-  "agent-webhooks",
-  "webhook-invocations",
-  // Org-dimensioned, but evicted so returning to an org rereads current access.
-  "workflows",
-  "slack-workspaces",
-]);
+// Query keys name their Organization, so one Organization's data is never shown under
+// another and nothing needs clearing on a switch. These two families are dropped anyway,
+// so returning to an Organization rereads what the person may currently do there.
+const REREAD_ON_RETURN_QUERY_KEYS = new Set(["workflows", "slack-workspaces"]);
 
 type OrganizationContextValue = {
   organizations: Organization[];
@@ -82,32 +63,21 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
     }
   }, [activeOrgId, storedOrganizationId, setOrganizationId, user.id]);
 
-  // On org switch, DROP org-scoped cache rather than merely invalidating it. Those list
-  // keys aren't org-dimensioned, so invalidate would keep the previous org's data on
-  // screen during the refetch — the new org's URL active but the old org's
-  // agents/templates/costs still rendered. Removing forces a fresh load instead. Only
-  // org-scoped keys are touched (see ORG_SCOPED_QUERY_KEYS); user/session and global-list
-  // queries are left intact so the authenticated tree doesn't remount.
-  // useLayoutEffect, not useEffect: the org-scoped route segment below remounts on
-  // switch and its own queries auto-refetch (stale cache, refetchOnMount) from a
-  // passive effect. Passive effects run child-before-parent, so a plain useEffect here
-  // would fire after that stale-cache refetch already started — removeQueries then
-  // cancels it mid-flight, its correct response gets discarded, and nothing re-triggers
-  // a fetch, leaving the old org's data stuck on screen. Layout effects run before any
-  // component's passive effects tree-wide, so this always evicts first.
+  // On a switch, drop the families that must be reread on return (see
+  // REREAD_ON_RETURN_QUERY_KEYS). useLayoutEffect, not useEffect: the route below remounts
+  // on a switch and its queries refetch from a passive effect, which runs child before
+  // parent. Removing from a passive effect here would cancel that refetch mid-flight and
+  // nothing would start another. Layout effects run before every passive effect.
   const queryClient = useQueryClient();
   const switchedOrgIdRef = useRef<string | null>(activeOrgId);
   useLayoutEffect(() => {
     const previousOrgId = switchedOrgIdRef.current;
     if (previousOrgId === activeOrgId) return;
     switchedOrgIdRef.current = activeOrgId;
-    // Only a genuine org-to-org switch should drop caches. The initial resolution
-    // (null -> org, e.g. memberships arriving asynchronously) is not a switch:
-    // evicting there would wipe the just-loaded agents/templates mid-render and flash a
-    // reload. Nothing stale exists before the first org is known, so skip it.
+    // The first Organization becoming known is not a switch.
     if (previousOrgId === null || activeOrgId === null) return;
     queryClient.removeQueries({
-      predicate: (query) => ORG_SCOPED_QUERY_KEYS.has(query.queryKey[0] as string),
+      predicate: (query) => REREAD_ON_RETURN_QUERY_KEYS.has(query.queryKey[0] as string),
     });
   }, [activeOrgId, queryClient]);
 

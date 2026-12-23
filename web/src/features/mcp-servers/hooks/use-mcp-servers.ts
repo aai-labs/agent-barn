@@ -14,16 +14,16 @@ import {
   type McpServerWrite,
 } from "../schemas";
 import { mcpServersKey } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 export function useMcpServers() {
-  const base = useOrganizationApiBase();
   const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
   const query = useQuery({
     queryKey: mcpServersKey.list({ organizationId }),
     enabled: Boolean(organizationId),
     queryFn: async () =>
       (
-        await api.get<McpServer[]>(`${base}/mcp-servers`, {
+        await api.get<McpServer[]>(`${organizationApiBase(organizationId)}/mcp-servers`, {
           schema: z.array(McpServerSchema),
         })
       ).data,

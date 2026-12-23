@@ -5,14 +5,18 @@ import { api } from "@/shared/api";
 
 import { platformOrganizationsKey } from "../utils";
 
+const subscriptionPath = (organizationId: string) => `/api/v1/platform/organizations/${organizationId}/subscription`;
+
 /** An organization's live subscription, for Platform Administrators, and ending its period now. */
 export function usePlatformSubscription(organizationId: string) {
   const queryClient = useQueryClient();
-  const base = `/api/v1/platform/organizations/${organizationId}/subscription`;
+  const base = subscriptionPath(organizationId);
   const key = [...platformOrganizationsKey.detail(organizationId), "subscription"] as const;
   const query = useQuery({
-    queryKey: key,
-    queryFn: async () => (await api.get<Subscription | null>(base, { schema: SubscriptionSchema.nullable() })).data,
+    queryKey: [...platformOrganizationsKey.detail(organizationId), "subscription"],
+    queryFn: async () =>
+      (await api.get<Subscription | null>(subscriptionPath(organizationId), { schema: SubscriptionSchema.nullable() }))
+        .data,
   });
   const endPeriod = useMutation({
     mutationFn: async () =>

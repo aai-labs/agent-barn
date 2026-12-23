@@ -22,13 +22,13 @@ export function useAgentResourceUsage(
   { poll = true }: { poll?: boolean } = {},
 ) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const query = useQuery({
     queryKey: resourceUsageKey.agent(agentId, range),
     queryFn: async () => {
-      const response = await api.get<AgentResourceUsage>(
-        `${orgApiBase}/agents/${agentId}/resource-usage?range=${range}`,
-        { schema: AgentResourceUsageSchema },
-      );
+      const response = await api.get<AgentResourceUsage>(`${agentApiBase}/resource-usage?range=${range}`, {
+        schema: AgentResourceUsageSchema,
+      });
       return response.data;
     },
     enabled: enabled && !!agentId,

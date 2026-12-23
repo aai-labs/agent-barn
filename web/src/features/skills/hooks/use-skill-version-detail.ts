@@ -15,7 +15,7 @@ export function useSkillVersionDetail(skillId: string | null, version: number | 
   const basePath = useSkillsBasePath(scope);
 
   const query = useQuery({
-    queryKey: skillVersionKey(skillId ?? "none", version ?? 0, scope),
+    queryKey: skillVersionKey(skillId ?? "none", version ?? 0, basePath),
     enabled: skillId !== null && version !== null,
     queryFn: async () => {
       const response = await api.get<SkillVersionDetail>(`${basePath}/${skillId}/versions/${version}`, {

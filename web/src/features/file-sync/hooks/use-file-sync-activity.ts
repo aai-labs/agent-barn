@@ -1,16 +1,15 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
-import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
 import { AgentFileSyncActivityPageSchema, type AgentFileSyncActivityPage } from "../schemas";
 import { fileSyncActivityKey } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 export const FILE_SYNC_ACTIVITY_PAGE_SIZE = 20;
 
 export function useFileSyncActivity(agentId: string, enabled = true) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
 
@@ -19,7 +18,7 @@ export function useFileSyncActivity(agentId: string, enabled = true) {
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const response = await api.get<AgentFileSyncActivityPage>(
-        `${orgApiBase}/agents/${agentId}/file-sync/activity?page=${pageParam}&page_size=${FILE_SYNC_ACTIVITY_PAGE_SIZE}`,
+        `${organizationApiBase(organizationId)}/agents/${agentId}/file-sync/activity?page=${pageParam}&page_size=${FILE_SYNC_ACTIVITY_PAGE_SIZE}`,
         { schema: AgentFileSyncActivityPageSchema },
       );
       return response.data;

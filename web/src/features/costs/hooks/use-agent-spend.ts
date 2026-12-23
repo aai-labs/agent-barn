@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { api } from "@/shared/api";
 
 import { AgentSpendListSchema, type AgentSpend } from "../schemas";
 import { costFilterParams, costKey, costsPollingOptions, type CostFilters } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
+import { useActiveOrganizationId } from "@/features/organizations/hooks/use-active-organization-id";
 
 /**
  * Every agent that spent anything in the window, ranked by spend.
@@ -13,12 +14,12 @@ import { costFilterParams, costKey, costsPollingOptions, type CostFilters } from
  * thousands — which is why the table sorts client-side instead of refetching.
  */
 export function useAgentSpend(filters: CostFilters) {
-  const orgApiBase = useOrganizationApiBase();
+  const organizationId = useActiveOrganizationId();
   const query = useQuery({
-    queryKey: costKey.list({ scope: { view: "agent-spend" }, filters }),
+    queryKey: costKey.list({ scope: { organizationId, view: "agent-spend" }, filters }),
     queryFn: async () => {
       const response = await api.get<AgentSpend[]>(
-        `${orgApiBase}/costs/agents?${costFilterParams(filters).toString()}`,
+        `${organizationApiBase(organizationId)}/costs/agents?${costFilterParams(filters).toString()}`,
         { schema: AgentSpendListSchema },
       );
       return response.data;

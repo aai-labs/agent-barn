@@ -2,7 +2,7 @@ import { createQueryKeyStructure } from "@/shared/query-keys";
 
 import type { McpServer, McpSignIn } from "./schemas";
 
-/** Organization-scoped: listed in the Organization switch's eviction set. */
+/** Organization-scoped: each key names its Organization. */
 export const mcpServersKey = createQueryKeyStructure("mcp-servers");
 
 export const MCP_IDENTIFIER_MAX_LENGTH = 20;

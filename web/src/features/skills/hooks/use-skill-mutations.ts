@@ -65,7 +65,7 @@ export function useForkSkill(scope: SkillScopeRef) {
       return response.data;
     },
     onSuccess: (skill) => {
-      queryClient.setQueryData(skillDraftKey(skill.id, scope), undefined);
+      queryClient.setQueryData(skillDraftKey(skill.id, basePath), undefined);
       void queryClient.invalidateQueries({ queryKey: skillsKey.all });
     },
   });
@@ -118,7 +118,7 @@ export function useStartSkillDraft(scope: SkillScopeRef) {
       return response.data;
     },
     onSuccess: (draft) => {
-      queryClient.setQueryData(skillDraftKey(draft.skillId, scope), draft);
+      queryClient.setQueryData(skillDraftKey(draft.skillId, basePath), draft);
       void queryClient.invalidateQueries({ queryKey: skillsKey.all });
     },
   });
@@ -147,7 +147,7 @@ export function useUpdateSkillDraft(scope: SkillScopeRef) {
       return response.data;
     },
     onSuccess: (draft) => {
-      queryClient.setQueryData(skillDraftKey(draft.skillId, scope), draft);
+      queryClient.setQueryData(skillDraftKey(draft.skillId, basePath), draft);
       void queryClient.invalidateQueries({ queryKey: skillsKey.all });
     },
   });
@@ -162,7 +162,7 @@ export function useDiscardSkillDraft(scope: SkillScopeRef) {
       await api.delete(`${basePath}/${skillId}/draft`);
     },
     onSuccess: (_data, skillId) => {
-      queryClient.removeQueries({ queryKey: skillDraftKey(skillId, scope) });
+      queryClient.removeQueries({ queryKey: skillDraftKey(skillId, basePath) });
       void queryClient.invalidateQueries({ queryKey: skillsKey.all });
     },
   });
@@ -178,7 +178,7 @@ export function usePublishSkillDraft(scope: SkillScopeRef) {
       return response.data;
     },
     onSuccess: (skill) => {
-      queryClient.removeQueries({ queryKey: skillDraftKey(skill.id, scope) });
+      queryClient.removeQueries({ queryKey: skillDraftKey(skill.id, basePath) });
       void queryClient.invalidateQueries({ queryKey: skillsKey.all });
     },
   });
@@ -208,7 +208,7 @@ export function useDeleteSkill(scope: SkillScopeRef) {
       await api.delete(`${basePath}/${skillId}`);
     },
     onSuccess: (_data, skillId) => {
-      queryClient.removeQueries({ queryKey: skillDraftKey(skillId, scope) });
+      queryClient.removeQueries({ queryKey: skillDraftKey(skillId, basePath) });
       void queryClient.invalidateQueries({ queryKey: skillsKey.all });
     },
   });

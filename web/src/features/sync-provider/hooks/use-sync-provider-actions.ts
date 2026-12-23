@@ -9,6 +9,7 @@ import { useOrganizationContext } from "@/features/organizations/providers/organ
 
 import { SyncLocationSchema, SyncProviderSchema, type SyncLocation, type SyncProvider } from "../schemas";
 import { syncProviderKey } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 // Mirrors MESSAGE_TYPE in api/domains/sync_provider/service.py.
 const MESSAGE_TYPE = "sync-provider-oauth";
@@ -110,16 +111,19 @@ export function useAbandonSyncProvider(provider: SyncProvider) {
 
 /** Locations matching `search`, seen by the person who signed in. Idle without a term. */
 export function useSyncLocations(provider: SyncProvider, search: string) {
-  const { path, organizationId } = useProviderPath(provider.key);
+  const { organizationId } = useProviderPath(provider.key);
   const term = search.trim();
 
   const query = useQuery({
     queryKey: syncProviderKey.list({ scope: { organizationId, provider: provider.key }, filters: { search: term } }),
     queryFn: async () => {
-      const response = await api.get<SyncLocation[]>(`${path}/locations`, {
-        schema: z.array(SyncLocationSchema),
-        params: { search: term },
-      });
+      const response = await api.get<SyncLocation[]>(
+        `${organizationApiBase(organizationId)}/sync-providers/${provider.key}/connection/locations`,
+        {
+          schema: z.array(SyncLocationSchema),
+          params: { search: term },
+        },
+      );
       return response.data;
     },
     enabled: Boolean(organizationId && term),

@@ -26,13 +26,14 @@ type ThreadPages = InfiniteData<WebChatThread[], string | null>;
 /** `live` keeps the list current over the chat-list stream; only one mounted caller should set it. */
 export function useWebChatThreads(agentId: string, enabled: boolean, { live = false } = {}) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const queryClient = useQueryClient();
   const queryKey = useMemo(() => agentsKey.webChatThreads(agentId), [agentId]);
 
   const query = useInfiniteQuery({
     queryKey,
     queryFn: async ({ pageParam }) => {
-      const response = await api.get<WebChatThread[]>(`${orgApiBase}/agents/${agentId}/web-chat/threads`, {
+      const response = await api.get<WebChatThread[]>(`${agentApiBase}/web-chat/threads`, {
         params: {
           limit: WEB_CHAT_THREAD_PAGE_SIZE,
           ...(pageParam ? { before_message_id: pageParam } : {}),
@@ -84,7 +85,7 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
 
   const streamReady = live && enabled && !!agentId && !query.isPending;
   useSseStream({
-    url: streamReady ? `${orgApiBase}/agents/${agentId}/web-chat/threads/stream` : null,
+    url: streamReady ? `${agentApiBase}/web-chat/threads/stream` : null,
     enabled: streamReady,
     onLine: onStreamLine,
   });
@@ -92,7 +93,7 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
   const renameThread = useMutation({
     mutationFn: async ({ threadId, title }: { threadId: string; title: string }) => {
       const response = await api.patch<WebChatThread>(
-        `${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}`,
+        `${agentApiBase}/web-chat/threads/${encodeURIComponent(threadId)}`,
         { displayName: title },
         { schema: WebChatThreadSchema },
       );
@@ -116,7 +117,7 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
 
   const deleteThread = useMutation({
     mutationFn: async (threadId: string) => {
-      await api.delete(`${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}`);
+      await api.delete(`${agentApiBase}/web-chat/threads/${encodeURIComponent(threadId)}`);
       return threadId;
     },
     onSuccess: (threadId) => {
@@ -143,11 +144,12 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
 }
 
 export function webChatThreadQuery(orgApiBase: string, agentId: string, threadId: string) {
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   return queryOptions({
     queryKey: agentsKey.webChatThread(agentId, threadId),
     queryFn: async () => {
       const response = await api.get<WebChatThread>(
-        `${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}/details`,
+        `${agentApiBase}/web-chat/threads/${encodeURIComponent(threadId)}/details`,
         { schema: WebChatThreadSchema },
       );
       return response.data;
@@ -176,13 +178,14 @@ export function useWebChatThread(agentId: string, threadId: string) {
 
 export function useArchivedWebChatThreads(agentId: string, enabled: boolean) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const queryClient = useQueryClient();
   const queryKey = agentsKey.webChatArchivedThreads(agentId);
 
   const query = useInfiniteQuery({
     queryKey,
     queryFn: async ({ pageParam }) => {
-      const response = await api.get<WebChatThread[]>(`${orgApiBase}/agents/${agentId}/web-chat/threads`, {
+      const response = await api.get<WebChatThread[]>(`${agentApiBase}/web-chat/threads`, {
         params: {
           archived: true,
           limit: WEB_CHAT_THREAD_PAGE_SIZE,
@@ -201,7 +204,7 @@ export function useArchivedWebChatThreads(agentId: string, enabled: boolean) {
 
   const restoreThread = useMutation({
     mutationFn: async (threadId: string) => {
-      await api.post(`${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}/restore`);
+      await api.post(`${agentApiBase}/web-chat/threads/${encodeURIComponent(threadId)}/restore`);
     },
     onSuccess: async () => {
       await Promise.all([

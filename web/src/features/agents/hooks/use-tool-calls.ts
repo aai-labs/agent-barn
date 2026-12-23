@@ -13,6 +13,7 @@ export interface ToolCallFilters {
 
 export function useToolCalls(agentId: string, filters: ToolCallFilters, page: number) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   return useQuery({
     queryKey: toolCallsKey.list({ agentId, ...filters, page }),
     queryFn: async () => {
@@ -24,10 +25,9 @@ export function useToolCalls(agentId: string, filters: ToolCallFilters, page: nu
       if (filters.fromDate) params.set("from_date", toIso(filters.fromDate));
       if (filters.toDate) params.set("to_date", toIso(filters.toDate));
 
-      const response = await api.get<PaginatedToolCalls>(
-        `${orgApiBase}/agents/${agentId}/tool-calls?${params.toString()}`,
-        { schema: PaginatedToolCallsSchema },
-      );
+      const response = await api.get<PaginatedToolCalls>(`${agentApiBase}/tool-calls?${params.toString()}`, {
+        schema: PaginatedToolCallsSchema,
+      });
       return response.data;
     },
     refetchInterval: page === 1 ? 5_000 : false,

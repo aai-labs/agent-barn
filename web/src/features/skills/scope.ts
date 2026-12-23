@@ -11,11 +11,6 @@ import type { LinkTarget } from "@/shared/link";
  */
 export type SkillScopeRef = { kind: "platform" } | { kind: "organization" } | { kind: "agent"; agentId: string };
 
-/** A stable string for React Query keys and scope equality checks. */
-export function skillScopeCacheKey(scope: SkillScopeRef): string {
-  return scope.kind === "agent" ? `agent:${scope.agentId}` : scope.kind;
-}
-
 /**
  * The API base path for a scope's Skill routes. Platform Skills are a global
  * resource with no Organization in the path, so — unlike `useOrganizationApiBase`

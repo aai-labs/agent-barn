@@ -18,7 +18,7 @@ export function useTemplates(filters: TemplatesFilters = {}) {
   const { search, source, page = 1, pageSize = TEMPLATES_PAGE_SIZE } = filters;
 
   const query = useQuery({
-    queryKey: templatesKey.list({ filters }),
+    queryKey: templatesKey.list({ scope: { orgApiBase }, filters: { search, source, page, pageSize } }),
     queryFn: async () => {
       const params = new URLSearchParams();
       params.set("page", String(page));

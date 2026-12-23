@@ -16,10 +16,11 @@ export function useAgentHealth(
   refetchIntervalMs: number = DEFAULT_HEALTH_REFETCH_MS,
 ) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const query = useQuery({
     queryKey: agentsKey.health(agentId),
     queryFn: async () => {
-      const response = await api.get<AgentHealth>(`${orgApiBase}/agents/${agentId}/healthz`, {
+      const response = await api.get<AgentHealth>(`${agentApiBase}/healthz`, {
         schema: AgentHealthSchema,
       });
       return response.data;

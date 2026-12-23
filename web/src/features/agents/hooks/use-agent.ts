@@ -27,11 +27,12 @@ const UPDATE_POLL_INTERVAL_MS = 5_000;
 const STATUS_POLL_INTERVAL_MS = 10_000;
 
 export function agentQuery(orgApiBase: string, agentId: string) {
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   return queryOptions({
     queryKey: agentsKey.detail(agentId),
     staleTime: WARM_STALE_MS,
     queryFn: async () => {
-      const response = await api.get<Agent>(`${orgApiBase}/agents/${agentId}`, {
+      const response = await api.get<Agent>(`${agentApiBase}`, {
         schema: AgentSchema,
       });
       return response.data;

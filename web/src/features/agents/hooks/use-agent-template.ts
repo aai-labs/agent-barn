@@ -8,10 +8,11 @@ import { agentsKey } from "../utils";
 
 export function useAgentTemplate(agentId: string, version: number) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const query = useQuery({
     queryKey: [...agentsKey.detail(agentId), "template", version],
     queryFn: async () => {
-      const response = await api.get<AgentTemplateRead>(`${orgApiBase}/agents/${agentId}/template/${version}`, {
+      const response = await api.get<AgentTemplateRead>(`${agentApiBase}/template/${version}`, {
         schema: AgentTemplateReadSchema,
       });
       return response.data;

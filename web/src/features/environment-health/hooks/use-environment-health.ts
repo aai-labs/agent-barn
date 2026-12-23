@@ -16,6 +16,7 @@ const URL = "/api/v1/platform/environment-health";
 
 /** One part of the page, from its own endpoint, so it waits for nothing the others show. */
 function useHealthPart<T>(part: HealthPart, schema: z.ZodType<T>) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- each part has one schema
   const query = useQuery({
     queryKey: environmentHealthKey.section(part),
     queryFn: async () => {

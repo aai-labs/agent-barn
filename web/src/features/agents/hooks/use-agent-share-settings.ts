@@ -9,12 +9,12 @@ import { agentsKey } from "../utils";
 export function useAgentShareSettings(agentId: string | undefined, enabled = true) {
   const queryClient = useQueryClient();
   const orgApiBase = useOrganizationApiBase();
-  const url = `${orgApiBase}/agents/${agentId}/share`;
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
 
   const query = useQuery({
     queryKey: agentsKey.shareSettings(agentId ?? ""),
     queryFn: async () => {
-      const response = await api.get<AgentAccessSettingsRead>(url, {
+      const response = await api.get<AgentAccessSettingsRead>(`${agentApiBase}/share`, {
         schema: AgentAccessSettingsReadSchema,
       });
       return response.data;
@@ -26,7 +26,7 @@ export function useAgentShareSettings(agentId: string | undefined, enabled = tru
   // assignments) atomically — no per-recipient grant/change/revoke calls.
   const save = useMutation({
     mutationFn: async (data: AgentAccessSettingsUpdate) => {
-      const response = await api.put<AgentAccessSettingsRead>(url, data, {
+      const response = await api.put<AgentAccessSettingsRead>(`${agentApiBase}/share`, data, {
         schema: AgentAccessSettingsReadSchema,
       });
       return response.data;

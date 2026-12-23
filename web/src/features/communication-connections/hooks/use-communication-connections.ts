@@ -32,6 +32,7 @@ import {
   type CreateCommunicationConnection,
   type UpdateCommunicationConnection,
 } from "../schemas";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 export const communicationConnectionsKey = createQueryKeyStructure("communication-connections");
 export const communicationPlatformsKey = createQueryKeyStructure("communication-platforms");
@@ -42,15 +43,17 @@ export const slackWorkspacesKey = createQueryKeyStructure("slack-workspaces");
 const JOURNAL_PAGE_SIZE = 20;
 
 export function useCommunicationPlatforms() {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
   return useQuery({
     queryKey: communicationPlatformsKey.list({ organizationId }),
     queryFn: async () => {
-      const response = await api.get<CommunicationPlatform[]>(`${orgApiBase}/communication-platforms`, {
-        schema: z.array(CommunicationPlatformSchema),
-      });
+      const response = await api.get<CommunicationPlatform[]>(
+        `${organizationApiBase(organizationId)}/communication-platforms`,
+        {
+          schema: z.array(CommunicationPlatformSchema),
+        },
+      );
       return response.data;
     },
   });
@@ -58,13 +61,12 @@ export function useCommunicationPlatforms() {
 
 /** Slack workspaces whose people the viewer may search: those of agents they can update. */
 export function useSlackWorkspaces(enabled = true) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
   return useQuery({
     queryKey: slackWorkspacesKey.list({ organizationId }),
     queryFn: async () => {
-      const response = await api.get<SlackWorkspace[]>(`${orgApiBase}/slack-workspaces`, {
+      const response = await api.get<SlackWorkspace[]>(`${organizationApiBase(organizationId)}/slack-workspaces`, {
         schema: z.array(SlackWorkspaceSchema),
       });
       return response.data;
@@ -74,15 +76,17 @@ export function useSlackWorkspaces(enabled = true) {
 }
 
 export function useCommunicationConnections(agentId: string) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
   return useQuery({
     queryKey: communicationConnectionsKey.list({ organizationId, agentId }),
     queryFn: async () => {
-      const response = await api.get<CommunicationConnection[]>(`${orgApiBase}/agents/${agentId}/connections`, {
-        schema: z.array(CommunicationConnectionSchema),
-      });
+      const response = await api.get<CommunicationConnection[]>(
+        `${organizationApiBase(organizationId)}/agents/${agentId}/connections`,
+        {
+          schema: z.array(CommunicationConnectionSchema),
+        },
+      );
       return response.data;
     },
     enabled: Boolean(agentId),
@@ -97,19 +101,18 @@ export function useCommunicationConnectionDirectory(
   enabled = true,
   guildId?: string,
 ) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
-  const params = new URLSearchParams();
-  if (search.trim()) params.set("search", search.trim());
-  if (guildId) params.set("guild_id", guildId);
   return useQuery({
     queryKey: communicationConnectionsKey.detail(
-      `${organizationId}:${connectionId}:directory:${kind}:${guildId ?? ""}:${search.trim()}`,
+      `${organizationId}:${agentId}:${connectionId}:directory:${kind}:${guildId ?? ""}:${search.trim()}`,
     ),
     queryFn: async () => {
+      const params = new URLSearchParams();
+      if (search.trim()) params.set("search", search.trim());
+      if (guildId) params.set("guild_id", guildId);
       const response = await api.get<CommunicationDirectoryEntry[]>(
-        `${orgApiBase}/agents/${agentId}/connections/${connectionId}/directory/${kind}${params.size ? `?${params}` : ""}`,
+        `${organizationApiBase(organizationId)}/agents/${agentId}/connections/${connectionId}/directory/${kind}${params.size ? `?${params}` : ""}`,
         { schema: z.array(CommunicationDirectoryEntrySchema) },
       );
       return response.data;
@@ -124,20 +127,19 @@ export function useCommunicationConnectionDiagnostics(
   enabled = true,
   window: CommunicationJournalWindow = {},
 ) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
-  const searchParams = new URLSearchParams();
-  if (window.since) searchParams.set("since", window.since);
-  if (window.until) searchParams.set("until", window.until);
-  const queryString = searchParams.toString();
   return useQuery({
     queryKey: communicationDiagnosticsKey.detail(
-      `${organizationId}:${connectionId}:${window.since ?? ""}:${window.until ?? ""}`,
+      `${organizationId}:${agentId}:${connectionId}:${window.since ?? ""}:${window.until ?? ""}`,
     ),
     queryFn: async () => {
+      const searchParams = new URLSearchParams();
+      if (window.since) searchParams.set("since", window.since);
+      if (window.until) searchParams.set("until", window.until);
+      const queryString = searchParams.toString();
       const response = await api.get<CommunicationDiagnostics>(
-        `${orgApiBase}/agents/${agentId}/connections/${connectionId}/summary${queryString ? `?${queryString}` : ""}`,
+        `${organizationApiBase(organizationId)}/agents/${agentId}/connections/${connectionId}/summary${queryString ? `?${queryString}` : ""}`,
         { schema: CommunicationDiagnosticsSchema },
       );
       return response.data;
@@ -165,7 +167,6 @@ export function useCommunicationConnectionJournal(
   kind: CommunicationJournalKind,
   filters: CommunicationJournalFilters = {},
 ) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
   const query = useInfiniteQuery({
@@ -176,7 +177,7 @@ export function useCommunicationConnectionJournal(
       params.set("page_size", String(JOURNAL_PAGE_SIZE));
       params.set("kind", kind);
       const response = await api.get<PaginatedCommunicationJournalEntries>(
-        `${orgApiBase}/agents/${agentId}/connections/${connectionId}/journal?${params.toString()}`,
+        `${organizationApiBase(organizationId)}/agents/${agentId}/connections/${connectionId}/journal?${params.toString()}`,
         { schema: PaginatedCommunicationJournalEntriesSchema },
       );
       return response.data;
@@ -208,18 +209,17 @@ export function useCommunicationConnectionJournal(
 
 /** Every Journal entry for one Delivery, chronological — the lifecycle drill-down. */
 export function useCommunicationDeliveryLifecycle(agentId: string, connectionId: string, deliveryId: string | null) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
   const query = useInfiniteQuery({
-    queryKey: communicationJournalKey.detail(`${organizationId}:${connectionId}:${deliveryId ?? ""}`),
+    queryKey: communicationJournalKey.detail(`${organizationId}:${agentId}:${connectionId}:${deliveryId ?? ""}`),
     queryFn: async ({ pageParam }) => {
       const params = journalSearchParams({ deliveryId: deliveryId ?? undefined, order: "asc" });
       params.set("page", String(pageParam));
       params.set("page_size", "100");
       params.set("kind", "delivery");
       const response = await api.get<PaginatedCommunicationJournalEntries>(
-        `${orgApiBase}/agents/${agentId}/connections/${connectionId}/journal?${params.toString()}`,
+        `${organizationApiBase(organizationId)}/agents/${agentId}/connections/${connectionId}/journal?${params.toString()}`,
         { schema: PaginatedCommunicationJournalEntriesSchema },
       );
       return response.data;

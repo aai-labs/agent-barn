@@ -4,7 +4,7 @@ import { ArrowRight, Check, Copy } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 
 import {
-  telegramLinkTokenKey,
+  telegramLinkStatusKey,
   useTelegramAccountLinkingActions,
   useTelegramLinkedAccounts,
   useTelegramLinkStatus,
@@ -263,9 +263,7 @@ function TelegramLinking({
   useEffect(() => {
     if (!expiredTokenId || linked) return;
     queryClient.removeQueries({
-      queryKey: telegramLinkTokenKey.detail(
-        `${selectedOrganization?.id ?? ""}:${agent.connectionId}:${expiredTokenId}`,
-      ),
+      queryKey: telegramLinkStatusKey(selectedOrganization?.id ?? "", agent.id, agent.connectionId, expiredTokenId),
     });
     newLink(() => {
       setPhase("idle");

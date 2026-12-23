@@ -39,10 +39,8 @@ export function useAddConventionsToTemplates() {
     },
     onSettled: async (_results, _error, { templateKeys }) => {
       await Promise.all([
-        client.invalidateQueries({ queryKey: templateLineagesKey(ORGANIZATION_TEMPLATES) }),
-        ...templateKeys.map((key) =>
-          client.invalidateQueries({ queryKey: templateDraftKey(key, ORGANIZATION_TEMPLATES) }),
-        ),
+        client.invalidateQueries({ queryKey: templateLineagesKey(basePath) }),
+        ...templateKeys.map((key) => client.invalidateQueries({ queryKey: templateDraftKey(key, basePath) })),
       ]);
     },
   });

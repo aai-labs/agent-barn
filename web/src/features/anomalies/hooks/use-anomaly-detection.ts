@@ -6,6 +6,7 @@ import { useOrganizationContext } from "@/features/organizations/providers/organ
 
 import { AnomalyDetectionSettingsSchema, type AnomalyDetectionChange, type AnomalyDetectionSettings } from "../schemas";
 import { anomaliesKey } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 /**
  * Whether the active Organization checks its Agents for unusual activity, and emails what
@@ -14,16 +15,17 @@ import { anomaliesKey } from "../utils";
 export function useAnomalyDetection({ enabled = true }: { enabled?: boolean } = {}) {
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
-  // Not `useOrganizationApiBase`, which throws without an Organization: the rail asks on
-  // every page, including those with none, where the query below stays off.
-  const orgApiBase = `/api/v1/organizations/${organizationId}`;
+  // The rail asks on every page, including those with no Organization, where the query stays off.
 
   const query = useQuery({
     queryKey: anomaliesKey.detection(organizationId),
     queryFn: async () => {
-      const response = await api.get<AnomalyDetectionSettings>(`${orgApiBase}/anomaly-detection`, {
-        schema: AnomalyDetectionSettingsSchema,
-      });
+      const response = await api.get<AnomalyDetectionSettings>(
+        `${organizationApiBase(organizationId)}/anomaly-detection`,
+        {
+          schema: AnomalyDetectionSettingsSchema,
+        },
+      );
       return response.data;
     },
     enabled: enabled && Boolean(organizationId),

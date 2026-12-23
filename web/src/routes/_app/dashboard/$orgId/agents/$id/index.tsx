@@ -65,7 +65,7 @@ export const Route = createFileRoute("/_app/dashboard/$orgId/agents/$id/")({
     // that chain into one round trip. With no chat named, it is the main one.
     const threadId = deps.thread ?? MAIN_THREAD_ID;
     warm(context.queryClient, webChatThreadQuery(orgApiBase, params.id, threadId));
-    warmPaged(context.queryClient, webChatHistoryQuery(orgApiBase, params.id, threadId));
+    warmPaged(context.queryClient, webChatHistoryQuery(`${orgApiBase}/agents/${params.id}`, params.id, threadId));
   },
   component: AgentPage,
 });

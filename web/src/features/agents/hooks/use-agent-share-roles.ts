@@ -10,7 +10,7 @@ import { agentsKey } from "../utils";
 export function useAgentShareRoles(enabled = true) {
   const orgApiBase = useOrganizationApiBase();
   const query = useQuery({
-    queryKey: agentsKey.shareRoles(),
+    queryKey: [...agentsKey.shareRoles(), orgApiBase],
     queryFn: async () => {
       const response = await api.get<AgentAccessRoleRead[]>(`${orgApiBase}/agents/share-roles`, {
         schema: z.array(AgentAccessRoleReadSchema),

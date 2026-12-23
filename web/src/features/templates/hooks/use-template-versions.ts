@@ -8,8 +8,9 @@ import { templateVersionsKey } from "../utils";
 
 export function useTemplateVersions(scope: TemplateScopeRef, templateKey: string | null, enabled = true) {
   const basePath = useTemplatesBasePath(scope);
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- basePath names the scope, Platform or Organization
   const query = useQuery({
-    queryKey: templateVersionsKey(templateKey ?? "", scope),
+    queryKey: templateVersionsKey(templateKey ?? "", basePath),
     queryFn: async () => {
       const response = await api.get<TemplateRead[]>(`${basePath}/${templateKey}/versions`, {
         schema: TemplateReadSchema.array(),

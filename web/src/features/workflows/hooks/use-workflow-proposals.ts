@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { organizationApiBase } from "@/features/organizations/api-base";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { api } from "@/shared/api";
 
@@ -9,11 +10,17 @@ import { workflowsKey } from "./use-workflows";
 // A pending proposal can be confirmed in Slack, replaced or lapse meanwhile, so it is read again.
 const PENDING_INTERVAL = 10_000;
 
+const proposalPath = (organizationId: string, proposalId: string) =>
+  `${organizationApiBase(organizationId)}/workflow-proposals/${proposalId}`;
+const proposalKey = (organizationId: string, proposalId: string) =>
+  [...workflowsKey.all, "proposals", { organizationId }, proposalId] as const;
+
 function useProposalScope(proposalId: string) {
   const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
   return {
-    path: `/api/v1/organizations/${organizationId}/workflow-proposals/${proposalId}`,
-    key: [...workflowsKey.all, "proposals", { organizationId }, proposalId] as const,
+    organizationId,
+    path: proposalPath(organizationId, proposalId),
+    key: proposalKey(organizationId, proposalId),
     enabled: Boolean(organizationId && proposalId),
   };
 }
@@ -21,15 +28,16 @@ function useProposalScope(proposalId: string) {
 /** One of the viewer's own proposals; anyone else's is not found. */
 export function useWorkflowProposal(proposalId: string) {
   const scope = useProposalScope(proposalId);
+  const { organizationId } = scope;
   return useQuery({
-    queryKey: scope.key,
+    queryKey: proposalKey(organizationId, proposalId),
     enabled: scope.enabled,
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
       !query.state.error && query.state.data?.state === "PENDING" ? PENDING_INTERVAL : false,
     queryFn: async () =>
       (
-        await api.get<WorkflowProposal>(scope.path, {
+        await api.get<WorkflowProposal>(proposalPath(organizationId, proposalId), {
           schema: WorkflowProposalSchema,
         })
       ).data,

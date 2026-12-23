@@ -9,7 +9,7 @@ import { templatesKey } from "../utils";
 export function useTemplateVersions(templateKey: string | null | undefined) {
   const orgApiBase = useOrganizationApiBase();
   const query = useQuery({
-    queryKey: [...templatesKey.detail(templateKey ?? ""), "versions"],
+    queryKey: [...templatesKey.detail(templateKey ?? ""), "versions", orgApiBase],
     queryFn: async () => {
       const response = await api.get<AgentTemplateRead[]>(`${orgApiBase}/templates/${templateKey}/versions`, {
         schema: TemplateVersionsSchema,

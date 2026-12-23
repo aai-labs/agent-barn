@@ -24,12 +24,12 @@ import {
 import { agentsKey } from "@/features/agents/utils";
 
 import { anomaliesKey } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 export const ANOMALY_PAGE_SIZE = 50;
 
 /** The Agent's Anomalies, most recent first, a page at a time; any of `statuses`, or every item when empty. */
 export function useAgentAnomalies(agentId: string, statuses: readonly ReviewStatus[] = []) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
 
@@ -39,9 +39,12 @@ export function useAgentAnomalies(agentId: string, statuses: readonly ReviewStat
     queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams({ page: String(pageParam), page_size: String(ANOMALY_PAGE_SIZE) });
       for (const status of statuses) params.append("status", status);
-      const response = await api.get<AnomalyPage>(`${orgApiBase}/agents/${agentId}/anomalies?${params}`, {
-        schema: AnomalyPageSchema,
-      });
+      const response = await api.get<AnomalyPage>(
+        `${organizationApiBase(organizationId)}/agents/${agentId}/anomalies?${params}`,
+        {
+          schema: AnomalyPageSchema,
+        },
+      );
       return response.data;
     },
     getNextPageParam: (lastPage) =>
@@ -62,16 +65,18 @@ export function useAgentAnomalies(agentId: string, statuses: readonly ReviewStat
 
 /** What counts as normal for the Agent, and the Owner's or Admin's adjustments to it. */
 export function useAgentNormalBehaviour(agentId: string) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
 
   const query = useQuery({
     queryKey: anomaliesKey.normal(organizationId, agentId),
     queryFn: async () => {
-      const response = await api.get<NormalBehaviour>(`${orgApiBase}/agents/${agentId}/normal-behaviour`, {
-        schema: NormalBehaviourSchema,
-      });
+      const response = await api.get<NormalBehaviour>(
+        `${organizationApiBase(organizationId)}/agents/${agentId}/normal-behaviour`,
+        {
+          schema: NormalBehaviourSchema,
+        },
+      );
       return response.data;
     },
     enabled: Boolean(organizationId && agentId),
@@ -82,7 +87,6 @@ export function useAgentNormalBehaviour(agentId: string) {
 
 /** The tool call or message a flagged item was, in full, read only once it is opened. */
 export function useAnomalyActivityDetail(agentId: string, anomalyId: string, enabled: boolean) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
 
@@ -90,7 +94,7 @@ export function useAnomalyActivityDetail(agentId: string, anomalyId: string, ena
     queryKey: anomaliesKey.activity(organizationId, agentId, anomalyId),
     queryFn: async () => {
       const response = await api.get<AnomalyActivityDetail>(
-        `${orgApiBase}/agents/${agentId}/anomalies/${anomalyId}/activity`,
+        `${organizationApiBase(organizationId)}/agents/${agentId}/anomalies/${anomalyId}/activity`,
         { schema: AnomalyActivityDetailSchema },
       );
       return response.data;
@@ -155,7 +159,6 @@ export interface OrganizationAnomalyFilters {
 
 /** Every Agent's flagged activity in the active Organization, most recent first. */
 export function useOrganizationAnomalies(filters: OrganizationAnomalyFilters) {
-  const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
 
@@ -167,9 +170,12 @@ export function useOrganizationAnomalies(filters: OrganizationAnomalyFilters) {
       if (filters.agentId) params.set("agent_id", filters.agentId);
       if (filters.severity) params.set("severity", filters.severity);
       for (const status of filters.statuses) params.append("status", status);
-      const response = await api.get<OrganizationAnomalyPage>(`${orgApiBase}/anomalies?${params}`, {
-        schema: OrganizationAnomalyPageSchema,
-      });
+      const response = await api.get<OrganizationAnomalyPage>(
+        `${organizationApiBase(organizationId)}/anomalies?${params}`,
+        {
+          schema: OrganizationAnomalyPageSchema,
+        },
+      );
       return response.data;
     },
     getNextPageParam: (lastPage) =>

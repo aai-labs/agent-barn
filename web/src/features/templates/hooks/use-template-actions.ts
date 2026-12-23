@@ -24,8 +24,8 @@ export function useCreateTemplateDraft(scope: TemplateScopeRef) {
       return response.data;
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(templateDraftKey(data.templateKey, scope), data);
-      void queryClient.invalidateQueries({ queryKey: templateLineagesKey(scope) });
+      queryClient.setQueryData(templateDraftKey(data.templateKey, basePath), data);
+      void queryClient.invalidateQueries({ queryKey: templateLineagesKey(basePath) });
     },
   });
 }
@@ -54,9 +54,9 @@ export function useStartTemplateDraft(scope: TemplateScopeRef) {
       return response.data;
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(templateDraftKey(data.templateKey, scope), data);
-      void queryClient.resetQueries({ queryKey: templateCheckKey(data.templateKey, scope, "draft") });
-      void queryClient.invalidateQueries({ queryKey: templateLineagesKey(scope) });
+      queryClient.setQueryData(templateDraftKey(data.templateKey, basePath), data);
+      void queryClient.resetQueries({ queryKey: templateCheckKey(data.templateKey, basePath, "draft") });
+      void queryClient.invalidateQueries({ queryKey: templateLineagesKey(basePath) });
     },
   });
 }
@@ -73,9 +73,9 @@ export function useUpdateTemplateDraft(scope: TemplateScopeRef) {
       return response.data;
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(templateDraftKey(data.templateKey, scope), data);
-      void queryClient.resetQueries({ queryKey: templateCheckKey(data.templateKey, scope, "draft") });
-      void queryClient.invalidateQueries({ queryKey: templateLineagesKey(scope) });
+      queryClient.setQueryData(templateDraftKey(data.templateKey, basePath), data);
+      void queryClient.resetQueries({ queryKey: templateCheckKey(data.templateKey, basePath, "draft") });
+      void queryClient.invalidateQueries({ queryKey: templateLineagesKey(basePath) });
     },
   });
 }
@@ -90,9 +90,9 @@ export function useDiscardTemplateDraft(scope: TemplateScopeRef) {
       return templateKey;
     },
     onSuccess: (templateKey) => {
-      queryClient.removeQueries({ queryKey: templateDraftKey(templateKey, scope) });
-      queryClient.removeQueries({ queryKey: templateCheckKey(templateKey, scope, "draft") });
-      void queryClient.invalidateQueries({ queryKey: templateLineagesKey(scope) });
+      queryClient.removeQueries({ queryKey: templateDraftKey(templateKey, basePath) });
+      queryClient.removeQueries({ queryKey: templateCheckKey(templateKey, basePath, "draft") });
+      void queryClient.invalidateQueries({ queryKey: templateLineagesKey(basePath) });
     },
   });
 }
@@ -111,11 +111,11 @@ export function usePublishTemplateDraft(scope: TemplateScopeRef) {
       return response.data;
     },
     onSuccess: (data) => {
-      queryClient.removeQueries({ queryKey: templateDraftKey(data.templateKey, scope) });
-      queryClient.removeQueries({ queryKey: templateCheckKey(data.templateKey, scope, "draft") });
-      void queryClient.resetQueries({ queryKey: templateCheckKey(data.templateKey, scope, "published") });
-      void queryClient.invalidateQueries({ queryKey: templateVersionsKey(data.templateKey, scope) });
-      void queryClient.invalidateQueries({ queryKey: templateLineagesKey(scope) });
+      queryClient.removeQueries({ queryKey: templateDraftKey(data.templateKey, basePath) });
+      queryClient.removeQueries({ queryKey: templateCheckKey(data.templateKey, basePath, "draft") });
+      void queryClient.resetQueries({ queryKey: templateCheckKey(data.templateKey, basePath, "published") });
+      void queryClient.invalidateQueries({ queryKey: templateVersionsKey(data.templateKey, basePath) });
+      void queryClient.invalidateQueries({ queryKey: templateLineagesKey(basePath) });
     },
   });
 }

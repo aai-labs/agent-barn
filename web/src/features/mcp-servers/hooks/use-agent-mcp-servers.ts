@@ -7,6 +7,7 @@ import { api } from "@/shared/api";
 
 import { AgentMcpServersSchema, type AgentMcpCredentialWrite, type AgentMcpServers } from "../schemas";
 import { mcpServersKey } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
 
 /** The MCP servers as they stand for one Agent (the Organization's and its own), and saving its attachments. */
 export function useAgentMcpServers(agentId: string) {
@@ -18,7 +19,12 @@ export function useAgentMcpServers(agentId: string) {
   const query = useQuery({
     queryKey,
     enabled: Boolean(agentId && organizationId),
-    queryFn: async () => (await api.get<AgentMcpServers>(url, { schema: AgentMcpServersSchema })).data,
+    queryFn: async () =>
+      (
+        await api.get<AgentMcpServers>(`${organizationApiBase(organizationId)}/agents/${agentId}/mcp-servers`, {
+          schema: AgentMcpServersSchema,
+        })
+      ).data,
   });
   const save = useMutation({
     mutationFn: async (body: { attachedServerIds: string[]; restart: boolean }) =>

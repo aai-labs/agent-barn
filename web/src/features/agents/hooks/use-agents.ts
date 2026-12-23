@@ -26,7 +26,7 @@ function firstPageQuery() {
 export function useAgents({ enabled = true }: { enabled?: boolean } = {}) {
   const orgApiBase = useOrganizationApiBase();
   const query = useQuery({
-    queryKey: agentsKey.list(),
+    queryKey: agentsKey.list({ scope: { orgApiBase } }),
     enabled,
     queryFn: async () => {
       const response = await api.get<PaginatedAgentSummaries>(`${orgApiBase}/agents/summaries?${firstPageQuery()}`, {

@@ -29,14 +29,14 @@ function windowParams({ fromDate, toDate }: ActivityWindow): URLSearchParams {
 
 export function useAgentActivity(agentId: string, activityWindow: ActivityWindow) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   return useQuery({
     queryKey: agentsKey.activity(agentId, "summary", activityWindow),
     queryFn: async () => {
       const query = windowParams(activityWindow).toString();
-      const response = await api.get<AgentActivitySummary>(
-        `${orgApiBase}/agents/${agentId}/activity${query ? `?${query}` : ""}`,
-        { schema: AgentActivitySummarySchema },
-      );
+      const response = await api.get<AgentActivitySummary>(`${agentApiBase}/activity${query ? `?${query}` : ""}`, {
+        schema: AgentActivitySummarySchema,
+      });
       return response.data;
     },
     enabled: Boolean(agentId),
@@ -50,6 +50,7 @@ export function useAgentWakes(
   page: number,
 ) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   return useQuery({
     queryKey: agentsKey.activity(agentId, "wakes", { ...activityWindow, trigger, page }),
     queryFn: async () => {
@@ -57,10 +58,9 @@ export function useAgentWakes(
       params.set("page", String(page));
       params.set("page_size", String(WAKES_PAGE_SIZE));
       if (trigger) params.set("trigger", trigger);
-      const response = await api.get<PaginatedAgentWakes>(
-        `${orgApiBase}/agents/${agentId}/activity/wakes?${params.toString()}`,
-        { schema: PaginatedAgentWakesSchema },
-      );
+      const response = await api.get<PaginatedAgentWakes>(`${agentApiBase}/activity/wakes?${params.toString()}`, {
+        schema: PaginatedAgentWakesSchema,
+      });
       return response.data;
     },
     enabled: Boolean(agentId),
@@ -75,6 +75,7 @@ export function useAgentActivityCalls(
   enabled = true,
 ) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   return useQuery({
     queryKey: agentsKey.activity(agentId, "calls", { ...activityWindow, trigger, page }),
     queryFn: async () => {
@@ -83,7 +84,7 @@ export function useAgentActivityCalls(
       params.set("page_size", String(ACTIVITY_CALLS_PAGE_SIZE));
       if (trigger) params.set("trigger", trigger);
       const response = await api.get<PaginatedAgentActivityCalls>(
-        `${orgApiBase}/agents/${agentId}/activity/calls?${params.toString()}`,
+        `${agentApiBase}/activity/calls?${params.toString()}`,
         { schema: PaginatedAgentActivityCallsSchema },
       );
       return response.data;

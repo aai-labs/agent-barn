@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 
-import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { api } from "@/shared/api";
 
 import {
@@ -15,6 +14,8 @@ import {
   type PaginatedCostRecords,
 } from "../schemas";
 import { costFilterParams, costKey, monthlyCostParams, type CostFilters } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
+import { useActiveOrganizationId } from "@/features/organizations/hooks/use-active-organization-id";
 
 const OptionsSchema = z.array(CostFilterOptionSchema);
 
@@ -46,15 +47,15 @@ function agentSummaryParams(filters: AgentCostFilters) {
  * Spend, trend and breakdowns for one Agent.
  */
 export function useAgentCost(agentId: string, filters: AgentCostFilters) {
-  const orgApiBase = useOrganizationApiBase();
+  const organizationId = useActiveOrganizationId();
   const query = useQuery({
     queryKey: costKey.list({
-      scope: { view: "agent", agentId },
+      scope: { organizationId, view: "agent", agentId },
       filters: { ...filters, sort: undefined },
     }),
     queryFn: async () => {
       const response = await api.get<AgentCost>(
-        withQuery(agentCostPath(orgApiBase, agentId), agentSummaryParams(filters)),
+        withQuery(agentCostPath(organizationApiBase(organizationId), agentId), agentSummaryParams(filters)),
         { schema: AgentCostSchema },
       );
       return response.data;
@@ -76,9 +77,9 @@ export const AGENT_CALLS_PAGE_SIZE = 10;
 
 /** One page of the Agent's calls, under the same filter as its summary. */
 export function useAgentCostCalls(agentId: string, filters: AgentCostFilters, page: number) {
-  const orgApiBase = useOrganizationApiBase();
+  const organizationId = useActiveOrganizationId();
   const queryKey = costKey.list({
-    scope: { view: "agent-calls", agentId, page },
+    scope: { organizationId, view: "agent-calls", agentId, page },
     filters,
   });
   const query = useQuery({
@@ -88,7 +89,7 @@ export function useAgentCostCalls(agentId: string, filters: AgentCostFilters, pa
       params.set("page", String(page));
       params.set("page_size", String(AGENT_CALLS_PAGE_SIZE));
       const response = await api.get<PaginatedCostRecords>(
-        withQuery(agentCostPath(orgApiBase, agentId, "/calls"), params),
+        withQuery(agentCostPath(organizationApiBase(organizationId), agentId, "/calls"), params),
         { schema: PaginatedCostRecordsSchema },
       );
       return response.data;
@@ -135,16 +136,16 @@ function isSameCallList(a: readonly unknown[], b: readonly unknown[]): boolean {
  * leaves the others on offer instead of collapsing the list to the selection.
  */
 export function useAgentCostModelOptions(agentId: string, filters: AgentCostFilters) {
-  const orgApiBase = useOrganizationApiBase();
+  const organizationId = useActiveOrganizationId();
   const params = agentSummaryParams({ ...filters, model: undefined });
   const query = useQuery({
     queryKey: costKey.list({
-      scope: { view: "agent-filter-options", agentId, dimension: "models" },
+      scope: { organizationId, view: "agent-filter-options", agentId, dimension: "models" },
       filters: { params: params.toString() },
     }),
     queryFn: async () => {
       const response = await api.get<CostFilterOption[]>(
-        withQuery(agentCostPath(orgApiBase, agentId, "/filters/models"), params),
+        withQuery(agentCostPath(organizationApiBase(organizationId), agentId, "/filters/models"), params),
         { schema: OptionsSchema },
       );
       return response.data;
@@ -156,17 +157,20 @@ export function useAgentCostModelOptions(agentId: string, filters: AgentCostFilt
 
 /** Calendar-month totals for the Agent, under its filter but not its window. */
 export function useAgentMonthlyCosts(agentId: string, filters: AgentCostFilters) {
-  const orgApiBase = useOrganizationApiBase();
+  const organizationId = useActiveOrganizationId();
   const params = monthlyCostParams(filters);
   const query = useQuery({
     queryKey: costKey.list({
-      scope: { view: "agent-monthly", agentId },
+      scope: { organizationId, view: "agent-monthly", agentId },
       filters: { params: params.toString() },
     }),
     queryFn: async () => {
-      const response = await api.get<MonthlyCost[]>(withQuery(agentCostPath(orgApiBase, agentId, "/monthly"), params), {
-        schema: MonthlyCostListSchema,
-      });
+      const response = await api.get<MonthlyCost[]>(
+        withQuery(agentCostPath(organizationApiBase(organizationId), agentId, "/monthly"), params),
+        {
+          schema: MonthlyCostListSchema,
+        },
+      );
       return response.data;
     },
   });

@@ -33,13 +33,14 @@ function pagesOwingReplay(pages: PaginatedRestorePoints[] | undefined): boolean 
 
 export function useRestorePoints(agentId: string, enabled = true) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const queryClient = useQueryClient();
   const query = useInfiniteQuery({
     queryKey: agentsKey.restorePoints(agentId),
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const response = await api.get<PaginatedRestorePoints>(
-        `${orgApiBase}/agents/${agentId}/restore-points?page=${pageParam}&page_size=${RESTORE_POINTS_PAGE_SIZE}`,
+        `${agentApiBase}/restore-points?page=${pageParam}&page_size=${RESTORE_POINTS_PAGE_SIZE}`,
         { schema: PaginatedRestorePointsSchema },
       );
       return response.data;

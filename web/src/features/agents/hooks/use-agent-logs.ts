@@ -8,10 +8,11 @@ import { agentsKey } from "../utils";
 
 export function useAgentLogs(agentId: string, enabled: boolean = true) {
   const orgApiBase = useOrganizationApiBase();
+  const agentApiBase = `${orgApiBase}/agents/${agentId}`;
   const query = useQuery({
     queryKey: agentsKey.logs(agentId),
     queryFn: async () => {
-      const response = await api.get<AgentLogsRead>(`${orgApiBase}/agents/${agentId}/logs`, {
+      const response = await api.get<AgentLogsRead>(`${agentApiBase}/logs`, {
         schema: AgentLogsReadSchema,
       });
       return response.data;

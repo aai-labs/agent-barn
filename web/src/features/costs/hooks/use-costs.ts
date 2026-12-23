@@ -1,6 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 
-import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { api } from "@/shared/api";
 
 import { PaginatedCostRecordsSchema, type PaginatedCostRecords } from "../schemas";
@@ -12,18 +11,23 @@ import {
   mergeCostPages,
   type CostFilters,
 } from "../utils";
+import { organizationApiBase } from "@/features/organizations/api-base";
+import { useActiveOrganizationId } from "@/features/organizations/hooks/use-active-organization-id";
 
 export function useCosts(filters: CostFilters) {
-  const orgApiBase = useOrganizationApiBase();
+  const organizationId = useActiveOrganizationId();
   const query = useInfiniteQuery({
-    queryKey: costKey.list({ scope: { mode: "infinite" }, filters }),
+    queryKey: costKey.list({ scope: { organizationId, mode: "infinite" }, filters }),
     queryFn: async ({ pageParam }) => {
       const params = costFilterParams(filters);
       params.set("page", String(pageParam));
       params.set("page_size", String(COSTS_PAGE_SIZE));
-      const response = await api.get<PaginatedCostRecords>(`${orgApiBase}/costs?${params.toString()}`, {
-        schema: PaginatedCostRecordsSchema,
-      });
+      const response = await api.get<PaginatedCostRecords>(
+        `${organizationApiBase(organizationId)}/costs?${params.toString()}`,
+        {
+          schema: PaginatedCostRecordsSchema,
+        },
+      );
       return response.data;
     },
     initialPageParam: 1,

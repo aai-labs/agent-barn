@@ -11,6 +11,7 @@ const POLL_INTERVAL_MS = 3_000;
 export function useTemplateCheck({ path, query: search, queryKey, relatedKey }: TemplateCheckAddress) {
   const queryClient = useQueryClient();
   const url = `${path}${search}`;
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- the address pairs the URL with its key
   const query = useQuery({
     queryKey,
     queryFn: async () => (await api.get<TemplateCheck>(url, { schema: TemplateCheckSchema })).data,

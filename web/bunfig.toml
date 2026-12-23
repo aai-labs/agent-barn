@@ -12,8 +12,11 @@ ignorePatterns = [
 [lint.rules]
 "@tanstack/router/create-route-property-order" = "error"
 "@tanstack/router/route-param-names" = "error"
-# Warns until the keys of Organization-scoped queries name their Organization.
-"@tanstack/query/exhaustive-deps" = "warn"
+# A query's key names everything its address is built from, the Organization included.
+# One exception: a query keyed by an Agent's id needs no Organization in its key, because
+# the id is unique across Organizations. Such a query builds its address from a variable
+# named `agentApiBase` (the Agent's own address), which is allowed out of the key.
+"@tanstack/query/exhaustive-deps" = ["error", { allowlist = { variables = ["agentApiBase"] } }]
 "@tanstack/query/stable-query-client" = "error"
 "@tanstack/query/no-rest-destructuring" = "warn"
 "@tanstack/query/no-unstable-deps" = "error"
