@@ -9,7 +9,7 @@ RUNTIME ?= hermes
 	reconcile-workflows \
 	setup run stop stop-clean test-api-runtime test-integration-isolation \
 	restart-ui \
-	dev-api dev-ingest dev-communications dev-gateway dev-memory dev-ui dev-worker dev-sync-engine jobs-up dev-monitoring reconcile reconcile-restore-points snapshot-restore-points reconcile-llm-budgets run-llm-budget-alerts run-volume-alerts run-tier-sweep run-agent-autostop run-anomaly-checks run-activity-review stripe-setup-tiers report-message-counts backfill-business-actions forward-teams forward-triggers forward-telegram forward-prometheus seed-event-deliveries seed-costs seed-agent-overrides seed-anomaly-history migrate merge-heads rollback makemigrations test-api test-ui lint-ui check-ui coverage check-api check-migrations check-monitoring check-memory fix-api test check fix \
+	dev-api dev-ingest dev-communications dev-gateway dev-memory dev-ui dev-worker dev-sync-engine jobs-up dev-monitoring reconcile reconcile-restore-points snapshot-restore-points reconcile-llm-budgets run-llm-budget-alerts run-volume-alerts run-tier-sweep run-agent-autostop run-anomaly-checks run-activity-review stripe-setup-tiers report-message-counts backfill-business-actions forward-teams forward-triggers forward-telegram forward-prometheus seed-event-deliveries seed-costs seed-agent-overrides seed-anomaly-history migrate merge-heads rollback makemigrations test-api test-ui lint-ui check-ui check-ui-image coverage check-api check-migrations check-monitoring check-memory fix-api test check fix \
 	db-up db-down db-logs db-restart redis-up redis-down redis-logs purge-agent-memory
 
 # One-command local dev: validates .env, brings up k3d + LiteLLM, loads agent
@@ -315,6 +315,10 @@ fmt-check-ui:
 
 check-ui:
 	cd web && bun check
+
+check-ui-image:
+	docker build -t agentbarn-ui:smoke web
+	web/nginx/smoke-test.sh agentbarn-ui:smoke
 
 coverage:
 	cd api && uv run python -m pytest tests -v --cov=api --cov-report=term-missing --cov-report=xml

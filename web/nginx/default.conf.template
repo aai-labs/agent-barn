@@ -5,6 +5,8 @@ server {
     listen 3000;
     server_name _;
     root /usr/share/nginx/html;
+    # Says "nginx" without the version.
+    server_tokens off;
 
     # Resolved per request, so the server starts even when the API is not up yet.
     resolver ${NGINX_LOCAL_RESOLVERS} valid=30s;
@@ -40,7 +42,8 @@ server {
         add_header X-Frame-Options "DENY" always;
     }
 
-    location = /login {
+    # With or without the trailing slash: the router serves both.
+    location ~ ^/login/?$ {
         add_header Cache-Control "no-cache" always;
         add_header X-Frame-Options "DENY" always;
         add_header Content-Security-Policy "frame-ancestors 'none'" always;
