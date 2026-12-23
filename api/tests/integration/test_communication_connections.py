@@ -491,7 +491,7 @@ def test_an_allowed_sender_that_can_never_match_is_refused_when_saved() -> None:
 
         with then("it is refused with what an entry must look like"):
             assert_that(refused.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(refused.json()["detail"], contains_string('"@acme" can never match a sender'))
+            assert_that(refused.json()["detail"], contains_string('"@acme" is not a full address'))
             assert_that(refused.json()["detail"], contains_string("@acme.com"))
 
         created = context.client.post(_base(context), json=_email_payload(), headers=_auth(context)).json()
@@ -519,17 +519,41 @@ def test_a_connection_saved_with_an_unusable_allowed_sender_can_still_be_renamed
         with delegate.engine.begin() as connection:
             connection.execute(table.update().where(table.c.id == UUID(created["id"])).values(settings=stored))
 
-        with when("I rename and disable it without touching its settings"):
-            updated = context.client.patch(
+        with when("I rename it the way the web form does, sending its settings back unchanged"):
+            renamed = context.client.patch(
                 f"{_base(context)}/{created['id']}",
-                json={"revision": created["revision"], "display_name": "Renamed", "enabled": False},
+                json={"revision": created["revision"], "display_name": "Renamed", "settings": stored},
                 headers=_auth(context),
             )
 
-        with then("the edit is accepted and the stored entry is left as it was"):
-            assert_that(updated.status_code, equal_to(status.HTTP_200_OK))
-            assert_that(updated.json(), has_entries(display_name="Renamed", enabled=False))
-            assert_that(updated.json()["settings"]["allowed_senders"], equal_to(["@acme"]))
+        with then("the rename is accepted and the stored entry is left as it was"):
+            assert_that(renamed.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(renamed.json(), has_entries(display_name="Renamed"))
+            assert_that(renamed.json()["settings"]["allowed_senders"], equal_to(["@acme"]))
+
+        with when("I disable it without sending settings"):
+            disabled = context.client.patch(
+                f"{_base(context)}/{created['id']}",
+                json={"revision": renamed.json()["revision"], "enabled": False},
+                headers=_auth(context),
+            )
+
+        with then("it is disabled"):
+            assert_that(disabled.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(disabled.json(), has_entries(enabled=False))
+
+        with when("I change its settings to another entry no sender can match"):
+            changed = context.client.patch(
+                f"{_base(context)}/{created['id']}",
+                json={
+                    "revision": disabled.json()["revision"],
+                    "settings": {"sender_policy": "allowlist", "allowed_senders": ["@acme", "acme.org"]},
+                },
+                headers=_auth(context),
+            )
+
+        with then("the change is refused"):
+            assert_that(changed.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
 
 
 def test_email_connection_is_created_without_any_per_agent_credential() -> None:

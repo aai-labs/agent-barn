@@ -263,7 +263,6 @@ class CommunicationsService:
             data.credentials,
             organization_id=agent.organization_id,
             agent_id=agent.id,
-            settings_submitted=True,
         )
         self._require_openclaw_mention_rule(agent, context, plugin.key, validated.settings, data.enabled)
         self._require_custom_slack_runtime(agent, plugin.key, validated.settings)
@@ -358,7 +357,7 @@ class CommunicationsService:
             credentials,
             organization_id=agent.organization_id,
             agent_id=agent.id,
-            settings_submitted=data.settings is not None,
+            stored_settings=connection.settings,
         )
         enabled = connection.enabled if data.enabled is None else data.enabled
         self._require_openclaw_mention_rule(
@@ -724,7 +723,14 @@ class CommunicationsService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_OPENCLAW_MENTION_CONFLICT)
 
     @staticmethod
-    def _validate(plugin, settings, credentials, *, organization_id, agent_id, settings_submitted):
+    def _validate(plugin, settings, credentials, *, organization_id, agent_id, stored_settings=None):
+        """Validate what is about to be saved; ``stored_settings`` is what the Connection holds now.
+
+        Rules for newly submitted settings are skipped when the settings are the stored
+        ones, whether the edit left them out or sent them back unchanged (the web form
+        sends them with every save). A Connection saved before such a rule existed can
+        then still be renamed or disabled.
+        """
         try:
             validated = plugin.validate_configuration(
                 settings,
@@ -732,9 +738,7 @@ class CommunicationsService:
                 organization_id=organization_id,
                 agent_id=agent_id,
             )
-            # Stored settings pass through here on an edit that leaves them alone, so a
-            # Connection saved before a rule existed can still be renamed or disabled.
-            if settings_submitted:
+            if stored_settings is None or validated.settings != plugin.validate_stored_settings(stored_settings):
                 plugin.validate_submitted_settings(plugin.settings_model.model_validate(validated.settings))
             return validated
         except (ValidationError, ValueError, PermissionError) as exc:
