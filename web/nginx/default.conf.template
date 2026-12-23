@@ -55,8 +55,10 @@ server {
     }
 
     # A Share Link page comes from the API, which answers with the link's own status, the
-    # card link previews read, and its own restrictive policy. Any other shape of path
-    # under /s/ is the app's, and gets its not-found page.
+    # card link previews read, and its own restrictive policy. Any single segment of token
+    # characters goes, whatever its length, so a mistyped or cut-short link gets the Share
+    # Link's own 404 page: the API checks the shape (43 characters) before anything else.
+    # Any other path under /s/ is the app's, and gets its not-found page.
     location ~ ^/s/([A-Za-z0-9_-]+)$ {
         proxy_pass $backend/api/v1/public/shared-transcripts/$1/page;
         # With its port, for the card image's address.
