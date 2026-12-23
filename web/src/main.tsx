@@ -35,15 +35,12 @@ const EAGER_ROUTES = [
 
 const whenIdle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1_500));
 
-// Settled means the router has drawn a page and is not on its way to another: a page that
-// sends the visitor on at once (an ended session to log in) waits for where they land.
-// Started any earlier, on a slow link these downloads hold up that page's own code.
-let warming = false;
-const stopWaiting = router.subscribe("onResolved", () =>
+// The first page the router resolves: a load that sends the visitor on at once (an ended
+// session to log in) is superseded and never resolves, so the page they land on comes
+// first. Started any earlier, on a slow link these downloads hold up that page's code.
+const stopWaiting = router.subscribe("onResolved", () => {
+  stopWaiting();
   whenIdle(() => {
-    if (warming || router.state.status !== "idle") return;
-    warming = true;
-    stopWaiting();
     for (const id of EAGER_ROUTES) void router.loadRouteChunk(router.routesById[id])?.catch(() => {});
-  }),
-);
+  });
+});
