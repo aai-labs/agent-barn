@@ -22,6 +22,7 @@ import { PlatformStatsDataSupport } from "./platform-stats-data-support.po";
 import { PlatformTemplateDataSupport } from "./platform-template-data-support.po";
 import { PlaybookDataSupport } from "./playbook-data-support.po";
 import { ResourceUsageDataSupport } from "./resource-usage-data-support.po";
+import { RouteCodeSupport } from "./route-code-support.po";
 import { SkillDataSupport } from "./skill-data-support.po";
 import { SlackLinkDataSupport } from "./slack-link-data-support.po";
 import { SyncProviderDataSupport } from "./sync-provider-data-support.po";
@@ -56,6 +57,7 @@ export class DataSupport {
   public anomalies: AnomalyDataSupport;
   public resourceUsage: ResourceUsageDataSupport;
   public tasks: TaskDataSupport;
+  public routeCode: RouteCodeSupport;
 
   constructor(page: Page) {
     this.auth = new AuthSupport(page);
@@ -85,5 +87,6 @@ export class DataSupport {
     this.anomalies = new AnomalyDataSupport(page);
     this.resourceUsage = new ResourceUsageDataSupport(page);
     this.tasks = new TaskDataSupport(page);
+    this.routeCode = new RouteCodeSupport(page);
   }
 }
