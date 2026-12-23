@@ -41,15 +41,9 @@ export function AuthFrame({ title, subtitle, children }: { title: string; subtit
       }
       footer={
         <p className="m-0 text-center text-[12.5px]" style={{ color: "var(--ink-4)" }}>
-          By continuing you agree to the{" "}
-          <a href="#" style={{ color: "var(--ink-3)" }}>
-            Terms
-          </a>{" "}
-          and{" "}
-          <a href="#" style={{ color: "var(--ink-3)" }}>
-            Privacy Policy
-          </a>
-          .
+          {/* Plain text until the Terms and Privacy Policy pages exist. */}
+          By continuing you agree to the <span style={{ color: "var(--ink-3)" }}>Terms</span> and{" "}
+          <span style={{ color: "var(--ink-3)" }}>Privacy Policy</span>.
         </p>
       }
     >

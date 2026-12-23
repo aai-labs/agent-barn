@@ -26,30 +26,28 @@ import { Pagination } from "./pagination";
 
 const HIRE_DIALOG_PAGE_SIZE = 6;
 
+/** A skill's card. One that toggles (`onClick`) is a checkbox a keyboard can reach and press. */
 function SkillCard({
   skill,
   selected,
   status,
-  role,
   onClick,
 }: {
   skill: Skill | TemplateRequiredSkill;
   selected: boolean;
   status?: string;
-  role?: "checkbox";
   onClick?: () => void;
 }) {
+  const Card = onClick ? "button" : "div";
   return (
-    <div
-      role={role}
-      aria-checked={role ? selected : undefined}
-      className="flex flex-col gap-1.5 p-4 rounded-2xl transition-colors min-h-[4.5rem]"
+    <Card
+      {...(onClick && ({ type: "button", role: "checkbox", "aria-checked": selected, onClick } as const))}
+      className="flex flex-col gap-1.5 p-4 rounded-2xl text-left transition-colors min-h-[4.5rem]"
       style={{
         cursor: onClick ? "pointer" : "default",
         border: selected ? "1.5px solid var(--ink)" : "1.5px solid var(--line)",
         background: selected ? "var(--bg-soft)" : "var(--bg-elev)",
       }}
-      onClick={onClick}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="font-semibold text-[0.844rem]" style={{ color: "var(--ink)" }}>
@@ -67,7 +65,7 @@ function SkillCard({
           {skill.requiredProviders.map((p) => SKILL_PROVIDER_LABELS[p] ?? p).join(", ")}
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -255,8 +253,6 @@ export function SkillsStep({
                       skill={member}
                       selected={chosen}
                       status={chosen ? "Selected" : "Required by template"}
-                      // eslint-disable-next-line jsx-a11y/role-has-required-aria-props -- SkillCard sets aria-checked with the role
-                      role="checkbox"
                       onClick={() => toggleGroupMember(group.key, member)}
                     />
                   );
