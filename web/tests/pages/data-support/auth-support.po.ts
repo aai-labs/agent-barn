@@ -172,4 +172,38 @@ export class AuthSupport extends BaseInterceptor {
       });
     });
   }
+
+  /**
+   * Leaves the first request to `path` unanswered, as a stalled server would; later ones
+   * go to the routes registered before this one.
+   */
+  async hangFirstRequest(path: string) {
+    let hung = false;
+    await this.page.route(`**${path}`, async (route) => {
+      if (hung) return route.fallback();
+      hung = true;
+    });
+  }
+
+  /**
+   * Answers the session refresh and account read only when index.html sent them: the
+   * app's own refresh is refused (which would end the session) and its own account read
+   * never answered. A page that renders signed in therefore used the early answers. The
+   * app's requests come from axios, whose Accept header names text/plain.
+   */
+  async answerOnlyEarlyRequests() {
+    const fromApp = (accept: string | undefined) => accept?.includes("text/plain") ?? false;
+    await this.page.route("**/api/v1/auth/refresh", async (route) => {
+      if (!fromApp(route.request().headers()["accept"])) return route.fallback();
+      await route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Invalid refresh token" }),
+      });
+    });
+    await this.page.route("**/api/v1/auth/me", async (route) => {
+      if (!fromApp(route.request().headers()["accept"])) return route.fallback();
+      // Never answered.
+    });
+  }
 }
