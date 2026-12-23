@@ -51,6 +51,7 @@ function PageUnavailable({ error }: ErrorComponentProps) {
     <RouteErrorState
       error={error instanceof Error ? error : new Error(String(error))}
       reset={() => window.location.reload()}
+      description="This page didn't finish loading. Reload it to try again."
       className="min-h-svh"
     />
   );
