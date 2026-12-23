@@ -54,6 +54,8 @@ def download_artifact(
         headers={
             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(download.filename, safe=""),
             "Content-Length": str(download.size),
+            # Sent as stored: compressing it would drop the length a browser shows progress from.
+            "Content-Encoding": "identity",
             "Cache-Control": "private, no-store",
             "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff",

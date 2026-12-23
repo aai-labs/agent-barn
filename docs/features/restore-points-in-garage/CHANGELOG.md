@@ -1,0 +1,70 @@
+# Restore points in Garage — change log
+
+Status: Active
+Epic: AF-517
+Related context: [`../../adr/2026-12-02-restore-points-stored-in-garage.md`](../../adr/2026-12-02-restore-points-stored-in-garage.md), [`../agents.md`](../agents.md), [`../environment-health.md`](../environment-health.md), [`../../architecture/runtime-and-deployment.md`](../../architecture/runtime-and-deployment.md), [`../../guidelines/garage.md`](../../guidelines/garage.md), [`../../guidelines/operations.md`](../../guidelines/operations.md), [`../rbac/IMPLEMENTATION-BRIEF.md`](../rbac/IMPLEMENTATION-BRIEF.md), [`../agent-restore-points/CHANGELOG.md`](../agent-restore-points/CHANGELOG.md) (the AF-292 log)
+
+## Current state
+
+- Delivered: the decision ([ADR](../../adr/2026-12-02-restore-points-stored-in-garage.md)), the groundwork, and new archives stored in Garage behind
+  `RESTORE_POINT_STORAGE`, which defaults to `pvc`.
+- In transition: two storage backends side by side, both always readable and restorable, so
+  switching back to `pvc` is the rollback. `RESTORE_POINT_STORAGE` and `RESTORE_POINT_SIZE` are
+  temporary.
+- Next: AF-520, Garage's free space and storage refusals on environment health.
+- Blockers: no capture, restore or transfer Job has yet reached Garage from a cluster.
+  Verification so far is unit tests and integration tests against the local Compose Garage. The
+  local k3d forwarder was checked from pods, but the restore point Job image has not run there.
+  Watch staging's first runs before switching anything on in prod.
+
+## Changes
+
+### 2026-12-03 — AF-519 — New archives in Garage behind a switch
+
+- Delivered: `RESTORE_POINT_STORAGE` (`pvc` by default, or `garage`) decides where new archives
+  go; both kinds stay readable and restorable. With `garage`, capture streams a zstd tar into the
+  Agent's bucket under a per-Job key held in a Job-owned Secret, and restore checks the archive's
+  SHA-256 before wiping, then extracts the same object version.
+- Delivered: capture, restore and scheduled snapshots are refused before any Job starts when
+  Garage is not configured, the Agent is at its limit, or Garage would drop below its minimum free
+  space. A failed restore target counts towards the limit, since it keeps its archive.
+- Delivered: storage moves (AF-500) capture into and restore from Garage too. A restore from
+  Garage judges whether the files fit before any safety copy, from the `content_bytes` the
+  capture recorded (measuring the object only when there is none), and gives a new volume the
+  captured owner and permissions, which travel in the object's metadata.
+- Changed: reconciliation verifies stored archives, sweeps orphan objects and unfinished uploads,
+  including what a failed capture left behind, and revokes stale Job keys. The jobs worker, which runs the restore point passes, already loads
+  the Garage Secrets, in the cluster and in the local Compose stack. Docs: operations, runtime
+  and deployment, Agents, Garage.
+- Follow-up: AF-520, Garage on environment health.
+
+### 2026-12-03 — AF-518 — Groundwork, no change in behaviour
+
+- Delivered: nothing calls the new code yet; restore points still live on volumes.
+- Changed: a migration records where and how each archive is stored (storage backend, object key,
+  format, SHA-256, transfer state) and adds the `restore_point_bucket` journal. `pvc_name` is
+  nullable; the downgrade refuses while Garage-backed rows or buckets exist.
+- Changed: per-Agent restore point buckets with a quota and an abort-incomplete-uploads rule,
+  reclaimed once the Agent is gone; short-lived per-Job keys limited to that bucket; a streaming
+  multipart writer with a byte budget and SHA-256; the capacity guard reading Garage's free space.
+  A capture is granted at most half of what is free unless the Agent needs more, and the whole
+  grant is set aside while it runs (`archive_reserved_bytes`), so captures running together can't
+  fill Garage. A changed `RESTORE_POINT_MAX_BYTES_PER_AGENT` reaches an existing bucket the next
+  time it is used.
+- Changed: `RESTORE_POINT_MAX_BYTES_PER_AGENT`, `RESTORE_POINT_GARAGE_MIN_FREE_BYTES`,
+  `RESTORE_POINT_S3_JOB_ENDPOINT_URL` and `GARAGE_DATA_SIZE` through every config and deploy layer.
+  Garage's NetworkPolicy admits restore point Jobs on S3 and the jobs worker, which runs the
+  restore point passes, on S3 and admin. Local k3d pods reach the Compose Garage through an
+  S3-only forwarder.
+- Changed: docs: the Garage resize procedure (not yet run against a cluster), the operations
+  settings and the RBAC brief.
+- Follow-up: AF-519, storing new archives in Garage behind a switch.
+
+### 2026-12-03 — AF-518 — Decision record
+
+- Delivered: [`../../adr/2026-12-02-restore-points-stored-in-garage.md`](../../adr/2026-12-02-restore-points-stored-in-garage.md). Archives become objects in Garage: a bucket per Agent, a short-lived key per
+  Job, streaming zstd archives checked by SHA-256, a capacity guard ahead of the bucket quota, and
+  existing archives copied over before the volume code is removed.
+- Changed: the tar Job ADR is superseded for storage; capture and restore stay tar Jobs.
+  `docs/INDEX.md` routes to the new ADR and this log.
+- Follow-up: the groundwork, with no change in behaviour.

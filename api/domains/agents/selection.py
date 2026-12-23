@@ -100,20 +100,6 @@ class ResolvedSelection:
     scalar_updates: dict[str, object]
 
 
-def ensure_approval_mode_supported(agent_type: AgentType, approval_mode: CommandApprovalMode | None) -> None:
-    """OpenClaw has no user-configurable command-approval control; only Hermes
-    maps approval_mode onto a runtime policy (see builders/hermes.py). An
-    omitted value defers to the AgentCreate/AgentUpdate default of AUTO, which
-    is a no-op for OpenClaw, but an explicit non-AUTO value would silently
-    have no effect, so it is rejected rather than accepted and ignored.
-    """
-    if agent_type == AgentType.OPENCLAW and approval_mode is not None and approval_mode != CommandApprovalMode.AUTO:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="OpenClaw does not support command approval; approval_mode is Hermes-only.",
-        )
-
-
 def ensure_max_turns_supported(agent_type: AgentType, max_turns: int | None) -> None:
     """Only the Hermes builder maps max_turns onto a runtime setting. A value for
     an OpenClaw Agent would be stored and never read, so it is rejected.
@@ -187,8 +173,10 @@ class SelectionValidator:
         for bot in self.repository.find_live_bots(parent_id):
             if "max_turns" in updated:
                 bot.max_turns = updated["max_turns"]
-            if approval_mode is not None and (bot.approval_mode == CommandApprovalMode.MANUAL) != (
-                approval_mode == CommandApprovalMode.MANUAL
+            if (
+                bot.agent_type == AgentType.HERMES
+                and approval_mode is not None
+                and (bot.approval_mode == CommandApprovalMode.MANUAL) != (approval_mode == CommandApprovalMode.MANUAL)
             ):
                 bot.approval_mode = approval_mode
             self.repository.save(bot)
@@ -464,8 +452,6 @@ class SelectionValidator:
             required_map = self.override_repository.get_version_skill_map(override.id)
 
         updated = data.model_dump(exclude_unset=True)
-        if "approval_mode" in updated:
-            ensure_approval_mode_supported(agent.agent_type, data.approval_mode)
         if "verbose_mode" in updated:
             ensure_verbose_mode_supported(agent.agent_type, data.verbose_mode)
         if "max_turns" in updated:

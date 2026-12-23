@@ -47,6 +47,11 @@ RUNTIME_MODEL = os.environ.get("RUNTIME_MODEL", "")
 RUNTIME_SESSION_PREFIX = os.environ.get("RUNTIME_SESSION_PREFIX", "")
 RECEIPT_PATH = Path(os.environ.get("AGENT_TRIGGER_RECEIPT_PATH", "/tmp/agent-trigger-receipts.sqlite3"))
 MAX_BODY_BYTES = 128 * 1024
+_LLM_ERROR_MARKER = os.environ.get("AGENTBARN_LLM_ERROR_MARKER", "/tmp/agentbarn-llm-terminal-error.json")
+if os.environ.get("GATEWAY_MULTIPLEX_PROFILES") == "1":
+    _LLM_ERROR_MARKER += "." + hashlib.sha256(os.environ.get("OPENAI_API_KEY", "").encode()).hexdigest()[:16]
+elif RUNTIME_SESSION_PREFIX:
+    _LLM_ERROR_MARKER += "." + hashlib.sha256(os.environ.get("LITELLM_API_KEY", "").encode()).hexdigest()[:16]
 PLATFORMS = {"slack", "discord", "telegram", "teams"}
 # The commands someone answered "Always" for. Hermes keeps them in each home's config.yaml,
 # and in a sidecar while manual mode keeps them out of it (see config-merge.py).
@@ -539,6 +544,17 @@ def _openclaw_step(session_id: str, prompt: str) -> str:
         return str(json.loads(response.read())["choices"][0]["message"]["content"] or "")
 
 
+def _raise_if_model_refused(reply: str, started: float) -> None:
+    try:
+        given = json.loads(Path(_LLM_ERROR_MARKER).read_text(encoding="utf-8"))["replies"]
+        texts = [str(entry["text"]) for entry in given if float(entry["at"]) >= started]
+    except (OSError, ValueError, TypeError, KeyError):
+        return
+    for text in texts:
+        if reply == text or reply.endswith(f"\n\n{text}"):
+            raise RuntimeError(text)
+
+
 def _parse_step_reply(text: str, *, require_envelope: bool = False) -> tuple[bool, str]:
     """The Agent is asked for {"summary", "criteria_met"}; plain prose still counts as the summary."""
     if not text.strip():
@@ -623,12 +639,14 @@ def _run_workflow_step(attempt_id: str, token: str, callback_url: str) -> None:
                 return
         if len(prompt.encode()) > 64000:
             raise RuntimeError("Workflow context exceeds the context limit")
+        started = time.time()
         if RUNTIME_KIND == "hermes":
             text = _hermes_step(attempt_id, session_id, prompt, resume=resume, callback=(token, callback_url))
         elif RUNTIME_KIND == "openclaw":
             text = _openclaw_step(session_id, prompt)
         else:
             raise RuntimeError("Unsupported Agent runtime")
+        _raise_if_model_refused(text, started)
         try:
             met, summary = _parse_step_reply(text)
         except InvalidWorkflowResult:
@@ -647,6 +665,7 @@ def _run_workflow_step(attempt_id: str, token: str, callback_url: str) -> None:
                 corrected = _hermes_step(attempt_id, session_id, correction, callback=(token, callback_url))
             else:
                 corrected = _openclaw_step(session_id, correction)
+            _raise_if_model_refused(corrected, started)
             met, summary = _parse_step_reply(corrected, require_envelope=True)
         if met:
             _post_json(f"{callback_url}/result", token, {"summary": summary, "criteria_met": True})
@@ -805,6 +824,8 @@ _SILENT_REPLIES = {"", "NO_REPLY", "[SILENT]", "(NO RESPONSE GENERATED)"}
 _HERMES_FAILED = re.compile(r"\A# Cron Job: .*\(FAILED\)[ \t]*$", re.MULTILINE)
 _HERMES_BOT_URL = re.compile(r"/p/([0-9a-f-]{36})$")
 _REMOVED_LOCK = threading.Lock()
+OPENCLAW_OVERLAY_PATH = Path("/app/config/openclaw-config-overlay.json")
+_OPENCLAW_UNCHECKED_KINDS = {"stream", "on-exit", "command"}
 
 
 class ScheduleNotFoundError(LookupError):
@@ -812,6 +833,10 @@ class ScheduleNotFoundError(LookupError):
 
 
 class ScheduleConflictError(ValueError):
+    pass
+
+
+class ScheduleNeedsApprovalsOffError(ValueError):
     pass
 
 
@@ -909,6 +934,7 @@ def _schedule_entry(
     runs: list[tuple[datetime, str | None]],
     skills: list[str] | None = None,
     tools: list[str] | None = None,
+    needs_approvals_off: bool = False,
     **times: object,
 ) -> dict:
     useful = next(((at, reply) for at, reply in runs if _useful(reply)), None)
@@ -923,6 +949,7 @@ def _schedule_entry(
         # Skills attached to a Hermes job; a tool limit on an OpenClaw job, None when it may use every tool.
         "skills": skills,
         "tools": tools,
+        "needs_approvals_off": needs_approvals_off,
         **times,
         # A reply of None is a run that failed: neither useful nor silent.
         "runs": [{"at": at.isoformat(), "useful": _useful(reply), "failed": reply is None} for at, reply in runs],
@@ -1069,6 +1096,21 @@ def _openclaw_owns(job: dict) -> bool:
     return str(job.get("agentId") or "main") == agent
 
 
+def _openclaw_needs_approvals_off(job: dict) -> bool:
+    """Whether the job runs a command OpenClaw never shows the approvals plugin, for an Agent that uses it."""
+    kinds = {part.get("kind") for part in (job.get("schedule"), job.get("payload")) if isinstance(part, dict)}
+    if not kinds & _OPENCLAW_UNCHECKED_KINDS:
+        return False
+    try:
+        plugins = json.loads(OPENCLAW_OVERLAY_PATH.read_text(encoding="utf-8"))["plugins"]["entries"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    approvals = plugins.get("agentbarn-approvals")
+    if approvals is None:
+        return False
+    return approvals["config"]["modes"].get(str(job.get("agentId") or "main")) != "off"
+
+
 def _openclaw_own_jobs() -> list[dict]:
     return [
         job
@@ -1122,6 +1164,7 @@ def _openclaw_schedules() -> list[dict]:
                 schedule=_openclaw_schedule_text(job.get("schedule")),
                 prompt=_openclaw_prompt(job),
                 tools=_openclaw_tools(job),
+                needs_approvals_off=_openclaw_needs_approvals_off(job),
                 runs=runs,
                 last_run_at=_iso_from_ms(state.get("lastRunAtMs")),
                 last_status=state.get("lastRunStatus") or None,
@@ -1233,6 +1276,8 @@ def change_schedule(job_id: str, action: str) -> None:
     job = _own_changeable_job(job_id)
     if RUNTIME_KIND == "hermes" and action == "resume" and _hermes_finished(job):
         raise ScheduleConflictError("This job has finished and cannot run again")
+    if RUNTIME_KIND == "openclaw" and action == "resume" and _openclaw_needs_approvals_off(job):
+        raise ScheduleNeedsApprovalsOffError("This job runs a command without a check")
     if action == "remove":
         # Recorded first: a job deleted without its name on the list would be created again by
         # the Agent's startup checklist. A name listed for a job still there is harmless.
@@ -1351,6 +1396,9 @@ class TriggerHandler(BaseHTTPRequestHandler):
             change_schedule(job_id, action)
         except ScheduleNotFoundError:
             self._respond(404, {"error": "not found"})
+            return
+        except ScheduleNeedsApprovalsOffError as exc:
+            self._respond(423, {"error": str(exc)})
             return
         except ScheduleConflictError as exc:
             self._respond(409, {"error": str(exc)})

@@ -14,7 +14,7 @@ import { useHireAgentForm, type HiredAgent } from "../hooks/use-hire-agent-form"
 import type { Agent } from "../schemas";
 import { formatMemory } from "@/features/agent-sizes/utils";
 
-import { canAgent } from "../utils";
+import { approvalHint, canAgent } from "../utils";
 import { AgentErrorBanner } from "./agent-error-banner";
 import { BotTrustNotice } from "./bot-trust-notice";
 import { CredentialErrorAlert } from "./credential-error-alert";
@@ -68,7 +68,8 @@ export function NewBotDialog({
 
   const running = parent.status === "RUNNING";
   const restartBlocked = running && !canAgent(parent, "agent.lifecycle.manage");
-  const parentIsManual = parent.approvalMode === "manual";
+  const sharesManual = parent.agentType === "hermes";
+  const parentIsManual = sharesManual && parent.approvalMode === "manual";
 
   return (
     <DialogShell shadeClick={pending ? undefined : onClose}>
@@ -129,34 +130,37 @@ export function NewBotDialog({
         <FormField label="Model">
           <ModelChoice value={model} effectiveDefaultModel={defaultModel} onChange={setModel} disabled={pending} />
         </FormField>
-        {parent.agentType === "hermes" && (
-          <FormField
-            label="Command approval"
-            hint={`Manual must be on for ${parent.name} and every bot in it, or none of them.`}
+        <FormField
+          label="Command approval"
+          hint={
+            sharesManual
+              ? `Manual must be on for ${parent.name} and every bot in it, or none of them.`
+              : approvalHint(parent.agentType, approvalMode)
+          }
+        >
+          <Select
+            value={approvalMode}
+            onValueChange={(value) => setApprovalMode(value as "manual" | "auto" | "off")}
+            disabled={pending || parentIsManual}
           >
-            <Select
-              value={approvalMode}
-              onValueChange={(value) => setApprovalMode(value as "auto" | "off")}
-              disabled={pending || parentIsManual}
-            >
-              <SelectTrigger aria-label="Command approval" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {parentIsManual ? (
-                    <SelectItem value="manual">Manual</SelectItem>
-                  ) : (
-                    <>
-                      <SelectItem value="auto">Automatic</SelectItem>
-                      <SelectItem value="off">Off</SelectItem>
-                    </>
-                  )}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </FormField>
-        )}
+            <SelectTrigger aria-label="Command approval" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {parentIsManual ? (
+                  <SelectItem value="manual">Manual</SelectItem>
+                ) : (
+                  <>
+                    <SelectItem value="auto">Automatic</SelectItem>
+                    {!sharesManual && <SelectItem value="manual">Manual</SelectItem>}
+                    <SelectItem value="off">Off</SelectItem>
+                  </>
+                )}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </FormField>
 
         {template && template.requiredSkills.length > 0 && (
           <section className="flex flex-col gap-3 border-t pt-5 sm:col-span-2" style={{ borderColor: "var(--line)" }}>

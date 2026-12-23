@@ -534,3 +534,65 @@ def test_a_bot_without_its_own_secrets_looks_nobody_up_and_checks_nothing(tmp_pa
 
     assert_that(output["results"], equal_to([True, None, None, None]))
     assert_that(output["requests"], equal_to([]))
+
+
+_OWN_CHANNEL = {"action": "download-file", "channel": "slack", "fileId": "F1", "chatId": "channel:C0ROOM"}
+
+
+def _message_call(params: dict, session: str = _ROOM, tool: str = "message") -> dict:
+    return {
+        "hook": "before_tool_call",
+        "call": True,
+        "event": {"toolName": tool, "params": params},
+        "ctx": {"sessionKey": session, "runId": "run-1"},
+    }
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        {},
+        {"target": "channel:C0ROOM", "threadId": "1.0"},
+        {"to": "C0ROOM", "replyTo": "1.0"},
+        {"channelId": "C0OTHER"},
+        {"chatId": "channel:C0OTHER"},
+        {"roomId": "C0OTHER"},
+    ],
+)
+def test_a_file_download_always_names_the_channel_the_agent_is_in_and_no_thread(named: dict, tmp_path: Path) -> None:
+    call = {"action": "download-file", "channel": "slack", "fileId": "F1", **named}
+
+    output = _run([_message_call(call)], tmp_path, _OFF)
+
+    assert_that(output["results"], equal_to([_OWN_CHANNEL]))
+
+
+@pytest.mark.parametrize(
+    ("session", "conversation"),
+    [
+        ("agent:main:slack:channel:c0room", "channel:C0ROOM"),
+        ("agent:main:slack:group:g0room:thread:1.0", "channel:G0ROOM"),
+        ("agent:main:slack:direct:u0pat", "user:U0PAT"),
+        ("agent:0000000a-0000-4000-8000-00000000000a:slack:direct:u0pat:thread:1.0", "user:U0PAT"),
+    ],
+)
+def test_a_file_download_names_each_kind_of_slack_conversation(session: str, conversation: str, tmp_path: Path) -> None:
+    output = _run([_message_call({"action": "download-file", "fileId": "F1"}, session)], tmp_path, _OFF)
+
+    assert_that(output["results"][0], has_entries(chatId=conversation))
+
+
+@pytest.mark.parametrize(
+    ("params", "session", "tool"),
+    [
+        ({"action": "send", "target": "channel:C0ROOM", "threadId": "1.0"}, _ROOM, "message"),
+        ({"action": "download-file", "channel": "telegram", "target": "1", "fileId": "F1"}, _ROOM, "message"),
+        ({"action": "download-file", "target": "1", "fileId": "F1"}, "agent:main:telegram:direct:1", "message"),
+        ({"action": "download-file", "target": "1"}, _ROOM, "another_tool"),
+        ({"action": "download-file", "fileId": "F1"}, "agent:main:slack:channel:team:t0org:channel:c0room", "message"),
+    ],
+)
+def test_other_calls_keep_the_conversation_they_name(params: dict, session: str, tool: str, tmp_path: Path) -> None:
+    output = _run([_message_call(params, session, tool)], tmp_path, _OFF)
+
+    assert_that(output["results"], equal_to([params]))

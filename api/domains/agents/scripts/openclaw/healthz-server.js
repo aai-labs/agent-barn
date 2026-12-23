@@ -24,9 +24,33 @@ let cache = null;
 let proxyServer = null;
 let refreshing = false;
 
+const MODEL_UNAVAILABLE = 'MODEL_UNAVAILABLE';
+const MODEL_BUSY = 'MODEL_BUSY';
+const MODEL_CREDIT_EXHAUSTED = 'MODEL_CREDIT_EXHAUSTED';
+const MODEL_NOTICES = {
+  MODEL_KEY_REJECTED:
+    "The model service rejected this agent's access key, so it cannot reply right now. " +
+    "Ask your administrator to check the agent's model setup.",
+  MODEL_ACCESS_DENIED:
+    'The model service denied this agent access to its model, so it cannot reply right now. ' +
+    'Ask your administrator to check which models the agent may use.',
+  [MODEL_CREDIT_EXHAUSTED]:
+    "The model provider's account has run out of credit. Ask a Platform Administrator to add credit.",
+  MODEL_NOT_FOUND:
+    "The model this agent uses isn't available, so it cannot reply right now. " +
+    "Ask your administrator to check the agent's model setup.",
+  [MODEL_UNAVAILABLE]:
+    'The model service is not responding, so this agent could not reply. Try again in a few minutes.',
+  [MODEL_BUSY]:
+    'The model service is busy right now, so this agent could not reply. Try again in a few minutes.',
+};
+const RETRY_DELAYS_MS = { [MODEL_UNAVAILABLE]: [2_000, 5_000], [MODEL_BUSY]: [5_000, 10_000, 15_000] };
+const SILENCE_MS = 120_000;
+const ANSWER_WITHIN_MS = 280_000;
+const SCHEDULED_RUN = /^\[cron:\S+ /m;
 const TERMINAL_LLM_ERRORS = {
   401: 'LLM API key is invalid or expired. Check your API key configuration.',
-  402: "The model provider's account has run out of credit. Ask a Platform Administrator to add credit.",
+  402: MODEL_NOTICES[MODEL_CREDIT_EXHAUSTED],
   403: 'LLM API access denied. Check your account permissions.',
 };
 
@@ -59,8 +83,15 @@ const BUDGET_EXHAUSTED_STATUS = 402;
 const LLM_ERROR_MARKER = process.env.AGENTBARN_LLM_ERROR_MARKER || '/tmp/agentbarn-llm-terminal-error.json';
 
 const MODEL_FAILURE_CODES = { 401: 'MODEL_KEY_REJECTED', 403: 'MODEL_ACCESS_DENIED' };
-const MODEL_UNAVAILABLE = 'MODEL_UNAVAILABLE';
+const NOTICE_CODES = {
+  ...MODEL_FAILURE_CODES,
+  402: MODEL_CREDIT_EXHAUSTED,
+  404: 'MODEL_NOT_FOUND',
+  429: MODEL_BUSY,
+};
 const UPSTREAM_TIMEOUT = 408;
+const NOTICE_MODEL = 'agentbarn-notice';
+const givenReplies = new Map();
 
 // Best effort: a failed write costs the person chatting a precise reason, never the
 // response itself.
@@ -70,11 +101,15 @@ function llmErrorMarker(authorization) {
   return `${LLM_ERROR_MARKER}.${crypto.createHash('sha256').update(key).digest('hex').slice(0, 16)}`;
 }
 
-function recordTerminalLlmError(code, authorization) {
+function recordTerminalLlmError(code, authorization, reply = null) {
+  const marker = llmErrorMarker(authorization);
+  const at = Date.now() / 1000;
+  const given = givenReplies.get(marker) ?? new Map();
+  givenReplies.set(marker, given);
+  if (reply !== null) given.set(reply, { code, text: reply, at });
   try {
-    const marker = llmErrorMarker(authorization);
     const tmp = `${marker}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ code, at: Date.now() / 1000 }));
+    fs.writeFileSync(tmp, JSON.stringify({ code, at, replies: [...given.values()] }));
     fs.renameSync(tmp, marker);
   } catch {
     // Ignored on purpose; see above.
@@ -96,14 +131,33 @@ function budgetMessage(body) {
 }
 
 // Native chat posts whatever the runtime answers, and OpenClaw answers any 402 with its
-// own "top up your API key" billing text. So a chat completion refused for a spent limit
-// is answered as an ordinary assistant reply carrying the notice instead; the marker
-// above still lets the Web Chat adapter report the turn as SPEND_LIMIT_REACHED, or
-// CREDIT_EXHAUSTED on credit.
+// own "top up your API key" billing text. So a refused chat completion is answered as an
+// ordinary assistant reply carrying the notice instead; the marker above keeps the
+// notice, so the Web Chat adapter and Workflow steps still count the turn as failed.
 // Requests the proxy cannot read back fall through to the 402.
 const MAX_INSPECTED_REQUEST_BYTES = 8 * 1024 * 1024;
 
-function spendLimitCompletion(path, requestBody) {
+function noticeCode(path, status) {
+  if (!path.split('?')[0].endsWith('/chat/completions')) return null;
+  return modelFailureCode(path, status) || NOTICE_CODES[status] || null;
+}
+
+function isAnswerable(requestBody) {
+  let request;
+  try {
+    request = JSON.parse(requestBody.toString('utf8'));
+  } catch {
+    return false;
+  }
+  if (!request?.tools?.length) return false;
+  const text = (content) =>
+    typeof content === 'string' ? content : (content || []).map((part) => part?.text || '').join('\n');
+  return !(request.messages || []).some(
+    (message) => message.role === 'user' && SCHEDULED_RUN.test(text(message.content)),
+  );
+}
+
+function noticeCompletion(path, requestBody, notice) {
   if (!path.split('?')[0].endsWith('/chat/completions') || !requestBody) return null;
   let request;
   try {
@@ -112,15 +166,15 @@ function spendLimitCompletion(path, requestBody) {
     return null;
   }
   if (!request || typeof request !== 'object') return null;
-  const id = `chatcmpl-agentbarn-spend-limit-${Date.now()}`;
+  const id = `chatcmpl-${NOTICE_MODEL}-${Date.now()}`;
   const created = Math.floor(Date.now() / 1000);
-  const model = typeof request.model === 'string' ? request.model : 'agentbarn-spend-limit';
+  const model = NOTICE_MODEL;
   const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
   if (request.stream === true) {
     const chunk = (choice, extra = {}) =>
       `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [choice], ...extra })}\n\n`;
     const body =
-      chunk({ index: 0, delta: { role: 'assistant', content: SPENT_MESSAGE }, finish_reason: null }) +
+      chunk({ index: 0, delta: { role: 'assistant', content: notice }, finish_reason: null }) +
       chunk({ index: 0, delta: {}, finish_reason: 'stop' }, { usage }) +
       'data: [DONE]\n\n';
     return { contentType: 'text/event-stream; charset=utf-8', body };
@@ -130,7 +184,7 @@ function spendLimitCompletion(path, requestBody) {
     object: 'chat.completion',
     created,
     model,
-    choices: [{ index: 0, message: { role: 'assistant', content: SPENT_MESSAGE }, finish_reason: 'stop' }],
+    choices: [{ index: 0, message: { role: 'assistant', content: notice }, finish_reason: 'stop' }],
     usage,
   });
   return { contentType: 'application/json', body };
@@ -420,7 +474,7 @@ if (LITELLM_PROXY_TARGET) {
   const targetPort = targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80);
 
   proxyServer = http.createServer((clientReq, clientRes) => {
-    // Kept only so a spent-limit refusal can answer in the request's own format.
+    // Kept so a refusal can be retried, or answered in the request's own format.
     const requestChunks = [];
     let requestBytes = 0;
     clientReq.on('data', (c) => {
@@ -436,78 +490,131 @@ if (LITELLM_PROXY_TARGET) {
       path: clientReq.url,
       method: clientReq.method,
       headers: { ...clientReq.headers, host: targetUrl.host },
-      timeout: 120_000,
+      timeout: SILENCE_MS,
     };
 
-    const upstreamReq = targetModule.request(opts, (upstreamRes) => {
-      const failureCode = modelFailureCode(clientReq.url, upstreamRes.statusCode);
-      if (failureCode) recordTerminalLlmError(failureCode, clientReq.headers.authorization);
-      const mapped = TERMINAL_LLM_ERRORS[upstreamRes.statusCode];
-      // Only these are buffered alongside the mapped statuses. Everything else must
-      // keep streaming, which collecting it here would break.
-      if (mapped || BUDGET_STATUSES.includes(upstreamRes.statusCode)) {
-        const chunks = [];
-        upstreamRes.on('data', (c) => chunks.push(c));
-        upstreamRes.on('end', () => {
-          const raw = Buffer.concat(chunks);
-          const budget = mapped ? null : budgetMessage(raw);
-          const cleanMsg = mapped || budget;
-          if (!cleanMsg) {
-            // A 400 we have no better words for: pass it through untouched.
-            clientRes.writeHead(upstreamRes.statusCode, upstreamRes.headers);
-            clientRes.end(raw);
+    const whenRequestRead = (next) => {
+      if (clientReq.complete) return next();
+      clientReq.once('end', next);
+      clientReq.resume();
+    };
+
+    const sendCompletion = (completion) => {
+      clientRes.writeHead(200, {
+        'Content-Type': completion.contentType,
+        'Content-Length': Buffer.byteLength(completion.body),
+      });
+      clientRes.end(completion.body);
+    };
+
+    const startedAt = Date.now();
+    let retryTimer = null;
+    clientRes.on('close', () => clearTimeout(retryTimer));
+
+    const retryOrAnswer = (code, attempt) => {
+      if (clientRes.destroyed) return;
+      const delay = RETRY_DELAYS_MS[code]?.[attempt];
+      const inTime = Date.now() - startedAt + delay + SILENCE_MS <= ANSWER_WITHIN_MS;
+      if (delay !== undefined && inTime) {
+        retryTimer = setTimeout(() => callUpstream(attempt + 1).end(requestBody()), delay);
+        return;
+      }
+      const notice = MODEL_NOTICES[code];
+      recordTerminalLlmError(code, clientReq.headers.authorization, notice);
+      sendCompletion(noticeCompletion(clientReq.url, requestBody(), notice));
+    };
+
+    const callUpstream = (attempt) => {
+      let answering = false;
+      let streaming = false;
+      let failed = false;
+      const fail = () => whenRequestRead(() => {
+        if (failed) return;
+        failed = true;
+        if (!clientRes.headersSent && !clientRes.destroyed) {
+          const failureCode = modelFailureCode(clientReq.url, null);
+          if (failureCode) recordTerminalLlmError(failureCode, clientReq.headers.authorization);
+          if (failureCode && isAnswerable(requestBody())) {
+            retryOrAnswer(failureCode, attempt);
             return;
           }
-          // A spent limit is answered as 402 whatever the proxy said: it usually says
-          // 429, which the runtime retries as a rate limit indefinitely, so the person
-          // chatting would never hear back at all.
-          const status = budget ? BUDGET_EXHAUSTED_STATUS : upstreamRes.statusCode;
-          if (budget) {
-            recordTerminalLlmError(SPENT_CODE, clientReq.headers.authorization);
-            const completion = spendLimitCompletion(clientReq.url, requestBody());
-            if (completion) {
-              clientRes.writeHead(200, {
-                'Content-Type': completion.contentType,
-                'Content-Length': Buffer.byteLength(completion.body),
-              });
-              clientRes.end(completion.body);
-              return;
-            }
-          }
           const body = JSON.stringify({
-            error: { message: cleanMsg, type: null, param: null, code: String(status) }
+            error: { message: 'LLM proxy upstream unreachable', type: null, param: null, code: '502' }
           });
-          clientRes.writeHead(status, {
+          clientRes.writeHead(502, {
             'Content-Type': 'application/json',
             'Content-Length': Buffer.byteLength(body),
           });
           clientRes.end(body);
-        });
-      } else {
-        clientRes.writeHead(upstreamRes.statusCode, upstreamRes.headers);
-        upstreamRes.pipe(clientRes);
-      }
-    });
-
-    upstreamReq.on('error', () => {
-      if (!clientRes.headersSent && !clientRes.destroyed) {
-        const failureCode = modelFailureCode(clientReq.url, null);
+        } else {
+          clientRes.destroy();
+        }
+      });
+      const upstreamReq = targetModule.request(opts, (upstreamRes) => {
+        answering = true;
+        upstreamRes.on('error', fail);
+        const failureCode = modelFailureCode(clientReq.url, upstreamRes.statusCode);
         if (failureCode) recordTerminalLlmError(failureCode, clientReq.headers.authorization);
-        const body = JSON.stringify({
-          error: { message: 'LLM proxy upstream unreachable', type: null, param: null, code: '502' }
-        });
-        clientRes.writeHead(502, {
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(body),
-        });
-        clientRes.end(body);
-      } else {
-        clientRes.destroy();
-      }
-    });
+        const mapped = TERMINAL_LLM_ERRORS[upstreamRes.statusCode];
+        // Only these are buffered alongside the mapped statuses. Everything else must
+        // keep streaming, which collecting it here would break.
+        const notice = noticeCode(clientReq.url, upstreamRes.statusCode);
+        if (mapped || notice || BUDGET_STATUSES.includes(upstreamRes.statusCode)) {
+          const chunks = [];
+          upstreamRes.on('data', (c) => chunks.push(c));
+          upstreamRes.on('end', () => whenRequestRead(() => {
+            const raw = Buffer.concat(chunks);
+            const budget = mapped ? null : budgetMessage(raw);
+            if (notice && !budget && isAnswerable(requestBody())) {
+              retryOrAnswer(notice, attempt);
+              return;
+            }
+            const cleanMsg = mapped || budget;
+            if (!cleanMsg) {
+              // A 400 we have no better words for: pass it through untouched.
+              clientRes.writeHead(upstreamRes.statusCode, upstreamRes.headers);
+              clientRes.end(raw);
+              return;
+            }
+            // A spent limit is answered as 402 whatever the proxy said: it usually says
+            // 429, which the runtime retries as a rate limit indefinitely, so the person
+            // chatting would never hear back at all.
+            const status = budget ? BUDGET_EXHAUSTED_STATUS : upstreamRes.statusCode;
+            if (budget) {
+              const completion = noticeCompletion(clientReq.url, requestBody(), cleanMsg);
+              recordTerminalLlmError(SPENT_CODE, clientReq.headers.authorization, completion ? cleanMsg : null);
+              if (completion) {
+                sendCompletion(completion);
+                return;
+              }
+            }
+            const body = JSON.stringify({
+              error: { message: cleanMsg, type: null, param: null, code: String(status) }
+            });
+            clientRes.writeHead(status, {
+              'Content-Type': 'application/json',
+              'Content-Length': Buffer.byteLength(body),
+            });
+            clientRes.end(body);
+          }));
+        } else {
+          streaming = true;
+          clientRes.writeHead(upstreamRes.statusCode, upstreamRes.headers);
+          upstreamRes.pipe(clientRes);
+        }
+      });
 
-    clientReq.pipe(upstreamReq);
-    clientReq.on('close', () => { if (!clientReq.complete) upstreamReq.destroy(); });
+      upstreamReq.on('error', fail);
+      upstreamReq.on('timeout', () => {
+        if (streaming || !(answering || isAnswerable(requestBody()))) return;
+        upstreamReq.destroy(new Error('model service silent'));
+      });
+      return upstreamReq;
+    };
+
+    const firstCall = callUpstream(0);
+    clientReq.pipe(firstCall);
+    clientReq.on('close', () => { if (!clientReq.complete) firstCall.destroy(); });
   });
 
   proxyServer.listen(PROXY_PORT, () => console.log('[llm-proxy] listening on :' + PROXY_PORT));

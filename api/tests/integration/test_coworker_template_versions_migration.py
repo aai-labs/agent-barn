@@ -1,5 +1,5 @@
 """The migrations that publish new platform template versions for coworker behaviour, plain
-schedules (49fac0fd2987) and platform rules (d3f8b1a6c274), work from realistic rows and
+schedules (49fac0fd2987), platform rules (d3f8b1a6c274) and progress rules (b7d2e4f9a136), work from realistic rows and
 leave edited or absent lineages alone."""
 
 import importlib.util
@@ -23,6 +23,8 @@ from api.domains.templates.predefined.loader import SEEDS_DIR
 PRE_MIGRATION_REVISION = "e7a3c9b1d5f2"
 CURRENT_REVISION = "49fac0fd2987"
 PLATFORM_RULES_REVISION = "d3f8b1a6c274"
+PRE_PROGRESS_RULES_REVISION = "f4a61c8e27d3"
+PROGRESS_RULES_REVISION = "b7d2e4f9a136"
 PLATFORM_RULES_FIELDS = ("soul_md", "agents_md", "boot_md", "heartbeat_md")
 SEEDS = {template.key: template for template in PREDEFINED_TEMPLATES}
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
@@ -88,6 +90,12 @@ def database_before_plain_schedules(monkeypatch):
 @pytest.fixture
 def database_before_platform_rules(monkeypatch):
     with _database_at(CURRENT_REVISION, monkeypatch) as database:
+        yield database
+
+
+@pytest.fixture
+def database_before_progress_rules(monkeypatch):
+    with _database_at(PRE_PROGRESS_RULES_REVISION, monkeypatch) as database:
         yield database
 
 
@@ -240,9 +248,9 @@ def test_seed_files_already_carry_the_plain_schedules():
     assert_that(email_agents, contains_string("- `hourly` → every hour\n"))
 
 
-def _platform_rules_replacements() -> dict[str, dict[str, list[tuple[str, str]]]]:
-    (path,) = (ALEMBIC_INI.parent / "migrations" / "versions").glob(f"{PLATFORM_RULES_REVISION}_*.py")
-    spec = importlib.util.spec_from_file_location("platform_rules_migration", path)
+def _replacements(revision: str) -> dict[str, dict[str, list[tuple[str, str]]]]:
+    (path,) = (ALEMBIC_INI.parent / "migrations" / "versions").glob(f"{revision}_*.py")
+    spec = importlib.util.spec_from_file_location(f"migration_{revision}", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -253,7 +261,7 @@ def _seed_before_platform_rules(key: str) -> dict[str, str]:
     content = {}
     for field in PLATFORM_RULES_FIELDS:
         seed = getattr(SEEDS[key], field)
-        for old, new in _platform_rules_replacements()[key].get(field, []):
+        for old, new in _replacements(PLATFORM_RULES_REVISION)[key].get(field, []):
             assert_that(seed.count(new), equal_to(1), f"{key} {field}: {new}")
             seed = seed.replace(new, old)
         content[field] = seed
@@ -281,7 +289,7 @@ def _latest(connection, key: str):
 
 def test_platform_rules_migration_publishes_the_seed_text_with_the_same_skills(database_before_platform_rules):
     database = database_before_platform_rules
-    keys = sorted(_platform_rules_replacements())
+    keys = sorted(_replacements(PLATFORM_RULES_REVISION))
     assert_that(
         keys, equal_to(["code-reviewer", "documentation-agent", "email-reminder", "jira-task-helper", "scrum-master"])
     )
@@ -324,3 +332,40 @@ def test_platform_rules_downgrade_keeps_the_published_version(database_before_pl
 
     with database.engine.connect() as connection:
         assert_that(_latest(connection, "scrum-master").version, equal_to(2))
+
+
+def _general_purpose_before_progress_rules() -> str:
+    ((old, new),) = _replacements(PROGRESS_RULES_REVISION)["general-purpose"]["agents_md"]
+    seed = SEEDS["general-purpose"].agents_md
+    assert_that(seed.count(new), equal_to(1))
+    return seed.replace(new, old)
+
+
+def test_progress_rules_migration_publishes_the_seed_text_and_downgrade_keeps_it(database_before_progress_rules):
+    database = database_before_progress_rules
+    before = _general_purpose_before_progress_rules()
+    assert_that(before, contains_string("within about three minutes"))
+    with database.engine.begin() as connection:
+        first = _template(connection, "general-purpose", agents_md=before)
+        _required_skill(connection, first, None)
+
+    command.upgrade(database.config, PROGRESS_RULES_REVISION)
+    command.downgrade(database.config, PRE_PROGRESS_RULES_REVISION)
+
+    with database.engine.connect() as connection:
+        latest = _latest(connection, "general-purpose")
+        assert_that(latest.version, equal_to(2))
+        assert_that(latest.agents_md, equal_to(SEEDS["general-purpose"].agents_md))
+        assert_that(latest.boot_md, equal_to("boot"))
+        assert_that(_skills(connection, latest.id), equal_to(_skills(connection, first)))
+
+
+def test_progress_rules_migration_leaves_an_edited_template_alone(database_before_progress_rules):
+    database = database_before_progress_rules
+    with database.engine.begin() as connection:
+        _template(connection, "general-purpose", agents_md="# AGENTS.md\n\nOur own text.\n")
+
+    command.upgrade(database.config, PROGRESS_RULES_REVISION)
+
+    with database.engine.connect() as connection:
+        assert_that(_latest(connection, "general-purpose").version, equal_to(1))

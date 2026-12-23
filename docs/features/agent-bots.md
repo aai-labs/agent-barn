@@ -98,7 +98,7 @@ Each Bot keeps its own SOUL and instructions, sessions, model and LiteLLM key, s
 - An "Agent" menu group holds Logs, Resource usage, File sync, Restore points and Size, and always acts on the Parent Agent. Every Agent on either runtime shows it, with or without Bots.
 - Home shows the Parent Agent with its Bot count.
 - The UI states that Bots share one trust boundary wherever Bots are created or shared.
-- The UI is the same on both runtimes, except that the New bot dialog and a Bot's settings offer no command approval on OpenClaw.
+- The UI is the same on both runtimes, except that the New bot dialog offers Manual under an OpenClaw Parent Agent whatever the Parent Agent uses, because each OpenClaw Bot has its own command approval mode.
 
 ## Runtime upgrades
 

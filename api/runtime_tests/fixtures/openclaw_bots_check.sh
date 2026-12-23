@@ -1,7 +1,7 @@
 set -eu
 state=/home/node/.openclaw
 mkdir -p "$state/local-plugins" /tmp/agentbarn-keys
-cp -r /plugins/telemetry-push /plugins/agentbarn-observer /plugins/agentbarn-bot-env /plugins/agentbarn-tasks /plugins/agentbarn-workflows /plugins/agentbarn-live /plugins/agentbarn-notices /plugins/agentbarn-listen-in /plugins/agentbarn-slack-access "$state/local-plugins/"
+cp -r /plugins/telemetry-push /plugins/agentbarn-observer /plugins/agentbarn-bot-env /plugins/agentbarn-tasks /plugins/agentbarn-workflows /plugins/agentbarn-live /plugins/agentbarn-notices /plugins/agentbarn-approvals /plugins/agentbarn-listen-in /plugins/agentbarn-slack-access "$state/local-plugins/"
 chmod -R go-w "$state/local-plugins"
 cp /in/openclaw.json "$state/openclaw.json"
 (

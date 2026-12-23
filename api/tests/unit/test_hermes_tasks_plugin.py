@@ -98,6 +98,9 @@ class _Plugin:
             changed_paths=["/workspace/states.csv"],
         )
 
+    def model_answered(self, model: str, session_id: str = "s1", turn_id: str = "turn-1"):
+        self.hooks["post_api_request"](session_id=session_id, turn_id=turn_id, model="m", response_model=model)
+
     def end_turn(self, session_id: str = "s1", turn_id: str = "turn-1", completed: bool = True):
         with patch.dict(os.environ, self.env, clear=True):
             self.hooks["on_session_end"](
@@ -152,6 +155,7 @@ def test_the_task_tool_and_turn_hooks_are_registered(tmp_path: Path):
         equal_to(
             [
                 "on_session_end",
+                "post_api_request",
                 "post_llm_call",
                 "post_tool_call",
                 "pre_llm_call",
@@ -759,6 +763,43 @@ def test_a_task_left_in_progress_is_reopened_when_the_turn_did_not_complete(tmp_
 
     assert_that(_statuses(plugin), equal_to([["status", _TASK_ID, "open"]]))
     assert_that(_attaches(plugin), equal_to([["attach", _TASK_ID, states, "--replace"]]))
+
+
+def test_a_task_is_reopened_when_the_turn_ended_with_the_model_proxys_notice(tmp_path: Path):
+    plugin = _Plugin(tmp_path)
+    _created_task(plugin)
+
+    plugin.model_answered("agentbarn-notice")
+    plugin.end_turn()
+
+    assert_that(_statuses(plugin), equal_to([["status", _TASK_ID, "open"]]))
+
+
+def test_nothing_is_recorded_for_a_turn_that_ended_with_the_model_proxys_notice(tmp_path: Path):
+    plugin = _Plugin(tmp_path)
+    _wrote(plugin)
+
+    plugin.model_answered("agentbarn-notice")
+    held = plugin.finish()
+    plugin.end_turn()
+
+    assert_that((held, plugin.calls()), equal_to((None, [])))
+
+
+@pytest.mark.parametrize("answered_in", ["same turn", "next turn"])
+def test_a_turn_that_recovered_from_the_model_proxys_notice_closes_its_task(tmp_path: Path, answered_in: str):
+    plugin = _Plugin(tmp_path)
+    if answered_in == "same turn":
+        _created_task(plugin)
+        plugin.model_answered("agentbarn-notice")
+        plugin.model_answered("litellm/m")
+    else:
+        plugin.model_answered("agentbarn-notice", turn_id="turn-0")
+        plugin.end_turn(turn_id="turn-0")
+        _created_task(plugin)
+    plugin.end_turn()
+
+    assert_that(_statuses(plugin), equal_to([["status", _TASK_ID, "done"]]))
 
 
 def test_every_task_left_in_progress_is_closed(tmp_path: Path):

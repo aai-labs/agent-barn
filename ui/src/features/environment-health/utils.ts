@@ -5,6 +5,7 @@ import type {
   CapacityLine,
   EnvironmentSource,
   HealthLevel,
+  HealthSection,
   NotMeasuredReason,
   SourceState,
   VolumeGroup,
@@ -14,10 +15,22 @@ import type {
 export const environmentHealthKey = {
   /** Platform data: no Organization's cache is its, so it is not under any Organization key. */
   all: ["platform", "environment-health"] as const,
+  section: (section: HealthPart) => ["platform", "environment-health", section] as const,
 };
 
 /** The cluster changes faster than usage figures do, but a minute is enough for a status page. */
 export const ENVIRONMENT_HEALTH_REFETCH_MS = 60_000;
+
+export const SECTION_LABELS: Record<HealthSection, string> = {
+  agents: "Agents",
+  workloads: "Workloads",
+  storage: "Storage",
+};
+
+/** What one request of the page answers: the overview, its level, or one of the other parts. */
+export type HealthPart = HealthSection | "overview" | "status";
+
+export const ENVIRONMENT_HEALTH_PATH = "/dashboard/platform/environment-health";
 
 export const SOURCE_LABELS: Record<EnvironmentSource, string> = {
   pods: "Pods",

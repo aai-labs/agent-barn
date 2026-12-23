@@ -77,6 +77,11 @@ nothing when nothing shipped, and the Jira Task Helper asks one question and sta
 assumptions in the draft instead of sending a list. Their `BOOT.md` names `NO_REPLY` as the
 only silent reply.
 
+Migration `b7d2e4f9a136` does the same for General Purpose: its line about updating "within
+about three minutes" now asks for one start message when work will take more than about a
+minute, then an update only for real news and at most once every 10 minutes, matching the
+[progress messages](../architecture/runtime-and-deployment.md#progress-messages) limits.
+
 The shared defaults (`seeds/_defaults/agents.md` and `DEFAULT_AGENTS_MD`) say never to keep
 credentials, even when asked, and have no heartbeat section. The default `USER.md` leaves
 unclear requests to the platform rules, and the default `BOOT.md` names `NO_REPLY` as the

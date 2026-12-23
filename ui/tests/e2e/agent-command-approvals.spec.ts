@@ -80,10 +80,9 @@ test.describe("Allowed commands", () => {
     await expect(page.getByText("git push *")).toHaveCount(0);
   });
 
-  test("is not offered for an OpenClaw Agent, which never asks for approval", async ({ page }) => {
+  test("is not offered for an OpenClaw Agent, which keeps no list of commands it always runs", async ({ page }) => {
     const { agentDetailPage } = await openSettings(page, { agent_type: "openclaw", status: "RUNNING" });
 
-    await expect(page.getByText("Full access — no approval prompts")).toBeVisible();
     await expect(agentDetailPage.sectionLink(SECTION)).toHaveCount(0);
     await expect(section(page)).toHaveCount(0);
   });
