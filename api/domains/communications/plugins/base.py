@@ -196,6 +196,14 @@ class PlatformPlugin(ABC):
     def validate_stored_credentials(self, raw_credentials: dict[str, Any]) -> dict[str, Any]:
         return self.credentials_model.model_validate(raw_credentials).model_dump(mode="json")
 
+    def validate_submitted_settings(self, settings: PlatformSettings) -> None:
+        """Refuse settings someone is saving now, by raising ``ValueError``.
+
+        A rule added after Connections exist belongs here. The settings model and
+        ``validate_external`` also run on stored Connections, where a new rule would
+        stop mail or mark a working Connection as broken.
+        """
+
     def credential_fingerprint(self, credentials: PlatformCredentials) -> str | None:
         if self.credential_uniqueness_scope == CredentialUniquenessScope.NONE:
             return None

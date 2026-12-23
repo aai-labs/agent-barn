@@ -42,6 +42,12 @@ Confirmed against Cloudflare's documentation while planning; recorded here becau
 
 ## Changes
 
+### 2026-12-23 — An allowed sender that can never match is refused on save — PR pending
+
+- Fixed: an Email Connection on staging was saved with the allowed sender `@aai-labs`. A domain entry admits a sender only when it equals the sender's whole domain, so the entry matched nobody and every email to the Agent was dropped with a `202` and no reply.
+- Changed: saving an Email Connection refuses an allowed sender that is neither a full address nor a whole domain written as `@acme.com`, with a `400` that names the entry and shows both forms. Blank entries are still ignored.
+- Bounds: the check runs only on settings someone submits (`validate_submitted_settings` on the Platform Plugin). A Connection already stored with such an entry keeps receiving mail from its other entries, keeps its `CONNECTED` health, and can still be renamed or disabled; the entry has to be fixed only when its settings are next saved.
+
 ### 2026-12-23 — The Worker's tooling moves from pnpm to Bun — PR #608
 
 - Changed: `workers/email-inbound` installs and runs its scripts with Bun 1.5.0, pinned in `package.json` as `web/` is. `bun.lock` replaces `pnpm-lock.yaml` and resolves the same versions. It is committed for the reason the 2026-09-03 entry gives: `--frozen-lockfile` needs it, so a transitive update cannot change the deployed Worker with nothing in the diff. The dependency cache in `worker.yml` is gone, as in `ui.yml`.

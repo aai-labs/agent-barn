@@ -481,6 +481,57 @@ def test_email_connection_is_refused_when_the_environment_has_no_agent_email_dom
             assert_that(response.json()["detail"], contains_string("AGENT_EMAIL_DOMAIN"))
 
 
+def test_an_allowed_sender_that_can_never_match_is_refused_when_saved() -> None:
+    with given(_GIVEN_WITH_AGENT_EMAIL) as context:
+        payload = _email_payload()
+        payload["settings"]["allowed_senders"] = ["@acme"]
+
+        with when("I add an Email connection whose allowed sender is a domain with no ending"):
+            refused = context.client.post(_base(context), json=payload, headers=_auth(context))
+
+        with then("it is refused with what an entry must look like"):
+            assert_that(refused.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            assert_that(refused.json()["detail"], contains_string('"@acme" can never match a sender'))
+            assert_that(refused.json()["detail"], contains_string("@acme.com"))
+
+        created = context.client.post(_base(context), json=_email_payload(), headers=_auth(context)).json()
+        url = f"{_base(context)}/{created['id']}"
+
+        with when("I change a saved Connection's allowed sender to one"):
+            changed = context.client.patch(
+                url,
+                json={"revision": created["revision"], "settings": payload["settings"]},
+                headers=_auth(context),
+            )
+
+        with then("the change is refused and the saved entry stays"):
+            assert_that(changed.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            listed = context.client.get(_base(context), headers=_auth(context)).json()
+            assert_that(listed[0]["settings"]["allowed_senders"], equal_to(["@acme.test"]))
+
+
+def test_a_connection_saved_with_an_unusable_allowed_sender_can_still_be_renamed_and_disabled() -> None:
+    with given(_GIVEN_WITH_AGENT_EMAIL) as context:
+        created = context.client.post(_base(context), json=_email_payload(), headers=_auth(context)).json()
+        delegate = context.injector.get(PostgresRepositoryDelegate)
+        table = Table("communication_connection", MetaData(), autoload_with=delegate.engine)
+        stored = {"sender_policy": "allowlist", "allowed_senders": ["@acme"]}
+        with delegate.engine.begin() as connection:
+            connection.execute(table.update().where(table.c.id == UUID(created["id"])).values(settings=stored))
+
+        with when("I rename and disable it without touching its settings"):
+            updated = context.client.patch(
+                f"{_base(context)}/{created['id']}",
+                json={"revision": created["revision"], "display_name": "Renamed", "enabled": False},
+                headers=_auth(context),
+            )
+
+        with then("the edit is accepted and the stored entry is left as it was"):
+            assert_that(updated.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(updated.json(), has_entries(display_name="Renamed", enabled=False))
+            assert_that(updated.json()["settings"]["allowed_senders"], equal_to(["@acme"]))
+
+
 def test_email_connection_is_created_without_any_per_agent_credential() -> None:
     with given(_GIVEN_WITH_AGENT_EMAIL) as context:
         with when("I add an Email connection on a configured environment"):
