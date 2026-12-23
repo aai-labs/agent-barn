@@ -22,7 +22,17 @@ export default {
       return;
     }
 
-    const parsed = await PostalMime.parse(message.raw, PARSE_OPTIONS);
+    let parsed;
+    try {
+      parsed = await PostalMime.parse(message.raw, PARSE_OPTIONS);
+    } catch (error) {
+      // The parser refuses a message past its own limits (MIME parts, nesting, header
+      // size, addresses in a forward) with an EMAX... code. A retry would be refused
+      // the same way, so the sender gets a bounce instead of a temporary failure.
+      if (!String(error?.code).startsWith("EMAX")) throw error;
+      message.setReject("Message could not be read");
+      return;
+    }
     const payload = buildPayload(parsed, message.to, message.headers);
 
     // A timeout, a network error, a 5xx, a 408 or a 429 is thrown, never rejected: Cloudflare

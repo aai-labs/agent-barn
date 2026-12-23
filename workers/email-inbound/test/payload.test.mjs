@@ -27,6 +27,40 @@ test("everyone the sender addressed is forwarded as bare addresses, groups unfol
   assert.deepEqual(payload.cc, ["lead@acme.test", "kim@acme.test", "outsider@elsewhere.test"]);
 });
 
+test("a subject folded over several lines is forwarded as one line with single spaces", async () => {
+  const folded = "From: a@acme.test\r\nSubject: Offer for the\r\n    spring   tender\r\n\tand the next one\r\n\r\nbody\r\n";
+
+  const payload = await payloadFor(Buffer.from(folded));
+
+  assert.equal(payload.subject, "Offer for the spring tender and the next one");
+});
+
+// The API drops a message with no sender. The parser names none when a From header's
+// display text and its angle address disagree on what the address is, so no reader of
+// the header can be shown one sender while another is checked against the allowlist.
+for (const from of ["Jane @ ACME <jane@acme.test>", "boss@acme.test <evil@x.test>", "<jane@acme.test> <evil@x.test>"]) {
+  test(`a From header that does not name one address forwards no sender: ${from}`, async () => {
+    const payload = await payloadFor(Buffer.from(`From: ${from}\r\nSubject: hi\r\n\r\nbody\r\n`));
+
+    assert.equal(payload.from, "");
+  });
+}
+
+test("a From header with a quoted name that looks like an address forwards the angle address", async () => {
+  const payload = await payloadFor(Buffer.from('From: "boss@acme.test" <jane@acme.test>\r\nSubject: hi\r\n\r\nbody\r\n'));
+
+  assert.equal(payload.from, "jane@acme.test");
+});
+
+test("a message with more than one From header forwards no sender", async () => {
+  const payload = await payloadFor(
+    Buffer.from("From: Jane <jane@acme.test>\r\nfrom: evil@x.test\r\nSubject: hi\r\n\r\nbody\r\n"),
+  );
+
+  assert.equal(payload.from, "");
+  assert.equal(payload.from_name, "");
+});
+
 test("a message with no Cc forwards empty recipient lists", async () => {
   const payload = await payloadFor(Buffer.from("From: a@acme.test\r\nSubject: hi\r\n\r\nbody\r\n"));
 

@@ -42,6 +42,23 @@ Confirmed against Cloudflare's documentation while planning; recorded here becau
 
 ## Changes
 
+### 2026-12-24 — Worker dependencies brought up to date — PR #621
+
+- Changed: `postal-mime` 2.4.4 → 4.3.0 and `wrangler` 4.42.2 → 4.177.0, both still pinned exactly. postal-mime 4 ships as TypeScript-built ES modules and needs Node.js 20; the bundle grows from 104.67 KiB to 155.92 KiB.
+- The parser reads some messages differently. The differences found by running the same messages through `buildPayload` with both versions are below; the list is what was found, not a proof that there are no others.
+  - **Sender.** A `From` whose display text and angle address disagree on the address now names no sender, and the API drops a message without one (`202`, no reply, no bounce). 2.4.4 took the angle address. This closes several ways of showing one address while another was checked against **Who may email this agent**, and also drops malformed but honest headers such as `From: Jane @ ACME <jane@acme.test>` and `From: Jane Doe <jane@acme.test> via List`. A quoted name (`"Jane @ ACME" <jane@acme.test>`) is read as before. `From: Doe, Jane <jane@acme.test>`, which 2.4.4 could not read, now is.
+  - **Repeated headers.** The first `Subject`, `Message-ID`, `In-Reply-To`, `References` and `Date` counts (2.4.4 took the last); the same holds for `From`, which the Worker now refuses when repeated (below). Repeated `To`/`Cc` headers are read in the order written (2.4.4 reversed them, which decides who survives the 20-copy limit).
+  - **Where the headers end.** At the first line that is neither a field nor a fold. A junk line, or a field name containing a space, turns every later header into body text; a `Message-ID` after it is lost and the message is dropped as malformed.
+  - **Limits.** The parser refuses a message with more than 10,000 MIME parts, nesting deeper than 256, headers over 2 MiB, or an inline forward naming more than 10,000 addresses, where 2.4.4 read it.
+  - **Body text.** The line break before a MIME boundary is not content, so a body loses one trailing newline. Several text parts are joined by one newline instead of a blank line. An empty `text/plain` beside `text/html` gives the HTML (2.4.4 gave an empty line). Text with no charset reads as UTF-8 or windows-1252 instead of replacement characters. A quoted `format=flowed` paragraph unfolds without a stray `>`. A broken quoted-printable sequence stays as written instead of becoming a NUL character.
+  - **Files.** A `7bit` or `8bit` file keeps its bytes (2.4.4 rewrote CRLF to LF inside it) and loses the trailing line break that belonged to the boundary. A quoted-printable file loses trailing whitespace on each line and keeps CRLF. When a part gives both `filename` and `filename*`, the plain one is used (2.4.4 used the starred one), so the Agent can see an ASCII fallback name.
+- Changed: `contract/inbound-payload.json` is regenerated for the trailing newline and nothing else.
+- Changed: the Worker forwards a subject folded over several lines as one line with single spaces. postal-mime 3 and later keep the tab or spaces a client folded on, which would have reached the reply's subject.
+- Changed: a message the parser refuses for one of its limits is bounced ("Message could not be read"). Unhandled, the error made Cloudflare answer with a temporary failure, and the sending server would retry a message that can never be read.
+- Changed: a message with more than one `From` header is forwarded with no sender, so the API drops it (`202`, no reply, no bounce). The parser's choice moved from the last to the first, and which one a mail check or a mail client reads is not the same everywhere.
+- Changed: `semver` 7.8.5 → 7.8.6 in the lockfile (development tooling under `wrangler`, not in the Worker bundle), clearing GHSA-rfgr-cjwv-66j6. `bun audit` reports nothing.
+- Notes: the upgraded Worker was run in local `workerd` (`wrangler dev`), where it forwarded the contract message as `contract/inbound-payload.json` and 8 MiB and 17 MiB attachments intact. Unchanged between the versions on folded, tabbed and commented input: `Message-ID`, `In-Reply-To` and `References`, so threading and the idempotency key are stable.
+
 ### 2026-12-23 — An allowed sender no one can match is refused on save — PR #619
 
 - Fixed: an Email Connection on staging was saved with the allowed sender `@aai-labs`. A domain entry admits a sender only when it equals the sender's whole domain, so the entry matched nobody and every email to the Agent was dropped with a `202` and no reply.
