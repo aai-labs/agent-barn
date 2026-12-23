@@ -1,8 +1,7 @@
-import { Link } from "@/shared/navigation";
-
 import { formatUsd } from "@/features/organizations/spend-limit";
 
 import { OnboardingShell, type OnboardingPath } from "./onboarding-shell";
+import { Link, type LinkTarget } from "@/shared/link";
 
 type SummaryRow = { key: string; label: string; value: string; note: string };
 
@@ -15,13 +14,13 @@ export function DoneStep({
   onDashboard,
   path,
   agentName,
-  chatHref,
-  channelsHref,
+  chat,
+  channels,
 }: {
   path: OnboardingPath;
   agentName: string;
-  chatHref: string;
-  channelsHref: string;
+  chat: LinkTarget;
+  channels: LinkTarget;
   email: string;
   telegramUsername: string | null;
   creditUsd: number | null;
@@ -82,7 +81,7 @@ export function DoneStep({
         path === "quick" ? (
           dashboardAction
         ) : (
-          <Link href={chatHref} className="af-btn af-btn-primary af-btn-lg">
+          <Link {...chat} className="af-btn af-btn-primary af-btn-lg">
             Chat with your agent
           </Link>
         )
@@ -109,7 +108,7 @@ export function DoneStep({
         ))}
       </dl>
       {path === "own" && (
-        <Link href={channelsHref} className="af-btn af-btn-lg">
+        <Link {...channels} className="af-btn af-btn-lg">
           Connect a messaging app
         </Link>
       )}

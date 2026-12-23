@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { CircleCheck, Lock } from "lucide-react";
 
@@ -10,6 +9,7 @@ import { useCustomApi } from "../hooks/use-custom-api";
 import type { CustomApiConnection, CustomApiWrite } from "../schemas";
 import { connectionDraft, connectionPayload } from "./connection-drafts";
 import { ConnectionForm } from "./connection-form";
+import { Link } from "@/shared/link";
 
 /** What an Agent's connection link asks for: a new connection, or a new key for `connection`. */
 export type ConnectionLinkTarget = {
@@ -95,7 +95,7 @@ export function ConnectionLinkFlow({
         title={`You don't have permission to add connections to ${agent?.name ?? "this Agent"}`}
         action={
           inChat ? undefined : (
-            <Link href="/dashboard" className="af-btn self-start no-underline">
+            <Link to="/dashboard" className="af-btn self-start no-underline">
               Go to your dashboard
             </Link>
           )

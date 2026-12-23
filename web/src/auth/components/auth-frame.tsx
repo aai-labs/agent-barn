@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Link } from "@/shared/navigation";
 
 import { FrameHeading, SplitFrame } from "@/components/split-frame";
 
@@ -43,13 +42,13 @@ export function AuthFrame({ title, subtitle, children }: { title: string; subtit
       footer={
         <p className="m-0 text-center text-[12.5px]" style={{ color: "var(--ink-4)" }}>
           By continuing you agree to the{" "}
-          <Link href="#" style={{ color: "var(--ink-3)" }}>
+          <a href="#" style={{ color: "var(--ink-3)" }}>
             Terms
-          </Link>{" "}
+          </a>{" "}
           and{" "}
-          <Link href="#" style={{ color: "var(--ink-3)" }}>
+          <a href="#" style={{ color: "var(--ink-3)" }}>
             Privacy Policy
-          </Link>
+          </a>
           .
         </p>
       }

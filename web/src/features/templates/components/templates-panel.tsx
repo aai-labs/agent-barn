@@ -1,12 +1,12 @@
 import { FileText, Loader2, Pencil, Plus } from "lucide-react";
-import { useParams, useRouter } from "@/shared/navigation";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 
 import { useTemplateLineages } from "../hooks/use-template-lineages";
-import { templateDetailHref, templateNewHref, type TemplateScopeRef } from "../scope";
+import { templateDetailLink, templateNewLink, type TemplateScopeRef } from "../scope";
+import { useNavigate, useParams } from "@tanstack/react-router";
 
 function LoadingLineageCard() {
   return (
@@ -19,11 +19,11 @@ function LoadingLineageCard() {
 }
 
 export function TemplatesPanel({ scope, canManage = true }: { scope: TemplateScopeRef; canManage?: boolean }) {
-  const router = useRouter();
-  const params = useParams();
+  const navigate = useNavigate();
+  const params = useParams({ strict: false });
   const orgId = typeof params?.orgId === "string" ? params.orgId : null;
   const { lineages, isLoading, error, refetch } = useTemplateLineages(scope);
-  const newHref = templateNewHref(scope, orgId);
+  const newTemplate = templateNewLink(scope, orgId);
   // An organization's tier says whether it may add templates; the platform's own are never gated.
   const { tier, hasFeature } = useTierEntitlements();
   const canAdd = scope.kind === "platform" || hasFeature("templates_and_skills");
@@ -39,7 +39,7 @@ export function TemplatesPanel({ scope, canManage = true }: { scope: TemplateSco
             {isLoading ? <Loader2 size={13} className="animate-spin" /> : "Refresh"}
           </button>
           {canManage && canAdd && (
-            <button className="af-btn af-btn-primary" onClick={() => router.push(newHref)}>
+            <button className="af-btn af-btn-primary" onClick={() => void navigate(newTemplate)}>
               <Plus size={15} /> New template
             </button>
           )}
@@ -79,7 +79,7 @@ export function TemplatesPanel({ scope, canManage = true }: { scope: TemplateSco
             Start a draft to create the first agent template.
           </div>
           {canManage && canAdd && (
-            <button className="af-btn af-btn-primary" onClick={() => router.push(newHref)}>
+            <button className="af-btn af-btn-primary" onClick={() => void navigate(newTemplate)}>
               <Plus size={15} /> Create template
             </button>
           )}
@@ -93,7 +93,7 @@ export function TemplatesPanel({ scope, canManage = true }: { scope: TemplateSco
               key={lineage.templateKey}
               type="button"
               className="af-card af-card-hover px-5 py-5 text-left w-full"
-              onClick={() => router.push(templateDetailHref(scope, orgId, lineage.templateKey))}
+              onClick={() => void navigate(templateDetailLink(scope, orgId, lineage.templateKey))}
             >
               <div className="flex items-start justify-between gap-3 mb-3">
                 <div className="flex items-center gap-2 min-w-0">

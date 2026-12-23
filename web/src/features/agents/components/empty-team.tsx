@@ -1,4 +1,4 @@
-import { Link } from "@/shared/navigation";
+import { Link, type LinkTarget } from "@/shared/link";
 import { ArrowRight, FileText, GitPullRequest, ListChecks } from "lucide-react";
 
 const EXAMPLES = [
@@ -7,16 +7,16 @@ const EXAMPLES = [
   { icon: ListChecks, title: "Project updates", description: "Keep track of decisions, progress and next steps." },
 ];
 
-/** The first-agent welcome. With `subscribeHref`, the organization has no tier that allows
+/** The first-agent welcome. With `subscribe`, the organization has no tier that allows
  *  agents, so it points to subscribing instead of hiring. */
 export function EmptyTeam({
   onReady,
   onCustom,
-  subscribeHref,
+  subscribe,
 }: {
   onReady?: () => void;
   onCustom?: () => void;
-  subscribeHref?: string;
+  subscribe?: LinkTarget;
 }) {
   return (
     <section
@@ -37,12 +37,12 @@ export function EmptyTeam({
             Meet your first AI teammate.
           </h3>
           <p className="mb-7 mt-4 max-w-sm text-sm leading-relaxed" style={{ color: "var(--ink-3)" }}>
-            {subscribeHref
+            {subscribe
               ? "Your organization has no tier yet. Subscribe to one to hire agents."
               : "Pick a template, give your agent a name, and make it your own. Start chatting on the web and connect more channels whenever you're ready."}
           </p>
-          {subscribeHref ? (
-            <Link href={subscribeHref} className="af-btn af-btn-primary af-btn-lg">
+          {subscribe ? (
+            <Link {...subscribe} className="af-btn af-btn-primary af-btn-lg">
               Choose a tier <ArrowRight size={16} aria-hidden="true" />
             </Link>
           ) : (
@@ -69,7 +69,7 @@ export function EmptyTeam({
               )}
             </div>
           )}
-          {onCustom && !subscribeHref && (
+          {onCustom && !subscribe && (
             <p className="mb-0 mt-3 text-xs" style={{ color: "var(--ink-3)" }}>
               You choose the template, model and runtime.
             </p>

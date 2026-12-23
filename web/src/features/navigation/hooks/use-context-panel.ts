@@ -1,5 +1,4 @@
-import { useLocation } from "@tanstack/react-router";
-import { usePathname } from "@/shared/navigation";
+import { linkOptions, useLocation } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Scaling, Settings2 } from "lucide-react";
 
@@ -42,13 +41,15 @@ import {
 } from "../nav-model";
 import { useAwaitingApprovals } from "@/features/workflows/hooks/use-workflow-runs";
 import { waitsOnViewer } from "@/features/workflows/run-schemas";
+import type { LinkTarget } from "@/shared/link";
+
 import { useCachedAgent } from "./use-cached-agent";
 
 export type ContextPanelModel = {
   title: string;
   subtitle?: string;
   /** The way up a level, shown above the title. */
-  crumb?: { label: string; href: string };
+  crumb?: { label: string; link: LinkTarget };
   /** Shown as the panel's header instead of the title when the panel is an Agent's. */
   agent?: Agent;
   groups: NavGroup[];
@@ -61,7 +62,7 @@ export type ContextPanelModel = {
  * Null where the page has no sections, so the panel is left out.
  */
 export function useContextPanel(): ContextPanelModel | null {
-  const pathname = usePathname() ?? "";
+  const pathname = useLocation({ select: (location) => location.pathname });
   // The address as it is being navigated to, like the path: the panel follows a click at once.
   const search = useLocation({ select: (location) => location.search });
   const { role, canManage, selectedOrganization } = useActiveOrgRole();
@@ -78,8 +79,9 @@ export function useContextPanel(): ContextPanelModel | null {
 
   if (agentRoute) {
     const { orgId, agentId, rest } = agentRoute;
-    const orgBase = `/dashboard/${orgId}`;
-    const agentBase = `${orgBase}/agents/${agentId}`;
+    const team = linkOptions({ to: "/dashboard/$orgId", params: { orgId } });
+    const agentParams = { orgId, id: agentId };
+    const agentPage = linkOptions({ to: "/dashboard/$orgId/agents/$id", params: agentParams });
 
     if (rest === "configuration") {
       const sections = visibleAgentConfigurationSections(agent);
@@ -88,7 +90,7 @@ export function useContextPanel(): ContextPanelModel | null {
       return {
         title: agent?.name ?? "Agent",
         subtitle: "Agent settings",
-        crumb: { label: `Back to ${agent?.name ?? "Agent"}`, href: agentBase },
+        crumb: { label: `Back to ${agent?.name ?? "Agent"}`, link: agentPage },
         agent,
         groups: agent
           ? AGENT_CONFIGURATION_GROUPS.map((group) => ({
@@ -99,7 +101,11 @@ export function useContextPanel(): ContextPanelModel | null {
                 .map((key) => ({
                   key,
                   label: configurationSectionLabel(key),
-                  href: `${agentBase}/configuration?section=${key}`,
+                  link: linkOptions({
+                    to: "/dashboard/$orgId/agents/$id/configuration",
+                    params: agentParams,
+                    search: { section: key },
+                  }),
                   icon: AGENT_CONFIGURATION_ICONS[key],
                   active: key === activeKey,
                   tone: key === "danger" ? ("danger" as const) : undefined,
@@ -114,10 +120,10 @@ export function useContextPanel(): ContextPanelModel | null {
     // Only the Agent page itself has a selected section; its sub-pages (a connection,
     // a skill) are reached from settings and leave every section unselected.
     const activeTab = rest ? null : requested && tabs.includes(requested) ? requested : DEFAULT_AGENT_TAB;
-    const podGroups = pod ? [podNavGroup(pod, orgBase, role, activeTab, anomalies.activity)] : [];
+    const podGroups = pod ? [podNavGroup(pod, orgId, role, activeTab, anomalies.activity)] : [];
     return {
       title: agent?.name ?? "Agent",
-      crumb: { label: "Your team", href: orgBase },
+      crumb: { label: "Your team", link: team },
       agent,
       groups: [
         ...AGENT_TAB_GROUPS.map((group) => ({
@@ -128,7 +134,8 @@ export function useContextPanel(): ContextPanelModel | null {
             .map((tab) => ({
               key: tab,
               label: AGENT_PAGE_TAB_LABELS[tab],
-              href: tab === DEFAULT_AGENT_TAB ? agentBase : `${agentBase}?tab=${tab}`,
+              // The route leaves the default section out of the address.
+              link: linkOptions({ ...agentPage, search: { tab } }),
               icon: AGENT_TAB_ICONS[tab],
               active: tab === activeTab,
               // Only approvals this viewer may decide are waiting on them.
@@ -151,7 +158,7 @@ export function useContextPanel(): ContextPanelModel | null {
         ? {
             key: "agent-settings",
             label: "Agent settings",
-            href: `${agentBase}/configuration`,
+            link: linkOptions({ to: "/dashboard/$orgId/agents/$id/configuration", params: agentParams }),
             icon: Settings2,
             active: rest === "configuration",
           }
@@ -162,7 +169,6 @@ export function useContextPanel(): ContextPanelModel | null {
   const settingsMatch = /^\/dashboard\/([^/]+)\/settings(?:\/([^/]+))?/.exec(pathname);
   if (settingsMatch) {
     const [, orgId, subPage] = settingsMatch;
-    const settingsBase = `/dashboard/${orgId}/settings`;
     const sections = visibleOrganizationSettingsSections(
       canManage,
       role === "OWNER" || role === "ADMIN",
@@ -179,7 +185,11 @@ export function useContextPanel(): ContextPanelModel | null {
           items: sections.map((section) => ({
             key: section.key,
             label: section.label,
-            href: `${settingsBase}?tab=${section.key}`,
+            link: linkOptions({
+              to: "/dashboard/$orgId/settings",
+              params: { orgId },
+              search: { tab: section.key },
+            }),
             icon: ORGANIZATION_SETTINGS_ICONS[section.key],
             active: section.key === activeKey,
           })),
@@ -193,12 +203,14 @@ export function useContextPanel(): ContextPanelModel | null {
 
 function podNavGroup(
   pod: Agent,
-  orgBase: string,
+  orgId: string,
   role: ReturnType<typeof useActiveOrgRole>["role"],
   activeTab: AgentPageTab | null,
   unusualActivity: boolean,
 ): NavGroup {
-  const podBase = `${orgBase}/agents/${pod.id}`;
+  const params = { orgId, id: pod.id };
+  const settings = (section: "restore" | "profile") =>
+    linkOptions({ to: "/dashboard/$orgId/agents/$id/configuration", params, search: { section } });
   const tabs = visibleAgentPageTabs(pod, role, unusualActivity);
   return {
     key: "pod",
@@ -208,7 +220,7 @@ function podNavGroup(
       ...AGENT_POD_TABS.filter((tab) => tabs.includes(tab)).map((tab) => ({
         key: tab,
         label: AGENT_PAGE_TAB_LABELS[tab],
-        href: `${podBase}?tab=${tab}`,
+        link: linkOptions({ to: "/dashboard/$orgId/agents/$id", params, search: { tab } }),
         icon: AGENT_TAB_ICONS[tab],
         active: tab === activeTab,
       })),
@@ -217,13 +229,13 @@ function podNavGroup(
             {
               key: "restore",
               label: configurationSectionLabel("restore"),
-              href: `${podBase}/configuration?section=restore`,
+              link: settings("restore"),
               icon: AGENT_CONFIGURATION_ICONS.restore,
               active: false,
             },
           ]
         : []),
-      { key: "size", label: "Size", href: `${podBase}/configuration?section=profile`, icon: Scaling, active: false },
+      { key: "size", label: "Size", link: settings("profile"), icon: Scaling, active: false },
     ],
   };
 }
@@ -247,7 +259,7 @@ function platformPanel(pathname: string, requestedSection: string | null): Conte
           items: sections.map(([key, section]) => ({
             key,
             label: section.label,
-            href: `${PLATFORM_BASE}/settings?section=${key}`,
+            link: linkOptions({ to: "/dashboard/platform/settings", search: { section: key } }),
             icon: section.Icon,
             active: key === settingsSection,
           })),
@@ -256,11 +268,11 @@ function platformPanel(pathname: string, requestedSection: string | null): Conte
     };
   }
   const toItem = (page: (typeof PLATFORM_AREAS)[number]["pages"][number]): NavItem => {
-    const active = isPlatformPageActive(pathname, page.href);
+    const active = isPlatformPageActive(pathname, page.to);
     return {
       key: page.key,
       label: page.label,
-      href: page.href,
+      link: linkOptions({ to: page.to }),
       icon: page.icon,
       active,
       // Platform settings' sections are listed whether or not you are on them, so each is
@@ -276,9 +288,9 @@ function platformPanel(pathname: string, requestedSection: string | null): Conte
             ).map(([key, section]) => ({
               key,
               label: section.label,
-              href: `${page.href}?section=${key}`,
+              link: linkOptions({ to: "/dashboard/platform/settings", search: { section: key } }),
               icon: section.Icon,
-              active: pathname === page.href && key === settingsSection,
+              active: pathname === page.to && key === settingsSection,
             }))
           : undefined,
     };
@@ -287,7 +299,7 @@ function platformPanel(pathname: string, requestedSection: string | null): Conte
   // The rail picks the area, the panel lists that area's pages, styled like every other
   // panel. An area of one page needs no panel, as with the Organization's pages.
   const area = PLATFORM_AREAS.find((candidate) =>
-    candidate.pages.some((page) => isPlatformPageActive(pathname, page.href)),
+    candidate.pages.some((page) => isPlatformPageActive(pathname, page.to)),
   );
   if (!area || area.pages.length < 2) return null;
   return {

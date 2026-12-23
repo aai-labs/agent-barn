@@ -1,11 +1,11 @@
 import { ArrowLeft } from "lucide-react";
-import { useParams, useRouter } from "@/shared/navigation";
 
 import { AppErrorState } from "@/components/app-error-state";
 
 import { useTemplateLineages } from "../hooks/use-template-lineages";
-import { templateDetailHref, templatesListHref, type TemplateScopeRef } from "../scope";
+import { templateDetailLink, templatesListLink, type TemplateScopeRef } from "../scope";
 import { TemplateEditor } from "./template-editor";
+import { useNavigate, useParams } from "@tanstack/react-router";
 
 export function TemplateEditorPage({
   scope,
@@ -18,10 +18,10 @@ export function TemplateEditorPage({
   isNew?: boolean;
   canManage?: boolean;
 }) {
-  const router = useRouter();
-  const params = useParams();
+  const navigate = useNavigate();
+  const params = useParams({ strict: false });
   const orgId = typeof params?.orgId === "string" ? params.orgId : null;
-  const listHref = templatesListHref(scope, orgId);
+  const list = templatesListLink(scope, orgId);
   const { lineages, isLoading, error, refetch } = useTemplateLineages(scope, !isNew);
   const lineage = isNew ? null : (lineages.find((candidate) => candidate.templateKey === templateKey) ?? null);
 
@@ -61,7 +61,7 @@ export function TemplateEditorPage({
           <button
             className="inline-flex items-center gap-1.5 text-[0.8125rem] px-2 py-1 -ml-2 rounded-lg hover:bg-[var(--bg-soft)] transition-colors"
             style={{ color: "var(--ink-3)" }}
-            onClick={() => router.push(listHref)}
+            onClick={() => void navigate(list)}
           >
             <ArrowLeft size={14} /> Back to templates
           </button>
@@ -77,8 +77,10 @@ export function TemplateEditorPage({
       isNew={isNew}
       templateKey={isNew ? null : (templateKey ?? null)}
       lineage={lineage}
-      onClose={() => router.push(listHref)}
-      onCreated={(createdTemplateKey) => router.replace(templateDetailHref(scope, orgId, createdTemplateKey))}
+      onClose={() => void navigate(list)}
+      onCreated={(createdTemplateKey) =>
+        void navigate({ ...templateDetailLink(scope, orgId, createdTemplateKey), replace: true })
+      }
       onChanged={() => void refetch()}
     />
   );

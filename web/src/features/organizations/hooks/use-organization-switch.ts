@@ -1,5 +1,5 @@
 import { useCallback, useTransition } from "react";
-import { usePathname, useRouter } from "@/shared/navigation";
+import { useLocation, useRouter } from "@tanstack/react-router";
 
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
@@ -48,7 +48,7 @@ export function useOrganizationSwitch() {
   const { organizations, selectedOrganization } = useOrganizationContext();
   const { user } = useCurrentUser();
   const router = useRouter();
-  const pathname = usePathname() ?? "";
+  const pathname = useLocation({ select: (location) => location.pathname });
   const isPlatformView = usePlatformView();
   // Mirrors the API: a self-signed-up user stays on their trial (even after deleting
   // it) until a platform admin ends it, and nobody owning a running trial creates more.
@@ -61,19 +61,25 @@ export function useOrganizationSwitch() {
   const inPlatform = pathname.startsWith(PLATFORM_HOME);
 
   const prefetchSwitchTargets = useCallback(() => {
+    // Code only. A link's hover also starts the page's reads; these are pages the person
+    // may never open, so nothing is asked of the API.
+    const loadCode = (path: string) => {
+      const [routes] = router.getMatchedRoutes(path.split("?")[0]);
+      for (const route of routes) void router.loadRouteChunk(route)?.catch(() => undefined);
+    };
     for (const org of organizations) {
-      if (org.id !== currentOrgId) router.prefetch(organizationSwitchTarget(pathname, org.id));
+      if (org.id !== currentOrgId) loadCode(organizationSwitchTarget(pathname, org.id));
     }
-    if (user.isPlatformAdmin && !inPlatform) router.prefetch(PLATFORM_HOME);
+    if (user.isPlatformAdmin && !inPlatform) loadCode(PLATFORM_HOME);
   }, [organizations, currentOrgId, pathname, inPlatform, user.isPlatformAdmin, router]);
 
   const selectOrganization = (org: Organization) => {
     if (org.id === currentOrgId) return;
-    startTransition(() => router.push(organizationSwitchTarget(pathname, org.id)));
+    startTransition(() => void router.navigate({ href: organizationSwitchTarget(pathname, org.id) }));
   };
 
   const selectPlatform = () => {
-    if (!inPlatform) startTransition(() => router.push(PLATFORM_HOME));
+    if (!inPlatform) startTransition(() => void router.navigate({ to: PLATFORM_HOME }));
   };
 
   return {

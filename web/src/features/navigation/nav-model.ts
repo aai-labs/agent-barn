@@ -32,12 +32,13 @@ import {
 } from "lucide-react";
 
 import type { AgentPageTab } from "@/features/agents/agent-page-tabs";
+import type { LinkTarget } from "@/shared/link";
 import type { AgentConfigurationSectionKey } from "@/features/agents/components/agent-configuration-utils";
 
 export type NavItem = {
   key: string;
   label: string;
-  href: string;
+  link: LinkTarget;
   icon: LucideIcon;
   active: boolean;
   tone?: "danger";
@@ -56,7 +57,7 @@ export type NavGroup = { key: string; label?: string; hint?: string; items: NavI
 export const PLATFORM_RAIL_BACKGROUND = "#1e1a4d";
 export const RAIL_BACKGROUND = "#1a1815";
 
-export const PLATFORM_BASE = "/dashboard/platform";
+export const PLATFORM_BASE = "/dashboard/platform" satisfies PlatformPath;
 
 /** An Agent's page or one of its sub-pages: `/dashboard/{orgId}/agents/{agentId}[/{rest}]`. */
 export type AgentRoute = { orgId: string; agentId: string; rest?: string };
@@ -68,10 +69,16 @@ export function parseAgentRoute(pathname: string): AgentRoute | null {
   return match ? { orgId: match[1], agentId: match[2], rest: match[3] || undefined } : null;
 }
 
+/** A Platform page's address. None takes a parameter, so the route's path is the address. */
+type PlatformPath = Exclude<
+  Extract<NonNullable<LinkTarget["to"]>, `/dashboard/platform${string}`>,
+  `${string}$${string}`
+>;
+
 type PlatformPage = {
   key: string;
   label: string;
-  href: string;
+  to: PlatformPath;
   icon: LucideIcon;
 };
 
@@ -95,12 +102,12 @@ export const PLATFORM_AREAS: PlatformArea[] = [
       {
         key: "overview",
         label: "Overview",
-        href: PLATFORM_BASE,
+        to: PLATFORM_BASE,
         icon: LayoutGrid,
       },
-      { key: "environment-health", label: "Health", href: `${PLATFORM_BASE}/environment-health`, icon: HeartPulse },
-      { key: "resources", label: "Resource Usage", href: `${PLATFORM_BASE}/resource-usage`, icon: Cpu },
-      { key: "event-deliveries", label: "Events", href: `${PLATFORM_BASE}/event-deliveries`, icon: Send },
+      { key: "environment-health", label: "Health", to: "/dashboard/platform/environment-health", icon: HeartPulse },
+      { key: "resources", label: "Resource Usage", to: "/dashboard/platform/resource-usage", icon: Cpu },
+      { key: "event-deliveries", label: "Events", to: "/dashboard/platform/event-deliveries", icon: Send },
     ],
   },
   {
@@ -111,7 +118,7 @@ export const PLATFORM_AREAS: PlatformArea[] = [
       {
         key: "users",
         label: "Users",
-        href: `${PLATFORM_BASE}/users`,
+        to: "/dashboard/platform/users",
         icon: Users,
       },
     ],
@@ -124,7 +131,7 @@ export const PLATFORM_AREAS: PlatformArea[] = [
       {
         key: "organizations",
         label: "Organizations",
-        href: `${PLATFORM_BASE}/organizations`,
+        to: "/dashboard/platform/organizations",
         icon: Building2,
       },
     ],
@@ -134,11 +141,11 @@ export const PLATFORM_AREAS: PlatformArea[] = [
     label: "Agents",
     icon: Bot,
     pages: [
-      { key: "agent-resources", label: "Resource Usage", href: `${PLATFORM_BASE}/agents/resource-usage`, icon: Cpu },
+      { key: "agent-resources", label: "Resource Usage", to: "/dashboard/platform/agents/resource-usage", icon: Cpu },
       {
         key: "agents",
         label: "Specs",
-        href: `${PLATFORM_BASE}/agents`,
+        to: "/dashboard/platform/agents",
         icon: Bot,
       },
     ],
@@ -151,13 +158,13 @@ export const PLATFORM_AREAS: PlatformArea[] = [
       {
         key: "costs",
         label: "Costs",
-        href: `${PLATFORM_BASE}/costs`,
+        to: "/dashboard/platform/costs",
         icon: Receipt,
       },
       {
         key: "billing",
         label: "Billing",
-        href: `${PLATFORM_BASE}/billing`,
+        to: "/dashboard/platform/billing",
         icon: CreditCard,
       },
     ],
@@ -170,13 +177,13 @@ export const PLATFORM_AREAS: PlatformArea[] = [
       {
         key: "templates",
         label: "Templates",
-        href: `${PLATFORM_BASE}/templates`,
+        to: "/dashboard/platform/templates",
         icon: FileText,
       },
       {
         key: "skills",
         label: "Skills",
-        href: `${PLATFORM_BASE}/skills`,
+        to: "/dashboard/platform/skills",
         icon: Sparkles,
       },
     ],
@@ -185,16 +192,16 @@ export const PLATFORM_AREAS: PlatformArea[] = [
     key: "settings",
     label: "Settings",
     icon: Settings2,
-    pages: [{ key: "settings", label: "Settings", href: `${PLATFORM_BASE}/settings`, icon: Settings2 }],
+    pages: [{ key: "settings", label: "Settings", to: "/dashboard/platform/settings", icon: Settings2 }],
   },
 ];
 
 /** Overview is the prefix of every other Platform page, so it matches exactly. */
-export function isPlatformPageActive(pathname: string, href: string) {
-  if (href === PLATFORM_BASE || href === `${PLATFORM_BASE}/agents`) {
-    return pathname === href;
+export function isPlatformPageActive(pathname: string, to: PlatformPath) {
+  if (to === PLATFORM_BASE || to === "/dashboard/platform/agents") {
+    return pathname === to;
   }
-  return pathname === href || pathname.startsWith(`${href}/`);
+  return pathname === to || pathname.startsWith(`${to}/`);
 }
 
 export const AGENT_TAB_ICONS: Record<AgentPageTab, LucideIcon> = {

@@ -479,7 +479,8 @@ test.describe("Organizations choosing Agent storage", () => {
     );
     await expect(notice.getByRole("link", { name: "Give it more storage" })).toHaveAttribute(
       "href",
-      `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration?section=profile`,
+      // Profile is the configuration's first section, so its address names none.
+      `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration`,
     );
   });
 

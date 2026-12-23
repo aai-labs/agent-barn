@@ -1,5 +1,4 @@
 import { useId, useState, type ReactNode } from "react";
-import { Link } from "@/shared/navigation";
 import { Loader2 } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -40,6 +39,8 @@ import { ActivityDetails } from "./activity-details";
 import { AnomalyAlert, errorMessage } from "./anomaly-alert";
 import { ReviewActions, ReviewHistory } from "./anomaly-review";
 import { QuarantineBanner } from "./quarantine-banner";
+import { Link } from "@/shared/link";
+import { organizationSettingsLink } from "@/features/organizations/links";
 
 const DESTINATIONS_NOTE = "Destinations are the web addresses seen in tool calls.";
 
@@ -151,7 +152,7 @@ function ChecksOffNotice({ agent, detectionEnabled }: { agent: Agent; detectionE
       body: (
         <>
           Nothing new is flagged. {kept}{" "}
-          <Link href={`/dashboard/${agent.organizationId}/settings?tab=tier`}>See your tier</Link>
+          <Link {...organizationSettingsLink(agent.organizationId, "tier")}>See your tier</Link>
         </>
       ),
     };
@@ -161,9 +162,7 @@ function ChecksOffNotice({ agent, detectionEnabled }: { agent: Agent; detectionE
       body: (
         <>
           Nothing new is flagged.{" "}
-          <Link href={`/dashboard/${agent.organizationId}/settings?tab=unusual-activity`}>
-            Turn them on in Settings
-          </Link>
+          <Link {...organizationSettingsLink(agent.organizationId, "unusual-activity")}>Turn them on in Settings</Link>
         </>
       ),
     };

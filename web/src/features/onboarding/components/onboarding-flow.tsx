@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { getRouteApi } from "@tanstack/react-router";
-import { useRouter } from "@/shared/navigation";
+import { getRouteApi, linkOptions } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
@@ -27,11 +26,13 @@ import { OnboardingShell, StepAlert, type OnboardingPath } from "./onboarding-sh
 import { SetupStep } from "./setup-step";
 import { TelegramStep } from "./telegram-step";
 import { TierStep } from "./tier-step";
+import { agentConfigurationLink, agentLink } from "@/features/agents/links";
+import { organizationLink } from "@/features/organizations/links";
+import type { LinkTarget } from "@/shared/link";
 
 const routeApi = getRouteApi("/_app/onboarding");
 
 export function OnboardingFlow() {
-  const router = useRouter();
   const { user } = useCurrentUser();
   const { selectedOrganization } = useOrganizationContext();
   const setOrganizationId = useOrgStore((state) => state.setOrganizationId);
@@ -43,7 +44,7 @@ export function OnboardingFlow() {
   const [telegramUsername, setTelegramUsername] = useState<string | null>(null);
   const [skipping, setSkipping] = useState(false);
   // Where finishing goes: the dashboard, Web Chat, or the ready screen when null.
-  const [returnTo, setReturnTo] = useState<string | null>(null);
+  const [returnTo, setReturnTo] = useState<LinkTarget | null>(null);
   // Completion retires the API's setup details. Keep this visit's summary and
   // navigation targets while the completed status refreshes in the query cache.
   const [finishedSetup, setFinishedSetup] = useState<Onboarding | null>(null);
@@ -93,8 +94,9 @@ export function OnboardingFlow() {
   useEffect(() => {
     if (!onboarding || onboarding.required || stage !== "choose") return;
     forgetOnboardingReturnPath();
-    router.replace(returnPath ?? "/dashboard");
-  }, [onboarding, stage, router, returnPath]);
+    if (returnPath) void navigate({ href: returnPath, replace: true });
+    else void navigate({ to: "/dashboard", replace: true });
+  }, [onboarding, stage, navigate, returnPath]);
 
   useEffect(() => {
     if (trialOrganizationId && !organizationReady) setOrganizationId(user.id, trialOrganizationId);
@@ -115,10 +117,15 @@ export function OnboardingFlow() {
     return <AccountOpeningScreen opening />;
   }
 
-  const home = trialOrganizationId ? `/dashboard/${trialOrganizationId}` : "/dashboard";
+  const orgId = trialOrganizationId ?? "";
+  const home: LinkTarget = trialOrganizationId
+    ? organizationLink(trialOrganizationId)
+    : linkOptions({ to: "/dashboard" });
+  // Where someone came from wins over where a step would send them.
+  const leave = (to: LinkTarget) => void (returnPath ? navigate({ href: returnPath }) : navigate(to));
   const agentId = hired?.id ?? onboarding.agentId;
   const agentName = hired?.name ?? onboarding.agentName ?? "your agent";
-  const chatHref = `${home}/agents/${agentId}?tab=chat`;
+  const chat = agentLink(orgId, agentId ?? "", "chat");
   const shell = {
     email: user.email,
     creditUsd: onboarding.creditUsd ?? null,
@@ -134,8 +141,7 @@ export function OnboardingFlow() {
     complete.mutate(undefined, {
       onSuccess: () => {
         forgetOnboardingReturnPath();
-        const target = returnPath ?? to;
-        if (target) router.push(target);
+        if (returnPath || to) leave(to ?? home);
         else setStage("done");
       },
     });
@@ -149,10 +155,10 @@ export function OnboardingFlow() {
         // Without the shared bot, the next step is Gmail, then Web Chat.
         onSuccess: (set) => {
           if (!paid || !set.agentId) return;
-          const chat = `${home}/agents/${set.agentId}?tab=chat`;
-          setReturnTo(chat);
+          const agentChat = agentLink(orgId, set.agentId, "chat");
+          setReturnTo(agentChat);
           if (allows("integrations")) setStage("gmail");
-          else finish(null, chat);
+          else finish(null, agentChat);
         },
       });
     }
@@ -166,9 +172,9 @@ export function OnboardingFlow() {
         agentName={agentName}
         telegramUsername={telegramUsername}
         botUsername={onboarding.telegramBotUsername ?? null}
-        onDashboard={() => router.push(home)}
-        chatHref={chatHref}
-        channelsHref={`${home}/agents/${agentId}/configuration?section=channels&connect=true`}
+        onDashboard={() => void navigate(home)}
+        chat={chat}
+        channels={agentConfigurationLink(orgId, agentId ?? "", "channels", { connect: true })}
       />
     );
   }
@@ -392,7 +398,7 @@ export function OnboardingFlow() {
       // An Agent whose setup failed goes straight to Web Chat: there is nothing to connect it to.
       onSkip={() => {
         if (!setUpError && allows("integrations")) {
-          setReturnTo(chatHref);
+          setReturnTo(chat);
           setStage("gmail");
           return;
         }
@@ -400,7 +406,7 @@ export function OnboardingFlow() {
         complete.mutate(undefined, {
           onSuccess: () => {
             forgetOnboardingReturnPath();
-            router.push(returnPath ?? chatHref);
+            leave(chat);
           },
           onError: () => setSkipping(false),
         });

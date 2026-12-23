@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { ChevronRight, Loader2 } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -6,6 +5,8 @@ import { formatUsage, formatUsd } from "@/features/organizations/spend-limit";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
 import { type AgentLlmBudgetRow, useAgentLlmBudgets } from "../hooks/use-agent-llm-budgets";
+import { Link } from "@/shared/link";
+import { agentConfigurationLink } from "@/features/agents/links";
 
 const SOURCE: Record<AgentLlmBudgetRow["source"], string> = {
   agent: "Own limit",
@@ -90,7 +91,7 @@ export function AgentLimitsTable({ period, per }: { period: string; per: string 
               </td>
               <td className="px-4 py-2.5 text-right">
                 <Link
-                  href={`/dashboard/${selectedOrganization?.id}/agents/${agent.agentId}/configuration?section=spend`}
+                  {...agentConfigurationLink(selectedOrganization?.id ?? "", agent.agentId, "spend")}
                   className="inline-flex min-h-11 items-center gap-1 font-medium underline-offset-2 hover:underline"
                   style={{ color: "var(--ink)" }}
                   aria-label={`Change ${agent.agentName}'s limit`}

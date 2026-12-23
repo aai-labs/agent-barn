@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useRouter } from "@/shared/navigation";
 import { CalendarDays, Loader2, Trash2, UserRound, Users } from "lucide-react";
 import { toast } from "sonner";
 
@@ -23,11 +22,12 @@ import { MembersSection } from "./members-section";
 import { DetailStatTile } from "@/components/detail-stat-tile";
 
 import { organizationInitials } from "./organization-detail-utils";
+import { useNavigate } from "@tanstack/react-router";
 
 export function OrganizationDetail({ organizationId }: { organizationId: string }) {
   // Member management is owner/admin-only; redirect a member here (e.g. via org switch).
   const canManage = useRequireOrgManager();
-  const router = useRouter();
+  const navigate = useNavigate();
   const { user, userContext } = useCurrentUser();
   const { organization, isLoading } = useOrganization(organizationId);
   const { members, isLoading: membersLoading } = useOrganizationMembers(organizationId);
@@ -47,7 +47,7 @@ export function OrganizationDetail({ organizationId }: { organizationId: string 
       onSuccess: () => {
         toast.success("Organization deleted.");
         setDeleteOpen(false);
-        router.push(user.isPlatformAdmin ? "/dashboard/platform/organizations" : "/");
+        void navigate({ to: user.isPlatformAdmin ? "/dashboard/platform/organizations" : "/" });
       },
       onError: (e) => {
         setDeletingOrganizationId(null);

@@ -1,4 +1,4 @@
-import { Link } from "@/shared/navigation";
+import { Link, type LinkTarget } from "@/shared/link";
 import { HardDrive } from "lucide-react";
 
 import { formatFileSize, storageUsage } from "@/features/agent-storage-sizes/utils";
@@ -11,7 +11,7 @@ import { canAgent } from "../utils";
  * nearly full (from 90%), as last measured. Owners and Admins, who can give it more, get a link
  * to its storage; everyone else is told who can.
  */
-export function AgentStorageFullNotice({ agent, storageHref }: { agent: Agent; storageHref: string }) {
+export function AgentStorageFullNotice({ agent, storage }: { agent: Agent; storage: LinkTarget }) {
   const usage = storageUsage(agent);
   if (!usage || usage.level === "ok") return null;
   const critical = usage.level === "critical";
@@ -42,7 +42,7 @@ export function AgentStorageFullNotice({ agent, storageHref }: { agent: Agent; s
           : `${agent.name} has used ${usage.percent}% of its storage (${figures}). `}
         Once it&apos;s full, {agent.name} can&apos;t save anything new.{" "}
         {canResize ? (
-          <Link href={storageHref} className="font-semibold underline">
+          <Link {...storage} className="font-semibold underline">
             Give it more storage
           </Link>
         ) : (

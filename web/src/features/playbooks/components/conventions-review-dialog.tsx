@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "@/shared/navigation";
 import { Loader2 } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -21,6 +20,7 @@ import type { TemplateLineageSummary } from "@/features/templates/schemas";
 import { usePlaybookRun } from "../hooks/use-agent-playbook-runs";
 import { useAddConventionsToTemplates, type TemplateConventionsResult } from "../hooks/use-add-conventions";
 import type { PlaybookConvention } from "../schemas";
+import { Link } from "@/shared/link";
 
 type DraftRule = { text: string; selected: boolean; conversations: number };
 type Step = "rules" | "templates";
@@ -236,7 +236,8 @@ function ConventionsForm({ conventions, onDone }: { conventions: PlaybookConvent
               {result.ok && selectedOrganization && (
                 <Link
                   className="af-btn af-btn-sm"
-                  href={`/dashboard/${selectedOrganization.id}/settings/templates/${result.templateKey}`}
+                  to="/dashboard/$orgId/settings/templates/$templateKey"
+                  params={{ orgId: selectedOrganization.id, templateKey: result.templateKey }}
                 >
                   Open Template
                 </Link>

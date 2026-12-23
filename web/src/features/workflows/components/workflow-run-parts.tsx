@@ -1,9 +1,9 @@
 import type { CSSProperties, ReactNode } from "react";
-import { Link } from "@/shared/navigation";
 import { AgentAvatar } from "@/features/agents/components/agent-avatar";
 import { Hourglass, Pause, UserCheck } from "lucide-react";
 import type { WorkflowApproval, WorkflowRun } from "../run-schemas";
 import { runStateLabel } from "../run-schemas";
+import { Link, type LinkTarget } from "@/shared/link";
 
 type Tone = "accent" | "ok" | "warn" | "err" | "muted";
 
@@ -72,7 +72,7 @@ export function RunPageHeader({
   badge,
   agent,
   detail,
-  agentHref,
+  agentPage,
   agentArchived = false,
   actions,
 }: {
@@ -82,7 +82,7 @@ export function RunPageHeader({
   agent: { id: string; name: string };
   detail?: string;
   /** Absent for a deleted Agent, which has no page to open. */
-  agentHref?: string;
+  agentPage?: LinkTarget;
   agentArchived?: boolean;
   actions?: ReactNode;
 }) {
@@ -104,8 +104,8 @@ export function RunPageHeader({
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        {agentHref && (
-          <Link className="af-btn" href={agentHref}>
+        {agentPage && (
+          <Link className="af-btn" {...agentPage}>
             ↗ Open {agent.name}
           </Link>
         )}

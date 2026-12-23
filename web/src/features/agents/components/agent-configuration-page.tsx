@@ -1,4 +1,4 @@
-import { Link } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 import { useState } from "react";
 import { getRouteApi } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
@@ -36,6 +36,7 @@ import { AgentRestorePointsSettings } from "./agent-restore-points-settings";
 import { AgentSkillsSettings } from "./agent-skills-settings";
 import { AgentSpendLimitSettings } from "./agent-spend-limit-settings";
 import { AgentTemplateSelectionSettings } from "./agent-template-selection-settings";
+import { agentLink } from "@/features/agents/links";
 
 const routeApi = getRouteApi("/_app/dashboard/$orgId/agents/$id/configuration");
 
@@ -92,7 +93,6 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
 
   if (!agent || !configuration) return null;
 
-  const homeHref = `/dashboard/${agent.organizationId}`;
   const canEdit = canAgent(agent, "agent.update");
   const canManageSecrets = canAgent(agent, "agent.secret.manage");
   const canDelete = canAgent(agent, "agent.delete");
@@ -142,7 +142,7 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
             <AgentErrorBanner failure={agent.lastError} className="mb-8">
               {canReadActivity && (
                 <Link
-                  href={`${homeHref}/agents/${podIdOf(agent)}?tab=logs`}
+                  {...agentLink(agent.organizationId, podIdOf(agent), "logs")}
                   className="mt-2 inline-block font-medium underline underline-offset-3"
                 >
                   View Agent logs
@@ -160,7 +160,7 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
                 </span>
                 {canReadActivity && (
                   <Link
-                    href={`${homeHref}/agents/${podIdOf(agent)}?tab=logs`}
+                    {...agentLink(agent.organizationId, podIdOf(agent), "logs")}
                     className="mt-1 inline-block font-medium text-destructive underline underline-offset-3"
                   >
                     View Agent logs
@@ -265,9 +265,7 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
                 canEditConfiguration={canEdit}
               />
             )}
-            {activeSection === "danger" && (
-              <AgentDangerZoneSettings agent={agent} canDelete={canDelete} homeHref={homeHref} />
-            )}
+            {activeSection === "danger" && <AgentDangerZoneSettings agent={agent} canDelete={canDelete} />}
           </div>
         </div>
       </div>

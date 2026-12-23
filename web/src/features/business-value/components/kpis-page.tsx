@@ -8,7 +8,7 @@ import { useOrganizationContext } from "@/features/organizations/providers/organ
 
 import { useOrganizationActivity } from "../hooks/use-organization-activity";
 import { useOrganizationValue } from "../hooks/use-organization-value";
-import { costsHref, type KpiWindow } from "../utils";
+import { costsLink, type KpiWindow } from "../utils";
 import { AgentKpiTable } from "./agent-kpi-table";
 import { KpiFootnotes } from "./kpi-footnotes";
 import { KpiTiles } from "./kpi-tiles";
@@ -61,7 +61,6 @@ function KpiDashboard() {
   };
   const echoed = value ?? activity;
   const isEmpty = value !== null && activity !== null && value.agents.length === 0 && activity.agents.length === 0;
-  const orgBase = `/dashboard/${selectedOrganization?.id ?? ""}`;
 
   return (
     <div>
@@ -93,7 +92,7 @@ function KpiDashboard() {
       <KpiTiles
         value={valueSource}
         activity={activitySource}
-        spendHref={costsHref(orgBase, urlFilters.from, urlFilters.to)}
+        spend={costsLink(selectedOrganization?.id ?? "", urlFilters.from, urlFilters.to)}
       />
 
       {isEmpty ? (

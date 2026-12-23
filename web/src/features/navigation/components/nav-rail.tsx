@@ -1,4 +1,4 @@
-import { Link } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 
 import { LogoMark } from "@/components/logo-mark";
 
@@ -21,7 +21,7 @@ export function NavRail() {
       className="sticky top-0 z-20 hidden h-screen w-[76px] flex-shrink-0 flex-col items-center gap-1 overflow-y-auto py-3.5 lg:flex"
       style={{ background: rail.tone === "platform" ? PLATFORM_RAIL_BACKGROUND : RAIL_BACKGROUND }}
     >
-      <Link href="/dashboard" aria-label="Agent Barn home" className="mb-4 rounded-lg">
+      <Link to="/dashboard" aria-label="Agent Barn home" className="mb-4 rounded-lg">
         <LogoMark size={32} />
       </Link>
       {rail.items.map((item) => (
@@ -38,8 +38,8 @@ function RailLink({ item, tone }: { item: NavItem; tone: "neutral" | "platform" 
 
   return (
     <Link
-      href={item.href}
-      aria-current={item.active ? "page" : undefined}
+      {...item.link}
+      current={item.active}
       title={item.label}
       className={`relative flex w-[64px] flex-col items-center gap-[3px] rounded-xl px-1 pb-1.5 pt-2 text-center text-[10.5px] font-medium leading-tight transition-colors ${state}`}
     >

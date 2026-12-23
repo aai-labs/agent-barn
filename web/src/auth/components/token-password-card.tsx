@@ -1,5 +1,3 @@
-import { Link } from "@/shared/navigation";
-import { useRouter } from "@/shared/navigation";
 import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -10,6 +8,8 @@ import { AuthField, AuthFrame } from "@/auth/components/auth-frame";
 import { strongPasswordSchema } from "@/auth/schemas";
 import { EyeIcon, EyeOffIcon } from "@/components/icons";
 import type { ApiError } from "@/shared/api/error/errors";
+import { Link } from "@/shared/link";
+import { useNavigate } from "@tanstack/react-router";
 
 function makeSchema(collectName: boolean) {
   return z
@@ -72,7 +72,7 @@ export function TokenPasswordCard({
   run,
   isPending,
 }: TokenPasswordCardProps) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
 
   const schema = useMemo(() => makeSchema(collectName), [collectName]);
@@ -88,7 +88,11 @@ export function TokenPasswordCard({
   if (!token) {
     return (
       <AuthFrame title={invalidTitle} subtitle={invalidSubtitle}>
-        <Link href="/login?method=email" className="af-btn af-btn-primary af-btn-lg w-full justify-center">
+        <Link
+          to="/login"
+          search={{ method: "email" }}
+          className="af-btn af-btn-primary af-btn-lg w-full justify-center"
+        >
           Back to login
         </Link>
       </AuthFrame>
@@ -103,7 +107,7 @@ export function TokenPasswordCard({
     })
       .then(() => {
         toast.success(successMessage);
-        router.push("/login?method=email");
+        void navigate({ to: "/login", search: { method: "email" } });
       })
       .catch((error) => {
         toast.error((error as ApiError).message || errorFallback);
@@ -161,7 +165,7 @@ export function TokenPasswordCard({
         </AuthField>
 
         <div className="mt-2 flex items-center gap-3">
-          <Link href="/login?method=email" className="text-[12.5px]" style={{ color: "var(--ink-3)" }}>
+          <Link to="/login" search={{ method: "email" }} className="text-[12.5px]" style={{ color: "var(--ink-3)" }}>
             Back to login
           </Link>
           <button type="submit" disabled={isPending} className="af-btn af-btn-primary af-btn-lg ml-auto">

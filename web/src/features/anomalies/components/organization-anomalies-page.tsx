@@ -1,6 +1,4 @@
 import { useEffect } from "react";
-import { Link } from "@/shared/navigation";
-import { useRouter } from "@/shared/navigation";
 import { Loader2 } from "lucide-react";
 import { getRouteApi } from "@tanstack/react-router";
 
@@ -15,6 +13,9 @@ import { useAnomalyAvailability } from "../hooks/use-anomaly-availability";
 import { AnomalySeveritySchema, type AnomalySeverity } from "../schemas";
 import { REVIEW_FILTERS, SEVERITY_LABELS, paramFromReview, reviewFromParam } from "../utils";
 import { AnomalyRow } from "./agent-anomalies-tab";
+import { Link } from "@/shared/link";
+import { organizationLink, organizationSettingsLink } from "@/features/organizations/links";
+import { agentLink } from "@/features/agents/links";
 
 const SEVERITIES = AnomalySeveritySchema.options;
 const routeApi = getRouteApi("/_app/dashboard/$orgId/unusual-activity");
@@ -29,7 +30,6 @@ function Muted({ children }: { children: React.ReactNode }) {
 
 /** Every Agent's flagged activity in one place, for the Organization's Owners and Admins. */
 export function OrganizationAnomaliesPage() {
-  const router = useRouter();
   const { selectedOrganization } = useOrganizationContext();
   // Owners and Admins, while the checks are on for the platform and in the tier.
   const availability = useAnomalyAvailability();
@@ -51,9 +51,9 @@ export function OrganizationAnomaliesPage() {
     // A Member who lands here (say, by switching Organizations on this page) goes home,
     // and so does anyone once the checks are off for the platform or left out of the tier.
     if (selectedOrganization && !availability.isLoading && !canRead) {
-      router.replace(`/dashboard/${selectedOrganization.id}`);
+      void navigate({ ...organizationLink(selectedOrganization.id), replace: true });
     }
-  }, [availability.isLoading, canRead, selectedOrganization, router]);
+  }, [availability.isLoading, canRead, selectedOrganization, navigate]);
   if (!canRead) return null;
 
   const filtered = Boolean(filters.agent || filters.severity || filters.status);
@@ -98,7 +98,7 @@ export function OrganizationAnomaliesPage() {
       {settings?.enabled === false && selectedOrganization && (
         <div className="mb-4 text-[0.86rem]" style={{ color: "var(--ink-2)" }}>
           Unusual activity checks are off for this organization.{" "}
-          <Link className="underline" href={`/dashboard/${selectedOrganization.id}/settings?tab=unusual-activity`}>
+          <Link className="underline" {...organizationSettingsLink(selectedOrganization.id, "unusual-activity")}>
             Turn them on in Settings
           </Link>
         </div>
@@ -127,7 +127,7 @@ export function OrganizationAnomaliesPage() {
                     <Link
                       className="mt-1 inline-block text-[0.84rem] underline"
                       style={{ color: "var(--ink-2)" }}
-                      href={`/dashboard/${selectedOrganization?.id}/agents/${anomaly.agentId}?tab=unusual-activity`}
+                      {...agentLink(selectedOrganization?.id ?? "", anomaly.agentId, "unusual-activity")}
                     >
                       {anomaly.agentName}
                     </Link>

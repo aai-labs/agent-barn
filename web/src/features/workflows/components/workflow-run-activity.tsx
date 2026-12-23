@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Link } from "@/shared/navigation";
 import { ScrollText } from "lucide-react";
 import { AppErrorState } from "@/components/app-error-state";
 import { useWorkflowRunHistory } from "../hooks/use-workflow-runs";
 import type { WorkflowRun } from "../run-schemas";
+import { Link, type LinkTarget } from "@/shared/link";
 
 function clock(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
@@ -20,12 +20,12 @@ const noteStyle = (tone: "warn" | "err"): CSSProperties => ({
 export function AttemptStatus({
   run,
   agentName,
-  agentHref,
+  agentPage,
 }: {
   run: WorkflowRun;
   agentName: string;
   /** Absent once the Agent was deleted. */
-  agentHref?: string;
+  agentPage?: LinkTarget;
 }) {
   const attempt = run.attempt;
   const live = Boolean(attempt);
@@ -51,8 +51,8 @@ export function AttemptStatus({
       {attempt.agentUnresponsive && (
         <p role="alert" className="rounded-xl px-5 py-4 text-sm" style={noteStyle("err")}>
           <strong>{agentName} hasn’t accepted this step yet.</strong> If this persists, restart the Agent from{" "}
-          {agentHref ? (
-            <Link href={agentHref} className="underline">
+          {agentPage ? (
+            <Link {...agentPage} className="underline">
               its page
             </Link>
           ) : (

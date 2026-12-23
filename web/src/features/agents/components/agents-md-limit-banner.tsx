@@ -1,4 +1,4 @@
-import { Link } from "@/shared/navigation";
+import { Link, type LinkTarget } from "@/shared/link";
 import { FileWarning } from "lucide-react";
 
 import type { Agent } from "../schemas";
@@ -13,11 +13,11 @@ import type { Agent } from "../schemas";
  */
 export function AgentsMdLimitBanner({
   agent,
-  templateHref,
+  template,
   canEdit,
 }: {
   agent: Agent;
-  templateHref: string;
+  template: LinkTarget;
   canEdit: boolean;
 }) {
   const overLimit = agent.agentsMdOverLimit;
@@ -49,7 +49,7 @@ export function AgentsMdLimitBanner({
       </div>
       {canEdit && (
         <Link
-          href={templateHref}
+          {...template}
           data-testid="agent-agents-md-limit-template-link"
           className="af-btn af-btn-sm flex-shrink-0 self-start sm:self-auto"
         >

@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import type { ReactNode } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,6 +13,7 @@ import { LimitLabel } from "./limit-label";
 import { MemoryChart } from "./resource-usage-charts";
 import { noticeFor } from "./resource-usage-notice";
 import { UsageMeter } from "./usage-meter";
+import { Link, type LinkTarget } from "@/shared/link";
 
 /**
  * The panels an opened Agent row shows, as the Organization Usage page and the Platform
@@ -28,14 +28,14 @@ export const PANEL_GRID_STYLE = { gridTemplateColumns: "repeat(auto-fit, minmax(
 
 export function Panel({
   title,
-  href,
+  link,
   linkLabel,
   testId,
   children,
 }: {
   title: string;
   /** Omit both to draw no link, for a viewer who cannot open the Agent's own pages. */
-  href?: string;
+  link?: LinkTarget;
   linkLabel?: string;
   testId: string;
   children: ReactNode;
@@ -46,9 +46,9 @@ export function Panel({
         {title}
       </h3>
       <div className="flex-1">{children}</div>
-      {href && linkLabel && (
+      {link && linkLabel && (
         <Link
-          href={href}
+          {...link}
           className="text-[13px] font-medium underline-offset-2 hover:underline"
           style={{ color: "var(--ink-2)" }}
         >

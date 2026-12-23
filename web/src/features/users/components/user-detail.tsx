@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "@/shared/navigation";
 import {
   Building2,
   CalendarDays,
@@ -21,6 +20,7 @@ import { useResendUserInvite } from "../hooks/use-create-user";
 import { usePlatformUser } from "../hooks/use-platform-user";
 import { PlatformPrivilegeDialog } from "./platform-privilege-dialog";
 import { UserInviteLinkDialog } from "./user-invite-link-dialog";
+import { Link } from "@/shared/link";
 
 function formatDateTime(date: string | null | undefined) {
   if (!date) return null;
@@ -87,7 +87,7 @@ export function UserDetail({ userId }: { userId: string }) {
   return (
     <div>
       <Link
-        href="/dashboard/platform/users"
+        to="/dashboard/platform/users"
         className="inline-flex items-center gap-1 text-[13px] mb-4"
         style={{ color: "var(--ink-3)" }}
       >
@@ -189,7 +189,8 @@ export function UserDetail({ userId }: { userId: string }) {
             {memberships.map((membership) => (
               <Link
                 key={membership.id}
-                href={`/dashboard/platform/organizations/${membership.organizationId}`}
+                to="/dashboard/platform/organizations/$id"
+                params={{ id: membership.organizationId }}
                 className="af-card af-card-hover flex items-center gap-4 px-5 py-3.5"
               >
                 <Building2 width={16} height={16} style={{ color: "var(--ink-4)", flexShrink: 0 }} />

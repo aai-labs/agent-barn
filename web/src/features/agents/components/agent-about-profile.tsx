@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import { Link } from "@/shared/navigation";
-import { useParams } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 import { format, formatDistanceToNow } from "date-fns";
 import { KeyRound, Plug, Sparkles } from "lucide-react";
 
@@ -14,7 +13,7 @@ import {
 import type { CommunicationConnection } from "@/features/communication-connections/schemas";
 import { SkillScopeBadge } from "@/features/skills/components/skill-scope-badge";
 import { SkillSourceBadge } from "@/features/skills/components/skill-source-badge";
-import { skillDetailHref } from "@/features/skills/scope";
+import { skillDetailLink } from "@/features/skills/scope";
 import { SKILL_PROVIDER_LABELS } from "@/features/skills/utils";
 
 import { useAgentIdleAutostop } from "../hooks/use-agent-idle-autostop";
@@ -23,6 +22,7 @@ import type { Agent, AgentAssignedSkill, AgentSecretRead, CommandApprovalMode } 
 import { canAgent, currentModelOf, formatModelName, turnLimitLabel } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { ModelSourceBadge } from "./model-source-badge";
+import { agentConfigurationLink } from "@/features/agents/links";
 
 const RUNTIME_LABELS = { hermes: "Hermes", openclaw: "OpenClaw" } as const;
 
@@ -59,34 +59,21 @@ export function AgentAboutProfile({
    */
   profileHeader?: boolean;
 }) {
-  const params = useParams();
-  const orgId = typeof params?.orgId === "string" ? params.orgId : null;
-  const configurationHref = (section: string) =>
-    orgId ? `/dashboard/${orgId}/agents/${agent.id}/configuration?section=${section}` : "#";
+  const orgId = agent.organizationId;
 
   return (
     <div className="flex flex-col gap-4">
-      <OverviewSection agent={agent} configurationHref={configurationHref} profileHeader={profileHeader} />
-      <SkillsSection agent={agent} orgId={orgId} configurationHref={configurationHref} />
+      <OverviewSection agent={agent} profileHeader={profileHeader} />
+      <SkillsSection agent={agent} orgId={orgId} />
       <div className="grid gap-4 lg:grid-cols-2">
-        <MessagingSection agent={agent} configurationHref={configurationHref} />
-        <IntegrationsSection agent={agent} configurationHref={configurationHref} />
+        <MessagingSection agent={agent} />
+        <IntegrationsSection agent={agent} />
       </div>
     </div>
   );
 }
 
-type SectionHrefs = (section: string) => string;
-
-function OverviewSection({
-  agent,
-  configurationHref,
-  profileHeader,
-}: {
-  agent: Agent;
-  configurationHref: SectionHrefs;
-  profileHeader: boolean;
-}) {
+function OverviewSection({ agent, profileHeader }: { agent: Agent; profileHeader: boolean }) {
   // One pinned version, not the configuration history: the Agent already
   // carries the pinned version number, so only the display name and
   // description need a read, and this one does not grow with every published
@@ -97,7 +84,7 @@ function OverviewSection({
   const idleStop = useAgentIdleAutostop(agent);
 
   const configurationLink = (
-    <Link href={configurationHref("profile")} className="af-btn af-btn-sm">
+    <Link {...agentConfigurationLink(agent.organizationId, agent.id, "profile")} className="af-btn af-btn-sm">
       Configuration
     </Link>
   );
@@ -199,21 +186,13 @@ function OverviewSection({
   );
 }
 
-function SkillsSection({
-  agent,
-  orgId,
-  configurationHref,
-}: {
-  agent: Agent;
-  orgId: string | null;
-  configurationHref: SectionHrefs;
-}) {
+function SkillsSection({ agent, orgId }: { agent: Agent; orgId: string | null }) {
   return (
     <Section
       title={`Skills (${agent.skills.length})`}
       description={`Configured skills for ${agent.name}`}
       action={
-        <Link href={configurationHref("skills")} className="af-btn af-btn-sm">
+        <Link {...agentConfigurationLink(agent.organizationId, agent.id, "skills")} className="af-btn af-btn-sm">
           {canAgent(agent, "agent.update") ? "Manage skills" : "View skills"}
         </Link>
       }
@@ -233,11 +212,9 @@ function SkillsSection({
 }
 
 function SkillTile({ agentId, orgId, skill }: { agentId: string; orgId: string | null; skill: AgentAssignedSkill }) {
-  const href = orgId ? skillDetailHref({ kind: "agent", agentId }, orgId, skill.id) : "#";
-
   return (
     <li>
-      <Link href={href} className="block h-full no-underline">
+      <Link {...skillDetailLink({ kind: "agent", agentId }, orgId, skill.id)} className="block h-full no-underline">
         <Tile className="flex h-full flex-col gap-2">
           <div className="flex items-start justify-between gap-2">
             <span className="flex min-w-0 items-center gap-2">
@@ -271,7 +248,7 @@ function SkillTile({ agentId, orgId, skill }: { agentId: string; orgId: string |
   );
 }
 
-function MessagingSection({ agent, configurationHref }: { agent: Agent; configurationHref: SectionHrefs }) {
+function MessagingSection({ agent }: { agent: Agent }) {
   const connections = useCommunicationConnections(agent.id);
   const platforms = useCommunicationPlatforms();
   // The server's names, not the key: `teams` is "Microsoft Teams" and `web` is
@@ -284,7 +261,7 @@ function MessagingSection({ agent, configurationHref }: { agent: Agent; configur
       title="Messaging"
       description={`Where your team can reach ${agent.name}.`}
       action={
-        <Link href={configurationHref("channels")} className="af-btn af-btn-sm">
+        <Link {...agentConfigurationLink(agent.organizationId, agent.id, "channels")} className="af-btn af-btn-sm">
           {canAgent(agent, "agent.update") ? "Manage" : "View"}
         </Link>
       }
@@ -350,7 +327,7 @@ function ConnectionTile({ connection, platformName }: { connection: Communicatio
   );
 }
 
-function IntegrationsSection({ agent, configurationHref }: { agent: Agent; configurationHref: SectionHrefs }) {
+function IntegrationsSection({ agent }: { agent: Agent }) {
   const secrets = agent.secrets ?? [];
 
   return (
@@ -359,7 +336,7 @@ function IntegrationsSection({ agent, configurationHref }: { agent: Agent; confi
       description={`The accounts ${agent.name} can act through.`}
       action={
         // Keys are governed separately from the rest of the configuration.
-        <Link href={configurationHref("keys")} className="af-btn af-btn-sm">
+        <Link {...agentConfigurationLink(agent.organizationId, agent.id, "keys")} className="af-btn af-btn-sm">
           {canAgent(agent, "agent.secret.manage") ? "Manage" : "View"}
         </Link>
       }

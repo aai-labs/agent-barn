@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { getRouteApi } from "@tanstack/react-router";
 import { ExternalLink, Plug } from "lucide-react";
 
@@ -10,6 +9,8 @@ import type { Agent } from "@/features/agents/schemas";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
 import { ConnectionLinkFlow } from "./connection-link-flow";
+import { Link } from "@/shared/link";
+import { agentConfigurationLink } from "@/features/agents/links";
 
 const routeApi = getRouteApi("/_app/connect/$orgId/$agentId");
 
@@ -19,7 +20,7 @@ function AgentCard({ agent }: { agent: Agent }) {
   const organization = organizations.find((org) => org.id === agent.organizationId);
   return (
     <Link
-      href={`/dashboard/${agent.organizationId}/agents/${agent.id}/configuration?section=keys`}
+      {...agentConfigurationLink(agent.organizationId, agent.id, "keys")}
       className="flex items-center gap-3 rounded-xl border p-2.5 no-underline transition-colors hover:bg-[var(--bg-soft)]"
       style={{ borderColor: "var(--line)", color: "var(--ink)" }}
       aria-label={`Open ${agent.name}'s integrations in Agent Barn`}

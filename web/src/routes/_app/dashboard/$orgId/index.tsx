@@ -1,6 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, linkOptions } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { useParams } from "@/shared/navigation";
 import { Plus } from "lucide-react";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -36,6 +35,7 @@ import type { AgentSummary } from "@/features/agents/schemas";
 import { useTeamViewStore } from "@/features/agents/stores/team-view-store";
 import { isQuiet } from "@/features/agents/utils";
 import { TaskFilterSelect } from "@/features/tasks/components/task-filter-select";
+import { agentLink } from "@/features/agents/links";
 
 const TEAM_HEALTH_REFETCH_MS = 30_000;
 
@@ -82,8 +82,7 @@ function NoMatches({ filtering = false, onClearFilters }: { filtering?: boolean;
 }
 
 function DashboardPage() {
-  const params = useParams();
-  const orgId = typeof params?.orgId === "string" ? params.orgId : "";
+  const { orgId } = Route.useParams();
   const [hireOpen, setHireOpen] = useState(false);
   const [hireChoice, setHireChoice] = useState<HireChoice | undefined>();
   const [search, setSearch] = useState("");
@@ -138,7 +137,7 @@ function DashboardPage() {
   const idle = agents.filter((a) => a.status === "STOPPED").length;
   const quiet = agents.filter((a) => a.status !== "STOPPED" && isQuiet(a.lastActivityAt)).length;
   const displayedTeam = filterTeam(agents, botsByParent, health, { search, ...filters });
-  const hrefOf = (agent: AgentSummary) => `/dashboard/${orgId}/agents/${agent.id}`;
+  const linkOf = (agent: AgentSummary) => agentLink(orgId, agent.id);
 
   return (
     <div>
@@ -249,7 +248,7 @@ function DashboardPage() {
               health={health}
               expanded={expanded}
               onToggle={toggleBots}
-              hrefOf={hrefOf}
+              linkOf={linkOf}
             />
           ) : (
             <NoMatches filtering={filtering} onClearFilters={clearFilters} />
@@ -266,11 +265,11 @@ function DashboardPage() {
                     key={agent.id}
                     agent={agent}
                     bots={botsByParent.get(agent.id) ?? []}
-                    href={hrefOf(agent)}
+                    link={linkOf(agent)}
                   />
                 ))}
             {!isLoading && agents.length === 0 && needsTier && (
-              <EmptyTeam subscribeHref={`/dashboard/${orgId}/billing`} />
+              <EmptyTeam subscribe={linkOptions({ to: "/dashboard/$orgId/billing", params: { orgId } })} />
             )}
             {!isLoading && agents.length === 0 && !needsTier && (
               <EmptyTeam

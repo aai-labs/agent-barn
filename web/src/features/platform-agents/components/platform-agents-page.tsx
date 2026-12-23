@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "@/shared/navigation";
 import { Building, ChevronDown, Cpu, HardDrive, Loader2, Lock, Play, RotateCcw } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -26,6 +25,7 @@ import type { PlatformAgent } from "../schemas";
 import { groupByOrganization } from "../utils";
 import { OverrideAgentSizeDialog } from "./override-agent-size-dialog";
 import { OverrideAgentStorageDialog } from "./override-agent-storage-dialog";
+import { Link } from "@/shared/link";
 
 const STATUS_VARIANTS: Record<string, BadgeVariant> = { RUNNING: "ok", ERROR: "danger" };
 
@@ -115,7 +115,8 @@ export function PlatformAgentsPage() {
               <div className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: "1px solid var(--line)" }}>
                 <Building size={14} style={{ color: "var(--ink-4)", flexShrink: 0 }} />
                 <Link
-                  href={`/dashboard/platform/organizations/${group.organizationId}`}
+                  to="/dashboard/platform/organizations/$id"
+                  params={{ id: group.organizationId }}
                   className="truncate text-[14.5px] font-semibold hover:underline"
                   style={{ color: "var(--ink)" }}
                 >

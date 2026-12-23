@@ -1,4 +1,7 @@
+import { linkOptions } from "@tanstack/react-router";
+
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
+import type { LinkTarget } from "@/shared/link";
 
 /**
  * Which of the three Skill scopes a page/hook is operating in. Threading this
@@ -30,30 +33,47 @@ export function useSkillsBasePath(scope: SkillScopeRef): string {
 }
 
 /** Where a skill's own detail page lives when browsed from a given scope. */
-export function skillDetailHref(scope: SkillScopeRef, orgId: string | null, skillId: string): string {
-  if (scope.kind === "platform") return `/dashboard/platform/skills/${skillId}`;
-  if (!orgId) return "/dashboard";
+export function skillDetailLink(
+  scope: SkillScopeRef,
+  orgId: string | null,
+  skillId: string,
+  options?: { edit?: boolean },
+): LinkTarget {
+  // `edit` opens the page with its editor already open.
+  const search = { edit: options?.edit ? "1" : undefined };
+  if (scope.kind === "platform") {
+    return linkOptions({ to: "/dashboard/platform/skills/$skillId", params: { skillId }, search });
+  }
+  if (!orgId) return linkOptions({ to: "/dashboard" });
   return scope.kind === "agent"
-    ? `/dashboard/${orgId}/agents/${scope.agentId}/skills/${skillId}`
-    : `/dashboard/${orgId}/settings/skills/${skillId}`;
+    ? linkOptions({
+        to: "/dashboard/$orgId/agents/$id/skills/$skillId",
+        params: { orgId, id: scope.agentId, skillId },
+        search,
+      })
+    : linkOptions({ to: "/dashboard/$orgId/settings/skills/$skillId", params: { orgId, skillId }, search });
 }
 
 /** Where "New skill" lives for a given scope. */
-export function skillNewHref(scope: SkillScopeRef, orgId: string | null): string {
-  if (scope.kind === "platform") return "/dashboard/platform/skills/new";
-  if (!orgId) return "/dashboard";
+export function skillNewLink(scope: SkillScopeRef, orgId: string | null): LinkTarget {
+  if (scope.kind === "platform") return linkOptions({ to: "/dashboard/platform/skills/new" });
+  if (!orgId) return linkOptions({ to: "/dashboard" });
   return scope.kind === "agent"
-    ? `/dashboard/${orgId}/agents/${scope.agentId}/skills/new`
-    : `/dashboard/${orgId}/settings/skills/new`;
+    ? linkOptions({ to: "/dashboard/$orgId/agents/$id/skills/new", params: { orgId, id: scope.agentId } })
+    : linkOptions({ to: "/dashboard/$orgId/settings/skills/new", params: { orgId } });
 }
 
 /** Where the "back to the list" link on a detail/new page should point. */
-export function skillsListHref(scope: SkillScopeRef, orgId: string | null): string {
-  if (scope.kind === "platform") return "/dashboard/platform/skills";
-  if (!orgId) return "/dashboard";
+export function skillsListLink(scope: SkillScopeRef, orgId: string | null): LinkTarget {
+  if (scope.kind === "platform") return linkOptions({ to: "/dashboard/platform/skills" });
+  if (!orgId) return linkOptions({ to: "/dashboard" });
   return scope.kind === "agent"
-    ? `/dashboard/${orgId}/agents/${scope.agentId}/configuration?section=skills`
-    : `/dashboard/${orgId}/settings?tab=skills`;
+    ? linkOptions({
+        to: "/dashboard/$orgId/agents/$id/configuration",
+        params: { orgId, id: scope.agentId },
+        search: { section: "skills" },
+      })
+    : linkOptions({ to: "/dashboard/$orgId/settings", params: { orgId }, search: { tab: "skills" } });
 }
 
 /**

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useRouter } from "@/shared/navigation";
+import { useNavigate } from "@tanstack/react-router";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { useSyncProvidersQuery } from "@/features/sync-provider/hooks/use-sync-providers-query";
@@ -9,17 +9,10 @@ import { useDeleteAgent } from "../hooks/use-delete-agent";
 import { useSharePointAccess } from "../hooks/use-sharepoint-sign-in";
 import type { Agent } from "../schemas";
 import { AgentConfigurationSection } from "./agent-configuration-section";
+import { organizationLink } from "@/features/organizations/links";
 
-export function AgentDangerZoneSettings({
-  agent,
-  canDelete,
-  homeHref,
-}: {
-  agent: Agent;
-  canDelete: boolean;
-  homeHref: string;
-}) {
-  const router = useRouter();
+export function AgentDangerZoneSettings({ agent, canDelete }: { agent: Agent; canDelete: boolean }) {
+  const navigate = useNavigate();
   const deleteAgent = useDeleteAgent();
   const [retireOpen, setRetireOpen] = useState(false);
   const sharepointAccess = useSharePointAccess(agent.id, {
@@ -34,7 +27,7 @@ export function AgentDangerZoneSettings({
   async function retire() {
     try {
       await deleteAgent.mutateAsync(agent.id);
-      router.push(homeHref);
+      void navigate(organizationLink(agent.organizationId));
     } catch (error) {
       toastError(error);
     }

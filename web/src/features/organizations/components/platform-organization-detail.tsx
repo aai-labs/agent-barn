@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "@/shared/navigation";
 import { Building, CalendarDays, ChevronLeft, Loader2, UserRound, Users } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -17,6 +16,7 @@ import { TierCard } from "./tier-card";
 import { LlmBudgetCard } from "./llm-budget-card";
 import { TrialCard } from "./trial-card";
 import { organizationInitials } from "./organization-detail-utils";
+import { Link } from "@/shared/link";
 
 function initialsOf(member: PlatformOrganizationMember) {
   return (member.fullName ?? member.email)
@@ -87,7 +87,7 @@ export function PlatformOrganizationDetail({ organizationId }: { organizationId:
   return (
     <div>
       <Link
-        href="/dashboard/platform/organizations"
+        to="/dashboard/platform/organizations"
         className="inline-flex items-center gap-1 text-[13px] mb-4"
         style={{ color: "var(--ink-3)" }}
       >

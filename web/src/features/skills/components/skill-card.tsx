@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { Plus, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -8,6 +7,7 @@ import type { SkillScope } from "../schemas";
 import { SKILL_PROVIDER_LABELS } from "../utils";
 import { SkillScopeBadge } from "./skill-scope-badge";
 import { SkillSourceBadge } from "./skill-source-badge";
+import { Link, type LinkTarget } from "@/shared/link";
 
 /** The common metadata needed to render a Skill card across list scopes. */
 export type SkillCardSkill = {
@@ -24,7 +24,7 @@ export type SkillCardSkill = {
 
 export function SkillCard({
   skill,
-  href,
+  link,
   badges,
   details,
   footer,
@@ -32,7 +32,7 @@ export function SkillCard({
   addDisabled = false,
 }: {
   skill: SkillCardSkill;
-  href: string;
+  link: LinkTarget;
   badges?: ReactNode;
   /** Optional expanded content rendered between metadata and the footer. */
   details?: ReactNode;
@@ -42,7 +42,7 @@ export function SkillCard({
 }) {
   return (
     <article className="af-card af-card-hover flex h-full flex-col overflow-hidden">
-      <Link href={href} className="block flex-1 px-4 py-4 text-left no-underline">
+      <Link {...link} className="block flex-1 px-4 py-4 text-left no-underline">
         <div className="flex items-start justify-between gap-3 mb-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">

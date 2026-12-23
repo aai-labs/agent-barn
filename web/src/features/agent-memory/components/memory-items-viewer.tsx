@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { useState, type FormEvent } from "react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -11,6 +10,8 @@ import { useMemoryItems } from "../hooks/use-memory-items";
 import type { MemoryItem } from "../schemas";
 import { LONG_TERM_MEMORY_LABEL, MEMORY_ITEMS_PAGE_SIZE, MEMORY_TYPE_LABEL, ORGANIZATION_MEMORY_LABEL } from "../utils";
 import { BuiltInMemoryNotice, MemoryStateBadge } from "./memory-layers";
+import { Link } from "@/shared/link";
+import { agentConfigurationLink } from "@/features/agents/links";
 
 function Pill({ children, tone = "plain" }: { children: string; tone?: "plain" | "shared" }) {
   return (
@@ -173,7 +174,7 @@ export function MemoryItemsViewer({ agent, enabled }: { agent?: Agent; enabled: 
           </div>
           {agent && longTermIsOff && !search && page === 1 && canAgent(agent, "agent.memory.manage") && (
             <Link
-              href={`/dashboard/${agent.organizationId}/agents/${agent.id}/configuration?section=memory`}
+              {...agentConfigurationLink(agent.organizationId, agent.id, "memory")}
               className="af-btn af-btn-primary mt-4"
             >
               Turn on in Configuration

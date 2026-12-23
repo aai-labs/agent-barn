@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { useState } from "react";
 import { CircleAlert, KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 
@@ -17,6 +16,8 @@ import { toolFilterLabel } from "../utils";
 import { AgentMcpCredentialDialog } from "./agent-mcp-credential-dialog";
 import { McpServerDialog } from "./mcp-server-dialog";
 import { Badge, McpServerIcon, McpSwitch, RestrictedBadge, SignInBadge, TOOL_FILTER_HINT } from "./mcp-ui";
+import { Link } from "@/shared/link";
+import { organizationSettingsLink } from "@/features/organizations/links";
 
 const RESTRICTED_HINT = "Restricted: only organization Owners and Admins can change it for an Agent";
 
@@ -246,7 +247,7 @@ export function AgentMcpServersSettings({
         <p className="m-0 text-sm text-[var(--ink-4)]">
           The organization has no shared MCP servers.{" "}
           <Link
-            href={`/dashboard/${agent.organizationId}/settings?tab=mcp-servers`}
+            {...organizationSettingsLink(agent.organizationId, "mcp-servers")}
             className="font-medium underline-offset-2 hover:underline"
             style={{ color: "var(--accent-ink)" }}
           >

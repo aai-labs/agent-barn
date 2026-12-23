@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 import { ChevronDown, ChevronLeft } from "lucide-react";
 
 import { LogoMark } from "@/components/logo-mark";
@@ -45,7 +45,7 @@ export function MobileTopBar() {
     <header className={barClass} style={barStyle}>
       {panel.crumb && (
         <Link
-          href={panel.crumb.href}
+          {...panel.crumb.link}
           aria-label={panel.crumb.label}
           className="af-hover-bg grid h-11 w-11 flex-shrink-0 place-items-center rounded-lg"
           style={{ color: "var(--ink-2)" }}

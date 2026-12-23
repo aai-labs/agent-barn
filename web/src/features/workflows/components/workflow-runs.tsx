@@ -17,6 +17,8 @@ import { RunCard, RunPageHeader, RunStatusBadge, RunViewConnector, StepRail } fr
 import { pendingApproval, runTitle, waitingStepApproval } from "../run-schemas";
 import { StepApprovals, WorkflowApproval } from "./workflow-approval";
 import { EarlierRounds, StepApprovalPanel, StepApprovalRounds } from "./workflow-step-approval";
+import { agentLink } from "@/features/agents/links";
+import type { LinkTarget } from "@/shared/link";
 
 /**
  * One run, wherever it is opened. The Agent that ran it comes from the run itself; a
@@ -54,7 +56,7 @@ export function WorkflowRunDetail({
       key={runId}
       agentId={run.data.agentId}
       agent={{ id: run.data.agentId, name: run.data.agentName }}
-      agentHref={run.data.agentArchived ? undefined : `/dashboard/${organizationId}/agents/${run.data.agentId}`}
+      agentPage={run.data.agentArchived ? undefined : agentLink(organizationId, run.data.agentId)}
       canManageFiles={canAgent(runner, "agent.update")}
       run={run.data}
       onOpenRun={onOpenRun}
@@ -65,12 +67,12 @@ export function WorkflowRunDetail({
 function RunSummary({
   run,
   agentName,
-  agentHref,
+  agentPage,
   onOpenStep,
 }: {
   run: WorkflowRun;
   agentName: string;
-  agentHref?: string;
+  agentPage?: LinkTarget;
   onOpenStep: (stepId: string) => void;
 }) {
   const current = run.steps.find((step) => step.state === "RUNNING");
@@ -184,7 +186,7 @@ function RunSummary({
             </button>
           </div>
         )}
-        <AttemptStatus run={run} agentName={agentName} agentHref={agentHref} />
+        <AttemptStatus run={run} agentName={agentName} agentPage={agentPage} />
       </div>
     </RunCard>
   );
@@ -281,7 +283,7 @@ function StepDetail({
 function RunContents({
   agentId,
   agent,
-  agentHref,
+  agentPage,
   canManageFiles,
   run,
   onOpenRun,
@@ -289,7 +291,7 @@ function RunContents({
   agentId: string;
   agent: { id: string; name: string };
   /** Absent once the Agent was deleted. */
-  agentHref?: string;
+  agentPage?: LinkTarget;
   canManageFiles: boolean;
   run: WorkflowRun;
   onOpenRun: (id: string) => void;
@@ -323,7 +325,7 @@ function RunContents({
         title={runTitle(run)}
         badge={<RunStatusBadge state={run.state} approval={pendingApproval(run)} />}
         agent={agent}
-        agentHref={agentHref}
+        agentPage={agentPage}
         agentArchived={run.agentArchived}
         detail={`Started ${started}`}
         actions={
@@ -462,7 +464,7 @@ function RunContents({
                 {selectedStep ? (
                   <StepDetail run={run} step={selectedStep} agentId={agentId} agentName={agent.name} />
                 ) : (
-                  <RunSummary run={run} agentName={agent.name} agentHref={agentHref} onOpenStep={setSelectedView} />
+                  <RunSummary run={run} agentName={agent.name} agentPage={agentPage} onOpenStep={setSelectedView} />
                 )}
               </div>
               {!(selectedStep?.state === "PENDING" && ["QUEUED", "RUNNING"].includes(run.state)) && (

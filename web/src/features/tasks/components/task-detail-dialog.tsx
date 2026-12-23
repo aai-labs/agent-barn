@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { Download, Loader2 } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -11,6 +10,7 @@ import { useAgentTask, useDownloadTaskFile } from "../hooks/use-agent-task";
 import type { AgentTaskDetail } from "../schemas";
 import type { OpenTask } from "../utils";
 import { TaskStatusBadge } from "./task-status-badge";
+import { Link, type LinkTarget } from "@/shared/link";
 
 const SECTION_HEADING = "mb-2 mt-0 text-[0.84rem] font-semibold";
 
@@ -95,13 +95,13 @@ export function TaskDetailDialog({
   openTask,
   onClose,
   agentName,
-  agentHref,
+  agent,
 }: {
   openTask: OpenTask | null;
   onClose: () => void;
   /** Named on pages that span Agents. */
   agentName?: string;
-  agentHref?: string;
+  agent?: LinkTarget;
 }) {
   const { task, isLoading, error, refetch } = useAgentTask(openTask?.agentId ?? "", openTask?.taskId ?? null);
   const files = task && (
@@ -131,8 +131,8 @@ export function TaskDetailDialog({
           </DialogTitle>
           <DialogDescription>
             {agentName &&
-              (agentHref ? (
-                <Link href={agentHref} className="font-medium underline-offset-2 hover:underline">
+              (agent ? (
+                <Link {...agent} className="font-medium underline-offset-2 hover:underline">
                   {agentName}
                 </Link>
               ) : (

@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { useCurrentUserContext } from "@/auth/hooks/use-current-user-context";
@@ -8,6 +7,7 @@ import { ApiError } from "@/shared/api/error/errors";
 
 import { useSlackLinksActions } from "../hooks/use-slack-links-actions";
 import { SLACK_LINK_ASK, slackUserLabel, slackWorkspaceLabel } from "../utils";
+import { Link } from "@/shared/link";
 
 const unchanging = () => () => {};
 
@@ -55,7 +55,7 @@ export function SlackLinkConfirmPage({ organizationId }: { organizationId: strin
   const request = lookup.data;
   const you = user ? user.fullName || user.email : "you";
   const accountLink = (
-    <Link className="af-btn" href="/dashboard/account">
+    <Link className="af-btn" to="/dashboard/account">
       Your linked Slack accounts
     </Link>
   );
@@ -107,7 +107,7 @@ export function SlackLinkConfirmPage({ organizationId }: { organizationId: strin
           >
             {confirm.isPending ? "Linking…" : "Link my Slack account"}
           </button>
-          <Link className="af-btn" href="/dashboard/account">
+          <Link className="af-btn" to="/dashboard/account">
             Cancel
           </Link>
         </div>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams } from "@/shared/navigation";
+import { useParams } from "@tanstack/react-router";
 import { canAgent, currentModelOf, formatModelName } from "../utils";
 import { ModelSourceBadge } from "./model-source-badge";
 import { useAgent } from "../hooks/use-agent";
@@ -83,9 +83,8 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
   const canManageAccess = canAgent(agent, "agent.access.manage");
   const [shareOpen, setShareOpen] = useState(false);
 
-  const params = useParams();
+  const params = useParams({ strict: false });
   const orgId = typeof params?.orgId === "string" ? params.orgId : null;
-  const homeHref = orgId ? `/dashboard/${orgId}` : "/dashboard";
 
   // The shell frames the page (`usePageFrame`): on desktop, Chat and Conversations edge to
   // edge below the path bar, the live Logs at the usual width grown to the window's height.
@@ -162,7 +161,6 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
               <AgentNotices
                 agent={agent}
                 health={health}
-                homeHref={homeHref}
                 onOpenChat={() => selectTab("chat")}
                 hideMessagingSetup={resolvedTab === "chat"}
               />

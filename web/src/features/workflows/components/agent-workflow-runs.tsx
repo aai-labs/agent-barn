@@ -1,11 +1,12 @@
 import { PlayCircle } from "lucide-react";
-import { Link } from "@/shared/navigation";
 
 import { useAgentPageSearch } from "@/features/agents/hooks/use-agent-page-search";
 
 import { WorkflowApprovalInbox } from "./workflow-approval-inbox";
 import { WorkflowRunList } from "./workflow-run-list";
 import { WorkflowRunDetail } from "./workflow-runs";
+import { Link } from "@/shared/link";
+import { linkOptions } from "@tanstack/react-router";
 
 /**
  * An Agent's Workflows tab: the runs this Agent has run and the approvals they wait on.
@@ -24,8 +25,8 @@ export function AgentWorkflowRuns({
   const [{ workflowRun: runId, workflowRunPage: page }, setSearch] = useAgentPageSearch();
   // Opening and closing a run is a step Back can undo.
   const setRunId = (workflowRun: string | undefined) => setSearch({ workflowRun }, { push: true });
-  const workflows = `/dashboard/${organizationId}/workflows`;
-  const startHref = `${workflows}?workflowsTab=workflows&agent=${agentId}`;
+  const workflows = linkOptions({ to: "/dashboard/$orgId/workflows", params: { orgId: organizationId } });
+  const start = linkOptions({ ...workflows, search: { workflowsTab: "workflows", agent: agentId } });
   if (runId)
     return (
       <div style={{ color: "var(--ink)" }}>
@@ -55,7 +56,7 @@ export function AgentWorkflowRuns({
             Runs this agent has carried out. Workflows are created and managed for the whole organization.
           </p>
         </div>
-        <Link href={canRun ? startHref : workflows} className={canRun ? "af-btn af-btn-primary" : "af-btn"}>
+        <Link {...(canRun ? start : workflows)} className={canRun ? "af-btn af-btn-primary" : "af-btn"}>
           {canRun ? "Run a workflow" : "View workflows"}
         </Link>
       </div>
@@ -75,7 +76,7 @@ export function AgentWorkflowRuns({
             <h3 className="text-lg font-semibold">No runs yet</h3>
             <p className="mt-2 max-w-sm text-sm text-[var(--ink-3)]">
               Runs appear here once this agent runs a{" "}
-              <Link href={canRun ? startHref : workflows} className="underline hover:text-[var(--ink)]">
+              <Link {...(canRun ? start : workflows)} className="underline hover:text-[var(--ink)]">
                 workflow
               </Link>
               .

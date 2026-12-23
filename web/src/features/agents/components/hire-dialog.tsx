@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useRouter } from "@/shared/navigation";
+import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Check, WandSparkles, Wrench, X } from "lucide-react";
 
 import { useOrganization } from "@/features/organizations/hooks/use-organization";
@@ -10,6 +10,7 @@ import type { HiredAgent } from "../hooks/use-hire-agent-form";
 import { DialogShell } from "./hire-dialog-primitives";
 import { HireFormDialog } from "./hire-form-dialog";
 import { QuickStartDialog } from "./quick-start-dialog";
+import { organizationLink } from "@/features/organizations/links";
 
 export type HireChoice = "ready" | "custom";
 
@@ -23,7 +24,7 @@ export function HireDialog({
   /** A choice already made on the dashboard; omit to show the chooser. */
   initialChoice?: HireChoice;
 }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { selectedOrganization } = useOrganizationContext();
   const isTrial = Boolean(selectedOrganization?.isTrial);
   // The membership list doesn't carry the agent limit; the organization read does.
@@ -215,7 +216,7 @@ export function HireDialog({
             className="af-btn af-btn-primary"
             onClick={() => {
               onClose();
-              router.push(`/dashboard/${selectedOrganization!.id}`);
+              void navigate(organizationLink(selectedOrganization!.id));
             }}
           >
             View your agents

@@ -1,12 +1,11 @@
-import { useRouter } from "@/shared/navigation";
-
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
 import { useLogout } from "@/auth/hooks/use-logout";
 import { LogoMark } from "@/components/logo-mark";
+import { useNavigate } from "@tanstack/react-router";
 
 /** Someone signed in who belongs to no organization: nothing to show, so say why. */
 export function NoOrganization() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { user } = useCurrentUser();
   const { logout, isLoggingOut } = useLogout();
   // Signed themselves up, and no administrator ended the trial: they deleted it.
@@ -36,7 +35,7 @@ export function NoOrganization() {
           type="button"
           className="af-btn af-btn-lg mt-6"
           disabled={isLoggingOut}
-          onClick={() => void logout().then(() => router.replace("/login"))}
+          onClick={() => void logout().then(() => navigate({ to: "/login", replace: true }))}
         >
           Sign out
         </button>

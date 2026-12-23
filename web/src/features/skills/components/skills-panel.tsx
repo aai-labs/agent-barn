@@ -1,6 +1,4 @@
 import { useState } from "react";
-import { Link } from "@/shared/navigation";
-import { useParams } from "@/shared/navigation";
 import { ChevronDownIcon } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -18,9 +16,11 @@ import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlement
 
 import { type SkillSource } from "../schemas";
 import { useSkills } from "../hooks/use-skills";
-import { skillDetailHref, skillNewHref, type SkillScopeRef } from "../scope";
+import { skillDetailLink, skillNewLink, type SkillScopeRef } from "../scope";
 import { SKILLS_PAGE_SIZE } from "../utils";
 import { SkillCard } from "./skill-card";
+import { Link } from "@/shared/link";
+import { useParams } from "@tanstack/react-router";
 
 const SOURCE_FILTERS: Array<{ value: SkillSource | ""; label: string }> = [
   { value: "", label: "All sources" },
@@ -52,7 +52,7 @@ export function SkillsPanel({ scope, canManage }: { scope: SkillScopeRef; canMan
   const { tier, hasFeature } = useTierEntitlements();
   // The platform's own skills are never gated by an organization's tier.
   const canAdd = scope.kind === "platform" || hasFeature("templates_and_skills");
-  const params = useParams();
+  const params = useParams({ strict: false });
   const orgId = typeof params?.orgId === "string" ? params.orgId : null;
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SkillSource | "">("");
@@ -77,7 +77,7 @@ export function SkillsPanel({ scope, canManage }: { scope: SkillScopeRef; canMan
     setPage(1);
   }
 
-  const newSkillHref = skillNewHref(scope, orgId);
+  const newSkill = skillNewLink(scope, orgId);
 
   return (
     <>
@@ -122,7 +122,7 @@ export function SkillsPanel({ scope, canManage }: { scope: SkillScopeRef; canMan
           </DropdownMenu>
         </div>
         {canManage && canAdd && (
-          <Link href={newSkillHref} className="af-btn af-btn-primary ml-auto">
+          <Link {...newSkill} className="af-btn af-btn-primary ml-auto">
             <PlusIcon /> New skill
           </Link>
         )}
@@ -169,7 +169,7 @@ export function SkillsPanel({ scope, canManage }: { scope: SkillScopeRef; canMan
       {!isLoading && !error && skills.length > 0 && (
         <div className="grid gap-4 mb-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}>
           {skills.map((skill) => (
-            <SkillCard key={skill.id} skill={skill} href={skillDetailHref(scope, orgId, skill.id)} />
+            <SkillCard key={skill.id} skill={skill} link={skillDetailLink(scope, orgId, skill.id)} />
           ))}
         </div>
       )}

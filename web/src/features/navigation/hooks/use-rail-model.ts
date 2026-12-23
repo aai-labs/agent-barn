@@ -1,4 +1,4 @@
-import { usePathname } from "@/shared/navigation";
+import { linkOptions, useLocation } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ChartColumn,
@@ -20,7 +20,21 @@ import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-
 import { useAwaitingApprovals } from "@/features/workflows/hooks/use-workflow-runs";
 import { waitsOnViewer } from "@/features/workflows/run-schemas";
 
+import type { LinkTarget } from "@/shared/link";
+
 import { PLATFORM_AREAS, isPlatformPageActive, type NavItem } from "../nav-model";
+
+/** The Organization's pages the rail lists: each takes the Organization and nothing else. */
+type OrganizationPage =
+  | "/dashboard/$orgId/agents"
+  | "/dashboard/$orgId/workflows"
+  | "/dashboard/$orgId/costs"
+  | "/dashboard/$orgId/kpis"
+  | "/dashboard/$orgId/members"
+  | "/dashboard/$orgId/tasks"
+  | "/dashboard/$orgId/unusual-activity"
+  | "/dashboard/$orgId/billing"
+  | "/dashboard/$orgId/settings";
 
 export type RailModel = {
   /** `platform` tints the rail: Platform View has a rail of its own. */
@@ -38,7 +52,7 @@ export type RailModel = {
  * Platform View Platform's own areas.
  */
 export function useRailModel(): RailModel {
-  const pathname = usePathname() ?? "";
+  const pathname = useLocation({ select: (location) => location.pathname });
   // Owners/admins (and platform admins) manage members and see org spend; plain members can't.
   const { canManage, role, selectedOrganization } = useActiveOrgRole();
   const anomalies = useAnomalyAvailability();
@@ -48,7 +62,11 @@ export function useRailModel(): RailModel {
   const { billing } = useOrganizationBilling(selectedOrganization?.id, {
     enabled: role === "OWNER" && !isPlatformView,
   });
-  const orgBase = selectedOrganization ? `/dashboard/${selectedOrganization.id}` : "/dashboard";
+  const orgId = selectedOrganization?.id;
+  const orgBase = orgId ? `/dashboard/${orgId}` : "/dashboard";
+  // With no Organization to be in, every destination is the dashboard's own page, which says so.
+  const home = orgId ? linkOptions({ to: "/dashboard/$orgId", params: { orgId } }) : linkOptions({ to: "/dashboard" });
+  const page = (to: OrganizationPage): LinkTarget => (orgId ? { to, params: { orgId } } : home);
   // Workflows belong to the Organization and are open to every Member. The badge counts
   // the approvals (commands and Approval steps) the viewer may decide.
   const inOrganization = Boolean(selectedOrganization) && !isPlatformView;
@@ -61,14 +79,14 @@ export function useRailModel(): RailModel {
       items: PLATFORM_AREAS.map((area) => ({
         key: area.key,
         label: area.label,
-        href: area.pages.find((page) => page.key === area.key)?.href ?? area.pages[0].href,
+        link: linkOptions({ to: area.pages.find((page) => page.key === area.key)?.to ?? area.pages[0].to }),
         icon: area.icon,
-        active: area.pages.some((page) => isPlatformPageActive(pathname, page.href)),
+        active: area.pages.some((page) => isPlatformPageActive(pathname, page.to)),
       })),
       exit: {
         key: "exit",
         label: selectedOrganization?.name ?? "Organizations",
-        href: orgBase,
+        link: home,
         icon: ArrowLeft,
         active: false,
       },
@@ -79,7 +97,7 @@ export function useRailModel(): RailModel {
     {
       key: "team",
       label: "Team",
-      href: orgBase,
+      link: home,
       icon: House,
       // Agent pages belong to the team; Usage lives at /agents itself.
       active: pathname === orgBase || pathname.startsWith(`${orgBase}/agents/`),
@@ -87,14 +105,14 @@ export function useRailModel(): RailModel {
     {
       key: "usage",
       label: "Usage",
-      href: `${orgBase}/agents`,
+      link: page("/dashboard/$orgId/agents"),
       icon: ChartColumn,
       active: pathname === `${orgBase}/agents`,
     },
     {
       key: "workflows",
       label: "Workflows",
-      href: `${orgBase}/workflows`,
+      link: page("/dashboard/$orgId/workflows"),
       icon: Workflow,
       active: pathname.startsWith(`${orgBase}/workflows`),
       // Only approvals this viewer may decide are waiting on them.
@@ -106,21 +124,21 @@ export function useRailModel(): RailModel {
           {
             key: "costs",
             label: "Costs",
-            href: `${orgBase}/costs`,
+            link: page("/dashboard/$orgId/costs"),
             icon: Receipt,
             active: pathname.startsWith(`${orgBase}/costs`),
           },
           {
             key: "kpis",
             label: "KPIs",
-            href: `${orgBase}/kpis`,
+            link: page("/dashboard/$orgId/kpis"),
             icon: Target,
             active: pathname.startsWith(`${orgBase}/kpis`),
           },
           {
             key: "members",
             label: "Members",
-            href: `${orgBase}/members`,
+            link: page("/dashboard/$orgId/members"),
             icon: Users,
             active: pathname.startsWith(`${orgBase}/members`),
           },
@@ -131,7 +149,7 @@ export function useRailModel(): RailModel {
     {
       key: "tasks",
       label: "Tasks",
-      href: `${orgBase}/tasks`,
+      link: page("/dashboard/$orgId/tasks"),
       icon: ListChecks,
       active: pathname.startsWith(`${orgBase}/tasks`),
     },
@@ -144,7 +162,7 @@ export function useRailModel(): RailModel {
             key: "unusual-activity",
             // Short enough for the rail; the page it opens is titled Unusual activity.
             label: "Flagged",
-            href: `${orgBase}/unusual-activity`,
+            link: page("/dashboard/$orgId/unusual-activity"),
             icon: ShieldAlert,
             active: pathname.startsWith(`${orgBase}/unusual-activity`),
           },
@@ -155,7 +173,7 @@ export function useRailModel(): RailModel {
           {
             key: "billing",
             label: "Billing",
-            href: `${orgBase}/billing`,
+            link: page("/dashboard/$orgId/billing"),
             icon: CreditCard,
             active: pathname.startsWith(`${orgBase}/billing`),
           },
@@ -164,7 +182,7 @@ export function useRailModel(): RailModel {
     {
       key: "settings",
       label: "Settings",
-      href: `${orgBase}/settings`,
+      link: page("/dashboard/$orgId/settings"),
       icon: Settings2,
       active: pathname.startsWith(`${orgBase}/settings`),
     },

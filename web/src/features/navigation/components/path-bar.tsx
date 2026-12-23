@@ -1,7 +1,7 @@
-import { Link } from "@/shared/navigation";
+import { linkOptions, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
-import { useLocation } from "@tanstack/react-router";
-import { usePathname, useRouter } from "@/shared/navigation";
+
+import { Link, type LinkTarget } from "@/shared/link";
 import { Check, ChevronRight, ChevronsUpDown, Plus } from "lucide-react";
 
 import { ShareIcon } from "@/components/icons";
@@ -37,10 +37,6 @@ import { parseAgentRoute } from "../nav-model";
 import { ContextSwitcher } from "./context-switcher";
 import { UserMenu } from "./user-menu";
 
-// Query parameters that name a place inside the page rather than one Agent's thing, so
-// they carry over to another Agent. A thread or channel id is one Agent's and does not.
-const PORTABLE_PARAMS = ["tab", "section", "range"] as const;
-
 /**
  * The desktop path bar: where you are, as a path you can switch at each step. The
  * first step is the Organization (or Platform View), the second the Agent when you are
@@ -50,7 +46,7 @@ const PORTABLE_PARAMS = ["tab", "section", "range"] as const;
  * the bar.
  */
 export function PathBar() {
-  const pathname = usePathname() ?? "";
+  const pathname = useLocation({ select: (location) => location.pathname });
   const panel = useContextPanel();
   const rail = useRailModel();
   const agentRoute = parseAgentRoute(pathname);
@@ -67,12 +63,20 @@ export function PathBar() {
   const selected = (panel?.groups ?? [])
     .flatMap((group) => group.items.flatMap((item) => [item, ...(item.children ?? [])]))
     .filter((item) => item.active)
-    .map((item) => ({ label: item.label, href: item.href }));
+    .map((item) => ({ label: item.label, link: item.link }));
   const railStep = agentRoute ? undefined : rail.items.find((item) => item.active);
   const trail = [
-    ...(railStep ? [{ label: railStep.label, href: railStep.href }] : []),
+    ...(railStep ? [{ label: railStep.label, link: railStep.link }] : []),
     ...(agentRoute?.rest === "configuration" && panel?.subtitle
-      ? [{ label: panel.subtitle, href: `/dashboard/${agentRoute.orgId}/agents/${agentRoute.agentId}/configuration` }]
+      ? [
+          {
+            label: panel.subtitle,
+            link: linkOptions({
+              to: "/dashboard/$orgId/agents/$id/configuration",
+              params: { orgId: agentRoute.orgId, id: agentRoute.agentId },
+            }),
+          },
+        ]
       : []),
     ...selected,
   ].filter((step, index, steps) => index === 0 || step.label !== steps[index - 1].label);
@@ -100,7 +104,7 @@ export function PathBar() {
               </span>
             ) : (
               <Link
-                href={step.href}
+                {...step.link}
                 className="af-hover-bg flex-shrink-0 rounded-md px-2 py-1 text-[14px]"
                 style={{ color: "var(--ink-3)" }}
               >
@@ -132,7 +136,7 @@ function Separator() {
  * Agents' logs is one switch, not a switch and a click.
  */
 function AgentSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string; rest?: string }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const current = useCachedAgent(agentId);
   const parentId = current?.parentAgentId ?? agentId;
   const agent = useCachedAgent(parentId);
@@ -141,7 +145,6 @@ function AgentSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: strin
   // shares the cache, so coming from it there is nothing to wait for.
   const [opened, setOpened] = useState(false);
   const { agents, isLoading } = useAgents({ enabled: opened });
-  const orgBase = `/dashboard/${orgId}`;
 
   return (
     <DropdownMenu modal={false} onOpenChange={(open) => open && setOpened(true)}>
@@ -170,7 +173,7 @@ function AgentSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: strin
           <DropdownMenuItem
             key={candidate.id}
             onSelect={() => {
-              if (candidate.id !== parentId) router.push(targetFor(candidate.id));
+              if (candidate.id !== parentId) void navigate(targetFor(candidate.id));
             }}
           >
             <AgentAvatar agent={candidate} size="xs" />
@@ -180,7 +183,7 @@ function AgentSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: strin
         ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href={orgBase}>
+          <Link to="/dashboard/$orgId" params={{ orgId }}>
             <span className="flex-1">All agents</span>
             <ChevronRight aria-hidden />
           </Link>
@@ -190,26 +193,34 @@ function AgentSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: strin
   );
 }
 
+/**
+ * Where moving to another Agent lands. The section or settings page you are on carries
+ * over, with the time range: they name a place inside the page. A thread or channel is one
+ * Agent's and does not. A connection or skill page belongs to the Agent it was opened
+ * from, so moving from one lands on the other Agent's own page.
+ */
 function useAgentTarget(orgId: string, rest?: string) {
-  const current = useLocation({ select: (location) => location.search });
-  const orgBase = `/dashboard/${orgId}`;
-  // A connection or skill page belongs to the Agent it was opened from, so moving from
-  // one lands on the other Agent's own page instead.
-  const keepsPlace = !rest || rest === "configuration";
-  return (nextId: string) => {
-    if (!keepsPlace) return `${orgBase}/agents/${nextId}`;
-    const query = new URLSearchParams();
-    for (const key of PORTABLE_PARAMS) {
-      const value = current[key];
-      if (value !== undefined) query.set(key, value);
+  const page = useSearch({ from: "/_app/dashboard/$orgId/agents/$id/", shouldThrow: false });
+  const settings = useSearch({ from: "/_app/dashboard/$orgId/agents/$id/configuration", shouldThrow: false });
+  return (nextId: string): LinkTarget => {
+    const params = { orgId, id: nextId };
+    if (rest === "configuration") {
+      return linkOptions({
+        to: "/dashboard/$orgId/agents/$id/configuration",
+        params,
+        search: { section: settings?.section },
+      });
     }
-    const search = query.toString();
-    return `${orgBase}/agents/${nextId}${rest ? `/${rest}` : ""}${search ? `?${search}` : ""}`;
+    return linkOptions({
+      to: "/dashboard/$orgId/agents/$id",
+      params,
+      search: rest ? undefined : { tab: page?.tab, range: page?.range },
+    });
   };
 }
 
 function BotSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string; rest?: string }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const targetFor = useAgentTarget(orgId, rest);
   const current = useCachedAgent(agentId);
   const parentId = current?.parentAgentId ?? agentId;
@@ -249,7 +260,7 @@ function BotSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string;
             <DropdownMenuItem
               key={candidate.id}
               onSelect={() => {
-                if (candidate.id !== agentId) router.push(targetFor(candidate.id));
+                if (candidate.id !== agentId) void navigate(targetFor(candidate.id));
               }}
             >
               <ServedAvatar agent={candidate} />
@@ -283,7 +294,7 @@ function BotSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string;
           onClose={() => setAdding(false)}
           onAdded={(bot) => {
             setAdding(false);
-            router.push(`/dashboard/${orgId}/agents/${bot.id}`);
+            void navigate({ to: "/dashboard/$orgId/agents/$id", params: { orgId, id: bot.id } });
           }}
         />
       )}

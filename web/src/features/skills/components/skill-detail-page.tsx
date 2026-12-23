@@ -1,6 +1,4 @@
 import { useState } from "react";
-import { Link } from "@/shared/navigation";
-import { useParams, useRouter } from "@/shared/navigation";
 import { ArrowLeft, GitFork, Loader2, Pencil, Save, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 
@@ -27,7 +25,7 @@ import {
   useUpdateSkill,
   useUpdateSkillDraft,
 } from "../hooks/use-skill-mutations";
-import { canForkInto, skillDetailHref, skillsListHref, type SkillScopeRef } from "../scope";
+import { canForkInto, skillDetailLink, skillsListLink, type SkillScopeRef } from "../scope";
 import { SkillDetailSidebar, type SkillDetailSection } from "./skill-detail-sidebar";
 import { SkillFileBrowser } from "./skill-file-browser";
 import { SkillMetadataFields } from "./skill-metadata-fields";
@@ -35,6 +33,8 @@ import { SkillRequiredProviders } from "./skill-required-providers";
 import { SkillScopeBadge } from "./skill-scope-badge";
 import { SkillSourceBadge } from "./skill-source-badge";
 import { SkillVersionHistory } from "./skill-version-history";
+import { Link } from "@/shared/link";
+import { useNavigate, useParams } from "@tanstack/react-router";
 
 type Confirmation = "discard" | "publish" | "delete-skill" | "delete-version" | "fork" | "source-update";
 
@@ -53,10 +53,10 @@ export function SkillDetailPage({
   /** Opens the editor at once: the address carried `?edit=1`. */
   autoOpenEditor?: boolean;
 }) {
-  const router = useRouter();
-  const params = useParams();
+  const navigate = useNavigate();
+  const params = useParams({ strict: false });
   const orgId = typeof params?.orgId === "string" ? params.orgId : null;
-  const skillsHref = skillsListHref(scope, orgId);
+  const skillsList = skillsListLink(scope, orgId);
   const skillsLabel = scope.kind === "agent" ? "Agent skills" : "Skills";
 
   const { detail, isLoading, error, refetch } = useSkillFiles(skillId, scope);
@@ -154,7 +154,7 @@ export function SkillDetailPage({
     return (
       <div>
         <Link
-          href={skillsHref}
+          {...skillsList}
           className="inline-flex items-center gap-1.5 text-[0.8125rem] mb-6 px-2 py-1 -ml-2 rounded-lg hover:bg-[var(--bg-soft)] transition-colors"
           style={{ color: "var(--ink-3)" }}
         >
@@ -305,7 +305,7 @@ export function SkillDetailPage({
     setConfirmation(null);
     try {
       const fork = await forkSkill.mutateAsync(skillId);
-      router.push(`${skillDetailHref(scope, orgId, fork.id)}?edit=1`);
+      void navigate(skillDetailLink(scope, orgId, fork.id, { edit: true }));
     } catch {
       // error rendered via mutationError
     }
@@ -316,7 +316,7 @@ export function SkillDetailPage({
     try {
       await deleteSkill.mutateAsync(skillId);
       toast.success(`${detail!.name} deleted.`);
-      router.push(skillsHref);
+      void navigate(skillsList);
     } catch {
       // error rendered via mutationError
     }
@@ -412,7 +412,7 @@ export function SkillDetailPage({
   return (
     <div>
       <Link
-        href={skillsHref}
+        {...skillsList}
         className="inline-flex items-center gap-1.5 text-[0.8125rem] mb-6 px-2 py-1 -ml-2 rounded-lg hover:bg-[var(--bg-soft)] transition-colors"
         style={{ color: "var(--ink-3)" }}
       >

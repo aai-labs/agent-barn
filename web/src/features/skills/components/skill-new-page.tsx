@@ -1,21 +1,21 @@
 import { useState } from "react";
-import { Link } from "@/shared/navigation";
-import { useParams, useRouter } from "@/shared/navigation";
 import { ArrowLeft, Loader2, Plus } from "lucide-react";
 
 import { type SkillCreatePayload, type SkillFilePayload, useCreateSkill } from "../hooks/use-skill-mutations";
-import { skillDetailHref, skillsListHref, type SkillScopeRef } from "../scope";
+import { skillDetailLink, skillsListLink, type SkillScopeRef } from "../scope";
 import { DEFAULT_ENTRY_PATH, NEW_SKILL_TEMPLATE } from "../utils";
 import { SkillFileBrowser } from "./skill-file-browser";
 import { SkillMetadataFields } from "./skill-metadata-fields";
+import { Link } from "@/shared/link";
+import { useNavigate, useParams } from "@tanstack/react-router";
 
 /** Creating a skill starts its initial draft, using the same editor as later
  * draft revisions. Publishing remains an explicit follow-up action. */
 export function SkillNewPage({ scope }: { scope: SkillScopeRef }) {
-  const router = useRouter();
-  const params = useParams();
+  const navigate = useNavigate();
+  const params = useParams({ strict: false });
   const orgId = typeof params?.orgId === "string" ? params.orgId : null;
-  const skillsHref = skillsListHref(scope, orgId);
+  const skillsList = skillsListLink(scope, orgId);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -43,7 +43,7 @@ export function SkillNewPage({ scope }: { scope: SkillScopeRef }) {
         requiredProviders: selectedProviders,
       };
       const created = await createSkill.mutateAsync(payload);
-      router.push(`${skillDetailHref(scope, orgId, created.id)}?edit=1`);
+      void navigate(skillDetailLink(scope, orgId, created.id, { edit: true }));
     } catch {
       // error displayed via createSkill.error
     }
@@ -52,7 +52,7 @@ export function SkillNewPage({ scope }: { scope: SkillScopeRef }) {
   return (
     <div>
       <Link
-        href={skillsHref}
+        {...skillsList}
         className="inline-flex items-center gap-1.5 text-[0.8125rem] mb-6 px-2 py-1 -ml-2 rounded-lg hover:bg-[var(--bg-soft)] transition-colors"
         style={{ color: "var(--ink-3)" }}
       >
@@ -124,7 +124,7 @@ export function SkillNewPage({ scope }: { scope: SkillScopeRef }) {
 
         <div className="border-t px-6 py-4" style={{ borderColor: "var(--line)" }}>
           <div className="flex items-center justify-end gap-2">
-            <Link href={skillsHref} className="af-btn">
+            <Link {...skillsList} className="af-btn">
               Cancel
             </Link>
             <button

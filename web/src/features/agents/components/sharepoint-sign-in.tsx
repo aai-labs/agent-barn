@@ -1,4 +1,4 @@
-import { Link } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 import { useEffect, useState } from "react";
 
 import { useCommunicationConnections } from "@/features/communication-connections/hooks/use-communication-connections";
@@ -24,6 +24,7 @@ import {
 import { normalizeSiteUrl } from "../sharepoint-sites";
 import { CredentialErrorAlert } from "./credential-error-alert";
 import { IntegrationFields } from "./integration-fields";
+import { agentConfigurationLink } from "@/features/agents/links";
 
 function MicrosoftGlyph({ size = 16 }: { size?: number }) {
   return (
@@ -397,7 +398,7 @@ export function SharePointSignIn({
   // The sites the next administrator sign-in should leave the agent with; unset means "as granted".
   const [chosenSites, setChosenSites] = useState<string[] | null>(null);
 
-  const channelsHref = `/dashboard/${selectedOrganization?.id ?? ""}/agents/${agentId}/configuration?section=channels`;
+  const channels = agentConfigurationLink(selectedOrganization?.id ?? "", agentId, "channels");
   const teamsApps = (connections.data ?? []).filter((c) => c.platformKey === "teams");
   // An agent has at most one active connection per platform.
   const teamsApp = teamsApps.find((c) => c.enabled);
@@ -436,7 +437,7 @@ export function SharePointSignIn({
             : "Turn on this agent's Microsoft Teams connection first"}
         </span>
         <Note>SharePoint signs in through the agent&apos;s Microsoft Teams app.</Note>
-        <Link href={channelsHref} className="text-[0.75rem] underline self-start">
+        <Link {...channels} className="text-[0.75rem] underline self-start">
           {teamsApps.length === 0 ? "Add a Microsoft Teams connection" : "Open messaging connections"}
         </Link>
       </div>

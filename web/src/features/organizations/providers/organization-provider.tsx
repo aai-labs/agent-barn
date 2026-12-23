@@ -1,5 +1,4 @@
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useParams, usePathname, useRouter } from "@/shared/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { AuthLoadingFallback } from "@/auth/components/auth-loading-fallback";
@@ -8,6 +7,8 @@ import { useOrgStore } from "@/features/organizations/stores/org-store";
 import { useOrgStoreHydrated } from "@/features/organizations/stores/use-org-store-hydrated";
 
 import type { Organization } from "../schemas";
+import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
+import { organizationLink } from "@/features/organizations/links";
 
 // Org-scoped query base-keys dropped on org switch so the previous org's data can't
 // linger under the new org (these keys aren't org-dimensioned). Deny-list, not an
@@ -42,9 +43,9 @@ const OrganizationContext = createContext<OrganizationContextValue | undefined>(
 
 export function OrganizationProvider({ children }: { children: ReactNode }) {
   const { user, userContext } = useCurrentUser();
-  const params = useParams();
-  const pathname = usePathname() ?? "";
-  const router = useRouter();
+  const params = useParams({ strict: false });
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const navigate = useNavigate();
   const hasHydrated = useOrgStoreHydrated();
   const storedOrganizationId = useOrgStore((state) => state.selectedByUser[user.id]);
   const setOrganizationId = useOrgStore((state) => state.setOrganizationId);
@@ -125,9 +126,9 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
     if (!hasHydrated) return;
     if (isLeavingDeletedOrg) return;
     if (!canAccessUrlOrg && fallbackOrganization) {
-      router.replace(`/dashboard/${fallbackOrganization.id}`);
+      void navigate({ ...organizationLink(fallbackOrganization.id), replace: true });
     }
-  }, [canAccessUrlOrg, fallbackOrganization, hasHydrated, isLeavingDeletedOrg, router]);
+  }, [canAccessUrlOrg, fallbackOrganization, hasHydrated, isLeavingDeletedOrg, navigate]);
 
   useEffect(() => {
     if (deletingOrganizationId && urlOrganizationId !== deletingOrganizationId) {

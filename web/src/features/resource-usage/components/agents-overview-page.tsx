@@ -1,6 +1,4 @@
-import { Link } from "@/shared/navigation";
-import { useParams } from "@/shared/navigation";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useParams } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -13,6 +11,8 @@ import { OVERVIEW_PERIODS, type OverviewPeriod } from "../utils";
 import { AgentsOverviewTable } from "./agents-overview-table";
 import { RefreshFailedNotice } from "./refresh-failed-notice";
 import { ResourceUsageNotice } from "./resource-usage-notice";
+import { Link } from "@/shared/link";
+import { organizationLink } from "@/features/organizations/links";
 
 const routeApi = getRouteApi("/_app/dashboard/$orgId/agents/");
 
@@ -24,7 +24,7 @@ const routeApi = getRouteApi("/_app/dashboard/$orgId/agents/");
  * figure they may not see is a dash, not a hidden row.
  */
 export function AgentsOverviewPage() {
-  const params = useParams();
+  const params = useParams({ strict: false });
   const orgId = typeof params?.orgId === "string" ? params.orgId : "";
   const period = routeApi.useSearch({ select: (search) => search.period });
   const navigate = routeApi.useNavigate();
@@ -137,7 +137,7 @@ export function AgentsOverviewPage() {
                   </div>
                   <div className="text-[0.844rem]">
                     Hire your first teammate from{" "}
-                    <Link href={`/dashboard/${orgId}`} className="underline underline-offset-2">
+                    <Link {...organizationLink(orgId)} className="underline underline-offset-2">
                       Home
                     </Link>
                     .

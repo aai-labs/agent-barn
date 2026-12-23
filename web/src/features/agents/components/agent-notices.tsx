@@ -1,4 +1,4 @@
-import { Link } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 import { MessageCircleWarning, Plus } from "lucide-react";
 
 import { useCommunicationConnections } from "@/features/communication-connections/hooks/use-communication-connections";
@@ -13,6 +13,7 @@ import { AgentStorageMoveNotice } from "./agent-storage-move-notice";
 import { AgentTelegramSetup } from "./agent-telegram-setup";
 import { AgentUpdateBanner, AgentUpdateOutcomeNote } from "./agent-update-banner";
 import { PendingChangesBanner } from "./pending-model-note";
+import { agentConfigurationLink } from "@/features/agents/links";
 
 /**
  * What the Agent page has to tell you before its section: settings awaiting a restart,
@@ -25,13 +26,11 @@ import { PendingChangesBanner } from "./pending-model-note";
 export function AgentNotices({
   agent,
   health,
-  homeHref,
   onOpenChat,
   hideMessagingSetup = false,
 }: {
   agent: Agent;
   health: AgentHealth | null | undefined;
-  homeHref: string;
   onOpenChat: () => void;
   hideMessagingSetup?: boolean;
 }) {
@@ -58,7 +57,7 @@ export function AgentNotices({
       {!agent.parentAgentId && (
         <AgentStorageFullNotice
           agent={agent}
-          storageHref={`${homeHref}/agents/${agent.id}/configuration?section=profile`}
+          storage={agentConfigurationLink(agent.organizationId, agent.id, "profile")}
         />
       )}
 
@@ -68,7 +67,7 @@ export function AgentNotices({
           <AgentUpdateBanner agent={agent} className={combined ? undefined : "lg:hidden"} />
           <AgentUpdateOutcomeNote
             agent={agent}
-            restorePointsHref={`${homeHref}/agents/${agent.id}/configuration?section=restore`}
+            restorePoints={agentConfigurationLink(agent.organizationId, agent.id, "restore")}
           />
         </>
       )}
@@ -85,7 +84,7 @@ export function AgentNotices({
 
       <AgentsMdLimitBanner
         agent={agent}
-        templateHref={`${homeHref}/agents/${agent.id}/configuration?section=template`}
+        template={agentConfigurationLink(agent.organizationId, agent.id, "template")}
         canEdit={canAgent(agent, "agent.update")}
       />
 
@@ -101,21 +100,13 @@ export function AgentNotices({
       )}
 
       {needsMessagingSetup && !hideMessagingSetup && (
-        <MessagingSetupCard agent={agent} homeHref={homeHref} canManageConnections={canEdit} />
+        <MessagingSetupCard agent={agent} canManageConnections={canEdit} />
       )}
     </>
   );
 }
 
-function MessagingSetupCard({
-  agent,
-  homeHref,
-  canManageConnections,
-}: {
-  agent: Agent;
-  homeHref: string;
-  canManageConnections: boolean;
-}) {
+function MessagingSetupCard({ agent, canManageConnections }: { agent: Agent; canManageConnections: boolean }) {
   return (
     <div
       className="mb-6 overflow-hidden rounded-2xl"
@@ -164,7 +155,7 @@ function MessagingSetupCard({
         </div>
         {canManageConnections && (
           <Link
-            href={`${homeHref}/agents/${agent.id}/configuration?section=channels&connect=true`}
+            {...agentConfigurationLink(agent.organizationId, agent.id, "channels", { connect: true })}
             className="af-btn af-btn-primary af-btn-sm flex-shrink-0 self-start sm:self-auto"
           >
             <Plus size={14} /> Add messaging connection

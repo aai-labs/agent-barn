@@ -1,4 +1,4 @@
-import { Link } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 
@@ -21,6 +21,7 @@ import { MoneyInput } from "@/features/spend-limits/components/money-input";
 
 import { useAgentLlmBudget, useSetAgentLlmBudget } from "../hooks/use-agent-llm-budget";
 import type { AgentLlmBudget } from "../schemas";
+import { organizationSettingsLink } from "@/features/organizations/links";
 
 const SOURCE: Record<AgentLlmBudget["source"], string> = {
   agent: "This Agent's own limit",
@@ -67,7 +68,7 @@ export function AgentSpendLimitSettings({
   const error_ = amountError(value, { max: organizationLimit });
   const next = parseAmount(value);
   const isDirty = !error_ && next !== (budget.ownLimitUsd ?? null);
-  const limitsHref = `/dashboard/${organizationId}/settings?tab=spend-limits`;
+  const limits = organizationSettingsLink(organizationId, "spend-limits");
   const nextLimit = next ?? defaultLimit;
   const renews = budget.renewsAt ? formatRenewal(budget.renewsAt) : null;
   const until = renews ? ` until ${renews}` : " until the limit renews";
@@ -174,7 +175,7 @@ export function AgentSpendLimitSettings({
                     Raise its limit
                   </button>
                 ) : (
-                  <Link href={limitsHref} className="underline underline-offset-2">
+                  <Link {...limits} className="underline underline-offset-2">
                     Raise the limit in Spend limits
                   </Link>
                 ))}
@@ -190,7 +191,7 @@ export function AgentSpendLimitSettings({
                   SOURCE[budget.source]
                 ) : (
                   <Link
-                    href={limitsHref}
+                    {...limits}
                     className="underline underline-offset-2"
                     style={{ color: "var(--ink)" }}
                     aria-label={`${SOURCE[budget.source]}, set in Settings → Spend limits`}

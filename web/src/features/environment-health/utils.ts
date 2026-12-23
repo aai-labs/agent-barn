@@ -32,6 +32,13 @@ export type HealthPart = HealthSection | "overview" | "status";
 
 export const ENVIRONMENT_HEALTH_PATH = "/dashboard/platform/environment-health";
 
+/** Each section's own page. */
+export const HEALTH_SECTION_PATHS = {
+  agents: "/dashboard/platform/environment-health/agents",
+  workloads: "/dashboard/platform/environment-health/workloads",
+  storage: "/dashboard/platform/environment-health/storage",
+} as const satisfies Record<HealthSection, string>;
+
 export const SOURCE_LABELS: Record<EnvironmentSource, string> = {
   pods: "Pods",
   deployments: "Deployments",

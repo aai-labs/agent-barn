@@ -1,6 +1,4 @@
-import type { MouseEvent } from "react";
-import { Link } from "@/shared/navigation";
-import { usePathname } from "@/shared/navigation";
+import { Link, type LinkTarget } from "@/shared/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { AgentAvatar } from "@/features/agents/components/agent-avatar";
@@ -32,12 +30,12 @@ export function ContextPanel() {
       style={{ background: "var(--bg-elev)", borderRight: "1px solid var(--line)" }}
     >
       {panel.agent && overview && listTab ? (
-        <AgentListPanel agent={panel.agent} tab={listTab} overviewHref={overview.href} />
+        <AgentListPanel agent={panel.agent} tab={listTab} overview={overview.link} />
       ) : (
         <>
           {panel.crumb && (
             <Link
-              href={panel.crumb.href}
+              {...panel.crumb.link}
               className="af-hover-bg mb-1.5 inline-flex items-center gap-1 self-start rounded-md px-1.5 py-1 text-[12.5px]"
               style={{ color: "var(--ink-3)" }}
             >
@@ -80,18 +78,16 @@ export function agentListTab(panel: ContextPanelModel): "chat" | "conversations"
 function AgentListPanel({
   agent,
   tab,
-  overviewHref,
+  overview,
 }: {
   agent: Agent;
   tab: "chat" | "conversations";
-  overviewHref: string;
+  overview: LinkTarget;
 }) {
   return (
     <>
       <Link
-        href={overviewHref}
-        prefetch={false}
-        onClick={(event) => navigateInPlace(event, overviewHref)}
+        {...overview}
         className="af-hover-bg mb-2 inline-flex items-center gap-1 self-start rounded-md px-1.5 py-1 text-[12.5px]"
         style={{ color: "var(--ink-3)" }}
       >
@@ -216,24 +212,15 @@ export function PanelLink({
 }) {
   const Icon = item.icon;
   const danger = item.tone === "danger";
-  const pathname = usePathname() ?? "";
-  // Opened in place (below), so there is nothing to preload.
-  const samePage = item.href.split("?")[0] === pathname;
-
-  function navigate(event: MouseEvent<HTMLAnchorElement>) {
-    onNavigate?.();
-    navigateInPlace(event, item.href);
-  }
   const color = danger ? "var(--err)" : item.active ? "var(--ink)" : "var(--ink-2)";
   const iconColor = danger ? "var(--err)" : item.active ? "var(--ink)" : "var(--ink-3)";
 
   return (
     <>
       <Link
-        href={item.href}
-        aria-current={item.active ? "page" : undefined}
-        prefetch={samePage ? false : undefined}
-        onClick={navigate}
+        {...item.link}
+        current={item.active}
+        onClick={onNavigate}
         onPointerEnter={item.onIntent}
         onFocus={item.onIntent}
         onPointerDown={item.onIntent}
@@ -267,28 +254,4 @@ export function PanelLink({
       )}
     </>
   );
-}
-
-// A section of the page you are on differs only in its query (?tab=, ?section=), and
-// every such page reads it itself. Changing it in place, as the tab rows did, keeps
-// the page mounted instead of navigating to it again.
-// The router picks up pushState, so the pages reading the address follow. A modified click still opens normally.
-function navigateInPlace(event: MouseEvent<HTMLAnchorElement>, href: string) {
-  if (
-    event.defaultPrevented ||
-    event.button !== 0 ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
-  ) {
-    return;
-  }
-  const target = new URL(href, window.location.href);
-  if (target.origin !== window.location.origin || target.pathname !== window.location.pathname) return;
-  event.preventDefault();
-  if (target.href !== window.location.href) {
-    window.history.pushState(null, "", target.pathname + target.search);
-    window.scrollTo({ top: 0 });
-  }
 }

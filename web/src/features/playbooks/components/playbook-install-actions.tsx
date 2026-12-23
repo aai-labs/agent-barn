@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "@/shared/navigation";
 import { FileCode2, UserPlus } from "lucide-react";
 
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,6 +23,7 @@ import {
   useRequirePlaybookOnTemplate,
   type AgentInstallResult,
 } from "../hooks/use-install-playbook";
+import { Link } from "@/shared/link";
 
 type Props = { skillId: string; skillName: string; version: number };
 
@@ -232,7 +232,8 @@ function RequireOnTemplateDialog({
               {selectedOrganization && (
                 <Link
                   className="af-btn af-btn-primary"
-                  href={`/dashboard/${selectedOrganization.id}/settings/templates/${done.templateKey}`}
+                  to="/dashboard/$orgId/settings/templates/$templateKey"
+                  params={{ orgId: selectedOrganization.id, templateKey: done.templateKey }}
                 >
                   Open Template
                 </Link>

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useRouter } from "@/shared/navigation";
+import { useNavigate } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { WandSparkles } from "lucide-react";
@@ -26,10 +26,12 @@ import { useCreateAgent } from "../hooks/use-create-agent";
 import type { HiredAgent } from "../hooks/use-hire-agent-form";
 import { useStartAgent } from "../hooks/use-start-agent";
 import { formatAgentName } from "../naming";
+import { agentConfigurationLink, agentLink } from "@/features/agents/links";
+import { organizationLink } from "@/features/organizations/links";
 
 /** The onboarding quick-start screens, scoped to a new Agent in the active Organization. */
 export function QuickStartDialog({ onClose, onHired }: { onClose: () => void; onHired: (agent: HiredAgent) => void }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { user } = useCurrentUser();
   const { selectedOrganization } = useOrganizationContext();
   const orgApiBase = useOrganizationApiBase();
@@ -84,12 +86,12 @@ export function QuickStartDialog({ onClose, onHired }: { onClose: () => void; on
       setRunning(true);
     },
   });
-  const home = `/dashboard/${selectedOrganization!.id}`;
+  const orgId = selectedOrganization!.id;
   const botUsername = connection?.externalIdentity?.replace(/^@/, "") ?? null;
   function openChat() {
     if (!agent) return;
     onHired(agent);
-    router.push(`${home}/agents/${agent.id}?tab=chat`);
+    void navigate(agentLink(orgId, agent.id, "chat"));
   }
 
   if (!confirmed) {
@@ -139,10 +141,10 @@ export function QuickStartDialog({ onClose, onHired }: { onClose: () => void; on
           botUsername={botUsername}
           onDashboard={() => {
             onHired(agent);
-            router.push(home);
+            void navigate(organizationLink(orgId));
           }}
-          chatHref={`${home}/agents/${agent.id}?tab=chat`}
-          channelsHref={`${home}/agents/${agent.id}/configuration?section=channels&connect=true`}
+          chat={agentLink(orgId, agent.id, "chat")}
+          channels={agentConfigurationLink(orgId, agent.id, "channels", { connect: true })}
         />
       ) : (
         <TelegramStep

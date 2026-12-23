@@ -1,8 +1,8 @@
 import { Children, useState, type ReactNode } from "react";
-import { Link } from "@/shared/navigation";
 
 import type { AgentRef, SourceState } from "../schemas";
 import { SOURCE_STATE_TEXT, TONE_COLOR, type Tone } from "../utils";
+import { Link } from "@/shared/link";
 
 /** A titled part of the page. `actions` sit beside the title and wrap under it on a phone. */
 export function Section({
@@ -88,7 +88,8 @@ export function AgentLabel({ agent }: { agent: AgentRef }) {
         <>
           <span style={{ color: "var(--ink-4)" }}> · </span>
           <Link
-            href={`/dashboard/platform/organizations/${agent.organizationId}`}
+            to="/dashboard/platform/organizations/$id"
+            params={{ id: agent.organizationId }}
             className="underline-offset-2 hover:underline"
             style={{ color: "var(--ink-3)" }}
           >

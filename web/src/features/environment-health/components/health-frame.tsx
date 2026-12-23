@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Link } from "@/shared/navigation";
 import { RefreshCw } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -10,21 +9,23 @@ import { useRefreshEnvironmentHealth } from "../hooks/use-environment-health";
 import { HealthSectionSchema, type EnvironmentSource, type SectionHead, type SourceState } from "../schemas";
 import {
   ENVIRONMENT_HEALTH_PATH,
+  HEALTH_SECTION_PATHS,
   formatTime,
   SECTION_LABELS,
   SOURCE_LABELS,
   SOURCE_STATE_TEXT,
   type HealthPart,
 } from "../utils";
+import { Link } from "@/shared/link";
 
 type PagePart = Exclude<HealthPart, "status">;
 
-const PARTS: { part: PagePart; label: string; href: string }[] = [
-  { part: "overview", label: "Overview", href: ENVIRONMENT_HEALTH_PATH },
+const PARTS = [
+  { part: "overview" as PagePart, label: "Overview", to: ENVIRONMENT_HEALTH_PATH },
   ...HealthSectionSchema.options.map((part) => ({
     part,
     label: SECTION_LABELS[part],
-    href: `${ENVIRONMENT_HEALTH_PATH}/${part}`,
+    to: HEALTH_SECTION_PATHS[part],
   })),
 ];
 
@@ -92,8 +93,8 @@ export function HealthFrame<T extends SectionHead>({
         {PARTS.map((item) => (
           <Link
             key={item.part}
-            href={item.href}
-            aria-current={item.part === part ? "page" : undefined}
+            to={item.to}
+            current={item.part === part}
             className={cn(
               "-mb-px whitespace-nowrap border-b-2 pb-2.5 text-[14px] font-medium",
               item.part === part ? "border-[var(--ink)] text-[var(--ink)]" : "border-transparent text-[var(--ink-3)]",

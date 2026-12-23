@@ -1,5 +1,5 @@
 import { ArrowUpRight, ChevronRight } from "lucide-react";
-import { Link } from "@/shared/navigation";
+import { Link, type LinkTarget } from "@/shared/link";
 
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -78,7 +78,7 @@ function RowColumns({
 
 const ROW_LINK = `group flex min-w-0 flex-1 flex-col gap-2 py-3 pr-4.5 pl-2 no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-color)] ${COLUMNS}`;
 
-function BotRow({ bot, health, href }: { bot: AgentSummary; health: AgentHealth | null; href: string }) {
+function BotRow({ bot, health, link }: { bot: AgentSummary; health: AgentHealth | null; link: LinkTarget }) {
   const idPrefix = `${bot.id}-row`;
   return (
     <li
@@ -87,7 +87,7 @@ function BotRow({ bot, health, href }: { bot: AgentSummary; health: AgentHealth 
     >
       <span aria-hidden="true" className={TOGGLE_COLUMN} />
       <Link
-        href={href}
+        {...link}
         aria-label={`View ${bot.name}`}
         aria-describedby={bot.status === "STOPPED" ? `${idPrefix}-status` : `${idPrefix}-status ${idPrefix}-activity`}
         className={ROW_LINK}
@@ -122,13 +122,13 @@ function BotRow({ bot, health, href }: { bot: AgentSummary; health: AgentHealth 
 function TeamRow({
   entry,
   health,
-  hrefOf,
+  linkOf,
   open,
   onToggle,
 }: {
   entry: TeamEntry;
   health: Map<string, AgentHealth | null>;
-  hrefOf: (agent: AgentSummary) => string;
+  linkOf: (agent: AgentSummary) => LinkTarget;
   open: boolean;
   onToggle: () => void;
 }) {
@@ -164,7 +164,7 @@ function TeamRow({
           )}
         </div>
         <Link
-          href={hrefOf(agent)}
+          {...linkOf(agent)}
           aria-label={`View ${agent.name}`}
           aria-describedby={
             agent.status === "STOPPED" ? `${idPrefix}-status` : `${idPrefix}-status ${idPrefix}-activity`
@@ -223,7 +223,7 @@ function TeamRow({
       {open && (
         <ul id={botsId} aria-label={`${agent.name}'s bots`} className="m-0 list-none p-0">
           {bots.map((bot) => (
-            <BotRow key={bot.id} bot={bot} health={health.get(bot.id) ?? null} href={hrefOf(bot)} />
+            <BotRow key={bot.id} bot={bot} health={health.get(bot.id) ?? null} link={linkOf(bot)} />
           ))}
         </ul>
       )}
@@ -267,14 +267,14 @@ export function TeamList({
   health,
   expanded,
   onToggle,
-  hrefOf,
+  linkOf,
 }: {
   entries: TeamEntry[];
   health: Map<string, AgentHealth | null>;
   /** The Parent Agents the viewer opened. */
   expanded: ReadonlySet<string>;
   onToggle: (agentId: string) => void;
-  hrefOf: (agent: AgentSummary) => string;
+  linkOf: (agent: AgentSummary) => LinkTarget;
 }) {
   return (
     <div className="af-card overflow-hidden" style={{ padding: 0 }}>
@@ -302,7 +302,7 @@ export function TeamList({
             key={entry.agent.id}
             entry={entry}
             health={health}
-            hrefOf={hrefOf}
+            linkOf={linkOf}
             open={entry.bots.length > 0 && (entry.botMatched || expanded.has(entry.agent.id))}
             onToggle={() => onToggle(entry.agent.id)}
           />

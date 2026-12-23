@@ -1,15 +1,15 @@
-import { Link } from "@/shared/navigation";
 import { CircleAlert, CircleCheck, CircleHelp, TriangleAlert } from "lucide-react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { useEnvironmentHealth, useEnvironmentStatus } from "../hooks/use-environment-health";
 import type { EnvironmentStatus } from "../schemas";
-import { ENVIRONMENT_HEALTH_PATH, healthTone, SECTION_LABELS, TONE_COLOR } from "../utils";
+import { HEALTH_SECTION_PATHS, healthTone, SECTION_LABELS, TONE_COLOR } from "../utils";
 import { CapacityPanel } from "./capacity-panel";
 import { HealthFrame, SourcesNotice } from "./health-frame";
 import { OverviewSkeleton } from "./health-skeletons";
 import { ServicesPanel } from "./services-panel";
+import { Link } from "@/shared/link";
 
 const LEVEL_COPY: Record<EnvironmentStatus["level"], { title: string; body: string }> = {
   ok: { title: "Everything is running", body: "Platform services are up and the namespace has room for new agents." },
@@ -133,7 +133,7 @@ function LevelBanner({ level, attention }: Pick<EnvironmentStatus, "level" | "at
               <span key={section}>
                 {index > 0 && ", "}
                 <Link
-                  href={`${ENVIRONMENT_HEALTH_PATH}/${section}`}
+                  to={HEALTH_SECTION_PATHS[section]}
                   className="font-medium underline underline-offset-2"
                   style={{ color: "var(--ink)" }}
                 >

@@ -1,4 +1,4 @@
-import { Link } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   Check,
@@ -1257,7 +1257,8 @@ export function AgentChannelSettings({
                   <RefreshCw size={14} className={connections.isFetching ? "animate-spin" : undefined} /> Refresh status
                 </button>
                 <Link
-                  href={`/dashboard/${agent.organizationId}/agents/${agent.id}/connections/${connection.id}`}
+                  to="/dashboard/$orgId/agents/$id/connections/$connectionId"
+                  params={{ orgId: agent.organizationId, id: agent.id, connectionId: connection.id }}
                   className="af-btn af-btn-sm"
                 >
                   View details

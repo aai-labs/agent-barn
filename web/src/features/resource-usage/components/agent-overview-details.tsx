@@ -12,13 +12,14 @@ import { useAgentResourceUsage } from "../hooks/use-agent-resource-usage";
 import type { AgentOverviewItem } from "../schemas";
 import { usageRangeForPeriod, type OverviewPeriod } from "../utils";
 import { Fact, Muted, PANEL_GRID_STYLE, Panel, PanelSkeleton, StatusFacts, UsageFacts } from "./agent-detail-panels";
+import { agentLink } from "@/features/agents/links";
 
 interface AgentOverviewDetailsProps {
   item: AgentOverviewItem;
   health: AgentHealth | null;
   period: OverviewPeriod;
-  /** `/dashboard/<org>/agents/<id>`; the full tabs hang off it as `?tab=`. */
-  agentHref: string;
+  /** The Organization the Agent is in, for the panels' links to its page and tabs. */
+  orgId: string;
 }
 
 /**
@@ -28,15 +29,15 @@ interface AgentOverviewDetailsProps {
  * ones behind the links. They load only once a row is opened, and only for the panels the
  * caller may see.
  */
-export function AgentOverviewDetails({ item, health, period, agentHref }: AgentOverviewDetailsProps) {
+export function AgentOverviewDetails({ item, health, period, orgId }: AgentOverviewDetailsProps) {
   // An open row scrolled out of sight stops refreshing its usage until it is back.
   const [ref, inView] = useInView<HTMLDivElement>();
   return (
     <div ref={ref} className="grid gap-4 p-4" style={PANEL_GRID_STYLE} data-testid="agent-overview-details">
-      <Panel title="Status" href={agentHref} linkLabel="Open agent" testId="agent-overview-status">
+      <Panel title="Status" link={agentLink(orgId, item.id)} linkLabel="Open agent" testId="agent-overview-status">
         <StatusPanel item={item} health={health} />
       </Panel>
-      <Panel title="Cost" href={`${agentHref}?tab=costs`} linkLabel="See costs" testId="agent-overview-cost">
+      <Panel title="Cost" link={agentLink(orgId, item.id, "costs")} linkLabel="See costs" testId="agent-overview-cost">
         {canAgent(item, "cost.read") ? (
           <CostPanel item={item} period={period} />
         ) : (
@@ -45,7 +46,7 @@ export function AgentOverviewDetails({ item, health, period, agentHref }: AgentO
       </Panel>
       <Panel
         title="Resource usage"
-        href={`${agentHref}?tab=resource-usage`}
+        link={agentLink(orgId, item.id, "resource-usage")}
         linkLabel="See resource usage"
         testId="agent-overview-usage"
       >

@@ -1,6 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { useRouter } from "@/shared/navigation";
 
 import { AuthLoadingFallback } from "@/auth/components/auth-loading-fallback";
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
@@ -15,7 +14,7 @@ import { useOrganizationContext } from "@/features/organizations/providers/organ
  * not finished onboarding goes back to it.
  */
 function DashboardIndexPage() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { user } = useCurrentUser();
   const { selectedOrganization } = useOrganizationContext();
   const signedUp = Boolean(user.signedUpAt);
@@ -25,13 +24,13 @@ function DashboardIndexPage() {
     // An onboarding check that fails never keeps anyone out of the dashboard.
     if (isLoadingOnboarding) return;
     if (onboarding?.required) {
-      router.replace("/onboarding");
+      void navigate({ to: "/onboarding", replace: true });
     } else if (selectedOrganization) {
-      router.replace(`/dashboard/${selectedOrganization.id}`);
+      void navigate({ to: "/dashboard/$orgId", params: { orgId: selectedOrganization.id }, replace: true });
     } else if (user.isPlatformAdmin) {
-      router.replace("/dashboard/platform");
+      void navigate({ to: "/dashboard/platform", replace: true });
     }
-  }, [isLoadingOnboarding, onboarding?.required, selectedOrganization, user.isPlatformAdmin, router]);
+  }, [isLoadingOnboarding, onboarding?.required, selectedOrganization, user.isPlatformAdmin, navigate]);
 
   if (!isLoadingOnboarding && !onboarding?.required && !selectedOrganization && !user.isPlatformAdmin) {
     return <NoOrganization />;

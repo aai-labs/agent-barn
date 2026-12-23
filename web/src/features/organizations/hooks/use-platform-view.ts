@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import { usePathname } from "@/shared/navigation";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { useLocation } from "@tanstack/react-router";
 
 const PLATFORM_BASE = "/dashboard/platform";
 // Pages under /dashboard/ that belong to neither an Organization nor Platform View.
@@ -35,7 +35,7 @@ function viewOf(pathname: string): View | null {
  * not put an Organization's rail and switcher around it.
  */
 export function usePlatformView(): boolean {
-  const pathname = usePathname() ?? "";
+  const pathname = useLocation({ select: (location) => location.pathname });
   const routeView = viewOf(pathname);
   const lastView = useViewStore((state) => state.lastView);
   const setLastView = useViewStore((state) => state.setLastView);

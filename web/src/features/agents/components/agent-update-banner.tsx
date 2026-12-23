@@ -1,4 +1,4 @@
-import { Link } from "@/shared/navigation";
+import { Link, type LinkTarget } from "@/shared/link";
 import { RotateCcw, Sparkles } from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -168,7 +168,7 @@ export function AgentUpdateNotice({ agent }: { agent: Agent }) {
  * How the last managed update ended, while the Agent is still in the state it
  * left. Success needs no note: the banner going away says it.
  */
-export function AgentUpdateOutcomeNote({ agent, restorePointsHref }: { agent: Agent; restorePointsHref: string }) {
+export function AgentUpdateOutcomeNote({ agent, restorePoints }: { agent: Agent; restorePoints: LinkTarget }) {
   const managedUpdate = useManagedUpdate();
   const last = agent.lastManagedUpdate;
   if (!last || agent.updateInProgress) {
@@ -222,7 +222,7 @@ export function AgentUpdateOutcomeNote({ agent, restorePointsHref }: { agent: Ag
         The update failed and the automatic rollback did not finish. {agent.name}&apos;s files from before the update
         are safe in the restore point &ldquo;Automatic backup before managed update&rdquo;. Restore it, then start the
         Agent.{" "}
-        <Link href={restorePointsHref} className="font-medium underline underline-offset-3">
+        <Link {...restorePoints} className="font-medium underline underline-offset-3">
           Go to restore points
         </Link>
       </>

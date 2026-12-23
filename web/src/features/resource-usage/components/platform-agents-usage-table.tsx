@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { Fragment, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
@@ -10,6 +9,7 @@ import { THROTTLING_WARN_RATIO, usageRatio } from "../utils";
 import { LimitLabel } from "./limit-label";
 import { PlatformAgentDetails } from "./platform-agent-details";
 import { UsageMeter } from "./usage-meter";
+import { Link } from "@/shared/link";
 
 type SortKey = "memory" | "cpu";
 
@@ -211,7 +211,8 @@ function AgentRow({
         <td className="px-3 py-2.5" style={{ color: "var(--ink-3)" }}>
           {agent.organizationId && agent.organizationName ? (
             <Link
-              href={`/dashboard/platform/organizations/${agent.organizationId}`}
+              to="/dashboard/platform/organizations/$id"
+              params={{ id: agent.organizationId }}
               className="underline-offset-2 hover:underline"
               onClick={(event) => event.stopPropagation()}
             >

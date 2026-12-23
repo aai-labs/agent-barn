@@ -1,6 +1,7 @@
 import { createQueryKeyStructure } from "@/shared/query-keys";
 
 import type { AgentActivity, AgentValue } from "./schemas";
+import { linkOptions } from "@tanstack/react-router";
 
 const UNATTRIBUTED_LABEL = "Unattributed";
 const DELETED_AGENT_LABEL = "Deleted agent";
@@ -61,10 +62,11 @@ export function outcomeTypeLabel(outcomeType: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function costsHref(orgBase: string, from: string, to: string): string {
-  const params = new URLSearchParams();
-  if (from) params.set("from", from);
-  if (to) params.set("to", to);
-  const query = params.toString();
-  return query ? `${orgBase}/costs?${query}` : `${orgBase}/costs`;
+/** The Organization's costs over the same window. */
+export function costsLink(orgId: string, from: string, to: string) {
+  return linkOptions({
+    to: "/dashboard/$orgId/costs",
+    params: { orgId },
+    search: { from: from || undefined, to: to || undefined },
+  });
 }

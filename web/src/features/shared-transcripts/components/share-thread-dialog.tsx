@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import {
   useDeferredValue,
   useEffect,
@@ -64,6 +63,9 @@ import type {
   SharedTranscriptPreviewMessage,
 } from "../schemas";
 import { defaultTitle, shareMoment } from "../utils";
+import { Link, type LinkTarget } from "@/shared/link";
+import { agentLink } from "@/features/agents/links";
+import { organizationSettingsLink } from "@/features/organizations/links";
 
 interface MessageEntry {
   message: SharedTranscriptPreviewMessage;
@@ -127,10 +129,10 @@ export function ShareThreadDialog({
 }: ShareThreadDialogProps) {
   const [created, setCreated] = useState<SharedTranscriptCreated | null>(null);
   const { selectedOrganization } = useOrganizationContext();
-  const orgBase = `/dashboard/${selectedOrganization?.id}`;
-  const manageHref = seesAgentShares
-    ? `${orgBase}/agents/${agentId}?tab=shared-chats`
-    : `${orgBase}/settings?tab=shared-chats`;
+  const orgId = selectedOrganization?.id ?? "";
+  const manage: LinkTarget = seesAgentShares
+    ? agentLink(orgId, agentId, "shared-chats")
+    : organizationSettingsLink(orgId, "shared-chats");
   const preview = useSharePreview(agentId, source, open && !created);
   const stopLoading = useStopSharePreview(agentId, source);
   // While a link is being created, the dialog stays open: closing it would leave the
@@ -180,7 +182,7 @@ export function ShareThreadDialog({
             loadingMore={preview.isFetchingNextPage}
             onLoadEarlier={loadEarlier}
             onStopLoading={() => void stopLoading()}
-            manageHref={manageHref}
+            manage={manage}
             onCreated={setCreated}
             onCancel={() => handleOpenChange(false)}
           />
@@ -276,7 +278,7 @@ interface ChooseStepProps {
   /** Stops a page that is loading, keeping those loaded. */
   onStopLoading: () => void;
   /** Where the sharer manages their links. */
-  manageHref: string;
+  manage: LinkTarget;
   onCreated: (created: SharedTranscriptCreated) => void;
   onCancel: () => void;
 }
@@ -291,7 +293,7 @@ function ChooseStep({
   loadingMore,
   onLoadEarlier,
   onStopLoading,
-  manageHref,
+  manage,
   onCreated,
   onCancel,
 }: ChooseStepProps) {
@@ -859,7 +861,7 @@ function ChooseStep({
         </AlertDescription>
       </Alert>
 
-      {shares.length > 0 && <EarlierLinks shares={shares} manageHref={manageHref} />}
+      {shares.length > 0 && <EarlierLinks shares={shares} manage={manage} />}
 
       <Field>
         <FieldLabel htmlFor="shared-transcript-title">Title (optional)</FieldLabel>
@@ -993,7 +995,7 @@ function ChooseStep({
             {isNoResponse(share.error) ? (
               <>
                 No answer came back, so the link may have been created. Check{" "}
-                <Link href={manageHref} className="underline underline-offset-2">
+                <Link {...manage} className="underline underline-offset-2">
                   Shared chats
                 </Link>{" "}
                 before trying again.
@@ -1019,7 +1021,7 @@ function ChooseStep({
 }
 
 /** Links already shared from this place: the latest is one click to copy, the rest in a menu. */
-function EarlierLinks({ shares, manageHref }: { shares: SharedTranscriptListItem[]; manageHref: string }) {
+function EarlierLinks({ shares, manage }: { shares: SharedTranscriptListItem[]; manage: LinkTarget }) {
   const [latest] = shares;
   const { day, time } = shareMoment(latest.createdAt);
   const when = day === "Today" || day === "Yesterday" ? `${day.toLowerCase()} at ${time}` : `on ${day} at ${time}`;
@@ -1062,7 +1064,7 @@ function EarlierLinks({ shares, manageHref }: { shares: SharedTranscriptListItem
             </ul>
             <div className="mt-1 border-t px-1 pt-1.5">
               <Button asChild variant="ghost" size="sm" className="w-full justify-between">
-                <Link href={manageHref}>
+                <Link {...manage}>
                   Manage links <ArrowRight />
                 </Link>
               </Button>

@@ -18,9 +18,9 @@ export function safeReturnPath(path: unknown): string | null {
   return path;
 }
 
-export function loginPathReturningTo(path: string): string {
-  const returnPath = safeReturnPath(path);
-  return returnPath ? `/login?next=${encodeURIComponent(returnPath)}` : "/login";
+/** The login page's search for someone sent there from `path`, to come back to it. */
+export function loginSearchReturningTo(path: string): { next?: string } {
+  return { next: safeReturnPath(path) ?? undefined };
 }
 
 // `next` carries a path only, since it reaches servers and their logs, and a fragment can hold a

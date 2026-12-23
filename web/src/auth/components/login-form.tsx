@@ -1,5 +1,3 @@
-import { Link } from "@/shared/navigation";
-import { useRouter } from "@/shared/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -9,6 +7,8 @@ import { useAuthActions } from "@/auth/hooks/use-auth-actions";
 import { safeReturnPath } from "@/auth/return-path";
 import { LoginFormData, LoginSchema } from "@/auth/schemas";
 import { GoogleSignInButton, SignInError } from "@/features/onboarding/components/google-sign-in";
+import { Link } from "@/shared/link";
+import { useNavigate } from "@tanstack/react-router";
 
 /**
  * The one front door, at /login and /signup: Google signs anyone in (and signs someone new
@@ -27,7 +27,7 @@ export function LoginForm({
   returnPath?: string;
 }) {
   const landing = safeReturnPath(returnPath);
-  const router = useRouter();
+  const navigate = useNavigate();
   const { login, isLoggingIn } = useAuthActions();
   const {
     register,
@@ -44,7 +44,7 @@ export function LoginForm({
       password: values.password,
       onSuccess: () => {
         toast.success("Logged in successfully.");
-        router.push(landing ?? "/dashboard");
+        void (landing ? navigate({ href: landing }) : navigate({ to: "/dashboard" }));
       },
       onError: (error) => {
         toast.error(error.message || "Unable to login.");
@@ -82,7 +82,7 @@ export function LoginForm({
           label="Password"
           error={errors.password?.message}
           aside={
-            <Link href="/forgot-password" className="text-[12.5px]" style={{ color: "var(--accent-ink)" }}>
+            <Link to="/forgot-password" className="text-[12.5px]" style={{ color: "var(--accent-ink)" }}>
               Forgot password?
             </Link>
           }

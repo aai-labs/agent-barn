@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import type { ReactNode } from "react";
-import { Link } from "@/shared/navigation";
+import { Link, type LinkTarget } from "@/shared/link";
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
 
@@ -16,7 +16,7 @@ import { SHARED_CREDENTIAL_PROVIDER_LABELS } from "@/features/shared-credentials
 import { useInfiniteSkills } from "@/features/skills/hooks/use-skills";
 import { useSkillVersions } from "@/features/skills/hooks/use-skill-versions";
 import { SKILL_PROVIDER_LABELS } from "@/features/skills/utils";
-import { skillDetailHref, skillNewHref, type SkillScopeRef } from "@/features/skills/scope";
+import { skillDetailLink, skillNewLink, type SkillScopeRef } from "@/features/skills/scope";
 import { SkillCard } from "@/features/skills/components/skill-card";
 import { useLoadMoreOnScroll } from "@/hooks/use-load-more-on-scroll";
 import type { SharedCredentialBrief } from "@/features/shared-credentials/schemas";
@@ -277,7 +277,7 @@ export const AgentSkillsTab = forwardRef<AgentConfigurationEditHandle, AgentSkil
                 <AssignedSkillCard
                   key={skill.id}
                   skill={skill}
-                  href={skillDetailHref(scope, agent.organizationId, skill.id)}
+                  link={skillDetailLink(scope, agent.organizationId, skill.id)}
                   scope={scope}
                   isRunning={isRunning}
                   pin={pendingPins[skill.id] ?? skill.version}
@@ -303,7 +303,7 @@ export const AgentSkillsTab = forwardRef<AgentConfigurationEditHandle, AgentSkil
                   <div key={`removing-${id}`} className="rounded-xl" style={{ border: "1px solid var(--err)" }}>
                     <SkillCard
                       skill={skill}
-                      href={skillDetailHref(scope, agent.organizationId, skill.id)}
+                      link={skillDetailLink(scope, agent.organizationId, skill.id)}
                       badges={<Badge variant="warn">Marked for Removal</Badge>}
                       footer={
                         <div className="flex items-center justify-between gap-2">
@@ -335,7 +335,7 @@ export const AgentSkillsTab = forwardRef<AgentConfigurationEditHandle, AgentSkil
                 const card = (
                   <SkillCard
                     skill={skill}
-                    href={skillDetailHref(scope, agent.organizationId, skill.id)}
+                    link={skillDetailLink(scope, agent.organizationId, skill.id)}
                     badges={
                       <>
                         <Badge variant="ok">In use</Badge>
@@ -418,7 +418,7 @@ export const AgentSkillsTab = forwardRef<AgentConfigurationEditHandle, AgentSkil
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <SectionLabel>Add skills</SectionLabel>
-            <Link href={skillNewHref(scope, agent.organizationId)} className="af-btn af-btn-sm af-btn-ghost">
+            <Link {...skillNewLink(scope, agent.organizationId)} className="af-btn af-btn-sm af-btn-ghost">
               <Plus size={13} /> New private skill
             </Link>
           </div>
@@ -456,7 +456,7 @@ export const AgentSkillsTab = forwardRef<AgentConfigurationEditHandle, AgentSkil
                 <SkillCard
                   key={skill.id}
                   skill={skill}
-                  href={skillDetailHref(scope, agent.organizationId, skill.id)}
+                  link={skillDetailLink(scope, agent.organizationId, skill.id)}
                   addDisabled={isRunning || skill.version === null}
                   onAdd={() => addSkill(skill)}
                 />
@@ -622,7 +622,7 @@ function CredentialSetup({
 
 function AssignedSkillCard({
   skill,
-  href,
+  link,
   scope,
   isRunning,
   pin,
@@ -630,7 +630,7 @@ function AssignedSkillCard({
   onRemove,
 }: {
   skill: AgentAssignedSkill;
-  href: string;
+  link: LinkTarget;
   scope: SkillScopeRef;
   isRunning: boolean;
   pin: number;
@@ -645,7 +645,7 @@ function AssignedSkillCard({
   return (
     <SkillCard
       skill={skill}
-      href={href}
+      link={link}
       badges={
         <>
           <Badge variant="ok">In use</Badge>

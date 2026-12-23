@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "@/shared/navigation";
 import { BookOpenCheck, ExternalLink, FileText, Loader2, ScrollText } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -16,6 +15,7 @@ import { useCancelPlaybookExtraction } from "../hooks/use-playbook-run-actions";
 import type { PlaybookExtraction, PlaybookExtractionStatus } from "../schemas";
 import { STATUS_LABEL, errorMessage, isActive } from "../utils";
 import { ConventionsReviewDialog } from "./conventions-review-dialog";
+import { Link } from "@/shared/link";
 
 const STATUS_VARIANT: Record<PlaybookExtractionStatus, BadgeVariant> = {
   QUEUED: "neutral",
@@ -71,7 +71,8 @@ function RunOutputs({
         {run.skillId && organizationId ? (
           <Link
             className="af-btn af-btn-sm af-btn-primary"
-            href={`/dashboard/${organizationId}/settings/skills/${run.skillId}`}
+            to="/dashboard/$orgId/settings/skills/$skillId"
+            params={{ orgId: organizationId, skillId: run.skillId }}
           >
             <ExternalLink size={13} aria-hidden /> Review playbook
           </Link>

@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { Link } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 
 import { AppErrorState } from "@/components/app-error-state";
 
 import { useAgentRuntimeDiagnostics } from "../hooks/use-agent-runtime-diagnostics";
 import type { Agent } from "../schemas";
+import { agentLink } from "@/features/agents/links";
 
 function timestamp(value: string | null) {
   return value ? new Date(value).toISOString().slice(0, 19).replace("T", " ") + " UTC" : "Not recorded";
@@ -146,7 +147,7 @@ function PodDiagnostics({
           )}
         </div>
         {orgId && (
-          <Link className="af-btn af-btn-sm self-start" href={`/dashboard/${orgId}/agents/${agent.id}?tab=logs`}>
+          <Link className="af-btn af-btn-sm self-start" {...agentLink(orgId, agent.id, "logs")}>
             Open Logs and retained sessions
           </Link>
         )}

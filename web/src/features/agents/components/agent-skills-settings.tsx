@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
-import { Link } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 
-import { skillDetailHref } from "@/features/skills/scope";
+import { skillDetailLink } from "@/features/skills/scope";
 
 import { useAgentApplyAndRestart } from "../hooks/use-agent-apply-and-restart";
 import type { Agent } from "../schemas";
@@ -59,7 +59,7 @@ export function AgentSkillsSettings({ agent, canEdit }: { agent: Agent; canEdit:
             >
               <div>
                 <Link
-                  href={skillDetailHref({ kind: "agent", agentId: agent.id }, agent.organizationId, skill.id)}
+                  {...skillDetailLink({ kind: "agent", agentId: agent.id }, agent.organizationId, skill.id)}
                   className="font-medium text-[0.86rem] hover:underline"
                   style={{ color: "var(--ink-2)" }}
                 >

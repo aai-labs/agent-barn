@@ -1,5 +1,5 @@
-import { Link } from "@/shared/navigation";
-import { useRouter } from "@/shared/navigation";
+import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@/shared/link";
 import { LogOut, User } from "lucide-react";
 
 import { useLogout } from "@/auth/hooks/use-logout";
@@ -20,7 +20,7 @@ import { USER_AVATAR_BACKGROUND, userInitials } from "../utils";
  * out. Platform View is reached from the context switcher, so it is not repeated here.
  */
 export function UserMenu() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { user } = useCurrentUser();
   const { logout, isLoggingOut } = useLogout();
 
@@ -48,7 +48,7 @@ export function UserMenu() {
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href="/dashboard/account">
+          <Link to="/dashboard/account">
             <User aria-hidden /> Account
           </Link>
         </DropdownMenuItem>
@@ -57,7 +57,7 @@ export function UserMenu() {
           disabled={isLoggingOut}
           onSelect={async () => {
             await logout();
-            router.push("/login");
+            void navigate({ to: "/login" });
           }}
         >
           <LogOut aria-hidden /> {isLoggingOut ? "Logging out…" : "Log out"}

@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { AlertTriangle, Ban } from "lucide-react";
 
 import { useOrganizationBilling } from "@/features/billing/hooks/use-organization-billing";
@@ -7,6 +6,8 @@ import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlement
 import { useActiveOrgRole } from "../hooks/use-active-org-role";
 import { useOrganizationLlmBudget } from "../hooks/use-organization-llm-budget";
 import { formatRenewal, formatUsage, periodLabel, runsOnCredit } from "../spend-limit";
+import { Link } from "@/shared/link";
+import { organizationSettingsLink } from "@/features/organizations/links";
 
 function renewalSuffix(renewsAt: string | null | undefined) {
   return renewsAt ? ` It renews on ${formatRenewal(renewsAt)}.` : "";
@@ -60,7 +61,8 @@ export function LlmBudgetBanner({ show }: { show: "warning" | "exhausted" }) {
       <span>{message}</span>
       {onCredit && billing?.available && selectedOrganization && (
         <Link
-          href={`/dashboard/${selectedOrganization.id}/billing`}
+          to="/dashboard/$orgId/billing"
+          params={{ orgId: selectedOrganization.id }}
           className="ml-auto flex-shrink-0 font-medium underline underline-offset-2"
         >
           Buy credit
@@ -68,7 +70,7 @@ export function LlmBudgetBanner({ show }: { show: "warning" | "exhausted" }) {
       )}
       {!onCredit && exhausted && budget.canManage && selectedOrganization && (
         <Link
-          href={`/dashboard/${selectedOrganization.id}/settings?tab=spend-limits`}
+          {...organizationSettingsLink(selectedOrganization.id, "spend-limits")}
           className="ml-auto flex-shrink-0 font-medium underline underline-offset-2"
         >
           Raise limit

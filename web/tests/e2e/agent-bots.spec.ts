@@ -261,7 +261,8 @@ test.describe("Bot pages", () => {
     ["File sync", "?tab=file-sync"],
     ["Resource usage", "?tab=resource-usage"],
     ["Restore points", "/configuration?section=restore"],
-    ["Size", "/configuration?section=profile"],
+    // Size is in Profile, the configuration's first section, so its address names none.
+    ["Size", "/configuration"],
   ];
 
   test("a bot's sections are its own and pod-wide pages link to the parent", async ({ page }) => {

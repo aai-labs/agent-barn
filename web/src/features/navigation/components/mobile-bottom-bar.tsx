@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Link } from "@/shared/navigation";
-import { useRouter } from "@/shared/navigation";
+import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@/shared/link";
 import { Building2, Check, Ellipsis, LogOut, Plus, Shield, User } from "lucide-react";
 
 import { useLogout } from "@/auth/hooks/use-logout";
@@ -76,8 +76,8 @@ function BarLink({ item, idle }: { item: NavItem; idle: string }) {
   const Icon = item.icon;
   return (
     <Link
-      href={item.href}
-      aria-current={item.active ? "page" : undefined}
+      {...item.link}
+      current={item.active}
       className={`relative flex min-h-[60px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[10.5px] font-medium ${item.active ? "text-white" : idle}`}
     >
       <Icon size={20} aria-hidden />
@@ -96,7 +96,7 @@ function MoreSheetBody({
   onNavigate: () => void;
   onCreateOrganization: () => void;
 }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { user } = useCurrentUser();
   const { logout, isLoggingOut } = useLogout();
   const {
@@ -162,7 +162,7 @@ function MoreSheetBody({
 
       <SheetSection label={user.fullName ?? user.email}>
         <Link
-          href="/dashboard/account"
+          to="/dashboard/account"
           onClick={onNavigate}
           className="af-hover-bg flex items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] font-medium"
           style={{ color: "var(--ink-2)" }}
@@ -171,7 +171,7 @@ function MoreSheetBody({
         </Link>
         {user.isPlatformAdmin && !overflow.some((item) => item.key === "exit") && (
           <Link
-            href="/dashboard/platform"
+            to="/dashboard/platform"
             onClick={onNavigate}
             className="af-hover-bg flex items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] font-medium"
             style={{ color: "var(--ink-2)" }}
@@ -187,7 +187,7 @@ function MoreSheetBody({
           onClick={async () => {
             onNavigate();
             await logout();
-            router.push("/login");
+            void navigate({ to: "/login" });
           }}
         >
           <LogOut size={16} aria-hidden style={{ color: "var(--ink-3)" }} />

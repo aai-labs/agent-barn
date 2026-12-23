@@ -1,5 +1,5 @@
 import { ArrowUpRight } from "lucide-react";
-import { Link } from "@/shared/navigation";
+import { Link, type LinkTarget } from "@/shared/link";
 
 import type { AgentSummary } from "../schemas";
 import { canAgent, currentModelOf, formatModelName } from "../utils";
@@ -11,7 +11,7 @@ import { lastActiveOf, presenceOf } from "./agent-presence";
 interface AgentCardProps {
   agent: AgentSummary;
   bots: AgentSummary[];
-  href: string;
+  link: LinkTarget;
 }
 
 /** Faces shown behind the parent's avatar: every Bot up to two, else one and a "+N". */
@@ -64,7 +64,7 @@ function BotLine({ bots }: { bots: AgentSummary[] }) {
   );
 }
 
-export function AgentCard({ agent, bots, href }: AgentCardProps) {
+export function AgentCard({ agent, bots, link }: AgentCardProps) {
   const hasActivityPermission = canAgent(agent, "activity.read");
   // The Team page reads the whole team's health in one request (`useAgentsHealth`).
   const health = useListedAgentHealth(agent.id, agent.status === "RUNNING" && hasActivityPermission);
@@ -82,7 +82,7 @@ export function AgentCard({ agent, bots, href }: AgentCardProps) {
 
   return (
     <Link
-      href={href}
+      {...link}
       aria-label={`View ${agent.name}`}
       aria-describedby={`${agent.id}-status ${agent.id}-creator ${agent.id}-message`}
       className="group af-card af-card-hover flex min-h-48 flex-col overflow-hidden cursor-pointer no-underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent-color)]"

@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { Fragment, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, ChevronUp, TriangleAlert } from "lucide-react";
 
@@ -15,6 +14,8 @@ import { OVERVIEW_HEALTH_REFETCH_MS, THROTTLING_WARN_RATIO, usageRatio, type Ove
 import { AgentOverviewDetails } from "./agent-overview-details";
 import { LimitLabel } from "./limit-label";
 import { UsageMeter } from "./usage-meter";
+import { Link } from "@/shared/link";
+import { agentLink } from "@/features/agents/links";
 
 type SortKey = "name" | "spend" | "cpu" | "memory";
 type SortDirection = "asc" | "desc";
@@ -188,7 +189,6 @@ function AgentRow({
   const canReadActivity = canAgent(item, "activity.read");
   // The table reads every row's health in one request (`useAgentsHealth` above).
   const health = useListedAgentHealth(item.id, canReadActivity && item.status === "RUNNING");
-  const agentHref = `/dashboard/${orgId}/agents/${item.id}`;
   const detailsId = `agent-overview-details-${item.id}`;
 
   return (
@@ -225,7 +225,7 @@ function AgentRow({
             <AgentAvatar agent={item} size="sm" />
             <div className="min-w-0">
               <Link
-                href={agentHref}
+                {...agentLink(orgId, item.id)}
                 className="block truncate text-[14px] font-medium hover:underline"
                 style={{ color: "var(--ink)" }}
                 onClick={(event) => event.stopPropagation()}
@@ -257,7 +257,7 @@ function AgentRow({
       {expanded && (
         <tr id={detailsId} style={{ borderTop: "1px solid var(--line)", background: "var(--bg-soft)" }}>
           <td colSpan={COLUMN_COUNT}>
-            <AgentOverviewDetails item={item} health={health} period={period} agentHref={agentHref} />
+            <AgentOverviewDetails item={item} health={health} period={period} orgId={orgId} />
           </td>
         </tr>
       )}

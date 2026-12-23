@@ -22,6 +22,7 @@ import { TaskBoard } from "./task-board";
 import { TaskDetailDialog } from "./task-detail-dialog";
 import { TaskFilterSelect } from "./task-filter-select";
 import { TaskList } from "./task-list";
+import { agentLink } from "@/features/agents/links";
 
 const routeApi = getRouteApi("/_app/dashboard/$orgId/tasks");
 
@@ -126,10 +127,8 @@ export function OrganizationTasksPage() {
         openTask={openTask}
         onClose={() => setOpenTask(null)}
         agentName={openTask ? agentName(openTask.agentId) : undefined}
-        agentHref={
-          openTask && selectedOrganization
-            ? `/dashboard/${selectedOrganization.id}/agents/${openTask.agentId}?tab=tasks`
-            : undefined
+        agent={
+          openTask && selectedOrganization ? agentLink(selectedOrganization.id, openTask.agentId, "tasks") : undefined
         }
       />
     </div>

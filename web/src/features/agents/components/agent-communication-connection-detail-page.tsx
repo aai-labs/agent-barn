@@ -1,4 +1,4 @@
-import { Link } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 import { ArrowLeft } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -7,6 +7,7 @@ import { useCommunicationConnections } from "@/features/communication-connection
 
 import { useAgent } from "../hooks/use-agent";
 import { canAgent } from "../utils";
+import { agentConfigurationLink } from "@/features/agents/links";
 
 function formatPlatformLabel(value: string): string {
   return value
@@ -72,7 +73,7 @@ export function AgentCommunicationConnectionDetailPage({
     <div style={{ background: "var(--bg)" }}>
       <div>
         <Link
-          href={`/dashboard/${agent.organizationId}/agents/${agent.id}/configuration?section=channels`}
+          {...agentConfigurationLink(agent.organizationId, agent.id, "channels")}
           className="mb-6 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[0.8125rem] transition-colors hover:bg-[var(--bg-soft)]"
           style={{ color: "var(--ink-3)" }}
         >

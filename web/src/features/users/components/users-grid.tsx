@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "@/shared/navigation";
 import { Loader2, MailPlusIcon, Shield, ShieldCheck, ShieldOff, UserPlusIcon, UserRound } from "lucide-react";
 import { toast } from "sonner";
 
@@ -16,6 +15,7 @@ import type { PlatformUserRead } from "../schemas";
 import { CreateUserDialog } from "./create-user-dialog";
 import { PlatformPrivilegeDialog } from "./platform-privilege-dialog";
 import { UserInviteLinkDialog } from "./user-invite-link-dialog";
+import { Link } from "@/shared/link";
 
 function formatDate(date: string | null | undefined) {
   if (!date) return "Not verified";
@@ -94,7 +94,8 @@ export function UsersGrid() {
           {users.map((user) => (
             <div key={user.id} className="af-card h-full flex flex-col overflow-hidden">
               <Link
-                href={`/dashboard/platform/users/${user.id}`}
+                to="/dashboard/platform/users/$id"
+                params={{ id: user.id }}
                 className="flex-1 block px-5 pt-[18px] pb-4 transition-colors hover:bg-[var(--bg-soft)]"
               >
                 <div className="flex items-center gap-2 mb-1">

@@ -1,7 +1,6 @@
-import { usePathname } from "@/shared/navigation";
-
 import { parseAgentRoute } from "../nav-model";
 import { useContextPanel } from "./use-context-panel";
+import { useLocation } from "@tanstack/react-router";
 
 /**
  * How the dashboard frames the page beside the navigation. Every dashboard page gets the
@@ -23,7 +22,7 @@ import { useContextPanel } from "./use-context-panel";
 export type PageFrame = "page" | "fill" | "tall" | "bare";
 
 export function usePageFrame(): PageFrame {
-  const pathname = usePathname() ?? "";
+  const pathname = useLocation({ select: (location) => location.pathname });
   const panel = useContextPanel();
   if (pathname === "/dashboard") return "bare";
   const agentRoute = parseAgentRoute(pathname);

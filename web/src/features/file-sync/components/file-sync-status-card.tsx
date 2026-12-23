@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { ExternalLink } from "lucide-react";
 
 import type { Agent } from "@/features/agents/schemas";
@@ -8,6 +7,8 @@ import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-
 import { useSetFileSync } from "../hooks/use-file-sync-actions";
 import type { AgentFileSync } from "../schemas";
 import { fileSyncSummary } from "../utils";
+import { Link } from "@/shared/link";
+import { organizationSettingsLink } from "@/features/organizations/links";
 
 export function FileSyncStatusCard({ agent, fileSync }: { agent: Agent; fileSync: AgentFileSync }) {
   const setFileSync = useSetFileSync(agent.id);
@@ -36,7 +37,7 @@ export function FileSyncStatusCard({ agent, fileSync }: { agent: Agent; fileSync
               {canConnect && selectedOrganization ? (
                 <>
                   Connect a storage provider in{" "}
-                  <Link className="underline" href={`/dashboard/${selectedOrganization.id}/settings?tab=sync`}>
+                  <Link className="underline" {...organizationSettingsLink(selectedOrganization.id, "sync")}>
                     Organization settings
                   </Link>
                   .

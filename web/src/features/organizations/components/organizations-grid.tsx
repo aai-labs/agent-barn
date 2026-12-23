@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "@/shared/navigation";
 import { Building, Loader2, UserRound } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -8,6 +7,7 @@ import { ListPageHeader } from "@/components/list-page-header";
 import { useLoadMoreOnScroll } from "@/hooks/use-load-more-on-scroll";
 
 import { useInfiniteOrganizations } from "../hooks/use-infinite-organizations";
+import { Link } from "@/shared/link";
 
 function LoadingCard() {
   return (
@@ -64,7 +64,8 @@ export function OrganizationsGrid() {
           {organizations.map((org) => (
             <div key={org.id} className="af-card h-full flex flex-col overflow-hidden">
               <Link
-                href={`/dashboard/platform/organizations/${org.id}`}
+                to="/dashboard/platform/organizations/$id"
+                params={{ id: org.id }}
                 className="flex-1 block px-5 pt-[18px] pb-4 transition-colors hover:bg-[var(--bg-soft)]"
               >
                 <div className="flex items-center gap-2 mb-1">

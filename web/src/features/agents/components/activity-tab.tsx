@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "@/shared/navigation";
-import { useParams } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 import { AlertTriangle } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -32,6 +31,7 @@ import { TRIGGER_LABEL, formatCadence, formatClock } from "./activity-format";
 import { ByPeriodTable, CallsTable, TableSkeleton, WakesTable } from "./activity-tables";
 import { Pagination } from "./pagination";
 import { RuntimeDiagnostics } from "./runtime-diagnostics";
+import { agentConfigurationLink } from "@/features/agents/links";
 
 // Stable reference: the hook reads its keys from this object's shape.
 const BUCKET_MS: Record<Granularity, number> = {
@@ -55,8 +55,7 @@ export function ActivityTab({ agent }: { agent: Agent }) {
 }
 
 function RuntimeOnly({ agent }: { agent: Agent }) {
-  const params = useParams();
-  const orgId = typeof params?.orgId === "string" ? params.orgId : null;
+  const orgId = agent.organizationId;
 
   return (
     <div className="flex flex-col gap-4">
@@ -77,8 +76,7 @@ function ActivityUsage({ agent }: { agent: Agent }) {
   const [wakesPage, setWakesPage] = useState(1);
   const [callsPage, setCallsPage] = useState(1);
 
-  const params = useParams();
-  const orgId = typeof params?.orgId === "string" ? params.orgId : null;
+  const orgId = agent.organizationId;
 
   const activityWindow = {
     fromDate: filters.from || undefined,
@@ -326,7 +324,7 @@ function BackgroundCallout({
 }: {
   agentName: string;
   summary: AgentActivitySummary;
-  orgId: string | null;
+  orgId: string;
   agentId: string;
   onShowBackground: () => void;
 }) {
@@ -374,10 +372,7 @@ function BackgroundCallout({
             Show only this work
           </button>
           {orgId && (
-            <Link
-              href={`/dashboard/${orgId}/agents/${agentId}/configuration?section=override`}
-              className="af-btn af-btn-sm"
-            >
+            <Link {...agentConfigurationLink(orgId, agentId, "override")} className="af-btn af-btn-sm">
               Review configuration
             </Link>
           )}

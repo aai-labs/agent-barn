@@ -1,9 +1,10 @@
-import { Link } from "@/shared/navigation";
 import { ArrowRight, Wallet } from "lucide-react";
 
 import { useOrganizationLlmBudget } from "../hooks/use-organization-llm-budget";
 import { useActiveOrgRole } from "../hooks/use-active-org-role";
 import { formatRenewal, formatUsage, formatUsd, periodLabel, usdDigits, windowLabel } from "../spend-limit";
+import { Link } from "@/shared/link";
+import { organizationSettingsLink } from "@/features/organizations/links";
 
 /**
  * Where the organization stands against its model spend limit, on the Costs page.
@@ -46,7 +47,7 @@ export function SpendLimitStatus() {
       {budget.renewsAt && <span style={{ color: "var(--ink-3)" }}>Renews {formatRenewal(budget.renewsAt)}</span>}
       {budget.canManage && selectedOrganization && (
         <Link
-          href={`/dashboard/${selectedOrganization.id}/settings?tab=spend-limits`}
+          {...organizationSettingsLink(selectedOrganization.id, "spend-limits")}
           className="ml-auto inline-flex items-center gap-1 font-medium underline-offset-2 hover:underline"
           style={{ color: "var(--ink)" }}
         >

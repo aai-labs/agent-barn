@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Link } from "@/shared/navigation";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/features/costs/components/cost-summary-cards";
@@ -8,6 +7,7 @@ import { formatSpend } from "@/features/costs/format";
 import { NOT_ENOUGH_DATA, formatHours, formatRate, formatValuePerDollar, missingFigure } from "../format";
 import type { OrganizationActivity, OrganizationValue } from "../schemas";
 import { CalculationHint } from "./calculation-hint";
+import { Link, type LinkTarget } from "@/shared/link";
 
 const FAILED_FIGURE = "Unable to load";
 const MISSING_FIGURE = "—";
@@ -28,11 +28,11 @@ type Figure = {
 export function KpiTiles({
   value,
   activity,
-  spendHref,
+  spend,
 }: {
   value: KpiSource<OrganizationValue>;
   activity: KpiSource<OrganizationActivity>;
-  spendHref: string;
+  spend: LinkTarget;
 }) {
   return (
     <div className="grid grid-cols-1 gap-3 mb-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
@@ -91,7 +91,7 @@ export function KpiTiles({
         figure={({ totals }) => ({
           value: formatSpend(totals.spend),
           extra: (
-            <Link href={spendHref} className="text-[12px] underline" style={{ color: "var(--ink-3)" }}>
+            <Link {...spend} className="text-[12px] underline" style={{ color: "var(--ink-3)" }}>
               View in Costs
             </Link>
           ),

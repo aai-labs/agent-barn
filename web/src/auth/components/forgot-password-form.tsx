@@ -1,4 +1,3 @@
-import { Link } from "@/shared/navigation";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -6,6 +5,7 @@ import { z } from "zod";
 
 import { AuthField, AuthFrame } from "@/auth/components/auth-frame";
 import { useForgotPassword } from "@/auth/hooks/use-forgot-password";
+import { Link } from "@/shared/link";
 
 const ForgotPasswordSchema = z.object({
   email: z.string().email({ message: "Enter a valid email address" }),
@@ -42,7 +42,11 @@ export function ForgotPasswordForm() {
           </>
         }
       >
-        <Link href="/login?method=email" className="af-btn af-btn-primary af-btn-lg w-full justify-center">
+        <Link
+          to="/login"
+          search={{ method: "email" }}
+          className="af-btn af-btn-primary af-btn-lg w-full justify-center"
+        >
           Back to login
         </Link>
       </AuthFrame>
@@ -64,7 +68,7 @@ export function ForgotPasswordForm() {
           />
         </AuthField>
         <div className="mt-2 flex items-center gap-3">
-          <Link href="/login?method=email" className="af-btn af-btn-ghost af-btn-lg">
+          <Link to="/login" search={{ method: "email" }} className="af-btn af-btn-ghost af-btn-lg">
             ← Back to login
           </Link>
           <button type="submit" disabled={forgotPassword.isPending} className="af-btn af-btn-primary af-btn-lg ml-auto">

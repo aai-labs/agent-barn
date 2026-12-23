@@ -1,9 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
-import { useParams, useRouter } from "@/shared/navigation";
 import { useAgents } from "@/features/agents/hooks/use-agents";
 import type { ActivityEvent } from "@/features/agents/types";
 import { AgentAvatar } from "@/features/agents/components/agent-avatar";
+import { agentLink } from "@/features/agents/links";
 
 type GroupedEvents = { label: string; events: (ActivityEvent & { id: string })[] }[];
 
@@ -100,9 +100,8 @@ function groupEvents(events: (ActivityEvent & { id: string })[]): GroupedEvents 
 }
 
 function ActivityPage() {
-  const router = useRouter();
-  const params = useParams();
-  const orgId = typeof params?.orgId === "string" ? params.orgId : "";
+  const navigate = useNavigate();
+  const { orgId } = Route.useParams();
   const { agents } = useAgents();
   const [events, setEvents] = useState<(ActivityEvent & { id: string })[]>(() =>
     EVENT_SAMPLES.map((e, i) => ({ ...e, id: "init_" + i })),
@@ -167,7 +166,7 @@ function ActivityPage() {
                       borderBottom: i < g.events.length - 1 ? "1px solid var(--line)" : undefined,
                       background: isNew ? "var(--bg-soft)" : undefined,
                     }}
-                    onClick={() => realAgent && router.push(`/dashboard/${orgId}/agents/${realAgent.id}`)}
+                    onClick={() => realAgent && void navigate(agentLink(orgId, realAgent.id))}
                     onMouseEnter={(el) => {
                       (el.currentTarget as HTMLElement).style.background = "var(--bg-soft)";
                     }}

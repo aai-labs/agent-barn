@@ -1,5 +1,4 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Link } from "@/shared/navigation";
 import { useAssistantDataUI, type DataMessagePartProps } from "@assistant-ui/react";
 import { ListChecks, Workflow as WorkflowIcon } from "lucide-react";
 
@@ -13,6 +12,7 @@ import { runTitle, waitingStepApproval, type WorkflowRun } from "../run-schemas"
 import { RunStatusBadge, StatusBadge } from "./workflow-run-parts";
 import { ProposalDecision, ProposalDetails, ProposalStatusBadge, proposalTitle } from "./workflow-proposal";
 import { WorkflowRunDetail } from "./workflow-runs";
+import { Link } from "@/shared/link";
 
 /** The message part a chat message carries for each workflow or run page it links to. */
 export const WORKFLOW_LINK_DATA_PART = "workflow-link";
@@ -164,7 +164,12 @@ function WorkflowChatCard({ organizationId, workflowId }: { organizationId: stri
         </>
       }
       action={
-        <Link className="af-btn af-btn-sm" href={`/dashboard/${organizationId}/workflows?workflow=${workflowId}`}>
+        <Link
+          className="af-btn af-btn-sm"
+          to="/dashboard/$orgId/workflows"
+          params={{ orgId: organizationId }}
+          search={{ workflow: workflowId }}
+        >
           Open
         </Link>
       }

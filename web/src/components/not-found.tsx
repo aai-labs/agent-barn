@@ -1,4 +1,4 @@
-import { Link } from "@/shared/navigation";
+import { Link } from "@/shared/link";
 
 export function NotFound() {
   return (
@@ -16,7 +16,7 @@ export function NotFound() {
         <p className="text-[14.5px] leading-[1.55] mb-8" style={{ color: "var(--ink-3)" }}>
           The page you&apos;re looking for doesn&apos;t exist or was moved.
         </p>
-        <Link href="/dashboard" className="af-btn af-btn-primary">
+        <Link to="/dashboard" className="af-btn af-btn-primary">
           Back to dashboard
         </Link>
       </div>

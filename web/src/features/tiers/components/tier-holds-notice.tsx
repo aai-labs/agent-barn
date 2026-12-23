@@ -1,10 +1,11 @@
-import { Link } from "@/shared/navigation";
 import { PauseCircle } from "lucide-react";
 
 import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-role";
 
 import { useTierEntitlements } from "../hooks/use-tier-entitlements";
 import { useTierHolds } from "../hooks/use-tier-holds";
+import { Link } from "@/shared/link";
+import { organizationSettingsLink } from "@/features/organizations/links";
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -67,7 +68,7 @@ export function TierHoldsNotice({ organizationId, heldAgents }: { organizationId
         )}
       </span>
       {canChoose && (
-        <Link href={`/dashboard/${organizationId}/settings?tab=tier`} className="af-btn af-btn-sm">
+        <Link {...organizationSettingsLink(organizationId, "tier")} className="af-btn af-btn-sm">
           {releasable ? "Turn back on" : "Choose what to keep"}
         </Link>
       )}
