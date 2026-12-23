@@ -1,10 +1,18 @@
-import { createFileRoute, type ErrorComponentProps, Outlet, useRouter } from "@tanstack/react-router";
+import {
+  CatchBoundary,
+  createFileRoute,
+  type ErrorComponentProps,
+  Outlet,
+  useLocation,
+  useRouter,
+} from "@tanstack/react-router";
 
 import { AuthLoadingFallback } from "@/auth/components/auth-loading-fallback";
 import { currentUserContextQuery } from "@/auth/hooks/use-current-user-context";
 import { useAuthStore } from "@/auth/providers/auth-store";
 import { SessionExpirationHandler } from "@/auth/providers/session-expiration-handler";
 import { AccountLoadError, UserContextProvider } from "@/auth/providers/user-context-provider";
+import { RouteErrorState } from "@/components/route-error-state";
 import { OrganizationProvider } from "@/features/organizations/providers/organization-provider";
 
 /**
@@ -14,14 +22,37 @@ import { OrganizationProvider } from "@/features/organizations/providers/organiz
  */
 function SignedInLayout() {
   const isSessionExpired = useAuthStore((state) => state.isSessionExpired);
+  const pathname = useLocation({ select: (location) => location.pathname });
   if (isSessionExpired) return <SessionExpirationHandler />;
 
   return (
     <UserContextProvider>
       <OrganizationProvider>
-        <Outlet />
+        {/* A page beneath that fails is the page's failure: the account has loaded by
+            now. Without this, it would reach this route's errorComponent, which speaks of
+            the account. The dashboard catches its own pages inside its shell. */}
+        <CatchBoundary getResetKey={() => pathname} errorComponent={PageUnavailable}>
+          <Outlet />
+        </CatchBoundary>
       </OrganizationProvider>
     </UserContextProvider>
+  );
+}
+
+/**
+ * A page outside the dashboard failed (onboarding, a connection link, OAuth consent).
+ * Retrying reloads the document: the usual failure is the page's code not arriving, and the
+ * browser keeps a failed module import failed until the document reloads. (The router has
+ * already reloaded once by itself, which is how a tab left open across a deploy recovers.)
+ */
+function PageUnavailable({ error }: ErrorComponentProps) {
+  if ((error as { status?: number }).status === 401) return <SessionExpirationHandler />;
+  return (
+    <RouteErrorState
+      error={error instanceof Error ? error : new Error(String(error))}
+      reset={() => window.location.reload()}
+      className="min-h-svh"
+    />
   );
 }
 

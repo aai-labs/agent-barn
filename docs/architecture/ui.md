@@ -57,7 +57,7 @@ Section lists that navigation and its page both show come from one helper (`visi
 
 ## Loading and errors
 
-The root route and the dashboard route each carry an `errorComponent`. Client-owned query loading and follow-up failures remain inside feature components with inline retry UI. A hook error does not automatically reach a route error boundary.
+The root route, the signed-in layout (`../../web/src/routes/_app.tsx`) and the dashboard route each catch errors. The layout's `errorComponent` is for the account read alone; a page beneath it that fails (onboarding, a connection link, OAuth consent) is caught around the layout's outlet and says the page failed. Its retry reloads the document, because the usual failure is the page's code not arriving and the browser keeps a failed module import failed until then (the router has already reloaded once by itself, which is how a tab left open across a deploy recovers). The dashboard catches its pages inside its shell. Client-owned query loading and follow-up failures remain inside feature components with inline retry UI. A hook error does not automatically reach a route error boundary.
 
 A navigation never waits on a server: the route's code is already loaded by the time a link is clicked (it loads on hover, focus or touch), so routes carry no loading boundary of their own and the router sets no `defaultPendingComponent`: the old page stays until the new one is ready. A route that does wait on the API before it renders (the account in `_app.tsx`, the onboarding checks) names its own `pendingComponent`.
 
