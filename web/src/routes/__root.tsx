@@ -3,6 +3,7 @@ import { createRootRouteWithContext, HeadContent, Outlet } from "@tanstack/react
 import { lazy, Suspense, useEffect } from "react";
 
 import { NotFound } from "@/components/not-found";
+import { RouteAnnouncer } from "@/components/route-announcer";
 import { RouteErrorState } from "@/components/route-error-state";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -39,6 +40,7 @@ function RootLayout() {
   return (
     <>
       <HeadContent />
+      <RouteAnnouncer />
       <TooltipProvider>
         <Outlet />
         <Toaster />
