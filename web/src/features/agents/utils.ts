@@ -110,8 +110,8 @@ export function canAgent(
 }
 
 export function agentColor(id: string): string {
-  // An Agent's id is a UUID, whose first hex digit picks the color. Anything else drawn as
-  // an Agent (a name in the Activity feed's samples) picks by its first character.
+  // An Agent's id is a UUID, whose first hex digit picks the color. An id that is not hex
+  // picks by its first character's code instead of failing.
   const first = id.replace(/-/g, "")[0] ?? "0";
   const hex = parseInt(first, 16);
   const seed = Number.isNaN(hex) ? first.charCodeAt(0) : hex;

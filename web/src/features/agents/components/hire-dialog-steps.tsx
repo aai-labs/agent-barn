@@ -49,21 +49,21 @@ function SkillCard({
         background: selected ? "var(--bg-soft)" : "var(--bg-elev)",
       }}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="font-semibold text-[0.844rem]" style={{ color: "var(--ink)" }}>
+      <span className="flex items-center justify-between gap-2">
+        <span className="font-semibold text-[0.844rem]" style={{ color: "var(--ink)" }}>
           {skill.name}
-        </div>
+        </span>
         <SkillSourceBadge source={skill.source} />
-      </div>
+      </span>
       {status && (
-        <div className="text-[0.6875rem]" style={{ color: "var(--ink-3)" }}>
+        <span className="block text-[0.6875rem]" style={{ color: "var(--ink-3)" }}>
           {status}
-        </div>
+        </span>
       )}
       {skill.requiredProviders.length > 0 && (
-        <div className="text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
+        <span className="block text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
           {skill.requiredProviders.map((p) => SKILL_PROVIDER_LABELS[p] ?? p).join(", ")}
-        </div>
+        </span>
       )}
     </Card>
   );
