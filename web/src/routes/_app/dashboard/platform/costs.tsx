@@ -4,15 +4,10 @@ import { z } from "zod";
 import { COST_SEARCH_DEFAULTS, costSearch } from "@/features/costs/search";
 import { text } from "@/shared/search";
 
-import { PlatformAdminOnly } from "@/auth/components/platform-admin-only";
 import { PlatformCostsPage } from "@/features/costs/components/platform-costs-page";
 
 function PlatformCostsRoute() {
-  return (
-    <PlatformAdminOnly>
-      <PlatformCostsPage />
-    </PlatformAdminOnly>
-  );
+  return <PlatformCostsPage />;
 }
 
 export const Route = createFileRoute("/_app/dashboard/platform/costs")({

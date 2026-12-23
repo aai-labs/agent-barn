@@ -1,15 +1,10 @@
 import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 
-import { PlatformAdminOnly } from "@/auth/components/platform-admin-only";
 import { PLATFORM_USAGE_SEARCH_DEFAULTS, platformUsageSearch } from "@/features/resource-usage/search";
 import { PlatformResourceUsagePage } from "@/features/resource-usage/components/platform-resource-usage-page";
 
 function PlatformResourceUsageRoute() {
-  return (
-    <PlatformAdminOnly>
-      <PlatformResourceUsagePage />
-    </PlatformAdminOnly>
-  );
+  return <PlatformResourceUsagePage />;
 }
 
 export const Route = createFileRoute("/_app/dashboard/platform/resource-usage")({

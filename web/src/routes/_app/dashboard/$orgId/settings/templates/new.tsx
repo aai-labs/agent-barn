@@ -1,26 +1,19 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-role";
+import { canManageOrganization } from "@/features/organizations/access";
 import { TemplateEditorPage } from "@/features/templates/components/template-editor-page";
 import { templatesListLink } from "@/features/templates/scope";
 
 function OrganizationTemplateNewRoute() {
-  const navigate = useNavigate();
-  const { orgId } = Route.useParams();
-  const { canManage, selectedOrganization } = useActiveOrgRole();
-  const isDenied = Boolean(selectedOrganization) && !canManage;
-
-  useEffect(() => {
-    if (isDenied) {
-      void navigate({ ...templatesListLink({ kind: "organization" }, orgId), replace: true });
-    }
-  }, [isDenied, orgId, navigate]);
-
-  if (isDenied) return null;
-  return <TemplateEditorPage scope={{ kind: "organization" }} isNew canManage={canManage} />;
+  return <TemplateEditorPage scope={{ kind: "organization" }} isNew canManage />;
 }
 
 export const Route = createFileRoute("/_app/dashboard/$orgId/settings/templates/new")({
+  // Only Owners and Admins add a template; anyone else goes back to the list.
+  beforeLoad: ({ context, params }) => {
+    if (!canManageOrganization(context.user, params.orgId)) {
+      throw redirect({ ...templatesListLink({ kind: "organization" }, params.orgId), replace: true });
+    }
+  },
   component: OrganizationTemplateNewRoute,
 });

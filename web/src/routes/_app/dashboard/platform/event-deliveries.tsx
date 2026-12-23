@@ -1,17 +1,12 @@
 import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 import { z } from "zod";
 
-import { PlatformAdminOnly } from "@/auth/components/platform-admin-only";
 import { EventDeliverySortDirectionSchema, EventDeliveryStatusSchema } from "@/features/event-deliveries/schemas";
 import { oneOf, oneOfOr, text } from "@/shared/search";
 import { EventDeliveryMonitorPage } from "@/features/event-deliveries/components/event-delivery-monitor-page";
 
 function PlatformEventDeliveriesPage() {
-  return (
-    <PlatformAdminOnly>
-      <EventDeliveryMonitorPage />
-    </PlatformAdminOnly>
-  );
+  return <EventDeliveryMonitorPage />;
 }
 
 export const Route = createFileRoute("/_app/dashboard/platform/event-deliveries")({

@@ -3,7 +3,6 @@ import { useCallback, useMemo } from "react";
 
 import { DateRangePicker } from "@/components/date-range-picker";
 import { formatWindowLabel } from "@/features/costs/format";
-import { useRequireOrgManager } from "@/features/organizations/hooks/use-require-org-manager";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
 import { useOrganizationActivity } from "../hooks/use-organization-activity";
@@ -15,17 +14,9 @@ import { KpiTiles } from "./kpi-tiles";
 import { KpiTrendChart } from "./kpi-trend-chart";
 import { ValueSettingsDialog } from "./value-settings-dialog";
 
-export function KpisPage() {
-  const canManage = useRequireOrgManager();
-
-  if (!canManage) return null;
-
-  return <KpiDashboard />;
-}
-
 const routeApi = getRouteApi("/_app/dashboard/$orgId/kpis");
 
-function KpiDashboard() {
+export function KpisPage() {
   const { selectedOrganization } = useOrganizationContext();
   const search = routeApi.useSearch();
   const navigate = routeApi.useNavigate();

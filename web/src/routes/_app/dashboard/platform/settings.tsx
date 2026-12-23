@@ -1,7 +1,6 @@
 import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 import { z } from "zod";
 
-import { PlatformAdminOnly } from "@/auth/components/platform-admin-only";
 import { oneOfOr } from "@/shared/search";
 import {
   PLATFORM_SETTINGS_SECTION_KEYS,
@@ -9,11 +8,7 @@ import {
 } from "@/features/platform-settings/components/platform-settings";
 
 function PlatformSettingsRoute() {
-  return (
-    <PlatformAdminOnly>
-      <PlatformSettings />
-    </PlatformAdminOnly>
-  );
+  return <PlatformSettings />;
 }
 
 export const Route = createFileRoute("/_app/dashboard/platform/settings")({

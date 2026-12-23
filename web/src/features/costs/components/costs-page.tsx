@@ -4,7 +4,6 @@ import { RefreshCw } from "lucide-react";
 
 import { LlmBudgetBanner } from "@/features/organizations/components/llm-budget-banner";
 import { SpendLimitStatus } from "@/features/organizations/components/spend-limit-status";
-import { useRequireOrgManager } from "@/features/organizations/hooks/use-require-org-manager";
 
 import { useCostFilterOptions } from "../hooks/use-cost-filter-options";
 import { useCostSummary } from "../hooks/use-cost-summary";
@@ -22,10 +21,6 @@ import { MonthlyCosts } from "./monthly-costs";
 const routeApi = getRouteApi("/_app/dashboard/$orgId/costs");
 
 export function CostsPage() {
-  // Costs are owner/admin-only; a member who lands here (e.g. by switching org)
-  // is redirected to the org home.
-  const canManage = useRequireOrgManager();
-
   const search = routeApi.useSearch();
   const navigate = routeApi.useNavigate();
   const setUrlFilters = useCallback(
@@ -106,8 +101,6 @@ export function CostsPage() {
     void refetch();
     window.scrollTo({ top: 0 });
   }, [refetchSummary, refetchMonthly, refetch]);
-
-  if (!canManage) return null;
 
   return (
     <div>

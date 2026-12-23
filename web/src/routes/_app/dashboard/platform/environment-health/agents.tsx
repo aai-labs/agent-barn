@@ -1,14 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { PlatformAdminOnly } from "@/auth/components/platform-admin-only";
 import { AgentsHealthPage } from "@/features/environment-health/components/agents-health-page";
 
 function AgentsHealthRoute() {
-  return (
-    <PlatformAdminOnly>
-      <AgentsHealthPage />
-    </PlatformAdminOnly>
-  );
+  return <AgentsHealthPage />;
 }
 
 export const Route = createFileRoute("/_app/dashboard/platform/environment-health/agents")({

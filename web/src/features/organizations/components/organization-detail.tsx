@@ -16,7 +16,6 @@ import { useOrgStore } from "../stores/org-store";
 import { useDeleteOrganization } from "../hooks/use-organization-actions";
 import { useOrganization } from "../hooks/use-organization";
 import { useOrganizationMembers } from "../hooks/use-organization-members";
-import { useRequireOrgManager } from "../hooks/use-require-org-manager";
 import { RenameOrganizationDialog } from "./rename-organization-dialog";
 import { MembersSection } from "./members-section";
 import { DetailStatTile } from "@/components/detail-stat-tile";
@@ -26,7 +25,6 @@ import { useNavigate } from "@tanstack/react-router";
 
 export function OrganizationDetail({ organizationId }: { organizationId: string }) {
   // Member management is owner/admin-only; redirect a member here (e.g. via org switch).
-  const canManage = useRequireOrgManager();
   const navigate = useNavigate();
   const { user, userContext } = useCurrentUser();
   const { organization, isLoading } = useOrganization(organizationId);
@@ -55,11 +53,6 @@ export function OrganizationDetail({ organizationId }: { organizationId: string 
       },
     });
   };
-
-  // Redirecting (member on an owner/admin page) — render nothing meanwhile.
-  if (!canManage) {
-    return null;
-  }
 
   if (isLoading) {
     return (

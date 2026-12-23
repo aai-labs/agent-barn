@@ -33,6 +33,21 @@ const accountErrorCopy = {
   retryLabel: "Retry account",
 };
 
+/** The full-page screen for an account that could not be read, with a retry. */
+export function AccountLoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const copy = error instanceof ApiError && isServerUnavailable(error.status) ? unreachableCopy : accountErrorCopy;
+  return (
+    <AppErrorState
+      error={error}
+      title={copy.title}
+      description={copy.description}
+      retryLabel={copy.retryLabel}
+      onRetry={onRetry}
+      className="min-h-svh"
+    />
+  );
+}
+
 export function UserContextProvider({ children }: { children: ReactNode }) {
   const expireSession = useAuthStore((state) => state.expireSession);
   const { data, isPending, isError, error, refetch } = useCurrentUserContext();
@@ -51,21 +66,7 @@ export function UserContextProvider({ children }: { children: ReactNode }) {
     return <AuthLoadingFallback message="Loading your account…" />;
   }
 
-  if (isError || !userContext) {
-    const copy = error instanceof ApiError && isServerUnavailable(error.status) ? unreachableCopy : accountErrorCopy;
-    return (
-      <AppErrorState
-        error={error}
-        title={copy.title}
-        description={copy.description}
-        retryLabel={copy.retryLabel}
-        onRetry={() => {
-          void refetch();
-        }}
-        className="min-h-svh"
-      />
-    );
-  }
+  if (isError || !userContext) return <AccountLoadError error={error} onRetry={() => void refetch()} />;
 
   return (
     <CurrentUserContextState.Provider

@@ -1,16 +1,9 @@
-import type { ReactNode } from "react";
 import { ShieldAlert } from "lucide-react";
 
-import { useCurrentUser } from "@/auth/providers/user-context-provider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
-export function PlatformAdminOnly({ children }: { children: ReactNode }) {
-  const { user } = useCurrentUser();
-
-  if (user.isPlatformAdmin) {
-    return <>{children}</>;
-  }
-
+/** What someone who is not a Platform admin sees in place of a Platform page. */
+export function PlatformAdminRequired() {
   return (
     <div className="p-4 md:p-6">
       <Alert variant="destructive">

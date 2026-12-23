@@ -1,7 +1,6 @@
 import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 import { z } from "zod";
 
-import { PlatformAdminOnly } from "@/auth/components/platform-admin-only";
 import { AgentPlatformSchema, MessageDirectionSchema } from "@/features/platform-stats/schemas";
 import { oneOf, oneOfOr, text } from "@/shared/search";
 import { PlatformStatsPanel } from "@/features/platform-stats/components/platform-stats-panel";
@@ -10,11 +9,9 @@ import { PlatformStatsPanel } from "@/features/platform-stats/components/platfor
 // the stats panel.
 function PlatformPage() {
   return (
-    <PlatformAdminOnly>
-      <div>
-        <PlatformStatsPanel />
-      </div>
-    </PlatformAdminOnly>
+    <div>
+      <PlatformStatsPanel />
+    </div>
   );
 }
 

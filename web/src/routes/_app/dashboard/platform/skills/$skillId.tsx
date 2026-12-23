@@ -2,7 +2,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { text } from "@/shared/search";
 
-import { PlatformAdminOnly } from "@/auth/components/platform-admin-only";
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
 import { SkillDetailPage } from "@/features/skills/components/skill-detail-page";
 
@@ -22,11 +21,7 @@ function PlatformSkillDetail() {
 }
 
 function PlatformSkillDetailRoute() {
-  return (
-    <PlatformAdminOnly>
-      <PlatformSkillDetail />
-    </PlatformAdminOnly>
-  );
+  return <PlatformSkillDetail />;
 }
 
 export const Route = createFileRoute("/_app/dashboard/platform/skills/$skillId")({

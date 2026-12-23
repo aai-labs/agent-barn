@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { requireOrganizationManager } from "@/features/organizations/access";
 import { OrganizationDetail } from "@/features/organizations/components/organization-detail";
 
 function OrganizationMembersPage() {
@@ -7,5 +8,6 @@ function OrganizationMembersPage() {
 }
 
 export const Route = createFileRoute("/_app/dashboard/$orgId/members")({
+  beforeLoad: requireOrganizationManager,
   component: OrganizationMembersPage,
 });
