@@ -185,6 +185,7 @@ export function AgentTemplateSelectionSettings({
                   id="agent-template-version"
                   type="button"
                   variant="outline"
+                  // eslint-disable-next-line jsx-a11y/role-has-required-aria-props -- PopoverTrigger adds aria-controls
                   role="combobox"
                   aria-label="Template version"
                   aria-expanded={open}
