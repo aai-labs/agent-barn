@@ -94,9 +94,6 @@ coverage.xml
 # testing
 /coverage
 
-# next.js
-/.next/
-/out/
 .codex
 # production
 /build
@@ -112,12 +109,9 @@ npm-debug.log*
 # env files (can opt-in for committing if needed)
 .env
 
-# vercel
-.vercel
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts
 
 test-results/
 playwright-report/
@@ -126,6 +120,7 @@ playwright-report/
 # Visual Studio Code
 .vscode/
 
+# workers/email-inbound uses pnpm
 .pnpm-store
 
 

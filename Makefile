@@ -27,9 +27,8 @@ stop:
 stop-clean:
 	@./stop.sh --clean
 
-# Next's Docker bind-mount watcher reliably refreshes changed files but may
-# miss a newly created App Router directory. This refreshes its route manifest
-# without rebuilding the UI image or restarting the rest of the local stack.
+# Restarts the UI dev server without rebuilding its image or restarting the
+# rest of the local stack.
 restart-ui:
 	$(COMPOSE) restart ui
 
@@ -37,7 +36,7 @@ restart-ui:
 # .env from the tracked template if one doesn't already exist.
 setup:
 	cd api && uv sync
-	cd ui && pnpm install
+	cd web && bun install
 	@test -f .env || cp .env.spec .env
 	@echo "Setup complete. Fill in .env, then run: ./run.sh"
 
@@ -145,7 +144,7 @@ dev-gateway:
 	cd api && uv run python -m fastapi dev gateway_main.py --host 0.0.0.0 --port $(GATEWAY_PORT)
 
 dev-ui:
-	cd ui && pnpm dev
+	cd web && bun run dev
 
 dev-worker:
 	cd api && uv run dramatiq api.worker_app --path .. --processes 1 --threads 4 --watch .
@@ -303,13 +302,19 @@ test-integration-isolation:
 	cd api && ISOLATION_TEST_RUNTIME=$(RUNTIME) uv run python -m pytest k8s_runtime_tests -v --junitxml=../.scratch/isolation-junit.xml
 
 test-ui:
-	cd ui && pnpm test
+	cd web && bun run test
 
 lint-ui:
-	cd ui && pnpm lint $(ESLINT_ARGS)
+	cd web && bun lint
+
+fmt-ui:
+	cd web && bun fmt
+
+fmt-check-ui:
+	cd web && bun fmt --check
 
 check-ui:
-	cd ui && pnpm exec tsc --noEmit $(TSC_ARGS)
+	cd web && bun check
 
 coverage:
 	cd api && uv run python -m pytest tests -v --cov=api --cov-report=term-missing --cov-report=xml

@@ -115,8 +115,8 @@ version with screenshots is at
 - **curl** — used by the verification steps.
 
 Containerized startup still needs uv/Python for storage bootstrap; installing uv
-lets it supply the managed Python interpreter. Node.js and pnpm are needed only
-for native UI development, tests and lint (see [Development](#development)).
+lets it supply the managed Python interpreter. Bun is needed only for native UI development, lint and type checks, and Node.js
+for the Playwright tests (see [Development](#development)).
 
 **Required credentials**
 
@@ -272,7 +272,7 @@ Communication Connection; the UI walks through each platform's setup.
 | `./run.sh --detach` | same, without following logs                                            |
 | `./stop.sh`         | stop containers; DB/redis data and the k3d cluster survive              |
 | `./stop.sh --clean` | also delete the k3d cluster (images reload next run); volumes untouched |
-| `make restart-ui`   | refresh the running Docker UI after adding an App Router directory      |
+| `make restart-ui`   | restart only the Docker UI dev server                                   |
 
 `make run`, `make stop`, and `make stop-clean` are thin wrappers around the same
 scripts. Volumes are never deleted by either script.
@@ -361,8 +361,8 @@ the stack, use the native path below. The contribution workflow and engineering
 context routes start in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Native development, tests, and lint additionally need Make, Python `3.14` +
-[uv](https://github.com/astral-sh/uv) and Node.js `24` +
-[pnpm `11.17.0`](https://pnpm.io/), matching the repository and CI pins.
+[uv](https://github.com/astral-sh/uv) [Bun `1.5`](https://bun.com/) and, for the Playwright tests, Node.js `24`,
+matching the repository and CI pins.
 
 ### Native (non-Docker) development
 
@@ -370,7 +370,7 @@ Each `dev-*` service target watches its own source. Run the ones you need in
 separate terminals, alongside `make db-up`:
 
 ```bash
-make setup         # uv sync + pnpm install; creates .env from .env.spec if absent
+make setup         # uv sync + bun install; creates .env from .env.spec if absent
 make db-up         # Postgres only
 make migrate       # apply migrations
 make dev-api       # API :8000, Ingest :8001, Communications :8002, Memory :8003, Credentials :8004
@@ -494,8 +494,8 @@ storage credentials:
 ```bash
 make check-api check-ui lint-ui check-migrations
 (cd api && uv run pytest tests/integration/test_artifacts.py tests/integration/test_artifact_review.py tests/integration/test_artifact_creation.py -q)
-(cd ui && pnpm exec playwright install chromium)
-(cd ui && pnpm exec playwright test tests/e2e/artifacts.spec.ts)
+(cd web && bunx playwright install chromium)
+(cd web && bunx playwright test tests/e2e/artifacts.spec.ts)
 ```
 
 Helm chart checks and the opt-in real-image/storage/browser contracts have extra
@@ -791,7 +791,7 @@ How connecting works, and its limits:
 | What                                                                                           | Where                                                                                     |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [`api/`](api/)                                                                                 | FastAPI control plane, ingest and communications apps, Dramatiq worker, migrations, tests |
-| [`ui/`](ui/)                                                                                   | Next.js App Router frontend                                                               |
+| [`web/`](web/)                                                                                   | Vite + TanStack Router frontend (single-page app)                                                               |
 | [`helm/`](helm/)                                                                               | Helm charts for every deployed service                                                    |
 | [`k8s/`](k8s/)                                                                                 | Cluster prerequisites the charts don't own                                                |
 | [`hermes-base/`](hermes-base/), [`openclaw-base/`](openclaw-base/)                             | Agent runtime base images                                                                 |

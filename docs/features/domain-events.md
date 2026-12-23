@@ -353,7 +353,7 @@ AF-247 adds the first read API and UI over this domain: a Platform Administrator
   - `GET /api/v1/platform/event-deliveries/event-types` — the registry catalogue as event name plus schema versions, limited to definitions with at least one intended Event Handler (a handler-less event can never produce a delivery and is excluded).
 - State age semantics reuse the domain's own clocks — `PENDING` → `created_at`, `ENQUEUED` → `enqueued_at`, `PROCESSING` → `claimed_at` — and the reconciler's configured thresholds (`EVENT_DELIVERY_RECONCILIATION_PENDING_GRACE_SECONDS`, `EVENT_DELIVERY_RECONCILIATION_ENQUEUED_STALE_SECONDS`, `EVENT_DELIVERY_PROCESSING_STALE_SECONDS`) as the single source of truth for "stale." A missing required state timestamp is surfaced as unknown age, never backfilled from `created_at`.
 - The delivery response is safe operational metadata only (identity, status, timing, attempt count, dead-letter reason, bounded/redacted `last_error`, derived `status_since`) and never includes Event Payload, Actor/Subject Identity, or correlation/causation data. `last_error` is re-bounded/redacted at this read boundary as defense in depth, independent of the write-time bounding in `repository.py`.
-- The UI (`../../ui/src/features/event-deliveries/`) renders this at `/dashboard/platform/event-deliveries` with URL-backed filters/sort, a manual **Refresh** action (no polling), `useInfiniteQuery` + TanStack Virtual for the explorer, and one expandable inline row at a time.
+- The UI (`../../web/src/features/event-deliveries/`) renders this at `/dashboard/platform/event-deliveries` with URL-backed filters/sort, a manual **Refresh** action (no polling), `useInfiniteQuery` + TanStack Virtual for the explorer, and one expandable inline row at a time.
 
 ## Boundaries
 
@@ -375,12 +375,12 @@ This foundation deliberately excludes event sourcing, public webhooks, replay ad
 | Dramatiq transport adapter and worker actors | `../../api/domains/events/transport.py`, `../../api/domains/events/worker.py`, `../../api/worker_app.py` |
 | Event Delivery reconciler | `../../api/domains/events/reconciliation.py` |
 | Platform Event Delivery Monitor service and routes | `../../api/domains/events/service.py`, `../../api/domains/events/routes.py` |
-| Platform Event Delivery Monitor UI | `../../ui/src/features/event-deliveries/` |
+| Platform Event Delivery Monitor UI | `../../web/src/features/event-deliveries/` |
 | Schema migrations | `../../api/migrations/versions/b4c7e2a19d34_add_outbox_message.py`, `../../api/migrations/versions/c9d8e7f6a5b4_add_event_delivery.py`, `../../api/migrations/versions/2a4f6c8e1b30_add_organization_creator.py`, `../../api/migrations/versions/b7f3d8e1c4a9_add_event_delivery_monitor_indexes.py` |
 | Unit validation tests | `../../api/tests/unit/test_domain_events.py` |
 | PostgreSQL persistence and transaction tests | `../../api/tests/integration/test_outbox_messages.py` |
 | Platform Event Delivery Monitor API tests | `../../api/tests/integration/test_event_delivery_monitor.py` |
-| Platform Event Delivery Monitor UI tests | `../../ui/tests/e2e/event-deliveries.spec.ts` |
+| Platform Event Delivery Monitor UI tests | `../../web/tests/e2e/event-deliveries.spec.ts` |
 
 ## Related decisions
 
@@ -393,7 +393,7 @@ This foundation deliberately excludes event sourcing, public webhooks, replay ad
 
 Adding a Domain Event requires a registered event name/version, payload schema, intended handler mapping, payload safety tests, and repository/integration coverage for any event-producing mutation. Adding an event-producing business mutation requires a domain-specific repository transaction boundary that commits business state and staged event rows together, plus service-layer post-commit enqueue if low-latency delivery is required. Adding an Event Handler requires static registry wiring, idempotency design, success/retry/terminal-failure tests, and metrics/logging coverage. Changes to event envelope fields, delivery identity, lifecycle states, dead-letter reasons, handler registry semantics, reconciliation thresholds, or privacy rules require model, migration, registry/processor tests, this document, and ADR review when the decision changes.
 
-Changes to the Platform Event Delivery Monitor's summary/explorer response contract, stale-threshold semantics, redaction behavior, or supported filters require updating `api/domains/events/models.py` (DTOs), `repository.py` (query composition), `service.py`/`routes.py`, the matching UI schemas/hooks/components under `ui/src/features/event-deliveries/`, this document, and both test suites listed in the source map. A new index needed for a monitor query requires an Alembic migration under `api/migrations/versions/`.
+Changes to the Platform Event Delivery Monitor's summary/explorer response contract, stale-threshold semantics, redaction behavior, or supported filters require updating `api/domains/events/models.py` (DTOs), `repository.py` (query composition), `service.py`/`routes.py`, the matching UI schemas/hooks/components under `web/src/features/event-deliveries/`, this document, and both test suites listed in the source map. A new index needed for a monitor query requires an Alembic migration under `api/migrations/versions/`.
 
 ## Workflow run wakeups
 

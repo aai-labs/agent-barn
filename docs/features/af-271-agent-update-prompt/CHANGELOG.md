@@ -55,7 +55,7 @@ The original source digest described below was replaced by [per-runtime versions
   tooltip. Radix closes a tooltip when focus moves, so a link placed inside one
   is unreachable by keyboard; the tooltip explains and the link is a real
   focusable element.
-- Coverage: `ui/tests/e2e/agent-update-button.spec.ts` — the hover copy, the
+- Coverage: `web/tests/e2e/agent-update-button.spec.ts` — the hover copy, the
   link's `href`/`target`/`rel`, and the link sharing the button's visibility
   gate in both the no-update and no-permission cases.
 
@@ -91,7 +91,7 @@ The original source digest described below was replaced by [per-runtime versions
   `useRestartAgent` instance, so a restart begun from one does not disable the
   other. Both paths are serialised by the Agent lifecycle lock, so the second
   click returns 409 rather than corrupting state.
-- Coverage: `ui/tests/e2e/agent-update-button.spec.ts` — hidden when no update
+- Coverage: `web/tests/e2e/agent-update-button.spec.ts` — hidden when no update
   is available, hidden for a stopped Agent, hidden without lifecycle
   permission, visible beside the lifecycle control when available, and a click
   issuing stop then start.

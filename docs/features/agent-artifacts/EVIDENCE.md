@@ -81,7 +81,7 @@ delete its stored Agent artifact.
 
 Shared artifact/input/output cards now compose the actual shadcn Attachment
 primitives fetched from the official `radix-nova` registry, matching
-`ui/components.json`. Registry imports map to existing local `cn` and Button
+`web/components.json`. Registry imports map to existing local `cn` and Button
 utilities; no package or lockfile changes were needed. File inputs remain hidden
 behind the labeled upload action, which opens the browser chooser normally.
 
@@ -704,7 +704,7 @@ covers its reviewed artifact revision, not an unperformed integration review.
 | --- | --- | --- |
 | Affected API suite below | 218 passed, 57.42 seconds | Real migrated PostgreSQL, FastAPI routes and disposable Garage 2.4.1; no mocked S3 byte path |
 | `HERMES_TEST_IMAGE=hermes-base:0.2.10 OPENCLAW_TEST_IMAGE=openclaw-base:0.7.7 make test-artifact-runtime` | 2 passed, 13.89 seconds | Generated CLI executes as each image's normal user, uploads/lists/links/retrieves real bytes through the API and Garage |
-| `cd ui && pnpm exec playwright test tests/e2e/artifacts.spec.ts tests/e2e/workflow-runs.spec.ts` | 25 passed, 27.3 seconds | Chromium with intercepted API fixtures; fresh links, read-only Files access, denied download, run/step files alongside text and existing run behavior |
+| `cd web && pnpm exec playwright test tests/e2e/artifacts.spec.ts tests/e2e/workflow-runs.spec.ts` | 25 passed, 27.3 seconds | Chromium with intercepted API fixtures; fresh links, read-only Files access, denied download, run/step files alongside text and existing run behavior |
 | `make check-api check-migrations` | Passed | Ruff lint/format, Python types, single Alembic head |
 | `make check-ui lint-ui` | Passed | TypeScript and ESLint |
 | `make check-artifacts check-workflows` | Passed | Helm 3.19.0 rendered contracts; private credentials reach only API/purge, shared retention, purge opt-in and no purge service-account token |

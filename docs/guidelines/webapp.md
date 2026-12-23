@@ -2,9 +2,13 @@
 
 ## Project-defining frontend rules
 
-- Server Components are the App Router default; add `"use client"` only for client-owned behavior.
-- Use the shared branded `ConfirmationDialog` from `../../ui/src/components/confirmation-dialog.tsx` for every user confirmation, including publish, discard, destructive, and unsaved-change flows. Never use browser-native `window.confirm`, `window.alert`, or `alert()` in the UI.
-- Use the shadcn `Select` primitives from `../../ui/src/components/ui/select.tsx` for user-facing option selectors; do not add native `<select>` controls. Keep `SelectItem` elements inside a `SelectGroup`.
+- The web app is a client-rendered single-page app: Vite builds it and TanStack Router routes it. There is no web server of its own behind it, so nothing in `web/` runs on a server; a page reads data through the API. Do not add `"use client"` directives.
+- Link with `Link` from `../../web/src/shared/link.tsx` and navigate with the router's `useNavigate`, naming the route: `to`, `params` and `search` are typed against the route tree, so a path that no route has does not compile. Do not build an app path as a string. A prop or a model that carries a destination is a `LinkTarget` built with `linkOptions`; spread it into `Link` or pass it to `navigate`. Destinations used from several features have a builder beside the feature that owns the page (`../../web/src/features/agents/links.ts`, `../../web/src/features/organizations/links.ts`, the skill and template `scope.ts` files). A path that arrives as text (a return path after log in) goes through `navigate({ href })`.
+- `Link` never marks itself current; pass `current` to the one that is. Read path parameters with `Route.useParams()` in a route file and `useParams({ strict: false })` elsewhere, and the address with `useLocation`.
+- Guard a page in its route, not in an effect: a `beforeLoad` that reads `context.user` and throws `redirect(...)`. Do not redirect from `useEffect` to keep someone out of a page.
+- State kept in the address belongs to the route: add the key to the route's `validateSearch` schema (pieces in `../../web/src/shared/search.ts`), read it with `Route.useSearch()` or `getRouteApi(id).useSearch()`, and change it with `navigate({ search: (prev) => ({ ...prev, ... }) })`. Do not read `window.location.search` or build a query string by hand for a page of this app.
+- Use the shared branded `ConfirmationDialog` from `../../web/src/components/confirmation-dialog.tsx` for every user confirmation, including publish, discard, destructive, and unsaved-change flows. Never use browser-native `window.confirm`, `window.alert`, or `alert()` in the UI.
+- Use the shadcn `Select` primitives from `../../web/src/components/ui/select.tsx` for user-facing option selectors; do not add native `<select>` controls. Keep `SelectItem` elements inside a `SelectGroup`.
 
 Read `../architecture/ui.md` before changing authentication, organization scoping, provider composition, query-cache isolation, or SSE behavior.
 
@@ -15,7 +19,7 @@ width and margins (`.af-page`). A page MUST NOT set its own width, horizontal ma
 page padding (no `af-page`, `max-w-[...] mx-auto`, `px-10 pt-9 pb-24` wrappers); it renders
 its content and the frame does the rest. A page that needs a different frame on desktop
 (edge to edge, or grown to the window's height) is named in `usePageFrame`
-(`../../ui/src/features/navigation/hooks/use-page-frame.ts`), which is the one place frames
+(`../../web/src/features/navigation/hooks/use-page-frame.ts`), which is the one place frames
 are chosen.
 
 ## Feature structure
@@ -23,7 +27,7 @@ are chosen.
 Use this baseline when the feature earns each part:
 
 ```text
-ui/src/features/<feature>/
+web/src/features/<feature>/
   schemas.ts
   hooks/
     use-<feature>-query.ts
@@ -33,13 +37,13 @@ ui/src/features/<feature>/
   utils.ts
 ```
 
-Optional additions include `providers/`, `stores/`, `constants.ts`, and a small barrel export. Route composition remains under `../../ui/src/app/`.
+Optional additions include `providers/`, `stores/`, `constants.ts`, and a small barrel export. Route composition remains under `../../web/src/routes/`.
 
 ## Schemas and API boundaries
 
 - Export a Zod schema and its inferred type from the same feature-local file.
 - Avoid handwritten interfaces that duplicate schema-inferred API types.
-- Route ordinary app HTTP calls through `../../ui/src/shared/api`, reusing its
+- Route ordinary app HTTP calls through `../../web/src/shared/api`, reusing its
   snake_case/camelCase transformations; do not add ad hoc fetch wrappers or
   Axios instances.
 - A request body that uses enum codes as map keys, such as
@@ -50,7 +54,7 @@ Optional additions include `providers/`, `stores/`, `constants.ts`, and a small 
 
 ## Queries and mutations
 
-- Define keys through `../../ui/src/shared/query-keys.ts` patterns and feature-local helpers.
+- Define keys through `../../web/src/shared/query-keys.ts` patterns and feature-local helpers.
 - Add `enabled` guards when required IDs or context may be absent.
 - Prefer `useInfiniteQuery` for progressive load-more behavior.
 - Mutations MUST invalidate affected list and detail families.
@@ -59,8 +63,8 @@ Optional additions include `providers/`, `stores/`, `constants.ts`, and a small 
 
 ## Loading and errors
 
-- Use route-segment `loading.tsx` for router-owned, page-blocking waits.
-- Use route-segment `error.tsx` when the page cannot render meaningfully after an initial page-blocking failure.
+- A navigation needs no loading state of its own: a route's code loads when its link is hovered or touched, and the page's data waits belong to its components.
+- Use a route's `errorComponent` when the page cannot render meaningfully after an initial page-blocking failure.
 - Use local skeletons or loading states for component-owned initial work.
 - Keep follow-up search, pagination, and refetch loading local after the page has rendered.
 - Render inline errors with retry for component-owned failures.
@@ -93,10 +97,10 @@ Optional additions include `providers/`, `stores/`, `constants.ts`, and a small 
 For a typical UI feature:
 
 1. Add or update Zod schemas and inferred types.
-2. Add or update centralized query keys.
+2. Add or update centralized query keys. An Organization-scoped key MUST name its Organization (see `../architecture/ui.md`, API and query invariants).
 3. Add query and mutation hooks through the shared API client.
 4. Build feature components.
-5. Compose them from `../../ui/src/app/` routes.
+5. Compose them from a route file under `../../web/src/routes/` (a page is a file named for its last path segment, such as `dashboard/$orgId/tasks.tsx`; `$name` is a path parameter; only a path that also has pages beneath it uses a folder with `index.tsx`).
 6. Add or update Playwright coverage using the guidance in
    [`testing.md`](testing.md#ui-and-browser-tests).
 7. Run the applicable UI checks listed in

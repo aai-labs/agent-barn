@@ -143,7 +143,7 @@ changes.
 
 CI runs once per pull request and is path-aware; a branch without a pull request
 is not checked until you open one (a draft is enough). It runs API linting, migration checks, tests, and image builds
-for API changes; ESLint, TypeScript, Playwright, and an image build for UI changes;
+for API changes; lint, formatting, the type check, Playwright, and an image build for UI changes;
 the matching Hermes or OpenClaw base-image workflow for base-image, runtime
 builder/startup, telemetry-plugin, shared messaging, or runtime-fixture changes;
 and alert-rule tests for monitoring changes. Both

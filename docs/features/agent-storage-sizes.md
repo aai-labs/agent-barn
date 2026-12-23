@@ -108,7 +108,7 @@ On local-path the size is a label: the volume can fill the node's disk whatever 
 | Finishing moves nobody is running | `../../api/domains/agents/storage_move_resume.py`, `../../api/jobs_app.py` (schedule and time limit) |
 | How full each Agent's volume is, and its alerts | `../../api/domains/agents/volume_alerts.py`, `../../api/jobs_app.py` (schedule and time limit) |
 | Storage emails | `../../api/domains/agents/event_handlers.py` (`AgentVolumeEmailHandler`), `../../api/infrastructure/email/templates/agent-volume-template.mjml` |
-| Storage usage on the Agent page | `../../ui/src/features/agents/components/agent-storage-tile.tsx`, `../../ui/src/features/agents/components/agent-storage-full-notice.tsx` |
+| Storage usage on the Agent page | `../../web/src/features/agents/components/agent-storage-tile.tsx`, `../../web/src/features/agents/components/agent-storage-full-notice.tsx` |
 | Running a move | `../../api/domains/agents/storage_move.py` |
 | The move's backup, measuring its files, ownership on a new volume | `../../api/domains/restore_points/service.py` (`capture_for_storage_move`, `restore_for_storage_move`, `discard_storage_move_backup`), `../../api/domains/agents/restore_point_job.py` |
 | Creating and enlarging the volume | `../../api/domains/agents/service.py` (`_ensure_volume`), `../../api/domains/agents/builders/common.py` (`build_pvc`) |

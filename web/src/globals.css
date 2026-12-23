@@ -1,0 +1,537 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "tw-shimmer";
+
+/* Geist, self-hosted through Fontsource (imported in main.tsx). */
+:root {
+  --font-geist-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-geist-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-geist-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  @keyframes collapsible-down {
+    from {
+      height: 0;
+    }
+    to {
+      height: var(--radix-collapsible-content-height, var(--collapsible-panel-height, auto));
+    }
+  }
+  @keyframes collapsible-up {
+    from {
+      height: var(--radix-collapsible-content-height, var(--collapsible-panel-height, auto));
+    }
+    to {
+      height: 0;
+    }
+  }
+}
+
+/* ─── Agent Barn design tokens (warm cream palette) ──────────────── */
+:root {
+  /* shadcn vars — mapped to warm palette */
+  --card: #ffffff;
+  --card-foreground: #1a1815;
+  --popover: #ffffff;
+  --popover-foreground: #1a1815;
+  --primary: #1a1815;
+  --primary-foreground: #fbfaf8;
+  --secondary: #f4f2ee;
+  --secondary-foreground: #1a1815;
+  --muted: #f4f2ee;
+  --muted-foreground: #6a655c;
+  --accent: #f4f2ee;
+  --accent-foreground: #1a1815;
+  --destructive: #b42318;
+  --border: #e7e4dc;
+  --input: #e7e4dc;
+  --ring: #97928a;
+  --chart-1: #4f46e5;
+  --chart-2: #0d9488;
+  --chart-3: #b45309;
+  --chart-4: #be185d;
+  --chart-5: #7c2d12;
+  --radius: 0.625rem;
+  --sidebar: #f4f2ee;
+  --sidebar-foreground: #1a1815;
+  --sidebar-primary: #1a1815;
+  --sidebar-primary-foreground: #fbfaf8;
+  --sidebar-accent: #ebe9e3;
+  --sidebar-accent-foreground: #1a1815;
+  --sidebar-border: #e7e4dc;
+  --sidebar-ring: #97928a;
+  --background: #fbfaf8;
+  --foreground: #1a1815;
+
+  /* Agent Barn custom tokens */
+  --bg: #fbfaf8;
+  --bg-elev: #ffffff;
+  --bg-soft: #f4f2ee;
+  --bg-sunken: #ebe9e3;
+  --line: #e7e4dc;
+  --line-strong: #d4d0c4;
+  --ink: #1a1815;
+  --ink-2: #36322c;
+  --ink-3: #6a655c;
+  --ink-4: #97928a;
+  --ink-5: #c4beb2;
+
+  --accent-color: #4338ca;
+  --accent-soft: #ece9ff;
+  --accent-ink: #2a2294;
+
+  --ok: #15803d;
+  --ok-soft: #e1f3e7;
+  --ok-muted: #5b8266;
+  --warn: #b45309;
+  --warn-soft: #fcefda;
+  --warn-muted: #a97b52;
+  --err: #b42318;
+  --err-soft: #fbe2dd;
+  --err-muted: #a15c52;
+
+  --shadow-sm: 0 1px 0 rgba(20,16,10,.03), 0 1px 2px rgba(20,16,10,.04);
+  --shadow: 0 1px 0 rgba(20,16,10,.03), 0 4px 14px rgba(20,16,10,.06);
+  --shadow-pop: 0 20px 60px rgba(20,16,10,.16), 0 2px 6px rgba(20,16,10,.06);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "ss01", "cv11";
+    font-size: 14.5px;
+    line-height: 1.55;
+  }
+  html {
+    @apply font-sans;
+  }
+  button {
+    cursor: default;
+  }
+}
+
+/* ─── Agent Barn utility classes ─────────────────────────────────── */
+
+/* Canonical dashboard page content width and margins. The dashboard shell puts it on
+   <main> for every /dashboard/** page (usePageFrame in features/navigation), so a page
+   never sets its own width; content width doesn't shift between pages. */
+.af-page {
+  max-width: 1200px;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 36px 40px 96px;
+}
+
+/* A page whose one panel grows to the window's height on desktop, inside the page's usual
+   width and margins: an Agent's live Logs. Below the breakpoint it is an ordinary .af-page. */
+@media (min-width: 1024px) {
+  .af-page-tall {
+    display: flex;
+    flex: 1 1 0%;
+    flex-direction: column;
+    min-height: 0;
+    width: 100%;
+  }
+}
+
+/* A page given entirely to one panel on desktop, edge to edge below the path bar: an
+   Agent's Chat or Conversations. Below the breakpoint it is an ordinary .af-page. */
+@media (min-width: 1024px) {
+  .af-page-fill {
+    display: flex;
+    flex: 1 1 0%;
+    flex-direction: column;
+    min-height: 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+.af-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.af-card-hover:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow);
+}
+
+.af-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elev);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+  cursor: default;
+}
+.af-btn:not(:disabled):hover {
+  background: var(--bg-soft);
+}
+.af-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.af-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.af-btn-primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg-elev);
+}
+.af-btn-primary:not(:disabled):hover {
+  background: var(--ink-2);
+  border-color: var(--ink-2);
+}
+
+.af-btn-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-3);
+}
+.af-btn-ghost:not(:disabled):hover {
+  color: var(--ink);
+  background: var(--bg-soft);
+}
+
+.af-btn-danger {
+  background: var(--err);
+  border-color: var(--err);
+  color: var(--bg-elev);
+}
+.af-btn-danger:not(:disabled):hover {
+  background: var(--err-strong, var(--err));
+  border-color: var(--err-strong, var(--err));
+}
+
+.af-btn-lg {
+  padding: 11px 20px;
+  font-size: 14.5px;
+}
+.af-btn-lg svg {
+  width: 16px;
+  height: 16px;
+}
+
+.af-btn-sm {
+  padding: 5px 11px;
+  font-size: 12.5px;
+}
+
+.af-btn-icon {
+  padding: 7px;
+  width: 32px;
+  height: 32px;
+  justify-content: center;
+}
+
+.af-input,
+.af-select {
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elev);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 14px;
+  color: var(--ink);
+  width: 100%;
+  outline: none;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+  font-family: inherit;
+}
+.af-input:focus,
+.af-select:focus {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--bg-sunken);
+}
+.af-input:disabled,
+.af-select:disabled {
+  background: var(--bg-soft);
+  color: var(--ink-3);
+  cursor: not-allowed;
+}
+
+.af-input-lg {
+  padding: 13px 16px;
+  font-size: 16px;
+  border-radius: 12px;
+}
+
+/* Agent page tab */
+.ap-tab {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 12px 16px;
+  font-size: 14px;
+  color: var(--ink-3);
+  font-weight: 500;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+  transition: color 0.12s;
+}
+.ap-tab:hover {
+  color: var(--ink);
+}
+.ap-tab[data-active="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.ap-tab[data-active="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  left: 16px;
+  right: 16px;
+  height: 2px;
+  background: var(--ink);
+  border-radius: 2px 2px 0 0;
+}
+
+/* Config drawer tab */
+.af-drawer-tab {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--ink-3);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: default;
+}
+.af-drawer-tab:hover {
+  color: var(--ink);
+}
+.af-drawer-tab[data-active="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+/* Simple background hover — use instead of inline onMouseEnter/Leave */
+.af-hover-bg {
+  transition: background 0.12s;
+}
+.af-hover-bg:hover {
+  background: var(--bg-soft);
+}
+
+/* Hide scrollbar while keeping scroll behavior */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Drawer slide-in animation */
+.af-drawer-panel {
+  animation: af-drawer-in 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes af-drawer-in {
+  from {
+    transform: translateX(40px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+/* Navigation link waiting on the server (LinkPendingHint). Hidden for the first 100ms
+   so a prefetched click never shows it; the link must be position: relative. */
+.af-link-pending {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.af-link-pending::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: inherit;
+  background: currentColor;
+  transform: translateX(-100%);
+}
+.af-link-pending[data-pending="true"] {
+  animation: af-link-pending-in 0.15s ease-out 0.1s forwards;
+}
+.af-link-pending[data-pending="true"]::after {
+  animation: af-link-pending-slide 1s cubic-bezier(0.4, 0, 0.2, 1) 0.1s infinite;
+}
+@keyframes af-link-pending-in {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes af-link-pending-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .af-link-pending[data-pending="true"]::after {
+    animation: none;
+    width: 100%;
+    transform: none;
+    opacity: 0.6;
+  }
+}
+
+/* Animated status dot */
+.af-dot-pulse {
+  animation: af-pulse 2s infinite;
+}
+@keyframes af-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 currentColor;
+    opacity: 1;
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(0, 0, 0, 0);
+    opacity: 0.6;
+  }
+}
+
+/* Typing animation */
+.af-bounce {
+  animation: af-bounce 1.2s infinite;
+  opacity: 0.3;
+}
+@keyframes af-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.3;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+@custom-variant data-open (&:where([data-state="open"], [data-open]:not([data-open="false"])));
+
+@custom-variant data-closed (&:where([data-state="closed"], [data-closed]:not([data-closed="false"])));
+/* Full-page loading screen: the pixel barn builds itself, holds, and dissolves */
+.af-barn-ghost {
+  fill: var(--ink-5);
+  opacity: 0.28;
+}
+.af-barn-cell {
+  fill: #f45a17;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.af-barn-build[data-busy="true"] .af-barn-cell {
+  animation: af-barn-build 3.2s cubic-bezier(0.2, 0.7, 0.2, 1) var(--af-barn-delay) infinite both;
+}
+@keyframes af-barn-build {
+  0% {
+    opacity: 0;
+    transform: translateY(-70%) scale(0.6);
+  }
+  10%,
+  70% {
+    opacity: 1;
+    transform: none;
+  }
+  82%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .af-barn-build[data-busy="true"] .af-barn-cell {
+    animation: none;
+  }
+}
