@@ -51,6 +51,23 @@ test.describe("Session refresh during an API outage", () => {
     });
   }
 
+  // A refresh that got no answer is the outage: asking again, or for the account, only adds
+  // another wait of the client's timeout before the page can say so.
+  test("reports the outage from the refresh, without asking again or reading the account", async ({ page }) => {
+    const sent: string[] = [];
+    const outage = (route: Route) => {
+      sent.push(new URL(route.request().url()).pathname);
+      return route.abort("connectionrefused");
+    };
+    await page.route("**/api/**", outage);
+
+    await dashboardPage.goto();
+
+    await expect(page.getByText("Can't reach Agent Barn")).toBeVisible();
+    // index.html's early refresh, then the app's own.
+    expect(sent).toEqual(["/api/v1/auth/refresh", "/api/v1/auth/refresh"]);
+  });
+
   test("shows the account error, not the outage one, when the API refuses the account", async ({ page }) => {
     await page.route("**/api/v1/auth/me", (route) =>
       route.fulfill({
@@ -71,16 +88,59 @@ test.describe("Session refresh during an API outage", () => {
   });
 
   test("ends the session when the server refuses the refresh", async ({ page }) => {
-    await page.route("**/api/v1/auth/refresh", (route) =>
-      route.fulfill({
-        status: 401,
-        contentType: "application/json",
-        body: JSON.stringify({ detail: "Invalid refresh token" }),
-      }),
-    );
+    await data.auth.refuseRefresh();
 
     await dashboardPage.goto();
 
     await expect(page).toHaveURL(/\/login/);
+  });
+
+  // Every refresh rotates the shared cookie, so a refresh sent while another tab's is in
+  // flight presents a token that tab is using up and is refused, though the session is
+  // fine. The early refresh and the app's own both lose here; the next one, with the
+  // cookie the other tab left, succeeds.
+  test("stays signed in when the refreshes at start lose a race to another tab", async ({ page }) => {
+    const refreshes = await data.auth.refuseRefresh({ times: 2 });
+
+    await dashboardPage.goto();
+
+    await expect(page.getByRole("heading", { name: /your team/i })).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard\//);
+    expect(refreshes()).toBe(3);
+  });
+
+  // The same race, then the API stops answering: that says nothing about the session, so
+  // it stays. Going to log in would end it for every tab, since the log-in page signs out.
+  test("keeps the session when a lost race is followed by an outage", async ({ page }) => {
+    await page.route("**/api/v1/auth/refresh", (route) => route.abort("connectionrefused"));
+    const refreshes = await data.auth.refuseRefresh({ times: 2 });
+    const signOuts: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/v1/auth/logout")) signOuts.push(request.url());
+    });
+
+    await dashboardPage.goto();
+
+    await expect(page.getByText("Can't reach Agent Barn")).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard\//);
+    expect(refreshes()).toBe(3);
+    expect(signOuts).toEqual([]);
+  });
+
+  // On a slow link the account read can wait past the client's timeout. Once the server
+  // has refused the refresh, the page must not wait on it, nor call the visitor signed in.
+  test("goes to log in without reading the account when the refresh is refused", async ({ page }) => {
+    await data.auth.refuseRefresh();
+    const accountReads: string[] = [];
+    // Never answered: the read would time out after 30 seconds.
+    await page.route("**/api/v1/auth/me", (route) => {
+      accountReads.push(route.request().url());
+    });
+
+    await page.goto("/dashboard");
+
+    await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);
+    await expect(page.getByText("Can't reach Agent Barn")).toHaveCount(0);
+    expect(accountReads).toEqual([]);
   });
 });

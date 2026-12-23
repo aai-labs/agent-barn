@@ -34,11 +34,13 @@ const EAGER_ROUTES = [
 ] as const;
 
 const whenIdle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1_500));
-window.addEventListener(
-  "load",
-  () =>
-    whenIdle(() => {
-      for (const id of EAGER_ROUTES) void router.loadRouteChunk(router.routesById[id])?.catch(() => {});
-    }),
-  { once: true },
-);
+
+// The first page the router resolves: a load that sends the visitor on at once (an ended
+// session to log in) is superseded and never resolves, so the page they land on comes
+// first. Started any earlier, on a slow link these downloads hold up that page's code.
+const stopWaiting = router.subscribe("onResolved", () => {
+  stopWaiting();
+  whenIdle(() => {
+    for (const id of EAGER_ROUTES) void router.loadRouteChunk(router.routesById[id])?.catch(() => {});
+  });
+});

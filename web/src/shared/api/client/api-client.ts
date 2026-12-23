@@ -61,6 +61,19 @@ export class ApiClient {
     return tokens?.accessToken ? { Authorization: `Bearer ${tokens.accessToken}` } : {};
   }
 
+  /**
+   * Resolves once the client holds a valid access token, refreshing when needed; rejects
+   * with the refresh's failure. A refusal has also ended the session.
+   */
+  async settleSession(): Promise<void> {
+    if (!this.authInterceptor) return;
+    try {
+      await this.authInterceptor.requireTokens();
+    } catch (error) {
+      throw handleError(error);
+    }
+  }
+
   private setupInterceptors(): void {
     const requestInterceptor = createRequestInterceptor(this.config.transformKeys);
     const responseInterceptor = createResponseInterceptor(this.config.transformKeys);

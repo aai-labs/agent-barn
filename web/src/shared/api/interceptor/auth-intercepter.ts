@@ -99,16 +99,7 @@ export class AuthInterceptor {
   }
 
   private async getValidTokens(): Promise<AuthTokens | null> {
-    const tokens = this.config.getTokens();
-    if (!tokens) {
-      return await this.tryRefreshTokens();
-    }
-
-    if (this.isTokenNearExpiry(tokens)) {
-      return await this.tryRefreshTokens();
-    }
-
-    return tokens;
+    return this.requireTokens().catch(() => null);
   }
 
   private isTokenNearExpiry(tokens: AuthTokens): boolean {
@@ -172,5 +163,12 @@ export class AuthInterceptor {
 
   public async refresh(): Promise<AuthTokens | null> {
     return this.tryRefreshTokens();
+  }
+
+  /** Valid tokens, refreshing when there are none or they are near expiry. Rejects with the refresh's failure. */
+  public async requireTokens(): Promise<AuthTokens> {
+    const tokens = this.config.getTokens();
+    if (tokens && !this.isTokenNearExpiry(tokens)) return tokens;
+    return this.refreshTokens();
   }
 }
