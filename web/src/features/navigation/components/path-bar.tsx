@@ -114,7 +114,7 @@ export function PathBar() {
           </Fragment>
         ))}
       </nav>
-      {agentRoute && isDesktop && <AgentActions agentId={agentRoute.agentId} />}
+      {agentRoute && isDesktop && <AgentActions orgId={agentRoute.orgId} agentId={agentRoute.agentId} />}
       <div className="ml-2">
         <UserMenu />
       </div>
@@ -137,9 +137,9 @@ function Separator() {
  */
 function AgentSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string; rest?: string }) {
   const navigate = useNavigate();
-  const current = useCachedAgent(agentId);
+  const current = useCachedAgent(orgId, agentId);
   const parentId = current?.parentAgentId ?? agentId;
-  const agent = useCachedAgent(parentId);
+  const agent = useCachedAgent(orgId, parentId);
   const targetFor = useAgentTarget(orgId, rest);
   // Asked for when the menu first opens, not on every Agent page; the team page's list
   // shares the cache, so coming from it there is nothing to wait for.
@@ -222,7 +222,7 @@ function useAgentTarget(orgId: string, rest?: string) {
 function BotSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string; rest?: string }) {
   const navigate = useNavigate();
   const targetFor = useAgentTarget(orgId, rest);
-  const current = useCachedAgent(agentId);
+  const current = useCachedAgent(orgId, agentId);
   const parentId = current?.parentAgentId ?? agentId;
   const { agent: parent } = useAgent(parentId);
   const { bots } = useBots(parentId, { enabled: current !== undefined });
@@ -302,9 +302,9 @@ function BotSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string;
   );
 }
 
-function AgentActions({ agentId }: { agentId: string }) {
-  const agent = useCachedAgent(agentId);
-  const pod = useCachedAgent(agent?.parentAgentId ?? agentId);
+function AgentActions({ orgId, agentId }: { orgId: string; agentId: string }) {
+  const agent = useCachedAgent(orgId, agentId);
+  const pod = useCachedAgent(orgId, agent?.parentAgentId ?? agentId);
   if (!agent) return null;
   return <AgentActionButtons agent={agent} pod={pod} />;
 }

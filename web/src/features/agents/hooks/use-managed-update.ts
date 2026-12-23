@@ -28,7 +28,7 @@ export function useManagedUpdate() {
     onSuccess: (data) => {
       // The 202 already says updateInProgress, which turns on detail polling
       // (see useAgent) until the server says the update has ended.
-      queryClient.setQueryData(agentsKey.detail(data.id), data);
+      queryClient.setQueryData(agentsKey.agent(data.organizationId, data.id), data);
       void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
     },
     onError: (_error, { agentId }) => {

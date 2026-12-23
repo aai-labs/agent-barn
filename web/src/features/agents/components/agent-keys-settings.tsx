@@ -213,7 +213,7 @@ export function AgentKeysSettings({
     } catch (error) {
       // Use refreshed Agent state to retain restart intent only when the
       // attempt left it stopped or failed.
-      const status = queryClient.getQueryData<Agent>(agentsKey.detail(agent.id))?.status;
+      const status = queryClient.getQueryData<Agent>(agentsKey.agent(agent.organizationId, agent.id))?.status;
       setRestartRequired(restart && (status === "STOPPED" || status === "ERROR"));
       if (hasCustomChanges) {
         // A failed start can follow a successful save. Retain newly allocated IDs

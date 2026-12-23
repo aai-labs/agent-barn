@@ -67,8 +67,8 @@ export function useContextPanel(): ContextPanelModel | null {
   const search = useLocation({ select: (location) => location.search });
   const { role, canManage, selectedOrganization } = useActiveOrgRole();
   const agentRoute = parseAgentRoute(pathname);
-  const agent = useCachedAgent(agentRoute?.agentId);
-  const pod = useCachedAgent(agent?.parentAgentId ?? agentRoute?.agentId);
+  const agent = useCachedAgent(agentRoute?.orgId, agentRoute?.agentId);
+  const pod = useCachedAgent(agentRoute?.orgId, agent?.parentAgentId ?? agentRoute?.agentId);
   const queryClient = useQueryClient();
   const awaiting = useAwaitingApprovals(agentRoute?.agentId, Boolean(agent));
   const anomalies = useAnomalyAvailability();

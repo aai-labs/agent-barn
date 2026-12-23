@@ -20,7 +20,7 @@ export function useStartAgent() {
       return response.data;
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(agentsKey.detail(data.id), data);
+      queryClient.setQueryData(agentsKey.agent(data.organizationId, data.id), data);
       void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
       void queryClient.invalidateQueries({ queryKey: agentsKey.health(data.id) });
       void queryClient.invalidateQueries({ queryKey: mcpServersKey.all });

@@ -18,7 +18,7 @@ export function useSetAgentBrowser() {
     mutationFn: async ({ agentId, enabled }: { agentId: string; enabled: boolean }) =>
       (await api.put<Agent>(`${orgApiBase}/agents/${agentId}/browser`, { enabled }, { schema: AgentSchema })).data,
     onSuccess: (agent) => {
-      queryClient.setQueryData(agentsKey.detail(agent.id), agent);
+      queryClient.setQueryData(agentsKey.agent(agent.organizationId, agent.id), agent);
       void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
     },
   });

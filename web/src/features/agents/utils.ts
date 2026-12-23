@@ -29,6 +29,13 @@ export type ConversationsFiltersKey = {
 
 export const agentsKey = {
   ..._agentsKeyBase,
+  /**
+   * An Agent itself, as read under one Organization's address. Its id is unique across
+   * Organizations, but an address can name another Organization for it (one in history, or
+   * typed), and the copy read under the first must not answer for the second. Under
+   * `detail(id)`, so invalidating the Agent's family still reaches it.
+   */
+  agent: (organizationId: string, id: string) => [..._agentsKeyBase.detail(id), organizationId] as const,
   nameSuggestion: (orgApiBase: string, openingId: string) =>
     [..._agentsKeyBase.all, "name-suggestion", orgApiBase, openingId] as const,
   diagnostics: (org: string, id: string) => [..._agentsKeyBase.detail(id), "diagnostics", org] as const,

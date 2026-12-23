@@ -728,6 +728,33 @@ export class AgentDataSupport {
     });
   }
 
+  /**
+   * Answers one Organization's read of an Agent, ahead of `interceptGetAgentRequest`, which
+   * answers every Organization's. Returns the requests it answered.
+   */
+  async interceptGetAgentRequestIn(
+    organizationId: string,
+    agentId: string,
+    { status = 200, detail = "Unable to load agent", body }: { status?: number; detail?: string; body?: unknown } = {},
+  ) {
+    const requests: Request[] = [];
+    await this.page.route(`**/api/v1/organizations/${organizationId}/agents/${agentId}`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      requests.push(route.request());
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(
+          status >= 400 ? { detail } : (body ?? { ...mockAgent, id: agentId, organization_id: organizationId }),
+        ),
+      });
+    });
+    return requests;
+  }
+
   async interceptGetAgentTemplateRequest({
     agentId = MOCK_AGENT_ID,
     version = 1,

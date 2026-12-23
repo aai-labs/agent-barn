@@ -5,6 +5,25 @@ import UserContext from "../../fixtures/user-context.json";
 export class UserDataSupport {
   constructor(private page: Page) {}
 
+  /** The signed-in user is also a member of a second Organization, named Globex. */
+  async interceptUserInTwoOrganizations(otherOrganizationId: string) {
+    const [membership] = UserContext.organization_users;
+    await this.interceptGetUserContextRequest({
+      userContext: {
+        ...UserContext,
+        organization_users: [
+          membership,
+          {
+            ...membership,
+            id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            organization_id: otherOrganizationId,
+            organization: { ...membership.organization, id: otherOrganizationId, name: "Globex" },
+          },
+        ],
+      },
+    });
+  }
+
   async interceptGetUserContextRequest({
     userContext,
     unauthorized = false,
