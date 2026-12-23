@@ -134,6 +134,7 @@ export function SharedCredentialDrawer({ mode, onClose }: SharedCredentialDrawer
 
   return (
     <div className="fixed inset-0 z-50">
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a pointer shortcut: the drawer's Close button does the same */}
       <div className="absolute inset-0" style={{ background: "rgba(20,16,10,.4)" }} onClick={onClose} />
       <aside
         className="absolute top-0 right-0 bottom-0 flex flex-col af-drawer-panel"

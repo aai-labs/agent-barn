@@ -1,9 +1,10 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { useAgents } from "@/features/agents/hooks/use-agents";
 import type { ActivityEvent } from "@/features/agents/types";
 import { AgentAvatar } from "@/features/agents/components/agent-avatar";
 import { agentLink } from "@/features/agents/links";
+import { Link } from "@/shared/link";
 
 type GroupedEvents = { label: string; events: (ActivityEvent & { id: string })[] }[];
 
@@ -100,7 +101,6 @@ function groupEvents(events: (ActivityEvent & { id: string })[]): GroupedEvents 
 }
 
 function ActivityPage() {
-  const navigate = useNavigate();
   const { orgId } = Route.useParams();
   const { agents } = useAgents();
   const [events, setEvents] = useState<(ActivityEvent & { id: string })[]>(() =>
@@ -158,22 +158,16 @@ function ActivityPage() {
                 const realAgent = agents.find((a) => a.name.toLowerCase() === e.agent);
                 const avatarAgent = realAgent ?? { id: e.agent, name: e.agent };
                 const isNew = i === 0 && gi === 0;
-                return (
-                  <div
-                    key={e.id}
-                    className="flex items-center gap-3.5 px-5 py-3.5 cursor-default transition-colors"
-                    style={{
-                      borderBottom: i < g.events.length - 1 ? "1px solid var(--line)" : undefined,
-                      background: isNew ? "var(--bg-soft)" : undefined,
-                    }}
-                    onClick={() => realAgent && void navigate(agentLink(orgId, realAgent.id))}
-                    onMouseEnter={(el) => {
-                      (el.currentTarget as HTMLElement).style.background = "var(--bg-soft)";
-                    }}
-                    onMouseLeave={(el) => {
-                      (el.currentTarget as HTMLElement).style.background = isNew ? "var(--bg-soft)" : "transparent";
-                    }}
-                  >
+                const rowProps = {
+                  className:
+                    "flex items-center gap-3.5 px-5 py-3.5 cursor-default transition-colors hover:bg-[var(--bg-soft)]",
+                  style: {
+                    borderBottom: i < g.events.length - 1 ? "1px solid var(--line)" : undefined,
+                    background: isNew ? "var(--bg-soft)" : undefined,
+                  },
+                };
+                const content = (
+                  <>
                     <AgentAvatar agent={avatarAgent} size="sm" />
                     <div className="flex-1 min-w-0">
                       <div className="text-sm" style={{ color: "var(--ink)" }}>
@@ -191,6 +185,16 @@ function ActivityPage() {
                       </div>
                     </div>
                     <ToneDot tone={e.tone} />
+                  </>
+                );
+                // A row whose Agent exists opens it, by keyboard as well as by pointer.
+                return realAgent ? (
+                  <Link key={e.id} {...agentLink(orgId, realAgent.id)} {...rowProps}>
+                    {content}
+                  </Link>
+                ) : (
+                  <div key={e.id} {...rowProps}>
+                    {content}
                   </div>
                 );
               })}

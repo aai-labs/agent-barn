@@ -600,6 +600,44 @@ test.describe("Hire Dialog", () => {
     await expect(page.getByText("my-tool", { exact: true })).toBeVisible();
   });
 
+  test("lets a keyboard choose an additional skill", async ({ page }) => {
+    await dataSupport.agents.interceptGetTemplatesRequest({
+      body: {
+        page: 1,
+        page_size: 50,
+        total: 1,
+        items: [
+          {
+            ...mockTemplates[0],
+            required_skills: [
+              {
+                id: mockJiraSkill.id,
+                name: mockJiraSkill.name,
+                source: mockJiraSkill.source,
+                required_providers: mockJiraSkill.requiredProviders,
+                tools_pointer: mockJiraSkill.toolsPointer,
+                required: true,
+                created_at: mockJiraSkill.createdAt,
+                updated_at: mockJiraSkill.updatedAt,
+                group_key: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    await dataSupport.skills.interceptGetSkillsRequest({ body: [mockJiraSkill, mockCustomSkill] });
+
+    await dashboardPage.gotoHireDialog();
+    await chooseTemplate(page);
+
+    const skill = page.getByRole("checkbox", { name: /my-tool/ });
+    await expect(skill).not.toBeChecked();
+    await skill.focus();
+    await page.keyboard.press("Space");
+    await expect(skill).toBeChecked();
+  });
+
   test("does not offer a skill that needs Gmail sign-in", async ({ page }) => {
     const jiraRequiredSkill = {
       id: mockJiraSkill.id,

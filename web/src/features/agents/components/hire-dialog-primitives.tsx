@@ -40,46 +40,6 @@ export function DialogShell({
   );
 }
 
-export function ChoiceCard({
-  selected,
-  onClick,
-  icon,
-  title,
-  description,
-}: {
-  selected: boolean;
-  onClick: () => void;
-  icon?: React.ReactNode;
-  title: string;
-  description?: string;
-}) {
-  return (
-    <div
-      className="flex flex-col items-center gap-1.5 rounded-2xl p-3 transition-colors cursor-default sm:p-4 lg:items-start"
-      style={{
-        border: selected ? "1.5px solid var(--ink)" : "1.5px solid var(--line)",
-        background: selected ? "var(--bg-soft)" : "var(--bg-elev)",
-      }}
-      onClick={onClick}
-    >
-      <div className="flex flex-col items-center gap-1.5 lg:flex-row lg:items-center lg:gap-2">
-        {icon}
-        <div className="hidden font-semibold text-[0.9375rem] sm:block" style={{ color: "var(--ink)" }}>
-          {title}
-        </div>
-      </div>
-      {description && (
-        <div
-          className="hidden text-center text-[0.8125rem] leading-[1.45] sm:block lg:text-left"
-          style={{ color: "var(--ink-3)" }}
-        >
-          {description}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function FormField({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
