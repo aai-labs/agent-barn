@@ -68,6 +68,7 @@ export function WorkflowInputsEditor({
               />
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--line)] px-4 py-2.5">
+              {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- focus goes to its radios, one tab stop as for native radios */}
               <div
                 role="radiogroup"
                 aria-label={`Input ${index + 1} type`}

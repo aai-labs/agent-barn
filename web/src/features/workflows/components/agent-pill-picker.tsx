@@ -50,6 +50,7 @@ export function AgentPillPicker({
   const tabIndex = (selected: boolean, first: boolean) => (selected || (!checked && first) ? 0 : -1);
   return (
     <div className="flex flex-wrap gap-2">
+      {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- focus goes to its radios, one tab stop as for native radios */}
       <div
         role="radiogroup"
         aria-labelledby={labelledBy}

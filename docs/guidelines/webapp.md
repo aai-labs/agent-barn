@@ -22,6 +22,16 @@ its content and the frame does the rest. A page that needs a different frame on 
 (`../../web/src/features/navigation/hooks/use-page-frame.ts`), which is the one place frames
 are chosen.
 
+## Accessibility
+
+`bun lint` checks JSX against the `jsx-a11y` rules enabled in `../../web/bunfig.toml`, as
+errors. A finding is fixed, not silenced, unless the rule cannot see what makes the markup
+right (a role whose required attribute a Radix trigger or a component adds, a wrapper that
+passes its children through); then the line carries
+`// eslint-disable-next-line <rule> -- <why>` with the reason. The rules not yet enabled,
+and the ones left off by choice, are listed with their reasons beside the enabled ones in
+`bunfig.toml`.
+
 ## Feature structure
 
 Use this baseline when the feature earns each part:
