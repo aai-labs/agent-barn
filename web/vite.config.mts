@@ -50,7 +50,7 @@ function pageHeaders(): Plugin {
     server.middlewares.use((request, response, next) => {
       const path = (request.url ?? "/").split("?")[0];
       response.setHeader("X-Frame-Options", "DENY");
-      if (path === "/login" || path.startsWith("/oauth/")) {
+      if (path === "/login" || path === "/login/" || path.startsWith("/oauth/")) {
         response.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
       }
       next();

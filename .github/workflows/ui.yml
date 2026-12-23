@@ -78,9 +78,13 @@ jobs:
           context: web
           file: web/Dockerfile
           push: false
+          # Into the runner's Docker, for the smoke test below.
+          load: true
           tags: agentbarn-ui:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Smoke-test nginx
+        run: web/nginx/smoke-test.sh agentbarn-ui:ci
 
   push:
     name: Push
