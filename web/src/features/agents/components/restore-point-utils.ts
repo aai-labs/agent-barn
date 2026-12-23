@@ -67,6 +67,8 @@ export function formatArchiveSize(bytes: number | null): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
+const OPENCLAW_APPROVAL_MANIFEST_VERSION = 3;
+
 const APPROVAL_MODE_LABEL: Record<string, string> = {
   manual: "Ask every time",
   auto: "Approve automatically",
@@ -165,6 +167,10 @@ export function diffConfigManifest(
   active: AgentConfigurationVersion,
 ): ConfigDiffRow[] {
   const recordsPins = manifest.version >= 2;
+  const recordedApprovalMode =
+    manifest.agentType === "openclaw" && manifest.version < OPENCLAW_APPROVAL_MANIFEST_VERSION
+      ? "off"
+      : manifest.approvalMode;
   const recordedTemplate = recordedPin(manifest);
   const currentTemplate = currentPin(active);
 
@@ -193,9 +199,9 @@ export function diffConfigManifest(
     {
       key: "approvalMode",
       label: "Command approval",
-      recorded: APPROVAL_MODE_LABEL[manifest.approvalMode] ?? manifest.approvalMode,
+      recorded: APPROVAL_MODE_LABEL[recordedApprovalMode] ?? recordedApprovalMode,
       current: APPROVAL_MODE_LABEL[agent.approvalMode] ?? agent.approvalMode,
-      changed: manifest.approvalMode !== agent.approvalMode,
+      changed: recordedApprovalMode !== agent.approvalMode,
     },
     {
       key: "verboseMode",

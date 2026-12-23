@@ -4,7 +4,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { MAX_TURNS_MAX, MAX_TURNS_MIN, currentModelOf, formatModelName, turnLimitLabel } from "../utils";
+import { MAX_TURNS_MAX, MAX_TURNS_MIN, approvalHint, currentModelOf, formatModelName, turnLimitLabel } from "../utils";
 import { useAgentApplyAndRestart } from "../hooks/use-agent-apply-and-restart";
 import { useModels } from "../hooks/use-models";
 import { useUpdateAgent } from "../hooks/use-update-agent";
@@ -46,11 +46,10 @@ export function AgentProfileSettings({
   const platformDefaultMaxTurns = agent.maxTurns === null ? agent.effectiveMaxTurns : null;
   const { applyAndRestart, restarts } = useAgentApplyAndRestart(agent);
   const isBot = agent.parentAgentId !== null;
-  const approvalLabel = agent.agentType === "hermes" ? agent.approvalMode : "Full access — no approval prompts";
   const isDirty =
     name.trim() !== agent.name ||
     (model ?? "") !== agent.model ||
-    (agent.agentType === "hermes" && approvalMode !== agent.approvalMode) ||
+    approvalMode !== agent.approvalMode ||
     (agent.agentType === "hermes" && verboseMode !== agent.verboseMode) ||
     (agent.agentType === "hermes" && parsedMaxTurns !== agent.maxTurns);
 
@@ -61,7 +60,8 @@ export function AgentProfileSettings({
           agentId: agent.id,
           name: name.trim(),
           model,
-          ...(agent.agentType === "hermes" ? { approvalMode, verboseMode } : {}),
+          approvalMode,
+          ...(agent.agentType === "hermes" ? { verboseMode } : {}),
           ...(agent.agentType === "hermes" && !isBot ? { maxTurns: parsedMaxTurns } : {}),
         })
         .then(() => undefined),
@@ -103,21 +103,24 @@ export function AgentProfileSettings({
             </legend>
             <ModelChoice value={model} effectiveDefaultModel={organizationDefaultModel} onChange={setModel} />
           </fieldset>
-          {agent.agentType === "hermes" && (
-            <label className="flex flex-col gap-1.5 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
-              Command approval
-              <Select value={approvalMode} onValueChange={(value) => setApprovalMode(value as CommandApprovalMode)}>
-                <SelectTrigger aria-label="Command approval">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="auto">Auto — approve low-risk commands automatically</SelectItem>
-                  <SelectItem value="manual">Manual — always ask before running commands</SelectItem>
-                  <SelectItem value="off">Off — skip all approval prompts</SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-          )}
+          <label className="flex flex-col gap-1.5 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
+            Command approval
+            <Select value={approvalMode} onValueChange={(value) => setApprovalMode(value as CommandApprovalMode)}>
+              <SelectTrigger aria-label="Command approval">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Auto — approve low-risk commands automatically</SelectItem>
+                <SelectItem value="manual">Manual — always ask before running commands</SelectItem>
+                <SelectItem value="off">Off — skip all approval prompts</SelectItem>
+              </SelectContent>
+            </Select>
+            {approvalHint(agent.agentType, approvalMode) && (
+              <span className="text-xs font-normal" style={{ color: "var(--ink-3)" }}>
+                {approvalHint(agent.agentType, approvalMode)}
+              </span>
+            )}
+          </label>
           {agent.agentType === "hermes" && (
             <Label className="flex items-center gap-2 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
               <Checkbox checked={verboseMode} onCheckedChange={(checked) => setVerboseMode(checked === true)} />
@@ -192,7 +195,7 @@ export function AgentProfileSettings({
               Command approval
             </dt>
             <dd className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>
-              {approvalLabel}
+              {agent.approvalMode}
             </dd>
           </div>
           {agent.agentType === "hermes" && (

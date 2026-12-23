@@ -7,6 +7,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+# API pods that reach Garage's S3 and admin ports. The jobs worker runs the restore point
+# passes, which create restore-point buckets and read Garage's free space.
+GARAGE_CLIENTS = ["api", "artifact-purge", "jobs"]
 
 
 def main() -> None:
@@ -54,9 +57,10 @@ def main() -> None:
             pod = item["spec"]["template"]["spec"]
             for container in pod["containers"]:
                 names = [ref["secretRef"]["name"] for ref in container.get("envFrom", []) if "secretRef" in ref]
-                # The jobs worker runs artifact-purge, and storage-move-resume, which starts
-                # Agents and so reads the API's artifact settings: it takes the API's
-                # environment whole. The event worker's handlers restart Agents, so it reads
+                # The jobs worker runs artifact-purge, the restore point passes, which keep
+                # restore point buckets, Job keys and archives in Garage, and
+                # storage-move-resume, which starts Agents and so reads the API's artifact
+                # settings: it takes the API's environment whole. The event worker's handlers restart Agents, so it reads
                 # the artifact endpoint too, but holds no Garage management token.
                 name = item["metadata"]["name"]
                 manages = name in {"artifact-test", "artifact-test-jobs"}
@@ -95,10 +99,13 @@ def main() -> None:
     admin_rule = private_policy["spec"]["ingress"][2]
     assert admin_rule["ports"] == [{"protocol": "TCP", "port": 3903}]
     assert admin_rule["from"][0]["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "agentbarn-api"}
-    assert admin_rule["from"][0]["podSelector"]["matchExpressions"][0]["values"] == ["api", "artifact-purge"]
+    assert admin_rule["from"][0]["podSelector"]["matchExpressions"][0]["values"] == GARAGE_CLIENTS
+    job_rule = private_policy["spec"]["ingress"][3]
+    assert job_rule["ports"] == [{"protocol": "TCP", "port": 3900}]
+    assert job_rule["from"] == [{"podSelector": {"matchLabels": {"agentbarn.io/component": "restore-point"}}}]
     private_sources = private_policy["spec"]["ingress"][1]["from"]
     assert len(private_sources) == 1
-    assert private_sources[0]["podSelector"]["matchExpressions"][0]["values"] == ["api", "artifact-purge"]
+    assert private_sources[0]["podSelector"]["matchExpressions"][0]["values"] == GARAGE_CLIENTS
     rendered = subprocess.run(
         [
             "helm",
@@ -170,7 +177,7 @@ def main() -> None:
     sources = policy["spec"]["ingress"][1]["from"]
     assert sources[1]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"] == "kube-system"
     assert sources[1]["podSelector"]["matchLabels"]["app.kubernetes.io/name"] == "traefik"
-    assert sources[0]["podSelector"]["matchExpressions"][0]["values"] == ["api", "artifact-purge"]
+    assert sources[0]["podSelector"]["matchExpressions"][0]["values"] == GARAGE_CLIENTS
     single = subprocess.run(
         [
             "helm",

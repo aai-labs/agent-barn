@@ -824,6 +824,8 @@ _SILENT_REPLIES = {"", "NO_REPLY", "[SILENT]", "(NO RESPONSE GENERATED)"}
 _HERMES_FAILED = re.compile(r"\A# Cron Job: .*\(FAILED\)[ \t]*$", re.MULTILINE)
 _HERMES_BOT_URL = re.compile(r"/p/([0-9a-f-]{36})$")
 _REMOVED_LOCK = threading.Lock()
+OPENCLAW_OVERLAY_PATH = Path("/app/config/openclaw-config-overlay.json")
+_OPENCLAW_UNCHECKED_KINDS = {"stream", "on-exit", "command"}
 
 
 class ScheduleNotFoundError(LookupError):
@@ -831,6 +833,10 @@ class ScheduleNotFoundError(LookupError):
 
 
 class ScheduleConflictError(ValueError):
+    pass
+
+
+class ScheduleNeedsApprovalsOffError(ValueError):
     pass
 
 
@@ -928,6 +934,7 @@ def _schedule_entry(
     runs: list[tuple[datetime, str | None]],
     skills: list[str] | None = None,
     tools: list[str] | None = None,
+    needs_approvals_off: bool = False,
     **times: object,
 ) -> dict:
     useful = next(((at, reply) for at, reply in runs if _useful(reply)), None)
@@ -942,6 +949,7 @@ def _schedule_entry(
         # Skills attached to a Hermes job; a tool limit on an OpenClaw job, None when it may use every tool.
         "skills": skills,
         "tools": tools,
+        "needs_approvals_off": needs_approvals_off,
         **times,
         # A reply of None is a run that failed: neither useful nor silent.
         "runs": [{"at": at.isoformat(), "useful": _useful(reply), "failed": reply is None} for at, reply in runs],
@@ -1088,6 +1096,21 @@ def _openclaw_owns(job: dict) -> bool:
     return str(job.get("agentId") or "main") == agent
 
 
+def _openclaw_needs_approvals_off(job: dict) -> bool:
+    """Whether the job runs a command OpenClaw never shows the approvals plugin, for an Agent that uses it."""
+    kinds = {part.get("kind") for part in (job.get("schedule"), job.get("payload")) if isinstance(part, dict)}
+    if not kinds & _OPENCLAW_UNCHECKED_KINDS:
+        return False
+    try:
+        plugins = json.loads(OPENCLAW_OVERLAY_PATH.read_text(encoding="utf-8"))["plugins"]["entries"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    approvals = plugins.get("agentbarn-approvals")
+    if approvals is None:
+        return False
+    return approvals["config"]["modes"].get(str(job.get("agentId") or "main")) != "off"
+
+
 def _openclaw_own_jobs() -> list[dict]:
     return [
         job
@@ -1141,6 +1164,7 @@ def _openclaw_schedules() -> list[dict]:
                 schedule=_openclaw_schedule_text(job.get("schedule")),
                 prompt=_openclaw_prompt(job),
                 tools=_openclaw_tools(job),
+                needs_approvals_off=_openclaw_needs_approvals_off(job),
                 runs=runs,
                 last_run_at=_iso_from_ms(state.get("lastRunAtMs")),
                 last_status=state.get("lastRunStatus") or None,
@@ -1252,6 +1276,8 @@ def change_schedule(job_id: str, action: str) -> None:
     job = _own_changeable_job(job_id)
     if RUNTIME_KIND == "hermes" and action == "resume" and _hermes_finished(job):
         raise ScheduleConflictError("This job has finished and cannot run again")
+    if RUNTIME_KIND == "openclaw" and action == "resume" and _openclaw_needs_approvals_off(job):
+        raise ScheduleNeedsApprovalsOffError("This job runs a command without a check")
     if action == "remove":
         # Recorded first: a job deleted without its name on the list would be created again by
         # the Agent's startup checklist. A name listed for a job still there is harmless.
@@ -1370,6 +1396,9 @@ class TriggerHandler(BaseHTTPRequestHandler):
             change_schedule(job_id, action)
         except ScheduleNotFoundError:
             self._respond(404, {"error": "not found"})
+            return
+        except ScheduleNeedsApprovalsOffError as exc:
+            self._respond(423, {"error": str(exc)})
             return
         except ScheduleConflictError as exc:
             self._respond(409, {"error": str(exc)})

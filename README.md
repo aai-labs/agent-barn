@@ -328,10 +328,10 @@ Open a Discussion first so we can tell you if one is already in progress.
 
 Agents run as pods, one per agent, from a pinned base image:
 
-| Runtime  | Base image                         | Notes                                              |
-| -------- | ---------------------------------- | -------------------------------------------------- |
-| OpenClaw | [`openclaw-base/`](openclaw-base/) | Default runtime; command approval is always `AUTO` |
-| Hermes   | [`hermes-base/`](hermes-base/)     | Supports the per-agent command-approval mode       |
+| Runtime  | Base image                         | Notes                                                                  |
+| -------- | ---------------------------------- | ---------------------------------------------------------------------- |
+| OpenClaw | [`openclaw-base/`](openclaw-base/) | Default runtime; per-agent command-approval mode, without asking yet   |
+| Hermes   | [`hermes-base/`](hermes-base/)     | Per-agent command-approval mode; can ask a person to approve a command |
 
 Both consume the same runtime-neutral communications protocol, so every platform
 works on either runtime. Both are upstream projects; this repository holds the
@@ -544,6 +544,14 @@ Docker Desktop that name resolves inside pods automatically; on a native Linux
 docker engine, `k3d-up.sh` adds a CoreDNS entry (via the `coredns-custom` config
 map) mapping it to the cluster network gateway. No manual setup on either
 platform.
+
+Restore-point Jobs reach Garage's S3 port, not through the host, but through a
+small forwarder container (`k3d-<cluster>-garage-s3`) that `k3d-up.sh` attaches
+to both the k3d and Compose networks. CoreDNS resolves
+`garage-s3.k3d.internal` to it, which is the default
+`RESTORE_POINT_S3_JOB_ENDPOINT_URL`. Only port 3900 is forwarded; Garage's admin
+port and the rest of the Compose stack stay unreachable from pods.
+`./stop.sh` stops the forwarder and `./stop.sh --clean` removes it.
 
 </details>
 

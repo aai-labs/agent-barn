@@ -838,6 +838,8 @@ export const AgentScheduleSchema = z.object({
   skills: z.array(z.string()).nullable(),
   // The tools the job is limited to (OpenClaw); null when it may use every tool.
   tools: z.array(z.string()).nullable(),
+  // Its command skips the approval check (OpenClaw), so it can't run until command approval is off.
+  needsApprovalsOff: z.boolean(),
   // Over the past 7 days. Spend is null for someone without cost access.
   recentRuns: z.number().int(),
   // Runs that failed are counted apart: they are neither useful nor silent.

@@ -729,7 +729,9 @@ Hermes command approval; they never widen what its approval mode allows.
 
 - **Coverage.** Hermes only. A command Hermes's policy does not flag (approval mode
   `off`, or `auto` judging it safe) runs unattended. OpenClaw raises no approval
-  events, so its steps stay unattended under its `auto` policy; support is
+  events: its steps run commands unattended in `off`, and in `auto` when the decision
+  model allows them. A command that needs a person is refused, which in `manual` is
+  every command. Support is
   [AF-444](https://aai-labs.atlassian.net/browse/AF-444).
 - **Live window.** On `approval.request` the trigger server reports the verbatim
   command to `POST /workflow-runtime/v1/attempts/{id}/approvals` and polls

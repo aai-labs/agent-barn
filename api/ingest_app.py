@@ -11,6 +11,7 @@ import api.domains.sync_provider.models  # noqa: F401
 from api.core.metrics import CONTENT_TYPE_LATEST, render_metrics, setup_http_metrics
 from api.core.utils import create_injector
 from api.domains.agent_tasks.agent_routes import agent_task_router
+from api.domains.agents.command_check_routes import command_check_router
 from api.domains.chat_grants.agent_routes import agent_chat_grant_router
 from api.domains.communications.bot_conversation_routes import bot_conversation_router
 from api.domains.communications.listen_in_routes import listen_in_router
@@ -30,6 +31,7 @@ def create_ingest_app(injector: Injector | None = None):
 
     subapi.include_router(ingest_router)
     subapi.include_router(agent_task_router)
+    subapi.include_router(command_check_router)
     subapi.include_router(listen_in_router)
     subapi.include_router(bot_conversation_router)
     subapi.include_router(agent_chat_grant_router)

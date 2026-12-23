@@ -56,11 +56,35 @@ Runtime behaviour policies are appended to `AGENTS.md` rather than stored in a t
 
 Both runtimes cap each auto-loaded context file and keep only its head and tail past the cap, so the appended sections take room from a template's own `AGENTS.md`. With every section enabled (an integration, Google Workspace, local tools, a native chat Connection, scheduled runs, Tasks, artifact storage, Agent Memory, a browser, a Custom API connection with the "Connecting an API" section, an MCP server and workflows) they come to 23,408 characters, and `api/tests/unit/test_agents_md_budget.py` holds them to a 23,500-character budget. OpenClaw's own default cap is 20,000 characters per file, which left a production template of about 12,000 characters with only a digest of its middle. The generated OpenClaw config therefore sets `agents.defaults.bootstrapMaxChars` to 40,000 (`OPENCLAW_BOOTSTRAP_MAX_CHARS`), leaving about 16,500 characters for a template, and `agents.defaults.bootstrapTotalMaxChars` to 80,000 across all bootstrap files so a full `AGENTS.md` does not crowd out `SOUL.md` and `MEMORY.md`. Bots inherit both from the gateway defaults. OpenClaw truncates without an error, so when the assembled `AGENTS.md` is longer than the per-file cap, Agent start logs a warning naming the Agent and both sizes, and the Agent page warns until a start fits (see [`agents_md_over_limit`](../features/agents.md)). Hermes sizes its cap from the model's context window (6% of it at four characters a token, never below 20,000), which is above 40,000 for models of about 167,000 tokens or more, and logs its own truncation warning, so its config does not set one.
 
+OpenClaw drops every image sent to a model that doesn't declare image input. At each start `ModelImageLookup` (`api/domains/llm_providers/model_images.py`) decides what the generated config declares in the model's `input`: an OpenRouter model takes images when OpenRouter's catalogue lists `image` among its `input_modalities`, and a stored model when LiteLLM's entry under its price key has `supports_vision`. Otherwise, as for a Custom connection's models or while the source can't be read, the config declares text only and the Agent starts without images. When OpenRouter can't be read, the lookup uses the last catalogue the process read, if it has one, and doesn't ask again for a minute, so an outage costs a start one timeout rather than one per lookup. Each Bot is decided by its own model. `../../api/runtime_tests/test_openclaw_image_input.py` proves both cases on the real image. This is about OpenClaw only: the Hermes config does not change.
+
 A Kubernetes/runtime start failure can place the Agent in `ERROR`; successful start clears the prior lifecycle error. The OpenClaw image carries the shared libraries a headless Chrome loads but no browser; why is in [Agent Browser](../features/agent-browser.md). Hermes and OpenClaw Deployments repair ownership of their root-mounted persistent state in a root init container before starting their non-root runtime, and pre-create Hermes' `workspace` subPath. The agent container runs `start.sh` under tini, which the generated command keeps as PID 1, so SIGTERM reaches setup and the runtime and a stop does not wait out the grace period. OpenClaw pods keep the Deployment name as their hostname: OpenClaw holds a startup-migration lease in its state database while it boots and releases a dead owner's lease early only when the owner's hostname matches its own, so with a new hostname per pod, an Agent stopped mid-migration could not start again until the five-minute lease expired. Hermes base-image CI starts the real image against a fresh root-owned Docker volume, executes the generated init-container command as root, then proves the default `hermes` user can create the startup directories and write through the persistent workspace. Isolated Google Workspace uses a ConfigMap-mounted gog wrapper installed by `gog-setup.sh`; direct Google imports credentials into its disposable keyring. The [integration contract](../features/integrations.md#credential-adapters) owns these routes. Connection validation and provider-session failures instead update that Communication Connection's observed health and do not change Agent lifecycle.
 
 The agent container's resources are its Agent Size, read from the catalog at every start (the size the Agent's Organization chose for it, else the default; see [`../features/agent-sizes.md`](../features/agent-sizes.md)); the start records the values in `Agent.running_resources` beside `running_model`, and stop clears them, and rendered by `container_resources` in the same units the builders always wrote, so the seeded Standard size produces the same pod spec Agents had before sizes existed. Requests and limits are kept apart because the namespace quota binds on `requests.memory`. The root `fix-pvc-owner` init container does not follow the size: it keeps a fixed block (`INIT_CONTAINER_RESOURCES`, the pre-sizes values), since without one the LimitRange fills in its larger default and a pod is charged the larger of its containers added up and its biggest init container. A size below Standard is therefore still charged Standard's request while it starts. OpenClaw's V8 heap follows the cgroup limit, so a larger size gives it more heap with no other change; CPython never reads the limit, so for Hermes it is a hard cap on the working set.
 
-Command approval (the persisted `approval_mode` field) is mapped onto a runtime policy only for Hermes: `builders/hermes.py` maps `manual`→`manual`, `auto`→`smart`, and `off`→`off` into the Hermes `approvals.mode` config. OpenClaw has no user-configurable command-approval control — `build_openclaw_gateway_config` never receives or emits an approvals block — so the API rejects an explicit non-default `approval_mode` for an OpenClaw Agent instead of accepting and silently ignoring it. OpenClaw-specific command approval is tracked as a separate follow-up.
+Command approval (the persisted `approval_mode` field) reaches each runtime differently. On Hermes, `builders/hermes.py` maps `manual`→`manual`, `auto`→`smart`, and `off`→`off` into the Hermes `approvals.mode` config.
+
+On OpenClaw, `tools.exec.mode` stays `full`, so OpenClaw itself never asks, and the `agentbarn-approvals` plugin decides in OpenClaw's `before_tool_call` hook for the `exec` tool. `build_openclaw_gateway_config` gives the plugin the Agent's mode, and a Parent Agent's config carries one mode per Bot, keyed by the OpenClaw agent id (`main` for the Parent Agent). `init-openclaw.js` replaces the plugin's saved entry at every start, so a changed mode replaces the previous one. For each command the plugin:
+
+1. Refuses it when it matches the always-blocked list, in every mode: recursive delete of `/`, a system folder or the home folder, formatting a disk, overwriting a raw disk, a fork bomb, killing every process, and shutdown or reboot. The list follows Hermes' `HARDLINE_PATTERNS`.
+2. Runs it in `off`.
+3. Refuses it when it touches OpenClaw's own settings or files (below).
+4. Asks the decision model in `auto`, and in `manual` when nobody can answer. `run` lets the command go ahead and `block` refuses it.
+5. Refuses it otherwise, and tells the Agent that it needs an approval it cannot ask for yet, or that nobody is there to give one. A missing or unknown mode counts as this case.
+
+Somebody can answer when the turn came from the web channel (Web Chat, Email and Workflow steps), or from a channel message with a sender that is not a listen-in room event. Schedules, sub-agents and `BOOT.md` have nobody.
+
+The plugin asks `POST /ingest/v1/agents/{agent_id}/command-check` with the Agent's own ingest key (a Bot uses its own), and waits at most 10 seconds. `CommandCheckService` (`../../api/domains/agents/command_check.py`) masks known secret shapes in the command and in the message that started the run, asks the platform's decision model with a 4-second limit, and bills the Agent. Only `run` at 80% or more counts as a yes. These always count as `ask`: a failed call, an answer outside the three, a command over 8,000 characters, masking that could hide what the command does, and a command with its own `env`, `elevated` or a node target, which the model does not see. The model reads the command's text only, not the scripts it starts.
+
+In `auto` and `manual` the plugin also closes the ways around that check:
+
+- `write`, `edit` and `apply_patch` cannot change anything under `~/.openclaw` except the Agent's own workspace and `media`.
+- `process` and `terminal` cannot send input to an open shell. Listing, reading and stopping still work.
+- `automations` (alias `cron`) cannot create, change or run a job that OpenClaw starts without a tool call: a `stream` or `on-exit` schedule, or a `command` payload. Commands inside a `script` job do reach the plugin, so those jobs stay.
+
+`init-openclaw.js` does the rest at every start. It drops saved `plugins.enabled` and `plugins.deny`, which would keep the plugin from loading. When any Agent in the pod is not on `off`, it restores the `hooks.internal` list to Agent Barn's own, because a hook runs code outside any tool call, and it pauses the unchecked jobs of Agents that are not on `off` in OpenClaw's job store (`~/.openclaw/state/openclaw.sqlite`), before the Gateway can start them. The paused ids are kept in `~/.openclaw/agentbarn-approvals/paused-jobs.json`. The plugin pauses such a job again if something enables it while the Gateway runs, and resumes the remembered ones once their Agent is on `off`.
+
+The list is a text check, not a sandbox: a command can be written so that it does not match, and an approved script can do anything the Agent can. [`openclaw-approvals/CHANGELOG.md`](../features/openclaw-approvals/CHANGELOG.md) tracks what is still missing.
 
 Alongside the mode, the generated config pins `approvals.timeout`, `approvals.cron_mode`, and `approvals.single_query_mode` to the pinned image's own defaults. This changes no behaviour today; it stops a runtime upgrade from moving the approval policy silently. `unattended_mode` is deliberately not emitted — v2026.8.19 does not read it, so writing it would be a no-op rather than an error. Headless approval policy therefore remains `deny`: a cron or heartbeat run that trips a dangerous-command gate is refused immediately rather than waiting out the timeout, because no human is present on those paths to answer. `BOOT.md` is the exception — it is driven through `/v1/runs` by `boot-run.py`, which the runtime treats as an interactive gateway session, so a flagged startup command parks awaiting an approval no one is watching for until the timeout denies it. Keeping startup work clear of flagged commands is the practical remedy. The image smoke test asserts each of these keys is still recognised, so an upgrade that renames one fails on the version bump rather than on a live Agent.
 
@@ -70,7 +94,7 @@ Every Hermes LLM call reaches the in-pod proxy on port 8090 with the Agent's Lit
 
 An `always` grant is broader than it reads. For a dangerous-pattern finding Hermes stores the pattern rather than the command, so one grant approves the whole category — every `python3 -c`, `node -e` and `bash -c` after a single click on one of them — and the pinned image consults the allowlist before it branches on `approvals.mode`, so a grant made in `smart` would silence `manual` too. Manual mode therefore always asks. Grants live in an Agent Barn-owned file beside the config, `agentbarn-command-allowlist.json`, which each boot unions with anything Hermes wrote since; they are handed to Hermes only when the Agent is not in manual mode, and return when it leaves manual mode. The runtime adapter receives the mode as `APPROVAL_MODE` in the runtime Secret: in manual mode it offers only `once` and `deny`, and in every mode it accepts only an answer that was actually offered, so a typed `always` cannot create the grant the buttons withheld. The pinned endpoint itself accepts any of the four answers regardless of what it offered.
 
-For gateway-owned Web Chat/Email delivery, progress visibility (the persisted `verbose_mode` field) is Hermes-only for a different reason: it isn't a missing config mapping, it's a missing transport. Hermes's `/v1/runs` API exposes mid-turn `tool.started`/`subagent.*` events over HTTP, which `communications-runtime-adapter.py` relays through the shared gateway protocol as stored progress replies only when `verbose_mode` is set; the live status below does not depend on it. OpenClaw has the same kind of signal internally (`onAgentEvent` emits `"tool"`/`"thinking"`/`"item"` streams), but neither of its external HTTP surfaces (`/v1/chat/completions`, `/v1/responses`) forwards anything but the final assistant content and a terminal lifecycle event — there is no HTTP channel for the adapter to read progress from. The `agentbarn-live` plugin now bridges those events to the adapter for live updates (below), but the adapter does not yet turn them into stored progress replies, so the API still rejects `verbose_mode=true` for an OpenClaw Agent rather than accepting a setting with no effect. Native chat progress is owned by each runtime's provider adapter. Shared-protocol progress is tracked as the same follow-up as OpenClaw approval parity.
+For gateway-owned Web Chat/Email delivery, progress visibility (the persisted `verbose_mode` field) is Hermes-only for a different reason: it isn't a missing config mapping, it's a missing transport. Hermes's `/v1/runs` API exposes mid-turn `tool.started`/`subagent.*` events over HTTP, which `communications-runtime-adapter.py` relays through the shared gateway protocol as stored progress replies only when `verbose_mode` is set; the live status below does not depend on it. OpenClaw has the same kind of signal internally (`onAgentEvent` emits `"tool"`/`"thinking"`/`"item"` streams), but neither of its external HTTP surfaces (`/v1/chat/completions`, `/v1/responses`) forwards anything but the final assistant content and a terminal lifecycle event — there is no HTTP channel for the adapter to read progress from. The `agentbarn-live` plugin now bridges those events to the adapter for live updates (below), but the adapter does not yet turn them into stored progress replies, so the API still rejects `verbose_mode=true` for an OpenClaw Agent rather than accepting a setting with no effect. Native chat progress is owned by each runtime's provider adapter. Shared-protocol progress is a separate follow-up.
 
 A Hermes run stops at `agent.max_turns`. The builder writes the Agent's own `max_turns` there when it has one and `HERMES_DEFAULT_MAX_TURNS` otherwise; the [Agents contract](../features/agents.md#invariants) owns the setting and its bounds. OpenClaw has no equivalent runtime setting, so the API rejects the field for OpenClaw Agents rather than storing a value nothing reads.
 
@@ -292,6 +316,15 @@ the function isn't found exactly once, `start.sh` logs it and removes `allowBots
   The next turn in that thread gets them through `before_prompt_build`, as background the
   model is told not to treat as instructions. Like counts and pauses, they live in memory,
   so a restart clears them.
+
+The plugin also lets an agent open a file from an earlier message in its Slack
+conversation. OpenClaw refuses the `message` tool's `download-file` unless the call names
+the current conversation in `channelId`, `roomId` or `chatId`, and refuses it in `target`,
+the field the tool offers for a destination; `@openclaw/slack` also refuses a file posted
+outside the thread the call names. So in a Slack session the plugin's `before_tool_call`
+sets `chatId` from the session key and clears the other conversation and thread fields.
+Both checks still run: `@openclaw/slack` refuses a file that wasn't shared in that channel
+or direct message, so a file from another conversation stays out of reach.
 
 A bot's direct message skips the room check, so when direct messages are Open or
 Allowlist it reaches OpenClaw's message log, and its files are downloaded, before it is
@@ -596,6 +629,42 @@ builders generate the names. Because that pass deletes storage from a list-and-c
 resources younger than a minimum age, caps deletions per run, refuses to delete a resource
 identifiable by neither route, and fails no rows at all when the volume listing is empty or
 failed.
+
+### Archives in Garage
+
+With `RESTORE_POINT_STORAGE=garage` no restore point volume is made. Capture streams a
+zstd tar of the Agent volume as a multipart upload to `<restore-point-id>/archive.tar.zst`
+in the Agent's restore-point bucket, stopping at what it was granted: the rest of the Agent's
+`RESTORE_POINT_MAX_BYTES_PER_AGENT`, or at most half of Garage's spare space unless the Agent's
+last archive or its volume's size asks for more. The grant is recorded
+(`archive_reserved_bytes`) and set aside from the free space while the capture runs, so captures
+running together can't fill Garage. Garage's bucket quota refuses the upload as a second bound. The manifest in the Job's log
+adds the object key and the archive's SHA-256. Restore reads the archive twice: a
+validation pass that applies the same member checks and compares the checksum, then,
+after the wipe, an extraction pass over the same object version (`If-Match`). That second read
+is opened before the wipe, so an archive replaced in between, or a Garage that stopped
+answering, is refused with the volume untouched. Before either pass,
+and before any safety copy, the restore judges whether the files fit the volume from the
+`content_bytes` the capture recorded; only an archive without it, such as one copied over
+from a volume, is read once more to measure them. The owner and permissions of the
+captured volume, which a restore onto a new volume gives back, travel in the object's
+metadata instead of a manifest file. A restore's safety copy goes to the same bucket. Archives stored on volumes before a switch are still read
+from their volumes.
+
+Each Job reaches Garage with a key of its own, valid for that one bucket and expiring a
+little after the Job's own time limit. The key is in a Secret the Job owns, created just
+after the Job (its pod waits for it), so the Secret goes when the Job does. The API
+revokes the key as soon as it sees the Job finish. The API and reconciliation reach
+Garage's admin port; Job pods reach only its S3 port, through
+`RESTORE_POINT_S3_JOB_ENDPOINT_URL` when that differs from the API's endpoint.
+
+Reconciliation adds a Garage pass. It checks that the archives of ready restore points
+still exist, oldest-checked first and a bounded number per run, and fails the ones that
+are gone. It deletes objects in a sample of buckets that no restore point owns, once they
+are older than the same minimum age, and aborts unfinished uploads older than a day. It
+revokes Job keys that have expired or whose Job is no longer running, and skips that step
+when the Job listing failed. Why the archives moved is recorded in
+[`../adr/2026-12-02-restore-points-stored-in-garage.md`](../adr/2026-12-02-restore-points-stored-in-garage.md).
 
 CSI `VolumeSnapshot` is deliberately unused; see
 [`../adr/2026-09-10-restore-points-use-tar-jobs-not-csi-snapshots.md`](../adr/2026-09-10-restore-points-use-tar-jobs-not-csi-snapshots.md).

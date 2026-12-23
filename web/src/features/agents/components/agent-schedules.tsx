@@ -250,7 +250,7 @@ function ScheduleRow({
                 Pause
               </button>
             )}
-            {schedule.state === "paused" && (
+            {schedule.state === "paused" && !schedule.needsApprovalsOff && (
               <button
                 type="button"
                 className="af-btn af-btn-sm"
@@ -284,6 +284,11 @@ function ScheduleRow({
           }}
           onCancel={() => setEditing(false)}
         />
+      )}
+      {schedule.state === "paused" && schedule.needsApprovalsOff && (
+        <p className="m-0 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
+          Paused because it runs a command without a check. It can run again when command approval is off.
+        </p>
       )}
       {schedule.failedRuns > 0 && (
         <p className="m-0 text-[0.8rem]" style={{ color: "var(--warn)" }}>

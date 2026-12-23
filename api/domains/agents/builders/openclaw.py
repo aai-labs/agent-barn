@@ -61,6 +61,7 @@ _TASKS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-tasks"
 _LIVE_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-live"
 _WORKFLOWS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-workflows"
 _NOTICES_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-notices"
+_APPROVALS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-approvals"
 _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
 _SLACK_ACCESS = _SCRIPTS / "plugins" / "agentbarn-slack-access"
 
@@ -137,6 +138,9 @@ WORKFLOWS_PLUGIN_JSON: str = (_WORKFLOWS_PLUGIN / "openclaw.plugin.json").read_t
 NOTICES_PLUGIN_INDEX_JS: str = (_NOTICES_PLUGIN / "index.js").read_text()
 NOTICES_PLUGIN_PACKAGE_JSON: str = (_NOTICES_PLUGIN / "package.json").read_text()
 NOTICES_PLUGIN_JSON: str = (_NOTICES_PLUGIN / "openclaw.plugin.json").read_text()
+APPROVALS_PLUGIN_INDEX_JS: str = (_APPROVALS_PLUGIN / "index.js").read_text()
+APPROVALS_PLUGIN_PACKAGE_JSON: str = (_APPROVALS_PLUGIN / "package.json").read_text()
+APPROVALS_PLUGIN_JSON: str = (_APPROVALS_PLUGIN / "openclaw.plugin.json").read_text()
 LISTEN_IN_INDEX_JS: str = (_LISTEN_IN / "index.js").read_text()
 LISTEN_IN_PACKAGE_JSON: str = (_LISTEN_IN / "package.json").read_text()
 LISTEN_IN_PLUGIN_JSON: str = (_LISTEN_IN / "openclaw.plugin.json").read_text()
@@ -167,7 +171,7 @@ def _openclaw_config_core(
             "providers": {
                 provider: {
                     "baseUrl": litellm_base_url,
-                    "models": [{"id": model_name, "name": model_name}],
+                    "models": [{"id": model_name, "name": model_name, "input": ["text"]}],
                 }
             }
         },
@@ -203,6 +207,7 @@ def _openclaw_config_core(
                 "agentbarn-workflows",
                 "agentbarn-live",
                 "agentbarn-notices",
+                "agentbarn-approvals",
             ],
             "load": {
                 "paths": [
@@ -211,6 +216,7 @@ def _openclaw_config_core(
                     "/home/node/.openclaw/local-plugins/agentbarn-workflows",
                     "/home/node/.openclaw/local-plugins/agentbarn-live",
                     "/home/node/.openclaw/local-plugins/agentbarn-notices",
+                    "/home/node/.openclaw/local-plugins/agentbarn-approvals",
                 ]
             },
             "slots": {"memory": "memory-core"},
@@ -303,6 +309,13 @@ def _stop_auto_threads_outside_listen_in(discord: dict) -> None:
                 room["autoThread"] = False
 
 
+def declare_image_input(config: dict) -> None:
+    """Say the model reads images; OpenClaw drops every image sent to one that doesn't declare it."""
+    for provider in config["models"]["providers"].values():
+        for model in provider["models"]:
+            model["input"] = ["text", "image"]
+
+
 def build_openclaw_gateway_config(
     model: str,
     litellm_base_url: str,
@@ -310,6 +323,7 @@ def build_openclaw_gateway_config(
     memory_enabled: bool = False,
     listen_in_allowed_tools: list[str] | None = None,
     slack_bot_access: dict | None = None,
+    approval_mode: str = "auto",
 ) -> dict:
     """``native_channels`` maps a Platform key to its OpenClaw ``channels.<key>`` block.
 
@@ -322,6 +336,11 @@ def build_openclaw_gateway_config(
     if unmentioned == "room_event":
         _stop_auto_threads_outside_listen_in(channels.get("discord") or {})
     config["messages"] = {"groupChat": {"unmentionedInbound": unmentioned}}
+    config["plugins"]["entries"]["agentbarn-approvals"] = {
+        "enabled": True,
+        "hooks": {"allowConversationAccess": True},
+        "config": {"modes": {MAIN_AGENT_ID: approval_mode}},
+    }
     config["plugins"]["entries"]["hindsight-openclaw"] = {"enabled": memory_enabled}
     if memory_enabled:
         config["plugins"]["allow"].append("hindsight-openclaw")
@@ -523,6 +542,10 @@ def multi_agent_gateway_config(parent: dict, bots: Sequence[OpenClawBot], parent
     plugins["entries"]["agentbarn-bot-env"] = {
         "enabled": True,
         "config": {"parentNames": sorted(parent_env_names), "platforms": platforms},
+    }
+    plugins["entries"]["agentbarn-approvals"]["config"]["modes"] = {
+        agent: overlay["plugins"]["entries"]["agentbarn-approvals"]["config"]["modes"][MAIN_AGENT_ID]
+        for agent, overlay in overlays
     }
     plugins["entries"]["agentbarn-live"] = {
         "enabled": True,
@@ -864,6 +887,9 @@ def build_config_map(
         data["agentbarn-notices-index.js"] = NOTICES_PLUGIN_INDEX_JS
         data["agentbarn-notices-package.json"] = NOTICES_PLUGIN_PACKAGE_JSON
         data["agentbarn-notices-plugin.json"] = NOTICES_PLUGIN_JSON
+        data["agentbarn-approvals-index.js"] = APPROVALS_PLUGIN_INDEX_JS
+        data["agentbarn-approvals-package.json"] = APPROVALS_PLUGIN_PACKAGE_JSON
+        data["agentbarn-approvals-plugin.json"] = APPROVALS_PLUGIN_JSON
         data["agentbarn-listen-in-index.js"] = LISTEN_IN_INDEX_JS
         data["agentbarn-listen-in-package.json"] = LISTEN_IN_PACKAGE_JSON
         data["agentbarn-listen-in-plugin.json"] = LISTEN_IN_PLUGIN_JSON

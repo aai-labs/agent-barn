@@ -74,7 +74,7 @@ export function useHireAgentForm({
   const [model, setModel] = useState<string | null>(null);
   const { defaultModel } = useModels();
   const [approvalMode, setApprovalMode] = useState<"manual" | "auto" | "off">(
-    parent?.approvalMode === "manual" ? "manual" : "auto",
+    parent?.agentType === "hermes" && parent.approvalMode === "manual" ? "manual" : "auto",
   );
   const [fileSyncEnabled, setFileSyncEnabled] = useState(true);
   // Offered only to Owners and Admins of an Organization the platform lets choose; anyone
@@ -182,8 +182,7 @@ export function useHireAgentForm({
       const added: Agent[] = [];
       try {
         await applyAndRestart(async () => {
-          const approval = parent.agentType === "hermes" ? { approvalMode } : {};
-          added.push(await createBot.mutateAsync({ ...definition, ...approval }));
+          added.push(await createBot.mutateAsync({ ...definition, approvalMode }));
         });
         onHired({ id: added[0].id, name: added[0].name, role: template.templateName });
       } catch (cause) {
@@ -193,11 +192,10 @@ export function useHireAgentForm({
     }
 
     try {
-      const approval = agentType === "hermes" ? { approvalMode } : {};
       const agent = await createAgent.mutateAsync({
         ...definition,
         agentType,
-        ...approval,
+        approvalMode,
         ...(fileSyncEnabled ? {} : { fileSyncEnabled: false }),
         ...(sizeChoices && agentSizeId ? { agentSizeId } : {}),
         ...(storageChoices && agentStorageSizeId ? { agentStorageSizeId } : {}),
