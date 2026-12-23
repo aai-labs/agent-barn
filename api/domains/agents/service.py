@@ -89,7 +89,7 @@ from api.domains.agents.builders.openclaw import (
     multi_agent_gateway_config,
     multi_agent_runtime_env,
 )
-from api.domains.agents.error_messages import friendly_pod_reason
+from api.domains.agents.error_messages import BOT_STARTUP_MESSAGE, friendly_pod_reason
 from api.domains.agents.exceptions import (
     STORAGE_MOVING_DETAIL,
     AgentLimitReached,
@@ -5713,10 +5713,7 @@ class AgentService:
             if "served_bots" not in data:
                 return AgentHealthRead(status="initializing")
             if str(agent.id) not in data["served_bots"]:
-                return AgentHealthRead(
-                    status="error",
-                    reason="This Bot could not start. Fix its settings, then restart its Parent Agent.",
-                )
+                return AgentHealthRead(status="error", reason=BOT_STARTUP_MESSAGE)
         return AgentHealthRead.model_validate(data)
 
     def runtime_restarts(self, agent: Agent) -> AgentRuntimeDiagnosticsRead | None:

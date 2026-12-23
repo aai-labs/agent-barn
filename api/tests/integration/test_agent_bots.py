@@ -1724,7 +1724,13 @@ def test_a_bot_the_pod_is_not_serving_reports_an_error():
         body = _bot_health(context, {"status": "ok", "served_bots": []})
 
         assert_that(body["status"], equal_to("error"))
-        assert_that(body["reason"], contains_string("Parent Agent"))
+        assert_that(
+            body["reason"],
+            equal_to(
+                "This Bot couldn't start. Try restarting its Parent Agent. "
+                "If the error comes back, contact support with the Bot and Parent Agent names."
+            ),
+        )
 
 
 def test_a_bot_is_initializing_until_the_pod_has_a_served_list():

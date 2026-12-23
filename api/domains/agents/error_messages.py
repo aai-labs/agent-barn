@@ -17,6 +17,10 @@ class AgentCrashReason(str, enum.Enum):
 
 _RESTARTS = "It restarts by itself, so it may already be running again. A message it was answering may be lost."
 _DOWN = "Until it runs, it won't answer messages or run its schedules."
+BOT_STARTUP_MESSAGE = (
+    "This Bot couldn't start. Try restarting its Parent Agent. "
+    "If the error comes back, contact support with the Bot and Parent Agent names."
+)
 
 CRASH_HEADLINES: dict[AgentCrashReason, str] = {
     AgentCrashReason.EXITED: "{name} crashed",
@@ -35,7 +39,7 @@ CRASH_MESSAGES: dict[AgentCrashReason, str] = {
         f"Its software could not be downloaded. Ask an administrator to check it. {_DOWN}"
     ),
     AgentCrashReason.NOT_READY: f"It has not been ready for at least 10 minutes. Try restarting it. {_DOWN}",
-    AgentCrashReason.BOT_NOT_RUNNING: f"This Bot could not start. Fix its settings, then restart its Parent Agent. {_DOWN}",
+    AgentCrashReason.BOT_NOT_RUNNING: f"{BOT_STARTUP_MESSAGE} {_DOWN}",
 }
 
 _POD_REASON_MESSAGES: dict[str, str] = {
