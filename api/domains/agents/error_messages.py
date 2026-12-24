@@ -18,7 +18,7 @@ class AgentCrashReason(str, enum.Enum):
 _RESTARTS = "It restarts by itself, so it may already be running again. A message it was answering may be lost."
 _DOWN = "Until it runs, it won't answer messages or run its schedules."
 BOT_STARTUP_MESSAGE = (
-    "This Bot couldn't start. Try restarting its Parent Agent. "
+    "This Bot isn't running. Try restarting its Parent Agent. "
     "If the error comes back, contact support with the Bot and Parent Agent names."
 )
 

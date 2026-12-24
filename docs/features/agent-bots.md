@@ -83,7 +83,7 @@ Each Bot keeps its own SOUL and instructions, sessions, model and LiteLLM key, s
 - Logs, diagnostics, resource usage, Restore Points and File Sync belong to the Parent Agent and cover every Bot. Logs cannot be split per Bot.
 - A Parent Agent's Restore Point captures every Bot's sessions, memory and scheduled jobs, but not its secrets or generated files. On OpenClaw that keeps each Bot's `agents/<id>` sessions, its own `USER.md` and work in `workspace-<id>`, and its trigger receipts, and leaves out the instructions and skills `bot-setup.py` rewrites and the credential and config folders (`.config`, `.local`, `aai-cli`) in `bots/<id>`. A Bot's database row isn't rolled back: a Bot deleted after the capture stays deleted and its restored files are removed at the next start, and a Bot created after the capture starts with no history.
 - A Bot's tool calls, activity, costs, conversations and memory are its own.
-- Health shows the Parent Agent's pod, and for each Bot whether the pod is serving it. If a Bot could not start, the message suggests restarting its Parent Agent and contacting support with both names if the error returns. Members without restart access can ask someone who can manage the Parent Agent’s lifecycle.
+- Health shows the Parent Agent's pod, and for each Bot whether the pod is serving it. If a Bot isn't running, the message suggests restarting its Parent Agent and contacting support with both names if the error returns. Members without restart access can ask someone who can manage the Parent Agent's lifecycle.
 
 ## Access
 

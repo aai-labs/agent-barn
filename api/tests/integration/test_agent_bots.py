@@ -1727,7 +1727,7 @@ def test_a_bot_the_pod_is_not_serving_reports_an_error():
         assert_that(
             body["reason"],
             equal_to(
-                "This Bot couldn't start. Try restarting its Parent Agent. "
+                "This Bot isn't running. Try restarting its Parent Agent. "
                 "If the error comes back, contact support with the Bot and Parent Agent names."
             ),
         )
