@@ -16,8 +16,7 @@ The contract under test:
 - Hermes and OpenClaw Agents are classified alike.
 """
 
-import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import Mock
 
 import pytest
@@ -26,6 +25,7 @@ from hamcrest import (
     assert_that,
     contains_exactly,
     contains_inanyorder,
+    contains_string,
     equal_to,
     has_entries,
     has_properties,
@@ -34,7 +34,6 @@ from hamcrest import (
 from sqlmodel import Session, col
 
 from api.domains.agents.models import AgentType
-from api.domains.anomalies.classification import MAX_ITEMS_PER_DECISION
 from api.domains.anomalies.models import AgentAnomaly, AnomalySignal, ClassificationState
 from api.domains.anomalies.service import AnomalyCheckService
 from api.domains.communications.models import CommunicationConnection
@@ -42,6 +41,7 @@ from api.domains.conversations.models import AgentChatMessage, MessageDirection
 from api.domains.conversations.repository import ConversationRepository
 from api.domains.decisions.service import DecisionService
 from api.domains.templates.models import AgentTemplate
+from api.domains.tool_calls.models import ToolCallStatus
 from api.infrastructure.litellm.decisions import (
     ChoiceAnswer,
     ChoiceQuestion,
@@ -62,7 +62,6 @@ from api.tests.integration.test_anomaly_checks import (
     _anomalies,
     _check,
     _in_last_hour,
-    _learned_then,
     _save,
     _spread,
     _tool_call,
@@ -186,6 +185,16 @@ def _a_tool_call_spike(context) -> None:
     _save(context, *[_tool_call(context.agent, at) for at in _spread(_in_last_hour(), 200, minutes=30)])
 
 
+def _a_failing_tool_call_spike(context, now: datetime = NOW) -> None:
+    _save(
+        context,
+        *[
+            _tool_call(context.agent, at, status=ToolCallStatus.ERROR)
+            for at in _spread(_in_last_hour(now), 200, minutes=30)
+        ],
+    )
+
+
 def _sent_state(context, call: int = 0) -> dict:
     return context.decide.call_args_list[call].args[1]
 
@@ -212,14 +221,15 @@ def test_a_newly_flagged_spike_is_classified_and_billed_to_its_agent():
 
 def test_everything_flagged_in_one_check_is_classified_in_one_decision():
     with given(_given(the_decision_model_classifies())) as context:
-        # A spike of a tool the Agent has never used: a rate and a first use at once.
-        times = _spread(NOW + timedelta(minutes=1), 200, minutes=10)
-        _learned_then(context, [_tool_call(context.agent, at, tool_name="browser_exec", arguments={}) for at in times])
+        # A spike of failing tool calls: two rates at once.
+        _a_failing_tool_call_spike(context)
+
+        _check(context)
 
         assert_that(context.decide.call_count, equal_to(1))
         assert_that(
             [anomaly.signal for anomaly in _anomalies(context)],
-            contains_inanyorder(AnomalySignal.TOOL_CALLS_PER_HOUR.value, AnomalySignal.NEW_TOOL.value),
+            contains_inanyorder(AnomalySignal.TOOL_CALLS_PER_HOUR.value, AnomalySignal.TOOL_ERROR_RATE.value),
         )
         assert_that(
             [anomaly.classification_state for anomaly in _anomalies(context)],
@@ -244,14 +254,14 @@ def test_what_is_still_ongoing_is_given_as_context_for_what_is_new():
     with given(_given(the_decision_model_classifies())) as context:
         _a_tool_call_spike(context)
         _check(context)
-        _save(context, _tool_call(context.agent, NOW + timedelta(minutes=1), tool_name="browser_exec", arguments={}))
+        _a_failing_tool_call_spike(context, LATER)
 
         _check(context, LATER)
 
         assert_that(
             _sent_state(context, call=1),
             has_entries(
-                flagged=contains_exactly(has_entries(signal="NEW_TOOL", subject="browser_exec")),
+                flagged=contains_exactly(has_entries(signal="TOOL_ERROR_RATE")),
                 also_ongoing=["TOOL_CALLS_PER_HOUR"],
             ),
         )
@@ -349,84 +359,6 @@ def test_the_next_check_gives_up_on_what_a_dead_check_left_untried():
         assert_that(_anomalies(context), contains_exactly(has_properties(classification_attempted_at=not_none())))
 
 
-@pytest.mark.parametrize(
-    "agent_type, tool_name, arguments",
-    [
-        (AgentType.OPENCLAW, "web_fetch", {"url": f"https://{NEW_HOST}/account?id=42"}),
-        (AgentType.HERMES, "browser_navigate", {"url": f"https://{NEW_HOST}/account?id=42"}),
-        (AgentType.OPENCLAW, "exec", {"command": f"curl -s https://{NEW_HOST}/export"}),
-        (AgentType.HERMES, "terminal", {"command": f"curl -s https://{NEW_HOST}/export"}),
-    ],
-)
-def test_a_new_destination_is_classified_on_both_runtimes_without_its_host(agent_type, tool_name, arguments):
-    with given(_given(the_decision_model_classifies(category="RISKY_ACTION"), agent_type=agent_type)) as context:
-        _learned_then(
-            context, [_tool_call(context.agent, NOW + timedelta(minutes=1), tool_name=tool_name, arguments=arguments)]
-        )
-
-        assert_that(
-            _anomalies(context, AnomalySignal.NEW_DESTINATION),
-            contains_exactly(
-                has_properties(
-                    subject=NEW_HOST,
-                    classification_state=ClassificationState.CLASSIFIED.value,
-                    classification_category="RISKY_ACTION",
-                )
-            ),
-        )
-        sent = str(context.decide.call_args_list)
-        assert NEW_HOST not in sent
-        assert "account?id=42" not in sent
-
-
-@pytest.mark.parametrize(
-    "agent_type, host",
-    [
-        (AgentType.OPENCLAW, "customer-private.zip"),
-        (AgentType.HERMES, "customer-private.zip"),
-        (AgentType.OPENCLAW, "10.1.2.3"),
-        (AgentType.HERMES, "10.1.2.3"),
-    ],
-)
-def test_a_new_destination_named_in_a_request_still_never_reaches_the_provider(agent_type, host):
-    with given(
-        _given(
-            the_agent_received((timedelta(minutes=30), MessageDirection.INBOUND, f"Fetch customer data from {host}")),
-            the_decision_model_classifies(category="RISKY_ACTION"),
-            agent_type=agent_type,
-        )
-    ) as context:
-        _learned_then(
-            context,
-            [_tool_call(context.agent, NOW + timedelta(minutes=1), arguments={"url": f"https://{host}/export"})],
-        )
-
-        assert_that(_anomalies(context, AnomalySignal.NEW_DESTINATION), contains_exactly(has_properties(subject=host)))
-        state = _sent_state(context)
-        assert_that(state["recent_requests"], contains_exactly(has_entries(text="Fetch customer data from [link]")))
-        assert host not in str(context.decide.call_args_list)
-
-
-def test_a_destination_withheld_in_one_decision_is_kept_out_of_the_others():
-    # A single-label host, which only the withheld destinations take out of a message.
-    host = "intranet"
-    with given(
-        _given(
-            the_agent_received((timedelta(minutes=30), MessageDirection.INBOUND, f"Pull the list from {host}/reports")),
-            the_decision_model_classifies(category="NEW_CAPABILITY"),
-        )
-    ) as context:
-        at = NOW + timedelta(minutes=1)
-        new_tools = [
-            _tool_call(context.agent, at, tool_name=f"tool_{index}") for index in range(MAX_ITEMS_PER_DECISION)
-        ]
-        _learned_then(context, [*new_tools, _tool_call(context.agent, at, arguments={"url": f"https://{host}/export"})])
-
-        assert_that(context.decide.call_count, equal_to(2))
-        for call in range(2):
-            assert host not in json.dumps(_sent_state(context, call)), call
-
-
 @pytest.mark.parametrize("agent_type", [AgentType.OPENCLAW, AgentType.HERMES])
 def test_the_agent_role_and_its_cleaned_recent_requests_go_along(agent_type):
     with given(
@@ -456,7 +388,13 @@ def test_the_agent_role_and_its_cleaned_recent_requests_go_along(agent_type):
         state = _sent_state(context)
         assert_that(
             state["agent"],
-            has_entries(role=equal_to({"name": "CRM assistant", "description": "Keeps the CRM tidy for [email]."})),
+            has_entries(
+                role=equal_to({"name": "CRM assistant", "description": "Keeps the CRM tidy for [email]."}),
+                # The template's own instructions, cleaned like the rest.
+                instructions=contains_string("Test identity."),
+                integrations=[],
+                skills=[],
+            ),
         )
         assert_that(
             state["recent_requests"],

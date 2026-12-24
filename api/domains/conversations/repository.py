@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import NamedTuple
@@ -242,13 +243,51 @@ class ConversationRepository:
             ).all()
         return [(occurred_at, content) for occurred_at, content in rows]
 
+    def by_id_for_review(self, agent_id: UUID, message_id: UUID) -> ReviewedMessage | None:
+        """One of the Agent's messages, or None once it is gone or is another Agent's."""
+        with Session(self.delegate.engine) as session:
+            row = session.get(AgentChatMessage, message_id)
+        return _reviewed(row) if row is not None and row.agent_id == agent_id else None
+
+    def latest_before(self, agent_id: UUID, *, since: datetime, before: datetime, limit: int) -> list[ReviewedMessage]:
+        """The latest `limit` messages, both ways, that happened in [since, before), newest first."""
+        with Session(self.delegate.engine) as session:
+            rows = session.exec(
+                select(AgentChatMessage)
+                .where(
+                    col(AgentChatMessage.agent_id) == agent_id,
+                    col(AgentChatMessage.occurred_at) >= since,
+                    col(AgentChatMessage.occurred_at) < before,
+                )
+                .order_by(col(AgentChatMessage.occurred_at).desc(), col(AgentChatMessage.id).desc())
+                .limit(limit)
+            ).all()
+        return [_reviewed(row) for row in rows]
+
+    def agents_stored_for_review(self, agent_ids: Collection[UUID], *, after: datetime, until: datetime) -> set[UUID]:
+        """Those of `agent_ids` with a message stored in (`after`, `until`]."""
+        if not agent_ids:
+            return set()
+        with Session(self.delegate.engine) as session:
+            return set(
+                session.exec(
+                    select(col(AgentChatMessage.agent_id))
+                    .where(
+                        col(AgentChatMessage.agent_id).in_(agent_ids),
+                        col(AgentChatMessage.created_at) > after,
+                        col(AgentChatMessage.created_at) <= until,
+                    )
+                    .distinct()
+                ).all()
+            )
+
     def stored_for_review(
         self, agent_id: UUID, *, after: datetime, after_id: UUID | None = None, until: datetime, limit: int
     ) -> list[ReviewedMessage]:
         """At most `limit` messages stored in (`after`, `until`], oldest stored first. With
         `after_id`, those stored at `after` with a greater id come first: rows stored at one
         moment are paged by id.
-        The window is a minute or so, so `ix_agent_chat_message_created_at` keeps it short."""
+        The window is an hour at most, so `ix_agent_chat_message_created_at` keeps it short."""
         with Session(self.delegate.engine) as session:
             rows = session.exec(
                 select(AgentChatMessage)
@@ -265,16 +304,7 @@ class ConversationRepository:
                 .order_by(col(AgentChatMessage.created_at), col(AgentChatMessage.id))
                 .limit(limit)
             ).all()
-        return [
-            ReviewedMessage(
-                id=row.id,
-                stored_at=row.created_at,
-                occurred_at=row.occurred_at,
-                direction=row.direction,
-                content=row.content,
-            )
-            for row in rows
-        ]
+        return [_reviewed(row) for row in rows]
 
     def upsert_messages(self, messages: list[AgentChatMessage]) -> None:
         if not messages:
@@ -730,3 +760,13 @@ class ConversationRepository:
         )
         with Session(self.delegate.engine) as session:
             return {key: count for key, count in session.exec(query).all() if key is not None}
+
+
+def _reviewed(row: AgentChatMessage) -> ReviewedMessage:
+    return ReviewedMessage(
+        id=row.id,
+        stored_at=row.created_at,
+        occurred_at=row.occurred_at,
+        direction=row.direction,
+        content=row.content,
+    )

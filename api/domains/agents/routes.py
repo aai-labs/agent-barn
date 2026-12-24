@@ -8,7 +8,14 @@ from fastapi_injector import Injected
 from api.domains.agent_sizes.models import AgentSizeChoice
 from api.domains.agent_storage_sizes.models import AgentStorageSizeChoice
 from api.domains.agents.access_service import AgentAccessService
+from api.domains.agents.browser import AgentBrowserChoice
+from api.domains.agents.command_approvals import (
+    AgentCommandApprovalRevoke,
+    AgentCommandApprovalService,
+    AgentCommandApprovalsRead,
+)
 from api.domains.agents.idle_autostop import AgentIdleAutostopRead, IdleAutostopService
+from api.domains.agents.listen_in_tools import AgentListenInToolsChoice
 from api.domains.agents.llm_budget import AgentLlmBudgetService
 from api.domains.agents.log_stream import log_stream_events
 from api.domains.agents.models import (
@@ -288,6 +295,37 @@ def set_agent_size(
     return service.set_agent_size(agent_id, choice.agent_size_id, context)
 
 
+@agents_router.put("/{agent_id}/browser", response_model=AgentRead)
+def set_agent_browser(
+    agent_id: UUID,
+    choice: AgentBrowserChoice,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentService, Injected(AgentService)],
+):
+    """Turn Browser on or off for the Agent's next start.
+
+    Accepted while the Agent runs; `pending_browser` says a restart is needed. Turning it on
+    needs a size with at least 2 GiB of memory (409 otherwise) and an OpenClaw Agent (400).
+    """
+    return service.set_agent_browser(agent_id, choice.enabled, context)
+
+
+@agents_router.put("/{agent_id}/listen-in-tools", response_model=AgentRead)
+def set_agent_listen_in_tools(
+    agent_id: UUID,
+    choice: AgentListenInToolsChoice,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentService, Injected(AgentService)],
+):
+    """Set the tools the Agent may use on listen-in turns, from its next start.
+
+    `allowed_tools: null` allows all of its tools; a list allows only those, plus the tool the
+    Agent posts with. Accepted while the Agent runs; `pending_listen_in_tools` says a restart is
+    needed. Organization Owners and Admins only (`agent.listen_in.manage`); refused for a Bot.
+    """
+    return service.set_listen_in_tools(agent_id, choice.allowed_tools, context)
+
+
 @agents_router.put(
     "/{agent_id}/agent-storage-size",
     response_model=AgentRead,
@@ -493,6 +531,28 @@ def get_agent_idle_autostop(
 ):
     """When the Agent would be stopped for being idle if nobody uses it from now on."""
     return service.forecast(agent_id, context)
+
+
+@agents_router.get("/{agent_id}/command-approvals", response_model=AgentCommandApprovalsRead)
+def list_agent_command_approvals(
+    agent_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentCommandApprovalService, Injected(AgentCommandApprovalService)],
+):
+    """The commands a running Hermes Agent runs without asking, because someone answered "Always"."""
+    return service.list(agent_id, context)
+
+
+@agents_router.post("/{agent_id}/command-approvals/revoke", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_agent_command_approval(
+    agent_id: UUID,
+    data: AgentCommandApprovalRevoke,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentCommandApprovalService, Injected(AgentCommandApprovalService)],
+):
+    """Stop always allowing one command. The Agent restarts, since it keeps the list in memory."""
+    service.revoke(agent_id, data.pattern, context)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @agents_router.post("/{agent_id}/integrations/{provider}/validate")

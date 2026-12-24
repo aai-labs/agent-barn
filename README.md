@@ -115,8 +115,8 @@ version with screenshots is at
 - **curl** — used by the verification steps.
 
 Containerized startup still needs uv/Python for storage bootstrap; installing uv
-lets it supply the managed Python interpreter. Node.js and pnpm are needed only
-for native UI development, tests and lint (see [Development](#development)).
+lets it supply the managed Python interpreter. Bun is needed only for native UI development, lint and type checks and for the
+email Worker in `workers/email-inbound`; Node.js is needed for the Playwright tests and the Worker's tests (see [Development](#development)).
 
 **Required credentials**
 
@@ -200,7 +200,8 @@ the cluster is up.
 This validates `.env`, bootstraps persistent private Garage storage, brings up
 the k3d cluster and LiteLLM, builds and loads the agent base images, starts `db`
 and `redis`, runs database migrations, then starts `api`, `worker`, `sync-engine`,
-`communications`, `memory`, `artifact-purge`, `workflow-maintenance`, and `ui` with hot reload and follows
+`communications`, `memory` and `ui` with hot reload, then the job engine and the
+`jobs` worker that runs the periodic jobs ([job engine](docs/guidelines/operations.md#job-engine)), and follows
 the logs. `Ctrl-C` detaches without stopping anything; use `./run.sh --detach`
 to skip the logs entirely.
 
@@ -271,7 +272,7 @@ Communication Connection; the UI walks through each platform's setup.
 | `./run.sh --detach` | same, without following logs                                            |
 | `./stop.sh`         | stop containers; DB/redis data and the k3d cluster survive              |
 | `./stop.sh --clean` | also delete the k3d cluster (images reload next run); volumes untouched |
-| `make restart-ui`   | refresh the running Docker UI after adding an App Router directory      |
+| `make restart-ui`   | restart only the Docker UI dev server                                   |
 
 `make run`, `make stop`, and `make stop-clean` are thin wrappers around the same
 scripts. Volumes are never deleted by either script.
@@ -327,10 +328,10 @@ Open a Discussion first so we can tell you if one is already in progress.
 
 Agents run as pods, one per agent, from a pinned base image:
 
-| Runtime  | Base image                         | Notes                                              |
-| -------- | ---------------------------------- | -------------------------------------------------- |
-| OpenClaw | [`openclaw-base/`](openclaw-base/) | Default runtime; command approval is always `AUTO` |
-| Hermes   | [`hermes-base/`](hermes-base/)     | Supports the per-agent command-approval mode       |
+| Runtime  | Base image                         | Notes                                                                  |
+| -------- | ---------------------------------- | ---------------------------------------------------------------------- |
+| OpenClaw | [`openclaw-base/`](openclaw-base/) | Default runtime; per-agent command-approval mode, without asking yet   |
+| Hermes   | [`hermes-base/`](hermes-base/)     | Per-agent command-approval mode; can ask a person to approve a command |
 
 Both consume the same runtime-neutral communications protocol, so every platform
 works on either runtime. Both are upstream projects; this repository holds the
@@ -360,8 +361,8 @@ the stack, use the native path below. The contribution workflow and engineering
 context routes start in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Native development, tests, and lint additionally need Make, Python `3.14` +
-[uv](https://github.com/astral-sh/uv) and Node.js `24` +
-[pnpm `11.17.0`](https://pnpm.io/), matching the repository and CI pins.
+[uv](https://github.com/astral-sh/uv) [Bun `1.5`](https://bun.com/) and, for the Playwright tests, Node.js `24`,
+matching the repository and CI pins.
 
 ### Native (non-Docker) development
 
@@ -369,7 +370,7 @@ Each `dev-*` service target watches its own source. Run the ones you need in
 separate terminals, alongside `make db-up`:
 
 ```bash
-make setup         # uv sync + pnpm install; creates .env from .env.spec if absent
+make setup         # uv sync + bun install; creates .env from .env.spec if absent
 make db-up         # Postgres only
 make migrate       # apply migrations
 make dev-api       # API :8000, Ingest :8001, Communications :8002, Memory :8003, Credentials :8004
@@ -438,7 +439,7 @@ maintenance automatically. After signing in, check storage with:
 ```bash
 make garage-status
 # The application services and Garage should be running:
-docker compose ps garage api artifact-purge ui
+docker compose --profile hatchet ps garage api jobs ui
 ```
 
 Open an Agent's **Artifacts** tab. A new Agent queues private storage setup without
@@ -482,7 +483,7 @@ restore and cluster installation are documented in [Garage operations](docs/guid
 | --- | --- |
 | Storage unavailable / not configured | Confirm Docker is running, run `make garage-up`, then restart the API so it loads generated settings. Check `make garage-status`. |
 | Garage cannot start on port 3900 | Set `GARAGE_S3_PORT` in `.env` before the first `make garage-up`. Existing initialized stores keep their saved port; follow the operations guide to migrate or restore. |
-| Provisioning failed or stays pending | Check `docker compose logs --tail=100 api artifact-purge garage`; in native development run `make purge-artifacts` and retry from Artifacts. |
+| Provisioning failed or stays pending | Check `docker compose --profile hatchet logs --tail=100 api jobs garage`; in native development run `make purge-artifacts` and retry from Artifacts. |
 | Download links use the wrong host/port | `WEB_APP_URL` must match the UI origin that download clients can reach. Adjust it for a second worktree and restart the API. |
 | A file uses the previous storage layout | This PR deliberately does not migrate old shared-bucket files. Re-upload or plan a verified migration; provisioning a new bucket does not move old bytes. |
 | Delete reports an active pin | The owning run or review must release its reference through its lifecycle before deletion. |
@@ -493,8 +494,8 @@ storage credentials:
 ```bash
 make check-api check-ui lint-ui check-migrations
 (cd api && uv run pytest tests/integration/test_artifacts.py tests/integration/test_artifact_review.py tests/integration/test_artifact_creation.py -q)
-(cd ui && pnpm exec playwright install chromium)
-(cd ui && pnpm exec playwright test tests/e2e/artifacts.spec.ts)
+(cd web && bunx playwright install chromium)
+(cd web && bunx playwright test tests/e2e/artifacts.spec.ts)
 ```
 
 Helm chart checks and the opt-in real-image/storage/browser contracts have extra
@@ -543,6 +544,14 @@ Docker Desktop that name resolves inside pods automatically; on a native Linux
 docker engine, `k3d-up.sh` adds a CoreDNS entry (via the `coredns-custom` config
 map) mapping it to the cluster network gateway. No manual setup on either
 platform.
+
+Restore-point Jobs reach Garage's S3 port, not through the host, but through a
+small forwarder container (`k3d-<cluster>-garage-s3`) that `k3d-up.sh` attaches
+to both the k3d and Compose networks. CoreDNS resolves
+`garage-s3.k3d.internal` to it, which is the default
+`RESTORE_POINT_S3_JOB_ENDPOINT_URL`. Only port 3900 is forwarded; Garage's admin
+port and the rest of the Compose stack stay unreachable from pods.
+`./stop.sh` stops the forwarder and `./stop.sh --clean` removes it.
 
 </details>
 
@@ -782,7 +791,7 @@ How connecting works, and its limits:
 | What                                                                                           | Where                                                                                     |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [`api/`](api/)                                                                                 | FastAPI control plane, ingest and communications apps, Dramatiq worker, migrations, tests |
-| [`ui/`](ui/)                                                                                   | Next.js App Router frontend                                                               |
+| [`web/`](web/)                                                                                   | Vite + TanStack Router frontend (single-page app)                                                               |
 | [`helm/`](helm/)                                                                               | Helm charts for every deployed service                                                    |
 | [`k8s/`](k8s/)                                                                                 | Cluster prerequisites the charts don't own                                                |
 | [`hermes-base/`](hermes-base/), [`openclaw-base/`](openclaw-base/)                             | Agent runtime base images                                                                 |

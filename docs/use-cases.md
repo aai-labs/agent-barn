@@ -18,9 +18,11 @@ repositories for your first tool actions. Model calls can incur provider charges
 5. Review each Agent's lifecycle status, conversation, tool calls, and Costs tab.
 
 Both runtimes run as separate Agent pods managed by Agent Barn. Runtime choice
-does not imply identical features: Hermes supports the configured command-approval
-mode; OpenClaw does not expose that same user-configurable control. Do not assume
-that every action waits for human approval.
+does not imply identical features: both have a command-approval mode, but only
+Hermes can ask a person. In its automatic mode OpenClaw runs the commands a
+decision model judges safe and refuses the rest; in manual mode it refuses every
+command in a conversation; with approval off it runs them. Do not assume that
+every action waits for human approval.
 
 See [runtime assembly and approval behavior](architecture/runtime-and-deployment.md)
 and [Agent lifecycle](features/agents.md) for the current boundaries.
@@ -83,8 +85,8 @@ records to that Agent and its Organization.
 
 1. Send a small request to an Agent and note the time and selected model.
 2. Open that Agent's **Costs** tab and choose a date range covering the request.
-3. Check model-call records and spend after synchronization. The local cost-sync
-   service and deployed CronJob normally run every 15 minutes; provider and sync
+3. Check model-call records and spend after synchronization. The cost-sync
+   job normally runs every 15 minutes, locally and deployed; provider and sync
    failures can delay records or lead to later corrections.
 4. Compare the Agent's activity with those records. A missing record is not proof
    that the request was free. Reconcile billing with the model provider.

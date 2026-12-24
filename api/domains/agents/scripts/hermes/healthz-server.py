@@ -2,11 +2,13 @@ import hashlib
 import http.client
 import json
 import os
+import select
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.error import URLError
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urlparse
 from urllib.request import Request, urlopen
 
 PROXY_PORT = int(os.environ.get("LLM_PROXY_PORT", "8090"))
@@ -23,9 +25,37 @@ LITELLM_PROXY_TARGET = os.environ.get("LITELLM_PROXY_TARGET", "")
 _lock = threading.Lock()
 _cache: dict = {"ok": None, "ever_connected": False, "reason": None}
 
+_MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
+_MODEL_BUSY = "MODEL_BUSY"
+_MODEL_CREDIT_EXHAUSTED = "MODEL_CREDIT_EXHAUSTED"
+_MODEL_NOTICES = {
+    "MODEL_KEY_REJECTED": (
+        "The model service rejected this agent's access key, so it cannot reply right now. "
+        "Ask your administrator to check the agent's model setup."
+    ),
+    "MODEL_ACCESS_DENIED": (
+        "The model service denied this agent access to its model, so it cannot reply right now. "
+        "Ask your administrator to check which models the agent may use."
+    ),
+    _MODEL_CREDIT_EXHAUSTED: (
+        "The model provider's account has run out of credit. Ask a Platform Administrator to add credit."
+    ),
+    "MODEL_NOT_FOUND": (
+        "The model this agent uses isn't available, so it cannot reply right now. "
+        "Ask your administrator to check the agent's model setup."
+    ),
+    _MODEL_UNAVAILABLE: (
+        "The model service is not responding, so this agent could not reply. Try again in a few minutes."
+    ),
+    _MODEL_BUSY: "The model service is busy right now, so this agent could not reply. Try again in a few minutes.",
+}
+_RETRY_DELAYS_SECONDS = {_MODEL_UNAVAILABLE: (2, 5), _MODEL_BUSY: (5, 10, 15)}
+_SILENCE_SECONDS = 120
+_ANSWER_WITHIN_SECONDS = 280
+_SCHEDULED_RUN = "You are running as a scheduled cron job"
 _TERMINAL_LLM_ERRORS: dict[int, str] = {
     401: "LLM API key is invalid or expired. Check your API key configuration.",
-    402: "The model provider's account has run out of credit. Ask a Platform Administrator to add credit.",
+    402: _MODEL_NOTICES[_MODEL_CREDIT_EXHAUSTED],
     403: "LLM API access denied. Check your account permissions.",
 }
 
@@ -59,7 +89,10 @@ _BUDGET_EXHAUSTED_STATUS = 402
 # message with its own), so the refusal is recorded here and read there.
 _LLM_ERROR_MARKER = os.environ.get("AGENTBARN_LLM_ERROR_MARKER", "/tmp/agentbarn-llm-terminal-error.json")
 _MODEL_FAILURE_CODES = {401: "MODEL_KEY_REJECTED", 403: "MODEL_ACCESS_DENIED"}
-_MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
+_NOTICE_CODES = {**_MODEL_FAILURE_CODES, 402: _MODEL_CREDIT_EXHAUSTED, 404: "MODEL_NOT_FOUND", 429: _MODEL_BUSY}
+_NOTICE_MODEL = "agentbarn-notice"
+_marker_lock = threading.Lock()
+_given_replies: dict[str, dict[str, dict]] = {}
 _UPSTREAM_TIMEOUT = 408
 _ACTIVE_BOTS = os.path.join(os.environ.get("BOT_ENV_DIR", "/run/agentbarn/env"), "active-bots.json")
 
@@ -74,17 +107,22 @@ def _api_key(headers) -> str:
     return headers.get("Authorization", "").removeprefix("Bearer ").strip()
 
 
-def _record_terminal_llm_error(code: str, api_key: str) -> None:
+def _record_terminal_llm_error(code: str, api_key: str, reply: str | None = None) -> None:
     """Best effort: a failed write costs the person chatting a precise reason, never
     the response itself."""
-    try:
-        marker = _llm_error_marker(api_key)
-        tmp = f"{marker}.tmp"
-        with open(tmp, "w") as handle:
-            json.dump({"code": code, "at": time.time()}, handle)
-        os.replace(tmp, marker)
-    except OSError:
-        pass
+    marker = _llm_error_marker(api_key)
+    tmp = f"{marker}.tmp"
+    with _marker_lock:
+        now = time.time()
+        given = _given_replies.setdefault(marker, {})
+        if reply is not None:
+            given[reply] = {"code": code, "text": reply, "at": now}
+        try:
+            with open(tmp, "w") as handle:
+                json.dump({"code": code, "at": now, "replies": list(given.values())}, handle)
+            os.replace(tmp, marker)
+        except OSError:
+            pass
 
 
 def _model_failure_code(path: str, status: int | None) -> str | None:
@@ -110,12 +148,33 @@ def _budget_message(body: bytes) -> str | None:
     return _SPENT_MESSAGE
 
 
-def _spend_limit_completion(path: str, request_body: bytes | None) -> tuple[str, bytes] | None:
-    """An ordinary assistant reply carrying the spend-limit notice, in the request's format.
+def _text(content) -> str:
+    if isinstance(content, str):
+        return content
+    parts = content if isinstance(content, list) else []
+    return "\n".join(str(part.get("text") or "") for part in parts if isinstance(part, dict))
+
+
+def _notice_code(path: str, status: int | None, request_body: bytes | None) -> str | None:
+    code = _model_failure_code(path, status) or _NOTICE_CODES.get(status)
+    if code is None or not path.split("?", 1)[0].endswith("/chat/completions"):
+        return None
+    try:
+        request = json.loads(request_body or b"")
+    except ValueError:
+        return None
+    if not isinstance(request, dict) or not request.get("tools"):
+        return None
+    prompts = [message for message in request.get("messages") or [] if message.get("role") in ("system", "user")]
+    return None if any(_SCHEDULED_RUN in _text(prompt.get("content")) for prompt in prompts) else code
+
+
+def _notice_completion(path: str, request_body: bytes | None, notice: str) -> tuple[str, bytes] | None:
+    """An ordinary assistant reply carrying the notice, in the request's format.
 
     Native chat posts whatever the runtime answers, so a refused chat completion answered
     as an error reaches the channel as the runtime's own billing text, or not at all. The
-    marker still lets the Web Chat adapter report the turn as SPEND_LIMIT_REACHED (or CREDIT_EXHAUSTED on credit).
+    marker keeps the notice, so the Web Chat adapter and Workflow steps still count the turn as failed.
     Requests that are not chat completions, or that cannot be read back, keep the 402.
     """
     if not path.split("?", 1)[0].endswith("/chat/completions") or not request_body:
@@ -126,18 +185,15 @@ def _spend_limit_completion(path: str, request_body: bytes | None) -> tuple[str,
         return None
     if not isinstance(request, dict):
         return None
-    completion_id = f"chatcmpl-agentbarn-spend-limit-{int(time.time() * 1000)}"
+    completion_id = f"chatcmpl-{_NOTICE_MODEL}-{int(time.time() * 1000)}"
     created = int(time.time())
-    model = request.get("model") if isinstance(request.get("model"), str) else "agentbarn-spend-limit"
     usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     if request.get("stream") is True:
-        base = {"id": completion_id, "object": "chat.completion.chunk", "created": created, "model": model}
+        base = {"id": completion_id, "object": "chat.completion.chunk", "created": created, "model": _NOTICE_MODEL}
         chunks = [
             {
                 **base,
-                "choices": [
-                    {"index": 0, "delta": {"role": "assistant", "content": _SPENT_MESSAGE}, "finish_reason": None}
-                ],
+                "choices": [{"index": 0, "delta": {"role": "assistant", "content": notice}, "finish_reason": None}],
             },
             {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": usage},
         ]
@@ -147,8 +203,8 @@ def _spend_limit_completion(path: str, request_body: bytes | None) -> tuple[str,
         "id": completion_id,
         "object": "chat.completion",
         "created": created,
-        "model": model,
-        "choices": [{"index": 0, "message": {"role": "assistant", "content": _SPENT_MESSAGE}, "finish_reason": "stop"}],
+        "model": _NOTICE_MODEL,
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": notice}, "finish_reason": "stop"}],
         "usage": usage,
     }
     return "application/json", json.dumps(body).encode()
@@ -398,6 +454,35 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_PATCH(self) -> None:
         self._forward()
 
+    def _call_upstream(self, target: ParseResult, body: bytes | None):
+        use_ssl = target.scheme == "https"
+        host = target.hostname or "localhost"
+        port = target.port or (443 if use_ssl else 80)
+        connection = http.client.HTTPSConnection if use_ssl else http.client.HTTPConnection
+        conn = connection(host, port, timeout=_SILENCE_SECONDS)
+        headers = {key: self.headers[key] for key in self.headers if key.lower() not in ("host", "transfer-encoding")}
+        try:
+            conn.request(self.command, self.path, body=body, headers=headers)
+            return conn, conn.getresponse()
+        except Exception:
+            conn.close()
+            raise
+
+    def _runtime_hung_up_within(self, seconds: float) -> bool:
+        readable, _, _ = select.select([self.connection], [], [], seconds)
+        try:
+            return bool(readable) and self.connection.recv(1, socket.MSG_PEEK) == b""
+        except OSError:
+            return True
+
+    def _send_completion(self, completion: tuple[str, bytes]) -> None:
+        content_type, body = completion
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def _forward(self) -> None:
         if _target_parsed is None:
             self.send_error(500, "LLM proxy not configured")
@@ -409,49 +494,57 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             content_length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(content_length) if content_length > 0 else None
 
-            use_ssl = _target_parsed.scheme == "https"
-            host = _target_parsed.hostname or "localhost"
-            port = _target_parsed.port or (443 if use_ssl else 80)
+            started = time.monotonic()
+            attempt = 0
+            while True:
+                buffered: bytes | None = None
+                try:
+                    conn, upstream = self._call_upstream(_target_parsed, body)
+                    status = upstream.status
+                    if status in _BUDGET_STATUSES or _notice_code(self.path, status, body):
+                        buffered = upstream.read()
+                except (OSError, http.client.HTTPException):
+                    if _notice_code(self.path, None, body) is None:
+                        raise
+                    status = None
+                failure_code = _model_failure_code(self.path, status)
+                if failure_code is not None:
+                    _record_terminal_llm_error(failure_code, _api_key(self.headers))
+                notice_code = _notice_code(self.path, status, body)
+                if notice_code is None or (status is not None and _budget_message(buffered or b"")):
+                    break
+                delays = _RETRY_DELAYS_SECONDS.get(notice_code, ())
+                delay = delays[attempt] if attempt < len(delays) else None
+                waited = time.monotonic() - started
+                if delay is None or waited + delay + _SILENCE_SECONDS > _ANSWER_WITHIN_SECONDS:
+                    notice = _MODEL_NOTICES[notice_code]
+                    _record_terminal_llm_error(notice_code, _api_key(self.headers), notice)
+                    headers_sent = True
+                    completion = _notice_completion(self.path, body, notice)
+                    assert completion is not None
+                    self._send_completion(completion)
+                    return
+                if conn:
+                    conn.close()
+                if self._runtime_hung_up_within(delay):
+                    return
+                attempt += 1
 
-            if use_ssl:
-                conn = http.client.HTTPSConnection(host, port, timeout=120)
-            else:
-                conn = http.client.HTTPConnection(host, port, timeout=120)
-
-            fwd_headers = {}
-            for key in self.headers:
-                if key.lower() not in ("host", "transfer-encoding"):
-                    fwd_headers[key] = self.headers[key]
-
-            conn.request(self.command, self.path, body=body, headers=fwd_headers)
-            upstream = conn.getresponse()
-            failure_code = _model_failure_code(self.path, upstream.status)
-            if failure_code is not None:
-                _record_terminal_llm_error(failure_code, _api_key(self.headers))
-
-            clean_msg = _TERMINAL_LLM_ERRORS.get(upstream.status)
             status = upstream.status
-            buffered: bytes | None = None
-            if clean_msg is None and upstream.status in _BUDGET_STATUSES:
-                # Only these are buffered. Everything else is either already mapped or
-                # must keep streaming, which reading it here would break.
-                buffered = upstream.read()
+            clean_msg = _TERMINAL_LLM_ERRORS.get(status)
+            if clean_msg is None and buffered is not None:
                 clean_msg = _budget_message(buffered)
                 if clean_msg:
                     # A spent limit is answered as 402 whatever the proxy said: it
                     # usually says 429, which the runtime retries as a rate limit
                     # indefinitely, so the person chatting would never hear back.
                     status = _BUDGET_EXHAUSTED_STATUS
-                    _record_terminal_llm_error(_SPENT_CODE, _api_key(self.headers))
-                    completion = _spend_limit_completion(self.path, body)
+                    completion = _notice_completion(self.path, body, _SPENT_MESSAGE)
+                    given = None if completion is None else _SPENT_MESSAGE
+                    _record_terminal_llm_error(_SPENT_CODE, _api_key(self.headers), given)
                     if completion is not None:
-                        content_type, completion_body = completion
-                        self.send_response(200)
-                        self.send_header("Content-Type", content_type)
-                        self.send_header("Content-Length", str(len(completion_body)))
-                        self.end_headers()
                         headers_sent = True
-                        self.wfile.write(completion_body)
+                        self._send_completion(completion)
                         return
 
             if clean_msg:

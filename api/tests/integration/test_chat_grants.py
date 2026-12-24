@@ -310,6 +310,8 @@ def _connect(context, platform_key: str, settings: dict, agent_id: UUID | None =
         ("telegram", {"group_policy": "allowlist", "dm_policy": "off"}, True),
         ("telegram", {"group_policy": "allowlist", "dm_policy": "open"}, False),
         ("slack", {"group_policy": "open", "dm_policy": "off"}, False),
+        ("slack", {"group_policy": "allowlist", "dm_policy": "off", "bot_policy": "allowlist"}, True),
+        ("slack", {"group_policy": "allowlist", "dm_policy": "off", "bot_policy": "open"}, True),
         ("teams", {"group_policy": "allowlist", "dm_policy": "open"}, False),
         ("whatsapp", {"group_policy": "off", "dm_policy": "allowlist"}, True),
         ("whatsapp", {"group_policy": "open", "dm_policy": "off"}, False),

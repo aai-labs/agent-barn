@@ -30,6 +30,12 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      - name: Require scoped runtime changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 -m api.check_runtime_changes "$BASE" "$HEAD_SHA"
       - name: Detect changed components
         id: changes
         run: |
@@ -45,8 +51,8 @@ jobs:
           if [ -z "$range" ] || ! git diff --name-only $range > /tmp/changed.txt 2>/dev/null; then
             api=true; ui=true; hermes=true; openclaw=true; worker=true
           else
-            if grep -qE '^(api/|helm/agentbarn-api/|helm/hindsight/|helm/pgbouncer/|\.github/workflows/deploy(-public)?\.yml$|Makefile$)' /tmp/changed.txt; then api=true; fi
-            if grep -qE '^(ui/|Makefile$)' /tmp/changed.txt; then ui=true; fi
+            if grep -qE '^(api/|helm/agentbarn-api/|helm/hatchet/|helm/hindsight/|helm/pgbouncer/|helmfile\.yaml\.gotmpl$|\.github/workflows/deploy(-public)?\.yml$|Makefile$)' /tmp/changed.txt; then api=true; fi
+            if grep -qE '^(web/|Makefile$)' /tmp/changed.txt; then ui=true; fi
             # The base-image workflows verify the runtime-facing builder,
             # startup, Skill-discovery, PVC, and telemetry contracts, so
             # changes at those seams must run them too -- not just the API

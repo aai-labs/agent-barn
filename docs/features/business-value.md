@@ -230,7 +230,7 @@ Each metric is named for what the data proves.
 What the delivery statuses mean:
 - UNAVAILABLE means the message arrived while the Agent was not running. It is set only when the delivery is accepted, so it counts as a failure.
 - SUCCEEDED means the runtime completed its run, not that the reply was correct.
-- An INBOUND delivery that fails in a retryable way, including a lease expiry, returns to PENDING on the same row and keeps its `attempt_count`. Only a claim raises that count.
+- An INBOUND delivery that fails in a retryable way, including a lease expiry, returns to PENDING on the same row and keeps its `attempt_count`. Only a claim raises that count. A Web Chat message whose Agent stopped is the exception: it ends DEAD_LETTERED at once ([Web Chat](web-chat.md#when-the-agent-stops)).
   - It counts once, at its final status.
   - If it ends SUCCEEDED, it is handled but left out of the median, which times first attempts only.
   - Only OUTBOUND deliveries can be retried by hand, and DEAD_LETTERED is final for an INBOUND delivery.
@@ -428,8 +428,8 @@ Ingest owns authentication and the transaction. The Business Value domain owns t
 | Organization value aggregates | `../../api/domains/business_value/repository.py` (`BusinessActionRepository.category_counts`, `successful_counts_by_bucket`, `successful_counts_by_agent`) |
 | Organization activity aggregates | `../../api/domains/business_value/repository.py` (`ValueActivityRepository`: inbound messages, webhook invocations, delivery outcomes, and tool calls, all scoped through the Agent join), served by migration `45bcefcb0749` (`ix_communication_delivery_agent_direction_completed`, `ix_agent_chat_message_agent_direction_occurred`) |
 | HTTP routes | `../../api/domains/business_value/routes.py` |
-| KPI dashboard UI | `../../ui/src/features/business-value/`, route `../../ui/src/app/dashboard/[orgId]/kpis/page.tsx`, navigation entry in `../../ui/src/features/navigation/hooks/use-rail-model.ts` |
-| KPI dashboard tests | `../../ui/tests/e2e/kpis.spec.ts`, `../../ui/tests/e2e/kpis-guidance.spec.ts`, `../../ui/tests/pages/kpis-page.po.ts` |
+| KPI dashboard UI | `../../web/src/features/business-value/`, route `../../web/src/routes/_app/dashboard/$orgId/kpis.tsx`, navigation entry in `../../web/src/features/navigation/hooks/use-rail-model.ts` |
+| KPI dashboard tests | `../../web/tests/e2e/kpis.spec.ts`, `../../web/tests/e2e/kpis-guidance.spec.ts`, `../../web/tests/pages/kpis-page.po.ts` |
 | Test seeding | `../../api/tests/steps/business_action.py`, `../../api/tests/steps/cost.py` (`without_agent`), `../../api/tests/steps/communication.py` (connections, deliveries, messages, webhook invocations, tool calls) |
 | Tests | `../../api/tests/unit/test_business_action_catalogue.py`, `../../api/tests/unit/test_gog_catalogue.py`, `../../api/tests/unit/test_business_action_classifier.py`, `../../api/tests/unit/test_metrics.py`, `../../api/tests/unit/test_business_value_valuation.py`, `../../api/tests/integration/test_business_action_repository.py`, `../../api/tests/integration/test_ingest.py`, `../../api/tests/integration/test_business_action_backfill.py`, `../../api/tests/integration/test_value_settings.py`, `../../api/tests/integration/test_organization_value.py`, `../../api/tests/integration/test_organization_activity.py`, `../../api/tests/integration/test_cross_org_isolation.py` |
 

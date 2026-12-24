@@ -4,6 +4,7 @@ from api.core.config import Config, get_config
 from api.domains.agent_memory.key_repository import MemoryKeyRepository
 from api.domains.agents.event_handlers import (
     AgentBudgetEmailHandler,
+    AgentFailureEmailHandler,
     AgentLifecycleEmailHandler,
     AgentVolumeEmailHandler,
 )
@@ -38,6 +39,7 @@ from api.domains.events.transport import EventDeliveryTransport
 from api.domains.llm_providers.lookup import OpenRouterKeyLookup
 from api.domains.organizations.event_handlers import OrganizationBudgetEmailHandler, OrganizationTrialExpiryHandler
 from api.domains.organizations.llm_budget_service import OrganizationLlmBudgetService
+from api.domains.restore_points.garage_maintenance import RestorePointGarageMaintenance
 from api.domains.restore_points.reconciliation import RestorePointReconciler
 from api.domains.restore_points.repository import RestorePointRepository
 from api.domains.restore_points.service import RestorePointService
@@ -148,6 +150,7 @@ class AppModule(Module):
     def provide_event_handler_registry(
         self,
         agent_lifecycle_email_handler: AgentLifecycleEmailHandler,
+        agent_failure_email_handler: AgentFailureEmailHandler,
         organization_budget_email_handler: OrganizationBudgetEmailHandler,
         organization_trial_expiry_handler: OrganizationTrialExpiryHandler,
         agent_budget_email_handler: AgentBudgetEmailHandler,
@@ -164,6 +167,7 @@ class AppModule(Module):
         return EventHandlerRegistry(
             [
                 agent_lifecycle_email_handler,
+                agent_failure_email_handler,
                 organization_budget_email_handler,
                 organization_trial_expiry_handler,
                 agent_budget_email_handler,
@@ -199,12 +203,14 @@ class AppModule(Module):
         repository: RestorePointRepository,
         service: RestorePointService,
         k8s: KubernetesClient,
+        garage: RestorePointGarageMaintenance,
     ) -> RestorePointReconciler:
         return RestorePointReconciler(
             repository=repository,
             service=service,
             k8s=k8s,
             namespace=config.k8s_namespace,
+            garage=garage,
         )
 
     @provider

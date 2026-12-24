@@ -49,6 +49,7 @@ jobs:
       - run: make check-restore-points
       - run: make check-api-probes
       - run: make check-agent-models
+      - run: make check-hatchet
 
   # Checks run alongside lint rather than after it: lint takes ~20s, and gating on
   # it put that on every run's critical path. A lint failure still fails the

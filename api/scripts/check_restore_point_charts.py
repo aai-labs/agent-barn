@@ -1,34 +1,37 @@
-"""Render the API chart's CronJobs and check their deploy wiring, schedules and resources.
+"""Render the API chart and check the restore point deploy wiring and the jobs worker.
 
-A stuck restore point run must not stall the next ones, and the CronJobs together must
-not start enough pods at once to spike the namespace's CPU limit quota. Agent and restore
+Every periodic job runs in the jobs worker, so no CronJob may come back, and the worker
+must be told to run every job and carry the restore point settings. Agent and restore
 point volumes take their own storage class, so they can move to sized storage while the
-platform's volumes stay where they are.
+platform's volumes stay where they are. Each job's schedule and time limit are checked
+with the registry, in api/tests/unit/test_jobs_app.py. Garage's data size reaches both the
+Garage bootstrap and Helmfile, so the two never disagree about the volume template.
 """
 
-import importlib.util
-import re
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-CONSTANTS = ROOT / "api/domains/restore_points/constants.py"
 CHART = ROOT / "helm/agentbarn-api"
 HELMFILE = ROOT / "helmfile.yaml.gotmpl"
 # Unset, Agents keep the platform's class: an existing deploy sees no change.
 AGENT_STORAGE_CLASS_VALUE = '{{ env "AGENT_STORAGE_CLASS" | default (env "STORAGE_CLASS") | quote }}'
-# workflow-maintenance runs every minute, so this allows two more on any one minute.
-MAX_CRONJOBS_PER_MINUTE = 3
 RESTORE_POINT_VARIABLES = (
     "RESTORE_POINT_SIZE",
     "RESTORE_POINT_MAX_PER_AGENT",
     "RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES",
     "RESTORE_POINT_SCHEDULED_MAX_PER_AGENT",
     "RESTORE_POINT_SCHEDULE_MAX_CONCURRENT",
+    "RESTORE_POINT_STORAGE",
+    "RESTORE_POINT_MAX_BYTES_PER_AGENT",
+    "RESTORE_POINT_GARAGE_MIN_FREE_BYTES",
+    "RESTORE_POINT_S3_JOB_ENDPOINT_URL",
     "AGENT_STORAGE_CLASS",
+    "GARAGE_DATA_SIZE",
 )
 # Each deploy reads its own environment's GitHub Variables. An unset variable
 # arrives empty and Helmfile's default applies, so none of them is required.
@@ -38,7 +41,7 @@ DEPLOY_WORKFLOWS = {
 }
 
 
-def render() -> list[dict[str, Any]]:
+def render(*extra: str) -> list[dict[str, Any]]:
     result = subprocess.run(
         [
             "helm",
@@ -71,7 +74,7 @@ def render() -> list[dict[str, Any]]:
             "registry.password=test",
             "--set",
             "kubeconfigB64=Zml4dHVyZQ==",
-            # Render the optional CronJobs too.
+            # Switch the optional jobs on too.
             "--set",
             "memory.enabled=true",
             "--set",
@@ -82,6 +85,7 @@ def render() -> list[dict[str, Any]]:
             "artifacts.purgeEnabled=true",
             "--set",
             "artifacts.existingSecret=test",
+            *extra,
         ],
         check=False,
         capture_output=True,
@@ -92,34 +96,27 @@ def render() -> list[dict[str, Any]]:
     return [document for document in yaml.safe_load_all(result.stdout) if document]
 
 
-def interval_seconds(schedule: str) -> int:
-    match = re.fullmatch(r"(?:\*|\d+-59)/(\d+) \* \* \* \*", schedule)
-    assert match, f"expected an every-N-minutes schedule, got {schedule!r}"
-    return int(match.group(1)) * 60
-
-
-def reconciliation_max_runtime_seconds() -> int:
-    spec = importlib.util.spec_from_file_location("restore_point_constants", CONSTANTS)
-    assert spec and spec.loader
-    constants = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(constants)
-    return constants.RESTORE_POINT_RECONCILIATION_MAX_RUNTIME_SECONDS
-
-
-def helmfile_sync_env(workflow: str) -> dict[str, str]:
+def workflow_step(workflow: str, name: str) -> dict[str, Any]:
     document = yaml.safe_load((ROOT / workflow).read_text())
     for job in document["jobs"].values():
         for step in job.get("steps", []):
-            if step.get("name") == "Helmfile sync":
-                return step.get("env", {})
-    raise AssertionError(f"{workflow} has no Helmfile sync step")
+            if step.get("name") == name:
+                return step
+    raise AssertionError(f"{workflow} has no {name} step")
 
 
 def check_deploy_passthrough() -> None:
     for workflow, expected in DEPLOY_WORKFLOWS.items():
-        env = helmfile_sync_env(workflow)
+        env = workflow_step(workflow, "Helmfile sync").get("env", {})
         for name in RESTORE_POINT_VARIABLES:
             assert env.get(name) == expected.format(name=name), f"{workflow} does not pass {name} through"
+        # Garage's bootstrap installs the chart before Helmfile does. Both must ask for the
+        # same data size, since Kubernetes refuses to change a StatefulSet's volume template.
+        bootstrap = workflow_step(workflow, "Bootstrap private Garage")
+        assert bootstrap.get("env", {}).get("GARAGE_DATA_SIZE") == expected.format(name="GARAGE_DATA_SIZE"), (
+            f"{workflow} does not pass GARAGE_DATA_SIZE to the Garage bootstrap"
+        )
+        assert '--data-size "$GARAGE_DATA_SIZE"' in bootstrap["run"], f"{workflow} bootstrap ignores GARAGE_DATA_SIZE"
 
 
 def check_agent_storage_class() -> None:
@@ -132,52 +129,69 @@ def check_agent_storage_class() -> None:
     )
 
 
-def start_minutes(schedule: str) -> set[int]:
-    minute, hour, *rest = schedule.split()
-    # A daily CronJob fixes its hour too; it is counted on its minute in every hour, which
-    # can only overstate the load on that minute.
-    assert (hour == "*" or hour.isdigit()) and rest == ["*"] * 3, (
-        f"expected a schedule that only varies by minute, or by minute at a fixed hour, got {schedule!r}"
-    )
-    match = re.fullmatch(r"(\*|\d+)(?:-(\d+))?(?:/(\d+))?", minute)
-    assert match, f"unsupported minute field in {schedule!r}"
-    start, end, step = match.groups()
-    first = 0 if start == "*" else int(start)
-    # A bare start with a step ("5/10") runs to the end of the hour, as in cron.
-    last = 59 if start == "*" or (step and not end) else int(end or start)
-    return set(range(first, last + 1, int(step or 1)))
-
-
-def check_cronjob_load(cronjobs: dict[str, dict[str, Any]]) -> None:
-    values = yaml.safe_load((CHART / "values.yaml").read_text())
-    for name, cronjob in cronjobs.items():
-        for container in cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]:
-            assert container["resources"] == values["jobs"]["resources"], f"{name} does not use jobs.resources"
-    starts = {name: start_minutes(cronjob["spec"]["schedule"]) for name, cronjob in cronjobs.items()}
-    for minute in range(60):
-        starting = sorted(name for name, minutes in starts.items() if minute in minutes)
-        assert len(starting) <= MAX_CRONJOBS_PER_MINUTE, f"minute {minute} starts {len(starting)} CronJobs: {starting}"
+def check_byte_counts() -> None:
+    """A byte count in a values file reaches the API as a whole number, and a reserve of 0 as 0."""
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml") as values:
+        values.write("restorePoints:\n  maxBytesPerAgent: 214748364800\n  garageMinFreeBytes: 0\n")
+        values.flush()
+        documents = render("--values", values.name)
+    api = next(d for d in documents if d["kind"] == "Deployment" and d["metadata"]["name"] == "restore-points-test")
+    env = {entry["name"]: entry.get("value") for entry in api["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert env["RESTORE_POINT_MAX_BYTES_PER_AGENT"] == "214748364800", env["RESTORE_POINT_MAX_BYTES_PER_AGENT"]
+    assert env["RESTORE_POINT_GARAGE_MIN_FREE_BYTES"] == "0", "a Garage reserve of 0 is dropped"
 
 
 def main() -> None:
     check_deploy_passthrough()
+    check_byte_counts()
     check_agent_storage_class()
-    cronjobs = {document["metadata"]["name"]: document for document in render() if document["kind"] == "CronJob"}
-    assert len(cronjobs) == 16, f"expected all 16 CronJobs to render, got {sorted(cronjobs)}"
-    check_cronjob_load(cronjobs)
-    for name in ("restore-points-test-restore-point-schedule", "restore-points-test-restore-point-reconciliation"):
-        spec = cronjobs[name]["spec"]
-        # Forbid alone lets one run that never finishes (a Pending pod, a hung call) skip
-        # every later one, so each run must also end inside its own window.
-        assert spec["concurrencyPolicy"] == "Forbid", name
-        deadline = spec["jobTemplate"]["spec"].get("activeDeadlineSeconds")
-        assert isinstance(deadline, int) and deadline > 0, f"{name} has no activeDeadlineSeconds"
-        assert deadline < interval_seconds(spec["schedule"]), f"{name} can outlive its schedule window"
-    reconciliation = cronjobs["restore-points-test-restore-point-reconciliation"]["spec"]["jobTemplate"]["spec"]
-    assert reconciliation["activeDeadlineSeconds"] > reconciliation_max_runtime_seconds(), (
-        "the reconciliation deadline must leave room for the run's own time budget"
+    documents = render()
+    assert not [d["metadata"]["name"] for d in documents if d["kind"] == "CronJob"], "the chart renders a CronJob"
+    worker = next(d for d in documents if d["metadata"]["name"] == "restore-points-test-jobs")
+    assert worker["spec"]["strategy"]["type"] == "Recreate" and worker["spec"]["replicas"] == 1
+    container = worker["spec"]["template"]["spec"]["containers"][0]
+    env = {entry["name"]: entry.get("value") for entry in container["env"]}
+    switches = (CHART / "templates/_helpers.tpl").read_text()
+    switches = switches[switches.index('define "agentbarn-api.jobSwitches"') :]
+    switches = switches[: switches.index("{{- end }}")].splitlines()[1:]
+    assert env["JOBS_ENABLED"].split(",") == sorted(line.split(":", 1)[0] for line in switches if line.strip())
+    for name in (
+        "RESTORE_POINT_SIZE",
+        "RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES",
+        "RESTORE_POINT_SCHEDULE_MAX_CONCURRENT",
+    ):
+        assert name in env, f"the jobs worker has no {name}"
+    for name in ("RESTORE_POINT_MAX_BYTES_PER_AGENT", "RESTORE_POINT_GARAGE_MIN_FREE_BYTES"):
+        assert name not in env, f"{name} is set although the chart's value is empty"
+    print("API jobs worker chart checks passed")
+    check_event_worker_environment(documents)
+    print("API event worker chart checks passed")
+
+
+def check_event_worker_environment(documents: list[dict[str, Any]]) -> None:
+    """Event handlers restart Agents (a Bot's quarantine restarts its Parent Agent), and a
+    start builds the Agent's workload from the API's settings: without them the runtime
+    image is empty and the cluster rejects the Deployment. The worker takes all of them
+    but the memory settings key and the Garage management token, which only the API and
+    the jobs worker hold."""
+    containers = {
+        d["metadata"]["name"]: d["spec"]["template"]["spec"]["containers"][0]
+        for d in documents
+        if d["kind"] == "Deployment"
+    }
+    api, worker = containers["restore-points-test"], containers["restore-points-test-worker"]
+    api_only_env = {"MEMORY_RUNTIME_SERVICE_KEY"}
+    assert any(entry["name"] in api_only_env for entry in api["env"]), "render with memory on"
+    assert worker["env"] == [entry for entry in api["env"] if entry["name"] not in api_only_env], (
+        "the event worker does not take the API's Agent start environment"
     )
-    print("API CronJob chart checks passed")
+    provisioner = yaml.safe_load((CHART / "values.yaml").read_text())["artifacts"]["provisionerSecret"]
+    api_secrets = [ref["secretRef"]["name"] for ref in api["envFrom"]]
+    worker_secrets = [ref["secretRef"]["name"] for ref in worker["envFrom"]]
+    assert provisioner in api_secrets, "render with artifacts on"
+    assert worker_secrets == [name for name in api_secrets if name != provisioner], (
+        "the event worker does not load the API's Agent start Secrets, or holds the Garage management token"
+    )
 
 
 if __name__ == "__main__":

@@ -24,7 +24,16 @@ from .artifacts import (
     artifact_command_volume,
     artifact_instructions,
 )
-from .common import INIT_CONTAINER_RESOURCES, _labels, _resource_name, _setting_ids, bot_mounts, bot_volumes
+from .browser import AGENT_BROWSER_VERSION, BROWSER_INSTRUCTIONS
+from .common import (
+    INIT_CONTAINER_RESOURCES,
+    _labels,
+    _resource_name,
+    _setting_ids,
+    bot_mounts,
+    bot_volumes,
+    slack_bot_policy,
+)
 from .memory import (
     MEMORY_COMMAND,
     MEMORY_PLUGIN_PATH,
@@ -51,7 +60,10 @@ _BOT_ENV = _SCRIPTS / "plugins" / "agentbarn-bot-env"
 _TASKS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-tasks"
 _LIVE_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-live"
 _WORKFLOWS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-workflows"
+_NOTICES_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-notices"
+_APPROVALS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-approvals"
 _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
+_SLACK_ACCESS = _SCRIPTS / "plugins" / "agentbarn-slack-access"
 
 # OpenClaw's gateway binds this port and its own `openclaw health` CLI resolves
 # the same value with no way to override it, so the runtime must not be moved
@@ -89,6 +101,8 @@ LISTEN_IN_SYSTEM_PROMPT = (
     "a factual error or outdated claim worth correcting, missing context or a relevant fact you know, "
     "a risk or blocker, or an open question nobody has answered that you can answer. "
     "When you speak, send one short message with no greeting and get straight to the point. "
+    "Before you speak, check facts with the tools you have. Never change anything on a message "
+    "not addressed to you: no commits, pushes, file or ticket edits, or messages elsewhere. "
     "Messages that @mention you are normal requests; answer those as usual. "
     "Never answer an @mention with silence: if it asks for something you cannot do here, say so briefly."
 )
@@ -97,8 +111,12 @@ _LISTEN_IN_ROOM = {"requireMention": False, "systemPrompt": LISTEN_IN_SYSTEM_PRO
 INIT_OPENCLAW_JS: str = (_SCRIPTS / "init-openclaw.js").read_text()
 HEALTHZ_SERVER_JS: str = (_SCRIPTS / "healthz-server.js").read_text()
 START_SH: str = (_SCRIPTS / "start.sh").read_text()
+BROWSER_SETUP_SH: str = (
+    (_SCRIPTS / "browser-setup.sh").read_text().replace("@AGENT_BROWSER_VERSION@", AGENT_BROWSER_VERSION)
+)
 OPENCLAW_PLUGINS_SH: str = (_SCRIPTS / "plugins.sh").read_text()
 MEMORY_GATEWAY_READY_PY: str = (_COMMON_SCRIPTS / "memory-gateway-ready.py").read_text()
+UNFINISHED_TASKS_PY: str = (_COMMON_SCRIPTS / "unfinished-tasks.py").read_text()
 LEGACY_WORKSPACE_MIGRATION_SH: str = (
     (_SCRIPTS / "legacy-workspace-migration.sh").read_text().replace("@OPENCLAW_WORKSPACE_DIR@", OPENCLAW_WORKSPACE_DIR)
 )
@@ -117,9 +135,18 @@ LIVE_PLUGIN_JSON: str = (_LIVE_PLUGIN / "openclaw.plugin.json").read_text()
 WORKFLOWS_PLUGIN_INDEX_JS: str = (_WORKFLOWS_PLUGIN / "index.js").read_text()
 WORKFLOWS_PLUGIN_PACKAGE_JSON: str = (_WORKFLOWS_PLUGIN / "package.json").read_text()
 WORKFLOWS_PLUGIN_JSON: str = (_WORKFLOWS_PLUGIN / "openclaw.plugin.json").read_text()
+NOTICES_PLUGIN_INDEX_JS: str = (_NOTICES_PLUGIN / "index.js").read_text()
+NOTICES_PLUGIN_PACKAGE_JSON: str = (_NOTICES_PLUGIN / "package.json").read_text()
+NOTICES_PLUGIN_JSON: str = (_NOTICES_PLUGIN / "openclaw.plugin.json").read_text()
+APPROVALS_PLUGIN_INDEX_JS: str = (_APPROVALS_PLUGIN / "index.js").read_text()
+APPROVALS_PLUGIN_PACKAGE_JSON: str = (_APPROVALS_PLUGIN / "package.json").read_text()
+APPROVALS_PLUGIN_JSON: str = (_APPROVALS_PLUGIN / "openclaw.plugin.json").read_text()
 LISTEN_IN_INDEX_JS: str = (_LISTEN_IN / "index.js").read_text()
 LISTEN_IN_PACKAGE_JSON: str = (_LISTEN_IN / "package.json").read_text()
 LISTEN_IN_PLUGIN_JSON: str = (_LISTEN_IN / "openclaw.plugin.json").read_text()
+SLACK_ACCESS_INDEX_JS: str = (_SLACK_ACCESS / "index.js").read_text()
+SLACK_ACCESS_PACKAGE_JSON: str = (_SLACK_ACCESS / "package.json").read_text()
+SLACK_ACCESS_PLUGIN_JSON: str = (_SLACK_ACCESS / "openclaw.plugin.json").read_text()
 COMMUNICATIONS_RUNTIME_ADAPTER_PY: str = (_COMMON_SCRIPTS / "communications-runtime-adapter.py").read_text()
 COMMUNICATIONS_LIVE_EVENTS_PY: str = (_COMMON_SCRIPTS / "communications_live_events.py").read_text()
 RETIRE_MESSAGING_PY: str = (_COMMON_SCRIPTS / "retire-messaging.py").read_text()
@@ -144,7 +171,7 @@ def _openclaw_config_core(
             "providers": {
                 provider: {
                     "baseUrl": litellm_base_url,
-                    "models": [{"id": model_name, "name": model_name}],
+                    "models": [{"id": model_name, "name": model_name, "input": ["text"]}],
                 }
             }
         },
@@ -179,6 +206,8 @@ def _openclaw_config_core(
                 "agentbarn-tasks",
                 "agentbarn-workflows",
                 "agentbarn-live",
+                "agentbarn-notices",
+                "agentbarn-approvals",
             ],
             "load": {
                 "paths": [
@@ -186,6 +215,8 @@ def _openclaw_config_core(
                     "/home/node/.openclaw/local-plugins/agentbarn-tasks",
                     "/home/node/.openclaw/local-plugins/agentbarn-workflows",
                     "/home/node/.openclaw/local-plugins/agentbarn-live",
+                    "/home/node/.openclaw/local-plugins/agentbarn-notices",
+                    "/home/node/.openclaw/local-plugins/agentbarn-approvals",
                 ]
             },
             "slots": {"memory": "memory-core"},
@@ -217,6 +248,10 @@ def _openclaw_config_core(
                 # Only a tool, built per run with the session key; no hooks.
                 "agentbarn-workflows": {"enabled": True},
                 "agentbarn-live": {"enabled": True},
+                "agentbarn-notices": {
+                    "enabled": True,
+                    "hooks": {"allowConversationAccess": True},
+                },
             },
         },
         "gateway": {
@@ -232,6 +267,7 @@ def _openclaw_config_core(
 _OBSERVER_PLUGIN_PATH = "/home/node/.openclaw/local-plugins/agentbarn-observer"
 _BOT_ENV_PLUGIN_PATH = "/home/node/.openclaw/local-plugins/agentbarn-bot-env"
 _LISTEN_IN_PLUGIN_PATH = "/home/node/.openclaw/local-plugins/agentbarn-listen-in"
+_SLACK_ACCESS_PLUGIN_PATH = "/home/node/.openclaw/local-plugins/agentbarn-slack-access"
 _NO_HOME_CHANNEL_TARGET = "channel:__agentbarn_no_home_channel__"
 
 
@@ -273,19 +309,38 @@ def _stop_auto_threads_outside_listen_in(discord: dict) -> None:
                 room["autoThread"] = False
 
 
+def declare_image_input(config: dict) -> None:
+    """Say the model reads images; OpenClaw drops every image sent to one that doesn't declare it."""
+    for provider in config["models"]["providers"].values():
+        for model in provider["models"]:
+            model["input"] = ["text", "image"]
+
+
 def build_openclaw_gateway_config(
     model: str,
     litellm_base_url: str,
     native_channels: dict[str, dict] | None = None,
     memory_enabled: bool = False,
+    listen_in_allowed_tools: list[str] | None = None,
+    slack_bot_access: dict | None = None,
+    approval_mode: str = "auto",
 ) -> dict:
-    """``native_channels`` maps a Platform key to its OpenClaw ``channels.<key>`` block."""
+    """``native_channels`` maps a Platform key to its OpenClaw ``channels.<key>`` block.
+
+    ``listen_in_allowed_tools`` limits the tools a listen-in turn may use; None allows them all.
+    ``slack_bot_access`` is ``native_slack_bot_access`` for the Slack Connection; None answers no bots.
+    """
     channels = native_channels or {}
     config = _openclaw_config_core(model, litellm_base_url, binding_channel=None, channels=channels)
     unmentioned = "room_event" if any(_listen_in_rooms(channels).values()) else "user_request"
     if unmentioned == "room_event":
         _stop_auto_threads_outside_listen_in(channels.get("discord") or {})
     config["messages"] = {"groupChat": {"unmentionedInbound": unmentioned}}
+    config["plugins"]["entries"]["agentbarn-approvals"] = {
+        "enabled": True,
+        "hooks": {"allowConversationAccess": True},
+        "config": {"modes": {MAIN_AGENT_ID: approval_mode}},
+    }
     config["plugins"]["entries"]["hindsight-openclaw"] = {"enabled": memory_enabled}
     if memory_enabled:
         config["plugins"]["allow"].append("hindsight-openclaw")
@@ -308,9 +363,31 @@ def build_openclaw_gateway_config(
         for key in channels:
             plugins["entries"][key] = {"enabled": True}
         plugins["entries"]["agentbarn-observer"] = {"enabled": True, "hooks": {"allowConversationAccess": True}}
+    if "slack" in channels:
+        _load_slack_access(config["plugins"], {MAIN_AGENT_ID: slack_bot_access or {"policy": "off", "allowed": []}})
     if unmentioned == "room_event":
-        _load_listen_in(config["plugins"], {"slackRooms": _listen_in_rooms(channels)["slack"]})
+        guard_config: dict = {"slackRooms": _listen_in_rooms(channels)["slack"]}
+        if listen_in_allowed_tools is not None:
+            guard_config["allowedTools"] = {MAIN_AGENT_ID: list(listen_in_allowed_tools)}
+        _load_listen_in(config["plugins"], guard_config)
     return config
+
+
+def _load_slack_access(plugins: dict, access: dict[str, dict]) -> None:
+    if "agentbarn-slack-access" not in plugins["allow"]:
+        plugins["allow"].append("agentbarn-slack-access")
+    if _SLACK_ACCESS_PLUGIN_PATH not in plugins["load"]["paths"]:
+        plugins["load"]["paths"].append(_SLACK_ACCESS_PLUGIN_PATH)
+    plugins["entries"]["agentbarn-slack-access"] = {
+        "enabled": True,
+        "hooks": {"allowConversationAccess": True},
+        "config": {"agents": access},
+    }
+
+
+def _slack_access_of(overlay: dict) -> dict | None:
+    entry = overlay["plugins"]["entries"].get("agentbarn-slack-access")
+    return copy.deepcopy(entry["config"]["agents"][MAIN_AGENT_ID]) if entry else None
 
 
 def _load_listen_in(plugins: dict, guard_config: dict) -> None:
@@ -433,13 +510,18 @@ def multi_agent_gateway_config(parent: dict, bots: Sequence[OpenClawBot], parent
 
     plugins = config["plugins"]
     if any(any(_listen_in_rooms(channels).values()) for channels in every_channel_set):
-        _load_listen_in(
-            plugins,
-            {
-                "slackRooms": _listen_in_rooms(parent["channels"])["slack"],
-                "agentSlackRooms": {str(bot.id): _listen_in_rooms(bot.overlay["channels"])["slack"] for bot in bots},
-            },
-        )
+        guard_config: dict = {
+            "slackRooms": _listen_in_rooms(parent["channels"])["slack"],
+            "agentSlackRooms": {str(bot.id): _listen_in_rooms(bot.overlay["channels"])["slack"] for bot in bots},
+        }
+        # Only the Parent Agent can limit its listen-in tools; a Bot's listen-in turns use all of its tools.
+        parent_guard = parent["plugins"]["entries"].get("agentbarn-listen-in", {}).get("config", {})
+        if MAIN_AGENT_ID in parent_guard.get("allowedTools", {}):
+            guard_config["allowedTools"] = {MAIN_AGENT_ID: parent_guard["allowedTools"][MAIN_AGENT_ID]}
+        _load_listen_in(plugins, guard_config)
+    overlays = [(MAIN_AGENT_ID, parent), *((str(bot.id), bot.overlay) for bot in bots)]
+    if slack_access := {agent: access for agent, overlay in overlays if (access := _slack_access_of(overlay))}:
+        _load_slack_access(plugins, slack_access)
     if config["channels"]:
         for key in [*config["channels"], "agentbarn-observer"]:
             if key not in plugins["allow"]:
@@ -461,6 +543,10 @@ def multi_agent_gateway_config(parent: dict, bots: Sequence[OpenClawBot], parent
         "enabled": True,
         "config": {"parentNames": sorted(parent_env_names), "platforms": platforms},
     }
+    plugins["entries"]["agentbarn-approvals"]["config"]["modes"] = {
+        agent: overlay["plugins"]["entries"]["agentbarn-approvals"]["config"]["modes"][MAIN_AGENT_ID]
+        for agent, overlay in overlays
+    }
     plugins["entries"]["agentbarn-live"] = {
         "enabled": True,
         "config": {"agentPorts": {str(bot.id): BOT_LIVE_BASE_PORT + bot.slot for bot in bots}},
@@ -481,6 +567,12 @@ def multi_agent_runtime_env(parent_env: Mapping[str, str], bots: Sequence[OpenCl
     if platforms := _platforms(parent_platforms, bots):
         env["AGENTBARN_NATIVE_CHANNELS"] = ",".join(platforms)
     return env
+
+
+def native_slack_bot_access(settings: dict) -> dict:
+    """Which Slack bots the Agent answers, for ``agentbarn-slack-access``."""
+    policy = slack_bot_policy(settings)
+    return {"policy": policy, "allowed": list(settings["allowed_bot_ids"]) if policy == "allowlist" else []}
 
 
 def native_slack_channel(settings: dict, home_channel: ConversationLocation | None = None) -> dict:
@@ -515,6 +607,8 @@ def native_slack_channel(settings: dict, home_channel: ConversationLocation | No
         for channel_id in listen_in:
             if channel_id in allowed:
                 rooms[channel_id] = {**rooms.get(channel_id, {}), **_LISTEN_IN_ROOM}
+    if slack_bot_policy(settings) != "off":
+        channel["allowBots"] = "mentions"
     if dm_policy == "open":
         channel["allowFrom"] = ["*"]
     elif dm_policy == "allowlist":
@@ -741,6 +835,7 @@ def build_config_map(
     artifacts_enabled: bool = False,
     chat_attachments: bool = False,
     bots_manifest: str | None = None,
+    browser_enabled: bool = False,
 ) -> client.V1ConfigMap:
     data = {
         "SOUL.md": soul_md,
@@ -759,7 +854,8 @@ def build_config_map(
         + TASK_TOOL_INSTRUCTIONS
         + WORKFLOW_TOOL_INSTRUCTIONS
         + (artifact_instructions(chat_attachments) if artifacts_enabled else "")
-        + (MEMORY_TOOL_INSTRUCTIONS if memory_enabled else ""),
+        + (MEMORY_TOOL_INSTRUCTIONS if memory_enabled else "")
+        + (BROWSER_INSTRUCTIONS if browser_enabled else ""),
         "BOOT.md": boot_md,
         "BOOTSTRAP.md": bootstrap_md,
         "HEARTBEAT.md": heartbeat_md,
@@ -770,6 +866,7 @@ def build_config_map(
         data["healthz-server.js"] = HEALTHZ_SERVER_JS
         data["start.sh"] = START_SH
         data["memory-gateway-ready.py"] = MEMORY_GATEWAY_READY_PY
+        data["unfinished-tasks.py"] = UNFINISHED_TASKS_PY
         data["legacy-workspace-migration.sh"] = LEGACY_WORKSPACE_MIGRATION_SH
         data["openclaw-plugins.sh"] = OPENCLAW_PLUGINS_SH
         data["telemetry-push-index.js"] = TELEMETRY_PUSH_INDEX_JS
@@ -787,9 +884,18 @@ def build_config_map(
         data["agentbarn-workflows-index.js"] = WORKFLOWS_PLUGIN_INDEX_JS
         data["agentbarn-workflows-package.json"] = WORKFLOWS_PLUGIN_PACKAGE_JSON
         data["agentbarn-workflows-plugin.json"] = WORKFLOWS_PLUGIN_JSON
+        data["agentbarn-notices-index.js"] = NOTICES_PLUGIN_INDEX_JS
+        data["agentbarn-notices-package.json"] = NOTICES_PLUGIN_PACKAGE_JSON
+        data["agentbarn-notices-plugin.json"] = NOTICES_PLUGIN_JSON
+        data["agentbarn-approvals-index.js"] = APPROVALS_PLUGIN_INDEX_JS
+        data["agentbarn-approvals-package.json"] = APPROVALS_PLUGIN_PACKAGE_JSON
+        data["agentbarn-approvals-plugin.json"] = APPROVALS_PLUGIN_JSON
         data["agentbarn-listen-in-index.js"] = LISTEN_IN_INDEX_JS
         data["agentbarn-listen-in-package.json"] = LISTEN_IN_PACKAGE_JSON
         data["agentbarn-listen-in-plugin.json"] = LISTEN_IN_PLUGIN_JSON
+        data["agentbarn-slack-access-index.js"] = SLACK_ACCESS_INDEX_JS
+        data["agentbarn-slack-access-package.json"] = SLACK_ACCESS_PACKAGE_JSON
+        data["agentbarn-slack-access-plugin.json"] = SLACK_ACCESS_PLUGIN_JSON
         data["communications-runtime-adapter.py"] = COMMUNICATIONS_RUNTIME_ADAPTER_PY
         data["communications_live_events.py"] = COMMUNICATIONS_LIVE_EVENTS_PY
         data["agent-trigger-server.py"] = AGENT_TRIGGER_SERVER_PY
@@ -808,6 +914,9 @@ def build_config_map(
         data["gog-shim.sh"] = gog_shim_sh
     if skills_json is not None:
         data["skills.json"] = skills_json
+    if browser_enabled:
+        # start.sh runs it in the background when present.
+        data["browser-setup.sh"] = BROWSER_SETUP_SH
     if bots_manifest is not None:
         data["bots.json"] = bots_manifest
         data["bot-setup.py"] = BOT_SETUP_PY

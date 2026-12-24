@@ -11,6 +11,12 @@ from injector import inject, singleton
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import Agent
 from api.domains.agents.service import AgentService
+from api.domains.anomalies.activity_review import (
+    EARLIER_MESSAGES_WINDOW,
+    MAX_EARLIER_MESSAGES,
+    shown,
+    shown_json,
+)
 from api.domains.anomalies.alerts import quarantines
 from api.domains.anomalies.availability import AnomalyAvailability
 from api.domains.anomalies.classification import (
@@ -21,7 +27,6 @@ from api.domains.anomalies.classification import (
     classification_request,
     read_classifications,
     severity_level,
-    withheld_destinations,
 )
 from api.domains.anomalies.destinations import destination_hosts
 from api.domains.anomalies.detection import (
@@ -36,9 +41,8 @@ from api.domains.anomalies.detection import (
     rate_baseline,
     rate_threshold,
 )
-from api.domains.anomalies.exceptions import AnomalyDetectionUnavailable, QuarantineNotReleasable
+from api.domains.anomalies.exceptions import AnomalyDetectionUnavailable, AnomalyNotFound, QuarantineNotReleasable
 from api.domains.anomalies.models import (
-    NEW_SIGNAL_BY_KIND,
     ActivityKind,
     AgentAnomaly,
     AgentAnomalyOverride,
@@ -48,10 +52,12 @@ from api.domains.anomalies.models import (
     AgentNormalBehaviourRead,
     AnomalyAcknowledge,
     AnomalyAcknowledgementRead,
+    AnomalyActivityDetailRead,
     AnomalyActivityRead,
     AnomalyClassificationRead,
     AnomalyDetectionSettingsRead,
     AnomalyDetectionSettingsUpdate,
+    AnomalyEarlierMessageRead,
     AnomalyResolutionRead,
     AnomalyResolve,
     AnomalySignal,
@@ -94,6 +100,23 @@ logger = logging.getLogger(__name__)
 READ_DENIED_DETAIL = "You don't have permission to view unusual activity in this organization."
 MANAGE_DENIED_DETAIL = "You don't have permission to change how unusual activity is detected."
 REVIEW_DENIED_DETAIL = "You don't have permission to review unusual activity in this organization."
+
+
+def _tool_call_detail(call, excerpt_text: str) -> AnomalyActivityDetailRead:
+    """A tool call as an Owner opening flagged activity reads it, or only `excerpt_text`
+    once it is gone. `call` is the tool calls domain's reviewed tool call."""
+    if call is None:
+        return AnomalyActivityDetailRead(kind=ActivityKind.TOOL_CALL, excerpt=excerpt_text, available=False)
+    return AnomalyActivityDetailRead(
+        kind=ActivityKind.TOOL_CALL,
+        excerpt=excerpt_text,
+        available=True,
+        occurred_at=call.occurred_at,
+        tool_name=call.tool_name,
+        status=call.status.value,
+        arguments=shown_json(call.arguments),
+        result=None if call.result is None else shown_json(call.result),
+    )
 
 
 def override_read(override: AgentAnomalyOverride | None) -> AgentAnomalyOverrideRead:
@@ -167,10 +190,6 @@ def anomaly_read(anomaly: AgentAnomaly) -> AgentAnomalyRead:
 STORAGE_LAG = timedelta(minutes=2)
 WINDOW = timedelta(hours=1)
 BASELINE = timedelta(days=BASELINE_DAYS)
-# A use stored up to this long after the check had read through still counts as new.
-# Anything older (a backfill, a replay) is learned instead, since it was not new when
-# it happened, or nobody saw it then.
-LATE_USE = timedelta(hours=1)
 # The cost sync runs every 15 minutes. Past this, it has stopped, and its last figures
 # say nothing about what the Agent is doing now.
 COST_SYNC_STALE = timedelta(hours=1)
@@ -196,18 +215,11 @@ class CheckSummary:
 
 
 @dataclass(frozen=True)
-class FirstUse:
-    signal: AnomalySignal
-    subject: str
-    at: datetime
-    uses: int
+class SeenActivity:
+    """What a check saw the Agent use, and how far it read. Learned for the Normal
+    behaviour section; something used for the first time is not flagged (AF-558): what a
+    call does is the activity review's to judge."""
 
-
-@dataclass(frozen=True)
-class FirstUseFindings:
-    """What a check found new, what it saw, and how far it read."""
-
-    first_uses: list[FirstUse]
     seen: list[SeenUse]
     tool_calls_read_through: datetime
     business_actions_read_through: datetime
@@ -331,8 +343,8 @@ class AnomalyCheckService:
     ) -> None:
         # A previous check that died while classifying leaves its alert waiting on it.
         self.repository.give_up_classifying(agent_id)
-        rates, enough, context = self._rate_findings(agent_id, until, cost_until)
-        found = self._first_use_findings(agent_id, until, enough)
+        rates, context = self._rate_findings(agent_id, until, cost_until)
+        found = self._seen_activity(agent_id, until)
         started: list[UUID] = []
         alert_deliveries: list[UUID] = []
         with self.repository.check_writes(organization_id, agent_id, version) as writes:
@@ -347,8 +359,6 @@ class AnomalyCheckService:
                         started.append(anomaly_id)
                 else:
                     writes.end_ongoing(signal, at)
-            for use in found.first_uses:
-                started.append(writes.record_first_use(use.signal, use.subject, use.at, use.uses))
             if started:
                 alert_deliveries = writes.record_flagged()
             writes.mark_seen(found.seen)
@@ -379,12 +389,8 @@ class AnomalyCheckService:
         context = self._with_job(agent_id, context, until)
         anomalies = self.repository.get_anomalies(anomaly_ids)
         other_ongoing = self.repository.ongoing_signals(agent_id, excluding=anomaly_ids)
-        # A destination held back in one batch stays out of the requests sent with the others.
-        destinations = withheld_destinations(anomalies)
         for batch in batched(anomalies, MAX_ITEMS_PER_DECISION):
-            state, questions = classification_request(
-                batch, context, other_ongoing=other_ongoing, withheld_hosts=destinations
-            )
+            state, questions = classification_request(batch, context, other_ongoing=other_ongoing)
             try:
                 result = self.decision_service.decide(agent_id, state, questions)
             except DecisionError as error:
@@ -396,14 +402,22 @@ class AnomalyCheckService:
                 )
 
     def _with_job(self, agent_id: UUID, context: AgentContext, until: datetime) -> AgentContext:
-        """`context` with the Agent's role and what it was asked in the day before `until`."""
-        role = self.agent_service.agent_role(agent_id)
+        """`context` with what the Agent is set up to do and what it was asked in the day
+        before `until`."""
+        profile = self.agent_service.agent_job_profile(agent_id)
         requests = self.conversation_service.recent_inbound_texts(
             agent_id, since=until - RECENT_REQUESTS_WINDOW, until=until, limit=RECENT_REQUESTS_LIMIT
         )
         return replace(
             context,
-            role=AgentRole(name=role[0], description=role[1]) if role is not None else None,
+            role=(
+                AgentRole(name=profile.name, description=profile.description)
+                if profile is not None and profile.name is not None
+                else None
+            ),
+            instructions=profile.instructions if profile is not None else None,
+            integrations=profile.integrations if profile is not None else (),
+            skills=profile.skills if profile is not None else (),
             recent_requests=tuple(
                 RecentRequest(minutes_ago=int((until - occurred_at).total_seconds() // 60), text=text)
                 for occurred_at, text in requests
@@ -412,9 +426,9 @@ class AnomalyCheckService:
 
     def _rate_findings(
         self, agent_id: UUID, until: datetime, cost_until: datetime | None
-    ) -> tuple[list[RateFinding], bool, AgentContext]:
-        """A verdict per rate and cap (None ends what is ongoing), whether the Agent has
-        enough history to be judged, and what the decision model is told about it."""
+    ) -> tuple[list[RateFinding], AgentContext]:
+        """A verdict per rate and cap (None ends what is ongoing), and what the decision
+        model is told about it."""
         override = self.settings_repository.get_override(agent_id)
         sensitivity = Sensitivity(override.sensitivity) if override is not None else Sensitivity.NORMAL
         history = self.history(agent_id, until, cost_until)
@@ -451,7 +465,7 @@ class AnomalyCheckService:
             # The cost sync has stopped: nothing shows an LLM deviation still going, so
             # it ends where the synced figures do instead of staying open on them.
             findings += [(signal, None, cost_until) for signal in LLM_SIGNALS]
-        return findings, enough, AgentContext(sensitivity=sensitivity, active_days=history.active_days)
+        return findings, AgentContext(sensitivity=sensitivity, active_days=history.active_days)
 
     def history(self, agent_id: UUID, until: datetime, cost_until: datetime | None) -> AgentHistory:
         """Hourly figures over the baseline window, in whole hours, ending at the start
@@ -513,18 +527,14 @@ class AnomalyCheckService:
             observed_llm_failures=sum(row.failures for row in observed_llm) if observed_llm is not None else None,
         )
 
-    def _first_use_findings(self, agent_id: UUID, until: datetime, enough: bool) -> FirstUseFindings:
-        """What the Agent used for the first time in its baseline window.
-
-        An Agent read for the first time (no state) only learns what it already uses,
-        from its baseline window, and flags nothing: everything would look new.
-        """
+    def _seen_activity(self, agent_id: UUID, until: datetime) -> SeenActivity:
+        """The tools, destinations, integrations and actions the Agent used since the
+        check last read, within its baseline window."""
         state = self.repository.get_state(agent_id)
-        learning = state is None
         tool_calls_after = None if state is None else state.tool_calls_read_through
         actions_after = None if state is None else state.business_actions_read_through
-        # Older activity counts as unseen anyway, and bounding by it keeps the read on
-        # the Agent's recent rows.
+        # Older activity is outside the window anyway, and bounding by it keeps the read
+        # on the Agent's recent rows.
         occurred_since = until - BASELINE
         calls = self.tool_call_service.tool_calls_stored_between(
             agent_id,
@@ -536,71 +546,22 @@ class AnomalyCheckService:
         actions = self.business_value_service.business_actions_stored_between(
             agent_id, after=actions_after, until=until, occurred_since=occurred_since
         )
-        recent: list[tuple[SeenKind, str, datetime]] = []
-        old: list[tuple[SeenKind, str, datetime]] = []
-
-        def observe(kind: SeenKind, subject: str, at: datetime, read_after: datetime | None) -> None:
-            is_recent = read_after is not None and at >= read_after - LATE_USE
-            (recent if is_recent else old).append((kind, subject, at))
-
+        uses: list[tuple[SeenKind, str, datetime]] = []
         for call in calls:
-            observe(SeenKind.TOOL, call.tool_name, call.occurred_at, tool_calls_after)
-            for host in sorted(destination_hosts(call.tool_name, call.arguments)):
-                observe(SeenKind.DESTINATION, host, call.occurred_at, tool_calls_after)
-        for action in actions:
-            observe(SeenKind.INTEGRATION, action.integration, action.occurred_at, actions_after)
-            observe(
-                SeenKind.INTEGRATION_ACTION, f"{action.integration} {action.verb}", action.occurred_at, actions_after
+            uses.append((SeenKind.TOOL, call.tool_name, call.occurred_at))
+            uses.extend(
+                (SeenKind.DESTINATION, host, call.occurred_at)
+                for host in sorted(destination_hosts(call.tool_name, call.arguments))
             )
-        recent_uses, counts = _summarise(recent)
-        old_uses, _ = _summarise(old)
-        # A subject can be both recent and old (a backfill alongside a new use); the
-        # ledger takes it once, spanning both.
-        seen, _ = _summarise([*recent, *old])
-        return FirstUseFindings(
-            first_uses=self._first_uses(agent_id, recent_uses, counts, also_seen=old_uses)
-            if not learning and enough
-            else [],
+        for action in actions:
+            uses.append((SeenKind.INTEGRATION, action.integration, action.occurred_at))
+            uses.append((SeenKind.INTEGRATION_ACTION, f"{action.integration} {action.verb}", action.occurred_at))
+        seen = _summarise(uses)
+        return SeenActivity(
             seen=seen,
             tool_calls_read_through=max(until, tool_calls_after or until),
             business_actions_read_through=max(until, actions_after or until),
         )
-
-    def _first_uses(
-        self,
-        agent_id: UUID,
-        uses: list[SeenUse],
-        counts: dict[tuple[SeenKind, str], int],
-        *,
-        also_seen: list[SeenUse],
-    ) -> list[FirstUse]:
-        """The `uses` not seen in the baseline window before them, counting the ledger
-        and `also_seen` (older uses read in the same check, not yet recorded)."""
-        by_kind: dict[SeenKind, list[SeenUse]] = defaultdict(list)
-        for use in uses:
-            by_kind[use.kind].append(use)
-        older: dict[tuple[SeenKind, str], datetime] = {(use.kind, use.subject): use.last_at for use in also_seen}
-        new_integrations: set[str] = set()
-        first_uses: list[FirstUse] = []
-        for kind in (SeenKind.TOOL, SeenKind.DESTINATION, SeenKind.INTEGRATION, SeenKind.INTEGRATION_ACTION):
-            kind_uses = by_kind.get(kind, [])
-            last_seen = self.repository.last_seen(agent_id, kind, [use.subject for use in kind_uses])
-            for use in kind_uses:
-                seen_at = max(
-                    (at for at in (last_seen.get(use.subject), older.get((kind, use.subject))) if at is not None),
-                    default=None,
-                )
-                if seen_at is not None and seen_at >= use.first_at - BASELINE:
-                    continue
-                if kind is SeenKind.INTEGRATION:
-                    new_integrations.add(use.subject)
-                # A brand-new integration is one Anomaly, not one more per action on it.
-                if kind is SeenKind.INTEGRATION_ACTION and use.subject.split(" ", 1)[0] in new_integrations:
-                    continue
-                first_uses.append(
-                    FirstUse(NEW_SIGNAL_BY_KIND[kind], use.subject, use.first_at, counts[(use.kind, use.subject)])
-                )
-        return first_uses
 
 
 def _cap_findings(override: AgentAnomalyOverride | None, history: AgentHistory, at: datetime) -> list[RateFinding]:
@@ -623,23 +584,18 @@ def _cap_findings(override: AgentAnomalyOverride | None, history: AgentHistory, 
     ]
 
 
-def _summarise(
-    observations: Iterable[tuple[SeenKind, str, datetime]],
-) -> tuple[list[SeenUse], dict[tuple[SeenKind, str], int]]:
+def _summarise(observations: Iterable[tuple[SeenKind, str, datetime]]) -> list[SeenUse]:
     """One use per kind and subject, spanning its first to last occurrence."""
     first: dict[tuple[SeenKind, str], datetime] = {}
     last: dict[tuple[SeenKind, str], datetime] = {}
-    counts: dict[tuple[SeenKind, str], int] = defaultdict(int)
     for kind, subject, at in observations:
         key = (kind, subject)
         first[key] = min(first.get(key, at), at)
         last[key] = max(last.get(key, at), at)
-        counts[key] += 1
-    uses = [
+    return [
         SeenUse(kind=kind, subject=subject, first_at=first[(kind, subject)], last_at=last[(kind, subject)])
         for kind, subject in first
     ]
-    return uses, counts
 
 
 @inject
@@ -665,6 +621,8 @@ class AnomalyService:
     platform_admin_service: PlatformAdminService
     availability: AnomalyAvailability
     usage: UsageGuard
+    tool_call_service: ToolCallService
+    conversation_service: ConversationService
 
     def get_platform_settings(self, context: CurrentUserContext) -> PlatformAnomalySettingsRead:
         self.platform_admin_service.require_platform_admin(context.user)
@@ -727,10 +685,15 @@ class AnomalyService:
         return override_read(override)
 
     def list_anomalies(
-        self, agent_id: UUID, context: CurrentUserContext, pagination: Pagination
+        self,
+        agent_id: UUID,
+        context: CurrentUserContext,
+        pagination: Pagination,
+        *,
+        statuses: Collection[ReviewStatus] = (),
     ) -> PaginatedItems[AgentAnomalyRead]:
         agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_READ, READ_DENIED_DETAIL)
-        items, total = self.anomaly_repository.list_anomalies(agent.id, pagination)
+        items, total = self.anomaly_repository.list_anomalies(agent.id, statuses, pagination)
         return PaginatedItems(
             page=pagination.page,
             page_size=pagination.size,
@@ -772,6 +735,52 @@ class AnomalyService:
                 for item in items
             ],
         )
+
+    def activity_detail(
+        self, agent_id: UUID, anomaly_id: UUID, context: CurrentUserContext
+    ) -> AnomalyActivityDetailRead:
+        """The tool call or message an Anomaly flagged, in full while it is still stored,
+        and the messages from the hour before it. Secrets are masked as in the excerpt. A
+        404 for an Anomaly of another Agent, or one that flagged no single tool call or
+        message."""
+        agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_READ, READ_DENIED_DETAIL)
+        anomaly = next(iter(self.anomaly_repository.get_anomalies([anomaly_id])), None)
+        if (
+            anomaly is None
+            or anomaly.agent_id != agent.id
+            or anomaly.activity_kind is None
+            or anomaly.activity_id is None
+            or anomaly.activity_excerpt is None
+        ):
+            raise AnomalyNotFound()
+        kind = ActivityKind(anomaly.activity_kind)
+        if kind == ActivityKind.TOOL_CALL:
+            call = next(
+                iter(self.tool_call_service.tool_calls_by_ids_for_review(agent.id, [anomaly.activity_id])), None
+            )
+            detail = _tool_call_detail(call, anomaly.activity_excerpt)
+        else:
+            message = self.conversation_service.message_for_review(agent.id, anomaly.activity_id)
+            detail = AnomalyActivityDetailRead(kind=kind, excerpt=anomaly.activity_excerpt, available=False)
+            if message is not None:
+                detail = detail.model_copy(
+                    update={"available": True, "occurred_at": message.occurred_at, "text": shown(message.content)}
+                )
+        if detail.occurred_at is None:
+            return detail
+        earlier = self.conversation_service.messages_before(
+            agent.id,
+            since=detail.occurred_at - EARLIER_MESSAGES_WINDOW,
+            before=detail.occurred_at,
+            limit=MAX_EARLIER_MESSAGES,
+        )
+        detail.earlier_messages = [
+            AnomalyEarlierMessageRead(
+                direction=message.direction.value, occurred_at=message.occurred_at, text=shown(message.content)
+            )
+            for message in earlier
+        ]
+        return detail
 
     def acknowledge(
         self, agent_id: UUID, anomaly_id: UUID, data: AnomalyAcknowledge, context: CurrentUserContext

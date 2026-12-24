@@ -144,7 +144,7 @@ journal row and uses bounded exponential retry after uncertainty, reusing exact
 key identity and private alias. Post-response tasks accelerate progress but are
 not the durability boundary: a crash between commit and task execution is recovered
 by maintenance. Local Compose checks every ten seconds; Kubernetes' enabled
-maintenance CronJob checks every ten minutes. Operators must enable that schedule
+maintenance job checks every ten minutes. Operators must enable that schedule
 for unattended recovery. There is no separate provisioner process or queue.
 
 `artifact_bucket` retains Organization/Agent IDs, provider identity, state and
@@ -231,7 +231,7 @@ published only when someone asks for one, when attaching fails, and in every wor
 step, whose checkpoints record the published file. Agents without such a Connection
 always deliver a download link, since gateway-owned Connections send text only.
 Each variant of the section is kept under 1,000 characters: the platform's appended sections share
-a 23,000-character budget within OpenClaw's 40,000-character AGENTS.md limit (see
+a 23,500-character budget within OpenClaw's 40,000-character AGENTS.md limit (see
 [runtime and deployment](../architecture/runtime-and-deployment.md)), and a longer total
 leaves only a digest of the middle of an Agent's own template. Workflow checkpoints record published
 IDs/checksums themselves, so the instructions do not ask the model to carry them.

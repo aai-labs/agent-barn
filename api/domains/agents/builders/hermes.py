@@ -23,7 +23,15 @@ from .artifacts import (
     artifact_command_volume,
     artifact_instructions,
 )
-from .common import INIT_CONTAINER_RESOURCES, _labels, _resource_name, _setting_ids, bot_mounts, bot_volumes
+from .common import (
+    INIT_CONTAINER_RESOURCES,
+    _labels,
+    _resource_name,
+    _setting_ids,
+    bot_mounts,
+    bot_volumes,
+    slack_bot_policy,
+)
 from .memory import (
     MEMORY_COMMAND,
     MEMORY_TOOL_INSTRUCTIONS,
@@ -47,6 +55,7 @@ _TELEMETRY_PUSH = _SCRIPTS / "plugins" / "telemetry-push"
 _OBSERVER = _SCRIPTS / "plugins" / "agentbarn-observer"
 _TASKS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-tasks"
 _WORKFLOWS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-workflows"
+_NOTICES_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-notices"
 _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
 _SLACK_ACCESS = _SCRIPTS / "plugins" / "agentbarn-slack-access"
 _SLACK_COMPAT = _SCRIPTS / "plugins" / "agentbarn-slack-compat"
@@ -55,6 +64,7 @@ HERMES_BOOTLOADER_FOOTER: str = (_SCRIPTS / "bootloader-footer.md").read_text()
 HERMES_CONFIG_MERGE_PY: str = (_SCRIPTS / "config-merge.py").read_text()
 HERMES_MEMORY_SETUP_PY: str = (_SCRIPTS / "memory-setup.py").read_text()
 MEMORY_GATEWAY_READY_PY: str = (_COMMON_SCRIPTS / "memory-gateway-ready.py").read_text()
+UNFINISHED_TASKS_PY: str = (_COMMON_SCRIPTS / "unfinished-tasks.py").read_text()
 HERMES_HEALTHZ_PY: str = (_SCRIPTS / "healthz-server.py").read_text()
 HERMES_START_SH: str = (_SCRIPTS / "start.sh").read_text()
 HERMES_SESSION_PRUNE_PY: str = (_SCRIPTS / "session-prune.py").read_text()
@@ -68,6 +78,8 @@ TASKS_PLUGIN_YAML: str = (_TASKS_PLUGIN / "plugin.yaml").read_text()
 TASKS_PLUGIN_INIT: str = (_TASKS_PLUGIN / "__init__.py").read_text()
 WORKFLOWS_PLUGIN_YAML: str = (_WORKFLOWS_PLUGIN / "plugin.yaml").read_text()
 WORKFLOWS_PLUGIN_INIT: str = (_WORKFLOWS_PLUGIN / "__init__.py").read_text()
+NOTICES_PLUGIN_YAML: str = (_NOTICES_PLUGIN / "plugin.yaml").read_text()
+NOTICES_PLUGIN_INIT: str = (_NOTICES_PLUGIN / "__init__.py").read_text()
 LISTEN_IN_PLUGIN_YAML: str = (_LISTEN_IN / "plugin.yaml").read_text()
 LISTEN_IN_PLUGIN_INIT: str = (_LISTEN_IN / "__init__.py").read_text()
 LISTEN_IN_CHECK_PY: str = (_SCRIPTS / "listen-in-check.py").read_text()
@@ -85,6 +97,11 @@ _HERMES_APPROVAL_MODE = {"manual": "manual", "auto": "smart", "off": "off"}
 # Turns one Hermes run may take before the runtime stops it. An Agent's own
 # `max_turns` replaces it; a review of a large pull request needs more than this.
 HERMES_DEFAULT_MAX_TURNS = 50
+# Hermes caps MEMORY.md at 2,200 and USER.md at 1,375 characters by default, and
+# once a file is full it drops older entries to make room. Both files go into the
+# prompt on every turn, so raise the caps without removing them.
+HERMES_MEMORY_CHAR_LIMIT = 5000
+HERMES_USER_CHAR_LIMIT = 3000
 HERMES_SESSION_RETENTION_DAYS = 30
 _HERMES_APPROVAL_TIMEOUT_SECONDS = 300
 _HERMES_HEADLESS_APPROVAL_MODE = "deny"
@@ -176,6 +193,8 @@ def _hermes_config_core(
         "memory": {
             "memory_enabled": True,
             "user_profile_enabled": True,
+            "memory_char_limit": HERMES_MEMORY_CHAR_LIMIT,
+            "user_char_limit": HERMES_USER_CHAR_LIMIT,
         },
         "compression": {
             "enabled": True,
@@ -224,12 +243,21 @@ def _hermes_config_core(
     }
 
 
-def _enable_listen_in(config: dict, rooms_by_platform: dict[str, list[str]]) -> None:
+# Where the listen-in guard reads the tools a listening turn may use. Hermes leaves top-level
+# keys that start with "_" alone.
+LISTEN_IN_GUARD_KEY = "_agentbarn_listen_in"
+
+
+def _enable_listen_in(
+    config: dict, rooms_by_platform: dict[str, list[str]], allowed_tools: list[str] | None = None
+) -> None:
     for platform, rooms in rooms_by_platform.items():
         config[platform][_LISTEN_IN_ROOM_SETTINGS[platform]] = rooms
         # Verbose output would post a listening turn's progress into the room.
         config["display"]["platforms"][platform].update(tool_progress="off", interim_assistant_messages=False)
     config["plugins"]["enabled"].append("agentbarn-listen-in")
+    if allowed_tools is not None:
+        config[LISTEN_IN_GUARD_KEY] = {"allowed_tools": list(allowed_tools)}
     # Each queued message must stay its own turn with its own classification, and
     # an unaddressed message must neither interrupt a turn nor be acknowledged.
     config["display"].update(busy_input_mode="queue", busy_text_mode="interrupt", busy_ack_enabled=False)
@@ -253,9 +281,12 @@ def build_hermes_gateway_config(
     slack_listen_in: list[str] | None = None,
     discord_listen_in: list[str] | None = None,
     custom_slack: bool = False,
+    slack_allowed_bots: bool = False,
     whatsapp_settings: dict | None = None,
+    listen_in_allowed_tools: list[str] | None = None,
 ) -> dict:
-    plugins = ["telemetry-push", "agentbarn-tasks", "agentbarn-workflows"]
+    """``listen_in_allowed_tools`` limits the tools a listen-in turn may use; None allows them all."""
+    plugins = ["telemetry-push", "agentbarn-tasks", "agentbarn-workflows", "agentbarn-notices"]
     if (
         native_slack
         or native_discord
@@ -285,7 +316,10 @@ def build_hermes_gateway_config(
         }
         # Slack's markdown block renders standard markdown, tables included, where
         # mrkdwn would fence them as code. Hermes resends plain mrkdwn if rejected.
-        config["platforms"] = {"slack": {"extra": {"markdown_blocks": True}}}
+        slack_extra: dict = {"markdown_blocks": True}
+        if slack_allowed_bots:
+            slack_extra["allow_bots"] = "mentions"
+        config["platforms"] = {"slack": {"extra": slack_extra}}
         # The Agent's Verbose mode. Progress accumulates in one edited message
         # rather than a permanent Slack line per tool call.
         config["display"]["platforms"]["slack"] = {
@@ -349,13 +383,15 @@ def build_hermes_gateway_config(
             "tool_progress_grouping": "accumulate",
             "interim_assistant_messages": verbose_mode,
         }
+    for display in config["display"]["platforms"].values():
+        display["long_running_notifications"] = False
     listen_in = {
         "slack": slack_listen_in if native_slack else None,
         "discord": discord_listen_in if native_discord else None,
         "telegram": _setting_ids(telegram_settings or {}, "listen_in_chat_ids") if not agentbarn_telegram else None,
     }
     if rooms_by_platform := {platform: rooms for platform, rooms in listen_in.items() if rooms}:
-        _enable_listen_in(config, rooms_by_platform)
+        _enable_listen_in(config, rooms_by_platform, listen_in_allowed_tools)
     return config
 
 
@@ -436,6 +472,9 @@ def native_slack_env(
     }
     if settings.get("group_policy", "allowlist") == "allowlist":
         env["SLACK_ALLOWED_CHANNELS"] = ",".join(settings.get("channel_ids") or [])
+    env["AGENTBARN_SLACK_BOT_POLICY"] = slack_bot_policy(settings)
+    if env["AGENTBARN_SLACK_BOT_POLICY"] == "allowlist":
+        env["AGENTBARN_SLACK_ALLOWED_BOTS"] = ",".join(settings["allowed_bot_ids"])
     if api_url := settings.get("api_url"):
         # Read by agentbarn-slack-compat, which routes only calls carrying these tokens.
         env["AGENTBARN_SLACK_COMPAT_API_URL"] = api_url
@@ -651,6 +690,8 @@ def build_hermes_config_map(
         "agentbarn-tasks-init.py": TASKS_PLUGIN_INIT,
         "agentbarn-workflows-plugin.yaml": WORKFLOWS_PLUGIN_YAML,
         "agentbarn-workflows-init.py": WORKFLOWS_PLUGIN_INIT,
+        "agentbarn-notices-plugin.yaml": NOTICES_PLUGIN_YAML,
+        "agentbarn-notices-init.py": NOTICES_PLUGIN_INIT,
         "agentbarn-observer-init.py": OBSERVER_PLUGIN_INIT,
         "agentbarn-listen-in-plugin.yaml": LISTEN_IN_PLUGIN_YAML,
         "agentbarn-listen-in-init.py": LISTEN_IN_PLUGIN_INIT,
@@ -663,6 +704,7 @@ def build_hermes_config_map(
         "config-merge.py": HERMES_CONFIG_MERGE_PY,
         "memory-setup.py": HERMES_MEMORY_SETUP_PY,
         "memory-gateway-ready.py": MEMORY_GATEWAY_READY_PY,
+        "unfinished-tasks.py": UNFINISHED_TASKS_PY,
         "start.sh": HERMES_START_SH,
         "session-prune.py": HERMES_SESSION_PRUNE_PY,
         "terminal-env.sh": 'export PATH="/home/hermes/.local/bin:$PATH"\n',

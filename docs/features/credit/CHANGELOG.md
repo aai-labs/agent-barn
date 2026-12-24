@@ -147,7 +147,7 @@ Related context: [Credit](../credit.md), [Costs](../costs.md), [Trial onboarding
   section on the platform settings page; a platform Billing page listing every
   Organization's credit history (`GET /platform/billing/credit-history`); the spend-limit banner speaks of credit and
   links the Owner to buy more.
-- Changed: UI (`ui/src/features/billing/`, top nav, spend-limit banner, platform
+- Changed: UI (`web/src/features/billing/`, top nav, spend-limit banner, platform
   settings); docs (`credit.md`).
 - Follow-up: receipt links on the history (Stripe emails receipts meanwhile).
 

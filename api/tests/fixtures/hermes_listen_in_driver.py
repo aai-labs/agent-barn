@@ -57,6 +57,8 @@ from plugins.platforms.discord.adapter import DiscordAdapter  # ty: ignore[unres
 from plugins.platforms.slack.adapter import SlackAdapter  # ty: ignore[unresolved-import]
 from plugins.platforms.telegram.adapter import TelegramAdapter  # ty: ignore[unresolved-import]
 from run_agent import AIAgent  # ty: ignore[unresolved-import]
+from tools import approval as approvals  # ty: ignore[unresolved-import]
+from tools.approval import check_dangerous_command  # ty: ignore[unresolved-import]
 from tools.hook_output_spill import DEFAULT_MAX_CHARS  # ty: ignore[unresolved-import]
 
 
@@ -112,6 +114,46 @@ def check_ingress_is_the_only_entry():
             adapter_class.handle_message is BasePlatformAdapter.handle_message,
             f"{adapter_class.__name__} overrides handle_message, which skips the guard",
         )
+
+
+def check_typing_starts_inside_processing():
+    # The guard marks the task that processes a message; the typing loop must be a task it starts,
+    # so it inherits the mark, and every platform must use Hermes' own processing and loop.
+    source = inspect.getsource(BasePlatformAdapter._process_message_background)
+    expect(
+        "asyncio.create_task(" in source and "self._keep_typing(" in source,
+        "Hermes no longer starts the typing loop as a task of message processing",
+    )
+    for adapter_class in (SlackAdapter, DiscordAdapter, TelegramAdapter):
+        for name in ("_process_message_background", "_keep_typing"):
+            expect(
+                getattr(adapter_class, name) is getattr(BasePlatformAdapter, name),
+                f"{adapter_class.__name__} overrides {name}, which skips the typing guard",
+            )
+
+
+def check_listening_turns_show_no_typing(plugin):
+    calls = []
+
+    class Probe(SlackAdapter):
+        async def send_typing(self, chat_id, metadata=None):
+            calls.append(chat_id)
+
+    plugin._quiet_typing(Probe)
+    adapter = Probe(PlatformConfig(enabled=True, token="xoxb-1"))
+
+    async def typing_for_a_moment(quiet):
+        plugin._quiet.set(quiet)
+        stop = asyncio.Event()
+        task = asyncio.create_task(adapter._keep_typing("C1", interval=0.05, stop_event=stop))
+        await asyncio.sleep(0.2)
+        stop.set()
+        await asyncio.wait_for(task, 5)
+
+    asyncio.run(typing_for_a_moment(True))
+    expect(calls == [], "a listening turn still shows typing")
+    asyncio.run(typing_for_a_moment(False))
+    expect(calls, "an addressed turn lost its typing")
 
 
 def slack_adapter():
@@ -230,15 +272,33 @@ def check_turn_and_delivery(plugin, hooks, post, runner, loop):
     tokens = session(DISCORD_ROOM, key, "discord", thread_id="t1")
     try:
         result = hooks["pre_llm_call"](platform="discord", is_first_turn=False)
-        expect(result == {"context": plugin._REMINDER}, f"a listening turn did not get the rules: {result}")
+        expect(result == {"context": plugin._reminder(None)}, f"a listening turn did not get the rules: {result}")
 
         final = hooks["transform_llm_output"](response_text="private thoughts")
         expect(final == "NO_REPLY", f"a listening turn was not silenced: {final!r}")
         expect(is_intentional_silence_agent_result({}, final), "Hermes no longer suppresses an exact NO_REPLY")
 
-        for tool, blocked in (("terminal", True), ("web_search", False), ("post_to_room", False)):
+        # Every tool by default, but the turn speaks only through post_to_room.
+        for tool, blocked in (
+            ("terminal", False),
+            ("web_search", False),
+            ("send_message", True),
+            ("clarify", True),
+            ("post_to_room", False),
+        ):
             block_message, _ = _dispatch_pre_tool_call_hooks(tool, {})
             expect(bool(block_message) is blocked, f"pre_tool_call on {tool}: expected blocked={blocked}")
+
+        # Nobody on a listening turn can approve anything, so Hermes' own gate denies it.
+        verdict = check_dangerous_command("git push --force origin main", "local")
+        expect(verdict["approved"] is False, f"a listening turn was not denied what needs approval: {verdict}")
+        expect("BLOCKED" in (verdict.get("message") or ""), f"the denial does not say so: {verdict}")
+        try:
+            plugin._allowed_tools = frozenset({"web_search", "post_to_room"})
+            block_message, _ = _dispatch_pre_tool_call_hooks("terminal", {})
+            expect(bool(block_message), "a limited listening turn could use a tool it does not list")
+        finally:
+            plugin._allowed_tools = None
 
         memory = MagicMock()
         agent = object.__new__(AIAgent)
@@ -268,6 +328,7 @@ def check_turn_and_delivery(plugin, hooks, post, runner, loop):
         expect(hooks["pre_llm_call"](platform="discord", is_first_turn=False) is None, "a mention got listening rules")
         block_message, _ = _dispatch_pre_tool_call_hooks("terminal", {})
         expect(block_message is None, "a mention lost a tool")
+        expect(not approvals._is_cron_approval_context(), "a mention is denied approvals as if it were a cron job")
         agent._sync_external_memory_for_turn(
             original_user_message="remember this", final_response="saved", interrupted=False, messages=[]
         )
@@ -424,10 +485,12 @@ def main():
     check_ingress_is_the_only_entry()
     check_gateway_control()
     check_forks()
+    check_typing_starts_inside_processing()
     plugin, hooks, post = load_plugin()
     manager = get_plugin_manager()
     manager._hooks.setdefault("pre_tool_call", []).append(hooks["pre_tool_call"])
     check_addressing(plugin)
+    check_listening_turns_show_no_typing(plugin)
 
     store = SessionStore(HOME / "sessions", GatewayConfig())
     runner = object.__new__(GatewayRunner)

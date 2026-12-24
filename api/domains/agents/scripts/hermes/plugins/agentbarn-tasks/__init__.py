@@ -8,7 +8,8 @@ next; a turn that wrote files is also held back once before it finishes (`pre_ve
 If it still ends without a Task, the plugin records one itself, named after the request,
 with origin `automatic`. It also does the bookkeeping that would otherwise cost the model
 a call each: when a turn ends, the files it wrote go to the Task it worked on and a Task
-it left in progress is marked done, or reopened if the turn did not finish; one it kept
+it left in progress is marked done, or reopened if the turn did not finish or ended with the
+model proxy's notice that a call was refused; one it kept
 (`keep`, for work that continues in a later turn) stays in progress. Before a Task is
 marked done the turn is reported to Agent Barn, where a decision model can hold it back:
 in progress when the job is still going, open when it waits on the user. Only a Task
@@ -30,6 +31,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 _TOOL = "agentbarn_task"
+_MODEL_NOTICE = "agentbarn-notice"
 _STATUSES = ["open", "in_progress", "done", "failed"]
 # A Task the Agent left in_progress with keep: work that continues in a later turn. Only a turn
 # that did not complete moves it (to open); otherwise it stays in_progress.
@@ -47,6 +49,8 @@ _LIST_PAGE_SIZE = 100
 _OPEN_TASKS_SHOWN = 10
 # Recently finished Tasks are listed too, so a follow-up reopens its Task rather than starting another.
 _DONE_TASKS_SHOWN = 3
+_FAILED_TASKS_SHOWN = 3
+_INTERRUPTED_KEPT_SECONDS = 60
 # An unfinished Task is listed with the start of its latest note, so a later turn or scheduled run,
 # which has no memory of earlier ones, sees where the work got to.
 _LATEST_NOTE_CHARS = 200
@@ -226,6 +230,7 @@ _SCHEMA = {
 }
 
 _lock = threading.Lock()
+_in_flight_lock = threading.Lock()
 # (session_id, turn_id) -> what the turn did: tool call ids, files written and attached, Tasks touched
 _turns: dict[tuple[str, str], dict] = {}
 # session_id -> its current turn_id; pre_verify is not told which turn it is judging.
@@ -240,6 +245,7 @@ _requests: dict[str, str] = {}
 _side_runs: dict[tuple[str, str], bool] = {}
 # (session_id, turn_id) -> the Agent's final reply, noted on a scheduled run's Task
 _replies: dict[tuple[str, str], str] = {}
+_refused_turns: dict[tuple[str, str], bool] = {}
 # Scheduled runs already noted on their Task; Hermes can report the end of one run more than once.
 _noted_runs: dict[str, bool] = {}
 
@@ -527,6 +533,7 @@ def _track(
                 status = _status_set(tool_name, args)
                 if status:
                     turn["statuses"][task_id] = status
+                    _set_in_flight(session_id, task_id, status)
     else:
         if tool_call_id:
             turn["work"].add(tool_call_id)
@@ -632,6 +639,87 @@ def _save_links(links: dict) -> None:
         pass
 
 
+def _in_flight_path() -> str:
+    return os.path.join(_home(), "agentbarn-tasks-in-flight.json")
+
+
+def _in_flight() -> dict:
+    try:
+        with open(_in_flight_path(), encoding="utf-8") as stored:
+            tasks = json.load(stored)
+    except (OSError, ValueError):
+        return {}
+    return tasks if isinstance(tasks, dict) else {}
+
+
+def _save_in_flight(tasks: dict) -> None:
+    path = _in_flight_path()
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as stored:
+            json.dump(tasks, stored)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
+def _set_in_flight(session_id: str, task_id: str, status: str) -> None:
+    with _in_flight_lock:
+        tasks = _in_flight()
+        entry = tasks.get(task_id)
+        if entry and entry.get("job_id"):
+            return
+        if status in ("in_progress", _KEPT):
+            started = {"conversation": session_id}
+            if entry == started:
+                return
+            tasks[task_id] = started
+        elif tasks.pop(task_id, None) is None:
+            return
+        _save_in_flight(tasks)
+
+
+def _start_scheduled_run(session_id: str, job_id: str) -> None:
+    task_id = (_links().get(job_id) or {}).get("task_id")
+    if not isinstance(task_id, str):
+        return
+    once = _runs_once((_jobs() or {}).get(job_id) or {})
+    with _in_flight_lock:
+        tasks = _in_flight()
+        tasks[task_id] = {"conversation": session_id, "job_id": job_id, "once": once}
+        _save_in_flight(tasks)
+
+
+def _leave_in_flight(session_id: str, interrupted: bool) -> None:
+    with _in_flight_lock:
+        tasks = _in_flight()
+        own = {task_id for task_id, entry in tasks.items() if entry.get("conversation") == session_id}
+        if not own:
+            return
+        if not interrupted:
+            _save_in_flight({task_id: entry for task_id, entry in tasks.items() if task_id not in own})
+            return
+        stamp = time.time()
+        for task_id in own:
+            tasks[task_id]["interrupted_at"] = stamp
+        _save_in_flight(tasks)
+    timer = threading.Timer(_INTERRUPTED_KEPT_SECONDS, _forget_interrupted, (stamp,))
+    timer.daemon = True
+    timer.start()
+
+
+def _forget_interrupted(stamp: float) -> None:
+    with _in_flight_lock:
+        tasks = _in_flight()
+        kept = {task_id: entry for task_id, entry in tasks.items() if entry.get("interrupted_at") != stamp}
+        if len(kept) != len(tasks):
+            _save_in_flight(kept)
+
+
+def _runs_once(job: dict) -> bool:
+    schedule = job.get("schedule")
+    return isinstance(schedule, dict) and schedule.get("kind") == "once"
+
+
 def _jobs() -> dict | None:
     """Hermes's scheduled jobs by id, or None when they cannot be read."""
     path = os.path.join(_home(), "cron", "jobs.json")
@@ -728,7 +816,9 @@ def _settle_schedules(turn: dict | None) -> None:
             _end_link(links, job_id)
 
 
-def _record_scheduled_run(session_id: str, turn_id: str, job_id: str, turn: dict | None) -> bool:
+def _record_scheduled_run(
+    session_id: str, turn_id: str, job_id: str, turn: dict | None, interrupted: bool = False
+) -> bool:
     """Note a scheduled run on the Task that follows its schedule. False when no Task does."""
     links = _links()
     link = links.get(job_id)
@@ -738,10 +828,10 @@ def _record_scheduled_run(session_id: str, turn_id: str, job_id: str, turn: dict
     job: dict = (_jobs() or {}).get(job_id) or {}
     repeat = job.get("repeat")
     repeat = repeat if isinstance(repeat, dict) else {}
-    completed, times, schedule = repeat.get("completed"), repeat.get("times"), job.get("schedule")
+    completed, times = repeat.get("completed"), repeat.get("times")
     done: int = completed if isinstance(completed, int) else int(link.get("runs") or 0)
     limit = times if isinstance(times, int) else None
-    once = isinstance(schedule, dict) and schedule.get("kind") == "once"
+    once = _runs_once(job)
     # Hermes counts a recurring run after it ends, and a one-off before it starts.
     number = done if once else done + 1
     with _lock:
@@ -751,7 +841,10 @@ def _record_scheduled_run(session_id: str, turn_id: str, job_id: str, turn: dict
     if turn is not None:
         turn["task_ids"] = {task_id}
         _attach_automatically(turn)
-    if once or (limit is not None and number >= limit):
+    if once and interrupted:
+        _end_link(links, job_id, set_done=False)
+        _run(["status", task_id, "open"])
+    elif not interrupted and (once or (limit is not None and number >= limit)):
         _end_link(links, job_id)
     else:
         links[job_id] = {**link, "runs": number}
@@ -898,7 +991,22 @@ def _on_post_llm_call(session_id="", turn_id="", assistant_response="", **_):
             _remember(_replies, (session_id, turn_id), assistant_response[:_TURN_TEXT_CHARS])
 
 
-def _on_session_end(session_id="", turn_id="", completed=False, **_):
+def _on_post_api_request(session_id="", turn_id="", response_model=None, **_):
+    with _lock:
+        if response_model == _MODEL_NOTICE:
+            _remember(_refused_turns, (session_id, turn_id), True)
+        else:
+            _refused_turns.pop((session_id, turn_id), None)
+
+
+def _on_session_end(session_id="", turn_id="", completed=False, interrupted=False, **_):
+    with _lock:
+        failed = _refused_turns.pop((session_id, turn_id), False) or interrupted
+    _settle_turn(session_id, turn_id, completed and not failed, failed)
+    _leave_in_flight(session_id, interrupted)
+
+
+def _settle_turn(session_id: str, turn_id: str, completed: bool, interrupted: bool) -> None:
     """Hermes fires this at the end of every turn, despite its name.
 
     A turn's files go to the one Task it touched without asking the model; the Agent can
@@ -918,7 +1026,7 @@ def _on_session_end(session_id="", turn_id="", completed=False, **_):
             noted = session_id in _noted_runs
             if not noted and scheduled.group(1) in _links():
                 _remember(_noted_runs, session_id, True)
-        if noted or _record_scheduled_run(session_id, turn_id, scheduled.group(1), turn):
+        if noted or _record_scheduled_run(session_id, turn_id, scheduled.group(1), turn, interrupted):
             return
     if not scheduled:
         if turn is not None and completed and turn["schedules"]:
@@ -949,8 +1057,9 @@ def _on_pre_verify(session_id="", **_):
     if session_id == _BOOT_SESSION_ID:
         return None
     with _lock:
-        turn = _turns.get((session_id, _current_turn.get(session_id, "")))
-        if turn is None or turn["held"] or not _unrecorded_work(turn):
+        key = (session_id, _current_turn.get(session_id, ""))
+        turn = _turns.get(key)
+        if turn is None or turn["held"] or key in _refused_turns or not _unrecorded_work(turn):
             return None
         turn["held"] = True
     return {"action": "continue", "message": _BEFORE_FINISHING_REMINDER}
@@ -965,9 +1074,10 @@ def _task_lines(output: str) -> list[str]:
     if not isinstance(items, list):
         return []
     lines = []
-    for task_status in ("in_progress", "open", "done"):
+    limits = {"failed": _FAILED_TASKS_SHOWN, "done": _DONE_TASKS_SHOWN}
+    for task_status in ("in_progress", "open", "failed", "done"):
         shown = [task for task in items if isinstance(task, dict) and task.get("status") == task_status]
-        for task in shown[: _DONE_TASKS_SHOWN if task_status == "done" else _OPEN_TASKS_SHOWN]:
+        for task in shown[: limits.get(task_status, _OPEN_TASKS_SHOWN)]:
             title = str(task.get("title", ""))[:120]
             note = "" if task_status == "done" else _note_preview(task.get("latest_note"))
             lines.append(f"- {task.get('id')} [{task_status}] {title}{note}")
@@ -1006,6 +1116,9 @@ def _on_pre_llm_call(session_id="", turn_id="", user_message="", parent_session_
         with _lock:
             _remember(_side_runs, (session_id, turn_id), True)
         return None
+    scheduled = _CRON_SESSION.match(session_id or "")
+    if scheduled:
+        _start_scheduled_run(session_id, scheduled.group(1))
     if isinstance(user_message, str):
         with _lock:
             _remember(_requests, session_id, user_message[:_AUTOMATIC_DESCRIPTION_CHARS])
@@ -1041,6 +1154,7 @@ def register(ctx):
     ctx.register_hook("pre_llm_call", _on_pre_llm_call)
     ctx.register_hook("post_tool_call", _on_post_tool_call)
     ctx.register_hook("transform_tool_result", _on_transform_tool_result)
+    ctx.register_hook("post_api_request", _on_post_api_request)
     ctx.register_hook("post_llm_call", _on_post_llm_call)
     ctx.register_hook("on_session_end", _on_session_end)
     ctx.register_hook("pre_verify", _on_pre_verify)

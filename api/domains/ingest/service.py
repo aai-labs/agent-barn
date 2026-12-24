@@ -76,8 +76,7 @@ class IngestService:
 
         A native Connection is identified by its platform, so an Agent with
         several active Connections on one platform cannot be attributed and its
-        events are dropped. Unknown stages (e.g. approval observations) are
-        dropped until the Journal models them.
+        events are dropped. Stages the Journal does not model are dropped.
         """
         connections: dict[str, UUID | None] = {}
         for event in batch.events:

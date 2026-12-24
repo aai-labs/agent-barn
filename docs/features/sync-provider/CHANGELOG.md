@@ -101,7 +101,7 @@ Acceptance criteria amendments (maintainer, 2026-10-21; see the ADR):
 - Blockers: none.
 
 Acceptance criteria amendments (maintainer, 2026-10-23):
-- **Names:** routes under `/organizations/{organization_id}/agents/{agent_id}/file-sync` and the UI folder `ui/src/features/file-sync/`, not `onedrive-sync`. Every provider word comes from the provider, as everywhere else in the seam.
+- **Names:** routes under `/organizations/{organization_id}/agents/{agent_id}/file-sync` and the UI folder `web/src/features/file-sync/`, not `onedrive-sync`. Every provider word comes from the provider, as everywhere else in the seam.
 - **Routes:** status (`GET …/file-sync`) and history (`GET …/file-sync/activity`) are separate reads. `PUT …/file-sync` returns `{agent_id, enabled}`, so a caller without `activity.read` never receives the status.
 - **The switch:** it is stored on the Agent, can be changed at any time (including before the folder exists or while not connected), and is offered when creating an Agent. An Agent created with sync off gets no folder.
 - **Turning on:** the Sync Engine re-checks the folder, so edits, deletions and new files made at the provider while sync was off are handled.
@@ -195,7 +195,7 @@ Acceptance criteria amendments (maintainer, 2026-10-23):
 
 ### 2026-10-26 — AF-385 — The Agent page File sync tab
 
-- Delivered: `ui/src/features/file-sync/`.
+- Delivered: `web/src/features/file-sync/`.
   - **Data:**
     - `schemas.ts`: the status and the switch's answer;
     - `utils.ts`: query keys by Organization and Agent id, and `fileSyncSummary`, the wording for each state;
@@ -203,9 +203,9 @@ Acceptance criteria amendments (maintainer, 2026-10-23):
     - `use-file-sync-actions.ts`: the switch, which invalidates the Agent's file sync queries.
   - **UI:** `FileSyncTab` and `FileSyncStatusCard`, with the state, Open in {provider} when the folder exists, the Organization settings link for Owners and Admins when not connected, and the "Sync this agent's files" checkbox with `agent.update`.
   - **Wiring:** `agent-page-tabs.ts` adds `file-sync` ("File sync") after Playbooks, gated on `activity.read`. `nav-model.ts` gives it the `FolderSync` icon in the Work group. `agent-detail-page.tsx` renders it.
-- Changed: README new "Agent page" section; `docs/INDEX.md` routes `ui/src/features/file-sync/`.
+- Changed: README new "Agent page" section; `docs/INDEX.md` routes `web/src/features/file-sync/`.
 - Verified:
-  - **`ui/tests/e2e/agent-file-sync.spec.ts` (17 tests),** with `AgentFileSyncPage`, `FileSyncDataSupport` (stateful: a PUT changes what the next GET returns) and `tests/fixtures/file-sync.ts`. 16 failed first, the card not being found. The one that passed before is "not offered without `activity.read`", true while no tab existed; it now guards the gate.
+  - **`web/tests/e2e/agent-file-sync.spec.ts` (17 tests),** with `AgentFileSyncPage`, `FileSyncDataSupport` (stateful: a PUT changes what the next GET returns) and `tests/fixtures/file-sync.ts`. 16 failed first, the card not being found. The one that passed before is "not offered without `activity.read`", true while no tab existed; it now guards the gate.
   - **They cover:**
     - the seven states' wording;
     - Open in OneDrive (`href`, `target=_blank`), and none while the folder doesn't exist;
@@ -474,7 +474,7 @@ Acceptance criteria amendments (maintainer, 2026-10-23):
     6 failed first. The failed-revoke test passed before and after, because nothing was deleted before.
   - **Other checks:**
     - the sync provider and file sync suites pass together (378 tests);
-    - all 24 tests in `ui/tests/e2e/sync-provider.spec.ts` pass. The OneDrive wording test failed first; the test for a provider without file sync is a guard;
+    - all 24 tests in `web/tests/e2e/sync-provider.spec.ts` pass. The OneDrive wording test failed first; the test for a provider without file sync is a guard;
     - `pnpm lint`, `tsc --noEmit`, ruff, format and ty pass.
 
 ### 2026-10-22 — AF-384 — Pinned-image file sync contracts
@@ -1112,9 +1112,9 @@ Acceptance criteria amendments (maintainer, 2026-10-23):
 
 ### 2026-10-16 — AF-383 — OneDrive logo in the Sync list
 
-- Delivered: `ui/public/brand/onedrive.svg` (a drawn cloud mark in OneDrive's blues), `OneDriveIcon` and `syncProviderIcon` in `ui/src/components/brand-icons.tsx`. The Sync row shows the mark for `onedrive` and keeps the letter tile for a provider without one.
+- Delivered: `web/public/brand/onedrive.svg` (a drawn cloud mark in OneDrive's blues), `OneDriveIcon` and `syncProviderIcon` in `web/src/components/brand-icons.tsx`. The Sync row shows the mark for `onedrive` and keeps the letter tile for a provider without one.
 - Changed: `README.md` (row description, "Adding a provider" step 7).
-- Verified: a new test in `ui/tests/e2e/sync-provider.spec.ts` (the OneDrive logo is an image named "OneDrive" that loads; a provider without a mark has no image) failed first. The spec's 21 tests pass, and `tsc` and eslint pass.
+- Verified: a new test in `web/tests/e2e/sync-provider.spec.ts` (the OneDrive logo is an image named "OneDrive" that loads; a provider without a mark has no image) failed first. The spec's 21 tests pass, and `tsc` and eslint pass.
 
 ### 2026-10-16 — AF-383 — Docs move to `docs/features/sync-provider/`, ADR
 
@@ -1129,15 +1129,15 @@ Acceptance criteria amendments (maintainer, 2026-10-23):
 
 ### 2026-10-16 — AF-383 — Sync settings: the provider list (Option B)
 
-- Delivered: Settings → **Sync** (`?tab=sync`), replacing Settings → OneDrive. It's built from `ui/src/features/sync-provider/` and shows one row per offered provider from `GET …/sync-providers`:
+- Delivered: Settings → **Sync** (`?tab=sync`), replacing Settings → OneDrive. It's built from `web/src/features/sync-provider/` and shows one row per offered provider from `GET …/sync-providers`:
   - each row has a letter tile, the provider's name, and a subtitle (tagline, "Connecting…" or "● Connected to {location}");
   - **Connect**, **Open** and **Disconnect** appear by role;
   - the row expands with the inline location picker and **Start over**, the folder hint, the connect hint, the approval link, or the server's `blocked_reason`.
 
   The UI has no provider-specific branches.
-- Changed: the provider entry carries `connect_hint` and `location_noun` from the plugin, so provider wording stays in the plugin; the registry requires `location_noun` for a location picker. The disconnect dialog says the folder stays "where it is" rather than "in SharePoint". The popup message type is `sync-provider-oauth`. `ui/src/features/onedrive-sync/` and its Playwright spec, page object and data support are removed. `README.md` (Organization settings, list fields, source map) and `docs/INDEX.md` are updated.
+- Changed: the provider entry carries `connect_hint` and `location_noun` from the plugin, so provider wording stays in the plugin; the registry requires `location_noun` for a location picker. The disconnect dialog says the folder stays "where it is" rather than "in SharePoint". The popup message type is `sync-provider-oauth`. `web/src/features/onedrive-sync/` and its Playwright spec, page object and data support are removed. `README.md` (Organization settings, list fields, source map) and `docs/INDEX.md` are updated.
 - Verified:
-  - `ui/tests/e2e/sync-provider.spec.ts` (20 tests, all failing before the UI existed). It covers the list, empty and failing states, both roles, the connect hint and approval link, a second provider blocked with the server's reason, no picker without the capability, a provider without a picker connecting at sign-in, the full OneDrive connect flow with exactly one search, the callback error, a refused site, disconnect, a refused disconnect, and Start over.
+  - `web/tests/e2e/sync-provider.spec.ts` (20 tests, all failing before the UI existed). It covers the list, empty and failing states, both roles, the connect hint and approval link, a second provider blocked with the server's reason, no picker without the capability, a provider without a picker connecting at sign-in, the full OneDrive connect flow with exactly one search, the callback error, a refused site, disconnect, a refused disconnect, and Start over.
   - The Shared Credentials, Spend limits and Agent defaults specs pass. `tsc` and eslint pass.
   - API: plugin tests (`connect_hint`, `location_noun` and the registry check), `test_sync_provider_connection.py` and the contract test pass.
 - Follow-up: docs move to `docs/features/sync-provider/`, the ADR, and the manual run with the new redirect URI.
@@ -1201,34 +1201,34 @@ Acceptance criteria amendments (maintainer, 2026-10-23):
 ### 2026-10-14 — AF-383 — No site search after the picker closes
 
 - Fixed: choosing a site or starting over refetched the active site search against a connection that was no longer pending, which the API answered with 409 (seen in the local API log during the manual run). `useChooseOneDriveSite` and `useAbandonOneDrive` now remove the cached searches instead of invalidating them.
-- Verified: the connect-flow test in `ui/tests/e2e/onedrive-sync.spec.ts` asserts that exactly one search was sent; it failed before the fix. Lint and type check pass.
+- Verified: the connect-flow test in `web/tests/e2e/onedrive-sync.spec.ts` asserts that exactly one search was sent; it failed before the fix. Lint and type check pass.
 
 ### 2026-10-14 — AF-383 — Connect starts at sign-in; one-time approval link
 
 - Delivered: `authorize-url?purpose=connect` returns Microsoft's sign-in URL instead of admin consent. Status carries `approval_url` (`.default` admin consent at `organizations`, no state). The callback's `admin_consent=True` shows an "approved" page instead of redirecting. The settings section gives Owners and Admins the approval link. The PKCE challenge is no longer carried in the state.
 - Changed: `README.md` (connect flow, Organization settings, Known limits).
-- Verified: updated and new tests in `api/tests/integration/test_onedrive_sync_connection.py` (sign-in URL for connect, `approval_url` present or absent, the approved page without the tenant) and `ui/tests/e2e/onedrive-sync.spec.ts` (approval link for Owners, not Members); the contract test, lint and type checks pass.
+- Verified: updated and new tests in `api/tests/integration/test_onedrive_sync_connection.py` (sign-in URL for connect, `approval_url` present or absent, the approved page without the tenant) and `web/tests/e2e/onedrive-sync.spec.ts` (approval link for Owners, not Members); the contract test, lint and type checks pass.
 - Follow-up: the manual run against the test tenant.
 
 ### 2026-10-14 — AF-383 — Disconnect and Start over in the UI
 
 - Delivered: `useDisconnectOneDrive` and `useAbandonOneDrive`, the Disconnect control behind `ConfirmationDialog`, and Start over under the site picker.
 - Changed: `README.md` (Organization settings, Known limits).
-- Verified: 4 new tests in `ui/tests/e2e/onedrive-sync.spec.ts` (disconnect with recorded requests, a refused disconnect keeping the connection, a Member without the control, Start over); the Shared Credentials, Spend limits and Agent Memory specs still pass; lint and type check pass.
+- Verified: 4 new tests in `web/tests/e2e/onedrive-sync.spec.ts` (disconnect with recorded requests, a refused disconnect keeping the connection, a Member without the control, Start over); the Shared Credentials, Spend limits and Agent Memory specs still pass; lint and type check pass.
 - Follow-up: the manual run against the test tenant.
 
 ### 2026-10-14 — AF-383 — Connect flow and site picker in the UI
 
 - Delivered: `useConnectOneDrive`, `useOneDriveSyncSites` and `useChooseOneDriveSite` (`hooks/use-onedrive-sync-actions.ts`, reusing `openOAuthPopup` / `waitForOAuthPopupMessage`), `components/onedrive-site-picker.tsx`, and the Connect control in the panel.
 - Changed: `README.md` (Organization settings). The PR 12 test for a pending connection now uses a Member, because Owners and Admins see the picker there instead of the note.
-- Verified: 7 new tests in `ui/tests/e2e/onedrive-sync.spec.ts` (full connect flow with recorded requests, resuming at the picker, search needs a term, the Global Administrator error, a refused site, Member and unavailable have no controls); the Shared Credentials and Spend limits specs still pass; lint and type check pass.
+- Verified: 7 new tests in `web/tests/e2e/onedrive-sync.spec.ts` (full connect flow with recorded requests, resuming at the picker, search needs a term, the Global Administrator error, a refused site, Member and unavailable have no controls); the Shared Credentials and Spend limits specs still pass; lint and type check pass.
 - Follow-up: disconnect and Start over in the UI.
 
 ### 2026-10-14 — AF-383 — Organization settings section
 
-- Delivered: `ui/src/features/onedrive-sync/` (schema, query key, status query hook, panel) and the `onedrive-sync` section in Organization settings, visible to every Member.
+- Delivered: `web/src/features/onedrive-sync/` (schema, query key, status query hook, panel) and the `onedrive-sync` section in Organization settings, visible to every Member.
 - Changed: `README.md` (Organization settings), `docs/INDEX.md`.
-- Verified: `ui/tests/e2e/onedrive-sync.spec.ts` (6 tests) with `OneDriveSyncDataSupport` and `SettingsOneDriveSyncPage`; the Shared Credentials, Spend limits and Agent Memory specs still pass; lint and type check pass.
+- Verified: `web/tests/e2e/onedrive-sync.spec.ts` (6 tests) with `OneDriveSyncDataSupport` and `SettingsOneDriveSyncPage`; the Shared Credentials, Spend limits and Agent Memory specs still pass; lint and type check pass.
 - Follow-up: the Connect button moved to the connect-flow slice, where it does something. The query is keyed by Organization id instead of being added to the org-switch deny-list (`docs/guidelines/webapp.md` allows either).
 
 ### 2026-10-14 — AF-383 — SharePoint guard for the folder site

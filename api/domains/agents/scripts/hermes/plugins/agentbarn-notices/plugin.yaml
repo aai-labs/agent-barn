@@ -1,0 +1,3 @@
+name: agentbarn-notices
+version: "1.0"
+description: Let the Agent post progress in chat apps, and record the Connection turns that were interrupted, so a half-written answer is not sent as complete

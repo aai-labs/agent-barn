@@ -73,7 +73,7 @@ The server-owned client (`GOOGLE_CLOUD_CLIENT_ID`/`SECRET`) also serves "Sign in
 
 For Google Workspace, scopes are derived per request from the selected services and access level; stored services, read-only mode, and granted scopes are validated together before encryption. Google Workspace uses the gog CLI and its own credential materialization, separate from aai-cli. Gmail always asks for read-only Gmail plus identity and ignores any service or access-level choice; the stored grant must include read-only Gmail. Gmail is materialized as an aai-cli `gmail-work` profile. A user-supplied Web-application OAuth client is the expected setup; server-owned credentials remain supported where configured.
 
-The web app does not offer Gmail sign-in yet: it signs in on the shared Google app, which Google has not verified, so users would see Google's unverified-app warning and the app's cap on how many people can sign in. Gmail with an app password is offered instead. The provider keeps `offered: false` in `../../ui/src/features/agents/integrations.ts`, which keeps it, and any skill that needs it, out of every add list; an Agent that already has a Gmail sign-in still shows it and can remove it. The API, the sign-in flow and its tests (skipped in `agent-configuration-page.spec.ts`) are unchanged, ready for when the app is verified.
+The web app does not offer Gmail sign-in yet: it signs in on the shared Google app, which Google has not verified, so users would see Google's unverified-app warning and the app's cap on how many people can sign in. Gmail with an app password is offered instead. The provider keeps `offered: false` in `../../web/src/features/agents/integrations.ts`, which keeps it, and any skill that needs it, out of every add list; an Agent that already has a Gmail sign-in still shows it and can remove it. The API, the sign-in flow and its tests (skipped in `agent-configuration-page.spec.ts`) are unchanged, ready for when the app is verified.
 
 ## Gmail app password
 
@@ -207,8 +207,8 @@ In direct selected-sites mode the profile is aai-cli's generic `auth_type = "tok
 
 | SharePoint selected sites                          | `../../api/domains/agents/microsoft_graph_sites.py`, `../../api/domains/agents/sharepoint_sites.py`, `../../api/domains/ingest/routes.py` |
 | Firecrawl runtime wiring                           | `../../api/domains/agents/service.py` (platform-default + per-agent override)                                                                       |
-| UI credential forms                                | `../../ui/src/features/agents/`, `../../ui/src/features/account/`                                                                                   |
-| Isolation and runtime contracts                    | `../../api/tests/integration/test_integration_isolation.py`, `../../api/tests/unit/test_integration_isolation.py`, `../../api/tests/unit/test_integration_runtime.py`, `../../api/runtime_tests/`, `../../api/k8s_runtime_tests/` ([on-demand usage](../guidelines/testing.md#on-demand-integration-isolation-verification)), `../../ui/tests/e2e/integration-isolation.spec.ts` |
+| UI credential forms                                | `../../web/src/features/agents/`, `../../web/src/features/account/`                                                                                   |
+| Isolation and runtime contracts                    | `../../api/tests/integration/test_integration_isolation.py`, `../../api/tests/unit/test_integration_isolation.py`, `../../api/tests/unit/test_integration_runtime.py`, `../../api/runtime_tests/`, `../../api/k8s_runtime_tests/` ([on-demand usage](../guidelines/testing.md#on-demand-integration-isolation-verification)), `../../web/tests/e2e/integration-isolation.spec.ts` |
 | Tests                                              | `../../api/tests/unit/test_integration_plugins.py`, `../../api/tests/integration/test_agents.py`, `../../api/tests/integration/test_shared_credentials.py`, `../../api/tests/integration/test_communication_connections.py`, `../../api/tests/unit/test_google_oauth.py` |
 
 ## Change impact
@@ -280,7 +280,7 @@ ordinary create and apply routes, so it says plainly when they lack `agent.updat
 `agent.secret.manage`. Connections saved there are always isolated.
 
 In Web Chat, the link shows under the Agent's message as a card
-(`ui/src/features/custom-api/components/connection-link-chat-card.tsx`) in place of the bare link:
+(`web/src/features/custom-api/components/connection-link-chat-card.tsx`) in place of the bare link:
 the name and base URL from the link, a note that the key is entered in Agent Barn and never in
 chat, and **Add key**, or **Replace key** for a `?connection=` link. The button opens the page's
 form in a dialog over the chat (`connection-link-flow.tsx`, shared with the page), with the same

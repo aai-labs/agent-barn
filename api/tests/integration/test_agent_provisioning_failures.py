@@ -210,7 +210,9 @@ def test_a_failed_record_of_the_failure_still_returns_the_classified_cause() -> 
         service = context.injector.get(AgentService)
 
         with when("recording the failure on the Agent also fails"):
-            with patch.object(type(service.repository), "save", side_effect=RuntimeError("database is down")):
+            with patch.object(
+                type(service.repository), "save_with_failure_event", side_effect=RuntimeError("database is down")
+            ):
                 response = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
 
         with then("the response still names the quota rather than a bare 500"):

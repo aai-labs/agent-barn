@@ -52,20 +52,13 @@ spec:
             - "1"
             - --threads
             - "4"
+          # Event handlers start and stop Agents (a Bot's quarantine restarts its Parent
+          # Agent) and dispatch workflows, so the worker takes what an Agent start needs:
+          # its namespace, kubeconfig, runtime images and artifact endpoint.
           env:
-            # Workflow dispatch uses the same operator credentials and namespace as the API.
-            - name: K8S_NAMESPACE
-              value: {{ .Release.Namespace }}
-            - name: K8S_KUBECONFIG_PATH
-              value: /etc/kubeconfig/kubeconfig
-            # Playbook Extractions call models through the proxy with the source Agent's key.
-            - name: LITELLM_BASE_URL
-              value: "{{ .Values.litellmBaseUrl }}"
+            {{- include "agentbarn-api.agentStartEnv" . | nindent 12 }}
           envFrom:
-            - secretRef:
-                name: {{ .Values.secretName }}
-            - secretRef:
-                name: {{ .Values.litellmApiKeySecretName }}
+            {{- include "agentbarn-api.agentStartEnvFrom" . | nindent 12 }}
           readinessProbe:
             exec:
               command:

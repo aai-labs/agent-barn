@@ -1,7 +1,9 @@
-// Limit tools on unmentioned turns in listen-in rooms.
+// Guard unmentioned turns in listen-in rooms.
 //
-// Discord threads don't inherit a channel's tool policy, and a per-room policy
-// would also restrict mentions, so the limit follows the run instead. A run is a
+// An unmentioned turn may use all of the agent's tools unless `allowedTools` lists the
+// ones it may use; `message`, which it posts with, always works. Discord threads don't
+// inherit a channel's tool policy, and a per-room policy would also restrict mentions,
+// so the limit follows the run instead. A run is a
 // room event when its last message is OpenClaw's runtime context for one, which
 // carries the room-event marker; messages that never start a run, such as a
 // mention steered into a running turn, leave nothing behind.
@@ -20,7 +22,8 @@ const MAX_TRACKED = 1000;
 const MAIN_AGENT = "main";
 const SECRET_ROOT = process.env.BOT_SECRET_ROOT || "/run/agentbarn/bots";
 const AGENT_NAME = /^[A-Za-z0-9-]+$/;
-const ALLOWED_TOOLS = new Set(["message", "web_search", "web_fetch", "x_search"]);
+const POSTING_TOOL = "message";
+const PROGRESS_TOOL = "agentbarn_progress";
 const BLOCK_REASON = "Not available in a listen-in room. Use message to post, or stay silent.";
 const ROOM_EVENT_MARKER = "[OpenClaw room event]";
 const SLACK_SESSION = /:slack:channel:([^:]+):thread:([^:]+)$/;
@@ -51,7 +54,7 @@ const POSTING_ACTIONS = new Set([
   "sticker",
 ]);
 
-const limitedRuns = new Map(); // runId -> the room-event run: agent, message, recent messages, posted
+const roomRuns = new Map(); // runId -> the room-event run: agent, message, recent messages, posted
 const historyRead = new Map(); // sessionKey -> the channel lines read for it, once
 const slackNames = new Map(); // Slack user ID -> display name
 
@@ -220,23 +223,27 @@ async function reportShadow(run, logger) {
 export default {
   id: "agentbarn-listen-in",
   name: "Agent Barn listen-in guard",
-  description: "Limit tools on unmentioned turns in listen-in rooms",
+  description: "Guard unmentioned turns in listen-in rooms",
   register(api) {
     const slackRooms = new Set(api.pluginConfig?.slackRooms ?? []);
     const agentSlackRooms = new Map(
       Object.entries(api.pluginConfig?.agentSlackRooms ?? {}).map(([agent, rooms]) => [agent, new Set(rooms)]),
     );
     const roomsOf = (agent) => (agent === MAIN_AGENT ? slackRooms : agentSlackRooms.get(agent) ?? new Set());
+    // An agent missing here may use all of its tools on unmentioned turns.
+    const allowedTools = new Map(
+      Object.entries(api.pluginConfig?.allowedTools ?? {}).map(([agent, tools]) => [agent, new Set(tools)]),
+    );
 
     api.on("before_agent_run", (event, ctx) => {
       if (ctx.trigger !== "user" || !ctx.runId) return undefined;
       if (!messageText(event.messages?.at(-1)).includes(ROOM_EVENT_MARKER)) return undefined;
       // A retried attempt runs this again for the same run; keep what an earlier attempt did.
-      if (limitedRuns.has(ctx.runId)) return undefined;
+      if (roomRuns.has(ctx.runId)) return undefined;
       const run = { agent: agentOf(ctx), message: undefined, recent: [], posted: false, reported: false };
       // Recorded first: the tool limit must hold even if reading the run for the shadow screen fails,
       // and a throw here would block the run, since OpenClaw fails this hook closed.
-      remember(limitedRuns, ctx.runId, run);
+      remember(roomRuns, ctx.runId, run);
       try {
         run.message = roomMessage(String(event.prompt ?? ""));
         run.recent = earlierRoomMessages(event.messages, ctx.sessionKey);
@@ -263,18 +270,22 @@ export default {
     });
 
     api.on("before_tool_call", (event, ctx) => {
-      if (!limitedRuns.has(ctx.runId ?? event.runId) || ALLOWED_TOOLS.has(event.toolName)) return undefined;
-      return { block: true, blockReason: BLOCK_REASON };
+      const run = roomRuns.get(ctx.runId ?? event.runId);
+      const blocked = { block: true, blockReason: BLOCK_REASON };
+      if (run && event.toolName === PROGRESS_TOOL) return blocked;
+      const allowed = run && allowedTools.get(run.agent);
+      if (!allowed || event.toolName === POSTING_TOOL || allowed.has(event.toolName)) return undefined;
+      return blocked;
     });
 
     api.on("after_tool_call", (event, ctx) => {
-      const run = limitedRuns.get(ctx.runId ?? event.runId);
+      const run = roomRuns.get(ctx.runId ?? event.runId);
       if (!run || event.toolName !== "message" || event.error) return;
       if (POSTING_ACTIONS.has(event.params?.action ?? "send")) run.posted = true;
     });
 
     api.on("agent_end", (event, ctx) => {
-      const run = limitedRuns.get(event.runId ?? ctx.runId);
+      const run = roomRuns.get(event.runId ?? ctx.runId);
       // A failed or aborted attempt says nothing about whether the Agent chose to speak; a retry may still report.
       if (!run || run.reported || !run.message || event.success === false) return;
       run.reported = true;

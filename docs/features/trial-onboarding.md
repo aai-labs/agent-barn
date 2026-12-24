@@ -83,7 +83,7 @@ dropped in favour of the page kept earlier: onboarding never returns to itself.
    through the Gmail step, to this Agent's Web Chat without requiring a Telegram link.
 3. **Build my own: Set up your agent**. The wizard shares the hire dialog's form logic
    and ordinary create/start calls, including template-required Skills, group choices,
-   credential validation, model inheritance and Hermes command approval. No quick-start
+   credential validation, model inheritance and command approval. No quick-start
    Agent or Telegram Connection is created. A failed start retries the created Agent
    rather than consuming another trial slot. Back is available before creation.
    Templates are paginated in groups of six full cards, without an inner scrolling
@@ -219,8 +219,8 @@ own address, and a per-address limit would throttle everyone together.
 | --- | --- |
 | Onboarding status and Agent setup | `../../api/domains/onboarding/service.py`, `../../api/domains/onboarding/routes.py` |
 | Trial settings | `../../api/domains/onboarding/settings_service.py`, `../../api/domains/onboarding/repository.py` |
-| Onboarding UI | `../../ui/src/features/onboarding/`, `../../ui/src/app/onboarding/page.tsx`, `../../ui/src/app/(auth)/signup/page.tsx` |
-| Tests | `../../api/tests/integration/test_onboarding.py`, `../../api/tests/integration/test_trial_organizations.py`, `../../api/tests/integration/test_platform_trial_settings.py`, `../../ui/tests/e2e/trial-onboarding.spec.ts`, `../../ui/tests/e2e/platform-trials.spec.ts` |
+| Onboarding UI | `../../web/src/features/onboarding/`, `../../web/src/routes/_app/onboarding.tsx`, `../../web/src/routes/_auth/signup.tsx` |
+| Tests | `../../api/tests/integration/test_onboarding.py`, `../../api/tests/integration/test_trial_organizations.py`, `../../api/tests/integration/test_platform_trial_settings.py`, `../../web/tests/e2e/trial-onboarding.spec.ts`, `../../web/tests/e2e/platform-trials.spec.ts` |
 
 ## Change impact
 

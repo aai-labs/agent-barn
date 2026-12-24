@@ -6,7 +6,14 @@ from injector import inject, singleton
 from sqlalchemy import and_, func, or_, update
 from sqlmodel import Session, col, select
 
-from api.domains.agents.models import Agent, AgentRestorePoint, AgentStatus, RestorePointOrigin, RestorePointStatus
+from api.domains.agents.models import (
+    Agent,
+    AgentRestorePoint,
+    AgentStatus,
+    RestorePointOrigin,
+    RestorePointStatus,
+    RestorePointStorage,
+)
 from api.domains.agents.repository import agent_scope_predicates
 from api.domains.events.catalog import EVENT_REGISTRY
 from api.domains.events.models import ActorIdentity, EventDelivery, SubjectIdentity, SubjectIdentityType
@@ -399,12 +406,105 @@ class RestorePointRepository:
                 select(AgentRestorePoint)
                 .where(
                     col(AgentRestorePoint.status) == RestorePointStatus.READY,
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.PVC,
                     col(AgentRestorePoint.pvc_name).not_in(live_pvc_names),
                 )
                 .order_by(col(AgentRestorePoint.created_at))
                 .limit(limit)
             )
             return list(session.exec(query).all())
+
+    def find_garage_rows_to_verify(self, limit: int) -> list[AgentRestorePoint]:
+        """READY archives in Garage, the longest unchecked first."""
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(AgentRestorePoint)
+                .where(
+                    col(AgentRestorePoint.status) == RestorePointStatus.READY,
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                    col(AgentRestorePoint.object_key).is_not(None),
+                )
+                .order_by(col(AgentRestorePoint.verified_at).asc().nulls_first(), col(AgentRestorePoint.created_at))
+                .limit(limit)
+            )
+            return list(session.exec(query).all())
+
+    def mark_verified(self, restore_point_id: UUID) -> None:
+        with Session(self.delegate.engine) as session:
+            session.exec(
+                update(AgentRestorePoint)
+                .where(col(AgentRestorePoint.id) == restore_point_id)
+                .values(verified_at=datetime.now(UTC))
+            )
+            session.commit()
+
+    def last_ready_archive_bytes(self, agent_id: UUID) -> int | None:
+        """The size of the Agent's newest archive, which the next one is estimated from."""
+        with Session(self.delegate.engine) as session:
+            return session.exec(
+                select(AgentRestorePoint.archive_bytes)
+                .where(
+                    col(AgentRestorePoint.agent_id) == agent_id,
+                    col(AgentRestorePoint.status) == RestorePointStatus.READY,
+                    col(AgentRestorePoint.archive_bytes).is_not(None),
+                )
+                .order_by(col(AgentRestorePoint.captured_at).desc().nulls_last())
+                .limit(1)
+            ).first()
+
+    def garage_stored_bytes(self, agent_id: UUID) -> int:
+        """What the Agent's archives in Garage hold, as far as the rows know.
+
+        A failed restore target counts while its archive is there: it keeps it for a retry.
+        """
+        with Session(self.delegate.engine) as session:
+            total = session.scalar(
+                select(func.coalesce(func.sum(AgentRestorePoint.archive_bytes), 0)).where(
+                    col(AgentRestorePoint.agent_id) == agent_id,
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                    or_(
+                        col(AgentRestorePoint.status).in_(
+                            (RestorePointStatus.READY, RestorePointStatus.RESTORING, RestorePointStatus.DELETING)
+                        ),
+                        and_(
+                            col(AgentRestorePoint.status) == RestorePointStatus.FAILED,
+                            col(AgentRestorePoint.verified_at).is_not(None),
+                        ),
+                    ),
+                )
+            )
+            return int(total or 0)
+
+    def garage_reserved_bytes(self, *, except_agent_id: UUID) -> int:
+        """The most the captures into Garage running for other Agents may still write."""
+        with Session(self.delegate.engine) as session:
+            total = session.scalar(
+                select(func.coalesce(func.sum(AgentRestorePoint.archive_reserved_bytes), 0)).where(
+                    col(AgentRestorePoint.agent_id) != except_agent_id,
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                    col(AgentRestorePoint.status).in_(ACTIVE_CAPTURE_STATUSES),
+                )
+            )
+            return int(total or 0)
+
+    def find_ids_keeping_archives(self, restore_point_ids: set[UUID]) -> set[UUID]:
+        """Which of these restore points an archive in Garage may still belong to.
+
+        A capture that failed without storing one keeps nothing, so what its Job left behind
+        can go. A failed safety copy is kept: its restore may have emptied the volume.
+        """
+        if not restore_point_ids:
+            return set()
+        with Session(self.delegate.engine) as session:
+            query = select(col(AgentRestorePoint.id)).where(
+                col(AgentRestorePoint.id).in_(restore_point_ids),
+                or_(
+                    col(AgentRestorePoint.status) != RestorePointStatus.FAILED,
+                    col(AgentRestorePoint.archive_bytes).is_not(None),
+                    col(AgentRestorePoint.origin) == RestorePointOrigin.PRE_RESTORE,
+                ),
+            )
+            return set(session.exec(query).all())
 
     def find_existing_ids(self, restore_point_ids: set[UUID]) -> set[UUID]:
         if not restore_point_ids:
@@ -422,6 +522,7 @@ class RestorePointRepository:
                 "failure_reason": reason,
                 "job_name": None,
                 "reapply_configuration": False,
+                "verified_at": None,
             },
         )
 
@@ -451,6 +552,8 @@ class RestorePointRepository:
         changed_file_count: int | None,
         skipped_file_count: int | None,
         content_bytes: int | None = None,
+        archive_sha256: str | None = None,
+        verified: bool = False,
     ) -> bool:
         return self._conditional_update(
             restore_point_id,
@@ -458,6 +561,8 @@ class RestorePointRepository:
             {
                 "status": RestorePointStatus.READY,
                 "archive_bytes": archive_bytes,
+                "archive_sha256": archive_sha256,
+                "verified_at": datetime.now(UTC) if verified else None,
                 "file_count": file_count,
                 "changed_file_count": changed_file_count,
                 "skipped_file_count": skipped_file_count,

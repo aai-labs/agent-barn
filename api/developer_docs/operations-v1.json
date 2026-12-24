@@ -61,6 +61,11 @@
   ],
   [
     "DELETE",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}",
+    "remove_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__delete"
+  ],
+  [
+    "DELETE",
     "/organizations/{organization_id}/agents/{agent_id}/skills/{skill_id}",
     "delete_agent_skill_organizations__organization_id__agents__agent_id__skills__skill_id__delete"
   ],
@@ -391,6 +396,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/anomalies/{anomaly_id}/activity",
+    "get_anomaly_activity_organizations__organization_id__agents__agent_id__anomalies__anomaly_id__activity_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/artifacts",
     "list_artifacts_organizations__organization_id__agents__agent_id__artifacts_get"
   ],
@@ -413,6 +423,11 @@
     "GET",
     "/organizations/{organization_id}/agents/{agent_id}/bots",
     "list_agent_bots_organizations__organization_id__agents__agent_id__bots_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/command-approvals",
+    "list_agent_command_approvals_organizations__organization_id__agents__agent_id__command_approvals_get"
   ],
   [
     "GET",
@@ -583,6 +598,21 @@
     "GET",
     "/organizations/{organization_id}/agents/{agent_id}/restore-points/{restore_point_id}",
     "get_restore_point_organizations__organization_id__agents__agent_id__restore_points__restore_point_id__get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules",
+    "list_agent_schedules_organizations__organization_id__agents__agent_id__schedules_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/skills",
+    "list_agent_schedule_skills_organizations__organization_id__agents__agent_id__schedules_skills_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/tools",
+    "list_agent_schedule_tools_organizations__organization_id__agents__agent_id__schedules_tools_get"
   ],
   [
     "GET",
@@ -1051,6 +1081,26 @@
   ],
   [
     "GET",
+    "/platform/environment-health/agents",
+    "get_agents_health_platform_environment_health_agents_get"
+  ],
+  [
+    "GET",
+    "/platform/environment-health/status",
+    "get_environment_status_platform_environment_health_status_get"
+  ],
+  [
+    "GET",
+    "/platform/environment-health/storage",
+    "get_storage_health_platform_environment_health_storage_get"
+  ],
+  [
+    "GET",
+    "/platform/environment-health/workloads",
+    "get_workloads_health_platform_environment_health_workloads_get"
+  ],
+  [
+    "GET",
     "/platform/event-deliveries",
     "get_event_deliveries_platform_event_deliveries_get"
   ],
@@ -1301,6 +1351,11 @@
   ],
   [
     "PATCH",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}",
+    "edit_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__patch"
+  ],
+  [
+    "PATCH",
     "/organizations/{organization_id}/agents/{agent_id}/skills/{skill_id}",
     "update_agent_skill_organizations__organization_id__agents__agent_id__skills__skill_id__patch"
   ],
@@ -1511,6 +1566,11 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/command-approvals/revoke",
+    "revoke_agent_command_approval_organizations__organization_id__agents__agent_id__command_approvals_revoke_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/agents/{agent_id}/configuration/draft",
     "start_agent_override_draft_organizations__organization_id__agents__agent_id__configuration_draft_post"
   ],
@@ -1648,6 +1708,16 @@
     "POST",
     "/organizations/{organization_id}/agents/{agent_id}/restore-points/{restore_point_id}/restore",
     "restore_restore_point_organizations__organization_id__agents__agent_id__restore_points__restore_point_id__restore_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}/pause",
+    "pause_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__pause_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}/resume",
+    "resume_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__resume_post"
   ],
   [
     "POST",
@@ -2081,6 +2151,11 @@
   ],
   [
     "PUT",
+    "/organizations/{organization_id}/agents/{agent_id}/browser",
+    "set_agent_browser_organizations__organization_id__agents__agent_id__browser_put"
+  ],
+  [
+    "PUT",
     "/organizations/{organization_id}/agents/{agent_id}/file-sync",
     "set_agent_file_sync_organizations__organization_id__agents__agent_id__file_sync_put"
   ],
@@ -2088,6 +2163,11 @@
     "PUT",
     "/organizations/{organization_id}/agents/{agent_id}/integrations/{provider}/isolation",
     "apply_integration_isolation_organizations__organization_id__agents__agent_id__integrations__provider__isolation_put"
+  ],
+  [
+    "PUT",
+    "/organizations/{organization_id}/agents/{agent_id}/listen-in-tools",
+    "set_agent_listen_in_tools_organizations__organization_id__agents__agent_id__listen_in_tools_put"
   ],
   [
     "PUT",

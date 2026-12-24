@@ -275,7 +275,7 @@ Refusals are logged with Agent, Organization and server identifier; no audit row
 
 ## UI
 
-- **Organization settings → MCP servers** (`../../ui/src/features/mcp-servers/components/mcp-servers-panel.tsx`, `?tab=mcp-servers`): every member sees the list. Owners and Admins add, edit and delete servers.
+- **Organization settings → MCP servers** (`../../web/src/features/mcp-servers/components/mcp-servers-panel.tsx`, `?tab=mcp-servers`): every member sees the list. Owners and Admins add, edit and delete servers.
 - **The add/edit dialog** (`mcp-server-dialog.tsx`):
   - **Fields**: URL, authentication, secret headers (blank keeps the saved value), scope with the All Agents warning, the Restricted switch, and the enabled switch. For an Agent server (opened with `agentId`) scope and Restricted are left out, and it saves through the Agent's routes.
   - **Test connection**: runs the probe and lists the tools with checkboxes, which save as an exclude list, or an include list when "Hide tools the server adds later" is on.
@@ -304,14 +304,14 @@ Refusals are logged with Agent, Organization and server identifier; no audit row
 | Gateway route | `../../api/domains/mcp_servers/gateway.py`, `../../api/gateway_app.py` |
 | OAuth discovery, registration, sign-in and refresh | `../../api/domains/mcp_servers/oauth.py`, `../../api/domains/mcp_servers/sign_in.py`, `../../api/domains/mcp_servers/broker.py` |
 | Held credentials | `McpServerCredential` in `../../api/domains/mcp_servers/models.py`, `../../api/migrations/versions/c6d45e7e2df9_mcp_server_credentials.py` |
-| UI | `../../ui/src/features/mcp-servers/` |
+| UI | `../../web/src/features/mcp-servers/` |
 | Migrations | `../../api/migrations/versions/f52dc88eb90b_organization_mcp_servers.py`, `c6d45e7e2df9_mcp_server_credentials.py`, `d3a8b61f4c20_agent_mcp_servers.py` (Agent servers, `restricted`) |
-| Tests | `../../api/tests/integration/test_mcp_servers.py`, `../../api/tests/integration/test_mcp_servers_migration.py`, `../../api/tests/unit/test_mcp_server_probe.py`, `../../api/tests/integration/test_mcp_gateway.py`, `../../api/tests/integration/test_agent_mcp_servers.py`, `../../api/tests/integration/test_agent_own_mcp_servers.py`, `../../api/tests/integration/test_mcp_sign_in.py`, `../../api/tests/unit/test_mcp_oauth.py`, `../../api/runtime_tests/test_{hermes,openclaw}_mcp_servers.py`, `../../ui/tests/e2e/mcp-servers.spec.ts` |
+| Tests | `../../api/tests/integration/test_mcp_servers.py`, `../../api/tests/integration/test_mcp_servers_migration.py`, `../../api/tests/unit/test_mcp_server_probe.py`, `../../api/tests/integration/test_mcp_gateway.py`, `../../api/tests/integration/test_agent_mcp_servers.py`, `../../api/tests/integration/test_agent_own_mcp_servers.py`, `../../api/tests/integration/test_mcp_sign_in.py`, `../../api/tests/unit/test_mcp_oauth.py`, `../../api/runtime_tests/test_{hermes,openclaw}_mcp_servers.py`, `../../web/tests/e2e/mcp-servers.spec.ts` |
 
 ## Change impact
 
-- **Server schema**: a change affects the migration, DTOs, the encrypted credential shape (also read by the gateway), the audit payload, the UI schemas in `../../ui/src/features/mcp-servers/schemas.ts`, and `../../api/developer_docs/operations-v1.json` for route changes.
-- **Runtime configuration**: changing the MCP blocks or `init-openclaw.js` moves the runtime configuration digest, so running Agents report `update_available`. Rerun `make test-api-runtime` for both runtimes, and after a Hermes or OpenClaw upgrade.
+- **Server schema**: a change affects the migration, DTOs, the encrypted credential shape (also read by the gateway), the audit payload, the UI schemas in `../../web/src/features/mcp-servers/schemas.ts`, and `../../api/developer_docs/operations-v1.json` for route changes.
+- **Runtime configuration**: when changing the MCP blocks or `init-openclaw.js`, add a [runtime change](../architecture/runtime-and-deployment.md#runtime-versions) so running Agents report `update_available`. Rerun `make test-api-runtime` for both runtimes, and after a Hermes or OpenClaw upgrade.
 - **Gateway route**: it serves every Organization's Agents. Its limits and refusal texts are part of the Agent-facing contract.
 - **OAuth**: changing `WEB_APP_URL` changes the redirect URI every registered client carries. Existing registrations then stop working until each OAuth server is saved again with a new client and signed in again.
 - **Credential schemes**: a new authentication type must be added to both `McpAuthInput` and the Custom API `credential_headers` it reuses.

@@ -15,6 +15,8 @@ const REPLACE_PATHS = [
   ['agents', 'defaults', 'heartbeat'],
   ['agents', 'entries'],
   ['plugins', 'entries', 'hindsight-openclaw'],
+  ['plugins', 'entries', 'agentbarn-slack-access'],
+  ['plugins', 'entries', 'agentbarn-approvals'],
   // Agent Barn owns the MCP server list: a server the Organization removed must go.
   ['mcp', 'servers'],
 ];
@@ -30,6 +32,11 @@ const BOT_KEYED = [
   { parts: ['models', 'providers'], pattern: /^litellm-bot-\d+$/ },
   { parts: ['secrets', 'providers'], pattern: /^bot\d+$/ },
 ];
+
+const STATE_DB_PATH = path.join(HOME, '.openclaw', 'state', 'openclaw.sqlite');
+const PAUSED_JOBS_PATH = path.join(HOME, '.openclaw', 'agentbarn-approvals', 'paused-jobs.json');
+const UNCHECKED_KINDS = new Set(['stream', 'on-exit', 'command']);
+const PLUGIN_SWITCHES = ['enabled', 'deny'];
 
 function getPath(obj, parts) {
   return parts.reduce((cur, key) => (cur && typeof cur === 'object' ? cur[key] : undefined), obj);
@@ -58,6 +65,29 @@ function deepMerge(base, overlay) {
 function isPathInside(child, parent) {
   const relative = path.relative(parent, child);
   return relative === '' || (!!relative && !relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+function pauseUncheckedJobs(modes) {
+  if (!fs.existsSync(STATE_DB_PATH)) return;
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(STATE_DB_PATH);
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cron_jobs'").get()) return;
+    const jobs = db.prepare('SELECT store_key, job_id, job_json FROM cron_jobs').all()
+      .map(row => ({ row, job: JSON.parse(row.job_json) }))
+      .filter(({ job }) => job.enabled !== false && modes[job.agentId || 'main'] !== 'off'
+        && (UNCHECKED_KINDS.has(job.schedule?.kind) || UNCHECKED_KINDS.has(job.payload?.kind)));
+    if (jobs.length === 0) return;
+    let paused = [];
+    try { paused = JSON.parse(fs.readFileSync(PAUSED_JOBS_PATH, 'utf8')); } catch {}
+    fs.mkdirSync(path.dirname(PAUSED_JOBS_PATH), { recursive: true });
+    fs.writeFileSync(PAUSED_JOBS_PATH, JSON.stringify([...new Set([...paused, ...jobs.map(({ row }) => row.job_id)])]));
+    const update = db.prepare('UPDATE cron_jobs SET enabled = 0, job_json = ? WHERE store_key = ? AND job_id = ?');
+    for (const { row, job } of jobs) update.run(JSON.stringify({ ...job, enabled: false }), row.store_key, row.job_id);
+    console.log(`[init-openclaw] Paused ${jobs.length} scheduled jobs that skip command approval`);
+  } finally {
+    db.close();
+  }
 }
 
 // Files the agent writes runtime state to — never overwrite on restart.
@@ -132,6 +162,17 @@ if (plugins) {
 for (const parts of REPLACE_PATHS) {
   const overlayVal = getPath(overlay, parts);
   if (overlayVal !== undefined) setPath(merged, parts, overlayVal);
+}
+
+for (const key of PLUGIN_SWITCHES) {
+  if (merged.plugins && overlay.plugins && !(key in overlay.plugins)) delete merged.plugins[key];
+}
+
+const approvalModes = getPath(overlay, ['plugins', 'entries', 'agentbarn-approvals', 'config', 'modes']) || {};
+if (Object.values(approvalModes).some(mode => mode !== 'off')) {
+  setPath(merged, ['hooks', 'internal'], getPath(overlay, ['hooks', 'internal']));
+  try { pauseUncheckedJobs(approvalModes); }
+  catch (error) { console.log(`[init-openclaw] Could not pause scheduled jobs before start: ${error}`); }
 }
 
 for (const parts of BOT_ONLY_PATHS) {

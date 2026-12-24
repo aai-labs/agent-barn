@@ -35,6 +35,7 @@ from api.domains.users.organization_users.models import OrganizationRole
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError
+from api.infrastructure.openrouter.client import OpenRouterClient
 from api.tests.core.givenpy import given
 from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector, set_env_variable
 from api.tests.integration.test_communication_connections import _discord_payload, _slack_payload
@@ -530,19 +531,17 @@ def test_a_sixth_openclaw_bot_is_refused():
         assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
 
 
-@pytest.mark.parametrize(("field", "value"), [("approval_mode", "manual"), ("verbose_mode", True)])
-def test_an_openclaw_bot_refuses_settings_openclaw_does_not_support(field, value):
+def test_an_openclaw_bot_refuses_verbose_mode():
     with given([*_GIVEN, there_is_a_template(), _openclaw_parent_with_bots()]) as context:
-        response = _create_bot(context, context.parent, **{field: value})
+        response = _create_bot(context, context.parent, verbose_mode=True)
 
         assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
         assert_that(response.json()["detail"], contains_string("OpenClaw"))
 
 
-@pytest.mark.parametrize(("field", "value"), [("approval_mode", "manual"), ("max_turns", 7)])
-def test_an_openclaw_bots_update_refuses_settings_openclaw_does_not_support(field, value):
+def test_an_openclaw_bots_update_refuses_a_turn_limit():
     with given([*_GIVEN, _openclaw_parent_with_bots(1)]) as context:
-        response = _update(context, context.bot, **{field: value})
+        response = _update(context, context.bot, max_turns=7)
 
         assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
         assert_that(response.json()["detail"], contains_string("OpenClaw"))
@@ -1054,7 +1053,7 @@ def test_a_running_bot_reports_no_update_or_pending_size():
     with given([*_GIVEN, _parent_with_bots(1)]) as context:
         _start(context)
         stored = _stored(context, context.bot.id)
-        stored.running_config_digest = "stale"
+        stored.running_runtime_image = "runtime:old"
         context.injector.get(AgentRepository).save(stored)
 
         body = _call(context, "get", f"{BASE}/{context.bot.id}").json()
@@ -1434,6 +1433,35 @@ def test_a_bots_discord_connection_reaches_its_secret_and_config():
         )
 
 
+def test_a_bots_slack_bot_access_reaches_its_own_secret_and_config():
+    with given([*_GIVEN, _parent_with_bots(1)]) as context:
+        context.postgres_delegate.save(
+            CommunicationConnection(
+                organization_id=context.bot.organization_id,
+                agent_id=context.bot.id,
+                platform_key="slack",
+                display_name="Bot Slack",
+                enabled=True,
+                schema_version=3,
+                settings={"group_policy": "open", "bot_policy": "allowlist", "allowed_bot_ids": ["U0THEO"]},
+                credentials_encrypted=encrypt_token(
+                    json.dumps({"bot_token": "xoxb-bot", "app_token": "xapp-bot"}), TEST_ENCRYPTION_KEY
+                ),
+            )
+        )
+
+        _start(context)
+
+        secrets = _created(_k8s(context).create_secret)
+        bot_secret = secrets[f"agent-{context.bot.id}"].string_data
+        assert_that(bot_secret["AGENTBARN_SLACK_BOT_POLICY"], equal_to("allowlist"))
+        assert_that(bot_secret["AGENTBARN_SLACK_ALLOWED_BOTS"], equal_to("U0THEO"))
+        assert_that("AGENTBARN_SLACK_BOT_POLICY" in secrets[f"agent-{context.parent.id}"].string_data, equal_to(False))
+        data = _created(_k8s(context).create_config_map)[f"agent-{context.bot.id}"].data
+        config = yaml.safe_load(data["hermes-config.yaml"])
+        assert_that(config["platforms"]["slack"]["extra"]["allow_bots"], equal_to("mentions"))
+
+
 def test_a_bot_can_connect_a_platform_its_parent_is_not_on():
     with given([*_GIVEN, _parent_with_bots(1)]) as context:
         response = _new_connection(context, context.bot)
@@ -1525,6 +1553,25 @@ def test_a_manual_parent_needs_manual_bots():
 
         assert_that(refused.status_code, equal_to(status.HTTP_409_CONFLICT), refused.text)
         assert_that(allowed.status_code, equal_to(status.HTTP_201_CREATED), allowed.text)
+
+
+def test_each_openclaw_bot_has_its_own_approval_mode():
+    with given([*_GIVEN, there_is_a_template(), _openclaw_parent_with_bots(1, 2)]) as context:
+        created = _create_bot(context, context.parent, approval_mode="manual")
+        changed = _update(context, context.bots[0], approval_mode="off")
+
+        assert_that(created.status_code, equal_to(status.HTTP_201_CREATED), created.text)
+        assert_that(changed.status_code, equal_to(status.HTTP_200_OK), changed.text)
+        assert_that(_stored(context, created.json()["id"]).approval_mode, equal_to(CommandApprovalMode.MANUAL))
+        assert_that(_stored(context, context.bots[0].id).approval_mode, equal_to(CommandApprovalMode.OFF))
+
+
+def test_an_openclaw_parents_approval_mode_is_not_copied_to_its_bots():
+    with given([*_GIVEN, _openclaw_parent_with_bots(1)]) as context:
+        response = _update(context, context.parent, approval_mode="manual")
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(_stored(context, context.bot.id).approval_mode, equal_to(CommandApprovalMode.AUTO))
 
 
 def test_a_bot_cannot_cross_the_manual_line_alone():
@@ -1756,6 +1803,31 @@ def test_an_openclaw_parent_with_bots_runs_them_as_agents_of_its_gateway():
         )
         names = overlay["plugins"]["entries"]["agentbarn-bot-env"]["config"]["parentNames"]
         assert_that(names, equal_to(sorted(secret)))
+
+
+@pytest.mark.parametrize("reads_images", ["parent", "bot"])
+def test_an_openclaw_parent_and_its_bot_each_get_images_by_their_own_model(reads_images):
+    models = {"parent": "contract/parent-model", "bot": "contract/bot-model"}
+    catalogue = [
+        {"id": model_id, "input_modalities": ["text", "image"] if owner == reads_images else ["text"]}
+        for owner, model_id in models.items()
+    ]
+    with given([*_GIVEN, _openclaw_parent_with_bots(1)]) as context:
+        for owner, agent in (("parent", context.parent), ("bot", context.bot)):
+            agent.model = f"litellm/openrouter/{models[owner]}"
+            context.injector.get(AgentRepository).save(agent)
+
+        with patch.object(context.injector.get(OpenRouterClient), "list_models", return_value=catalogue):
+            response = _start(context)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        providers = _overlay(context, context.parent)["models"]["providers"]
+        inputs = {model["id"]: model["input"] for provider in providers.values() for model in provider["models"]}
+        expected = {
+            f"openrouter/{model_id}": ["text", "image"] if owner == reads_images else ["text"]
+            for owner, model_id in models.items()
+        }
+        assert_that(inputs, equal_to(expected))
 
 
 def test_an_openclaw_parent_ships_the_bot_manifest_and_boot_scripts():

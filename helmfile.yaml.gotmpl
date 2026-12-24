@@ -27,6 +27,9 @@ releases:
         replicas: {{ env "GARAGE_REPLICAS" | default "1" }}
         replicationFactor: {{ env "GARAGE_REPLICATION_FACTOR" | default "1" }}
         requireDistinctNodes: {{ env "GARAGE_REQUIRE_DISTINCT_NODES" | default "false" }}
+        # Restore point archives share this volume with artifacts. Changing it on an
+        # installed Garage needs the resize procedure in docs/guidelines/garage.md.
+        dataSize: {{ env "GARAGE_DATA_SIZE" | default "10Gi" | quote }}
         ingress:
           enabled: false
   - name: postgres-hindsight
@@ -48,6 +51,24 @@ releases:
           user: hindsight
           name: hindsight
           password: {{ env "HINDSIGHT_DB_PASSWORD" | required "HINDSIGHT_DB_PASSWORD is required" | quote }}
+        # The chart's 512Mi left ~380Mi past shared_buffers (128MB). A recall
+        # joins memory_links (2.4M rows for one Organization on public) and may
+        # hold up to four connections (hindsight's recall connection budget),
+        # and an Agent's crons firing together on the hour ran four recalls at
+        # once, each query with two parallel workers on top: the kernel killed
+        # postgres 76 times in the 7 days to 2026-12-21, every hour or two.
+        # Without parallel workers each query is one backend, so memory grows
+        # with the recalls' connections, not three times that. 1.5Gi is the
+        # namespace LimitRange's default limit; check public's restarts after
+        # the rollout before calling it enough.
+        resources:
+          requests:
+            memory: 512Mi
+          limits:
+            memory: 1536Mi
+        args:
+          - "-c"
+          - "max_parallel_workers_per_gather=0"
   - name: hindsight
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/hindsight
@@ -75,12 +96,19 @@ releases:
         # 512Mi left no room past shared_buffers (128MB) and ~40 connections: the
         # kernel killed a backend four times (2026-11-09 to 12-08 on prod), and each
         # kill restarted every connection through crash recovery. The other
-        # databases except postgres-litellm keep the chart's 256Mi / 512Mi.
+        # databases except postgres-litellm and postgres-hindsight keep the
+        # chart's 256Mi / 512Mi.
         resources:
           requests:
             memory: 512Mi
           limits:
             memory: 1Gi
+        # Headroom, not capacity: the pools in pgbouncer-app stay the limit on how many
+        # backends run. The spare slots cover a pooler rollout, when two pods hold server
+        # connections at once (docs/architecture/connection-pooling.md).
+        args:
+          - "-c"
+          - "max_connections=150"
     set:
       - name: storage.storageClass
         value: {{ env "STORAGE_CLASS" | default "" | quote }}
@@ -105,13 +133,16 @@ releases:
     values:
       - server:
           host: postgres-app
-        # 60 of postgres-app's 100 connections (max_connections is PostgreSQL's
-        # default). The rest is for the migration hook, operators and, once it is
-        # deployed, the job engine.
+        # 60 of postgres-app's 150 connections (its max_connections), and 15 more for the job engine where it is installed. The rest is
+        # for the migration hook, operators and the engine's direct connections.
         databases:
           - name: {{ env "POSTGRES_APP_DB" | required "POSTGRES_APP_DB is required" | quote }}
             poolSize: 50
             reservePoolSize: 10
+          # The job engine signs in as its own role, which PgBouncer checks against
+          # PostgreSQL (helm/pgbouncer/files/start.sh, auth_user).
+          - name: hatchet
+            poolSize: 15
     set:
       - name: db.user
         value: {{ env "POSTGRES_APP_USER" | required "POSTGRES_APP_USER is required" | quote }}
@@ -174,6 +205,32 @@ releases:
         value: {{ env "POSTGRES_FIRECRAWL_PASSWORD" | required "POSTGRES_FIRECRAWL_PASSWORD is required" | quote }}
       - name: db.name
         value: {{ env "POSTGRES_FIRECRAWL_DB" | required "POSTGRES_FIRECRAWL_DB is required" | quote }}
+
+  # The job engine for the platform's periodic jobs
+  # (docs/adr/2026-12-15-hatchet-runs-platform-jobs.md). Every job runs on it,
+  # in the agentbarn-api release's jobs worker. Its database is a
+  # `hatchet` database on postgres-app, owned by a `hatchet` role; the chart's pre-install
+  # hook creates both, and the chart makes and keeps the passwords itself.
+  - name: hatchet
+    namespace: {{ env "NAMESPACE" | default "agent-farm" }}
+    chart: ./helm/hatchet
+    labels:
+      name: hatchet
+    values:
+      - database:
+          pooler:
+            host: pgbouncer-app
+        config:
+          storageClass: {{ env "STORAGE_CLASS" | default "" | quote }}
+        workerToken:
+          serviceAccountName: {{ env "LITELLM_KEY_SERVICE_ACCOUNT" | default "agent-farm-user" | quote }}
+        # The dashboard's own hostname; empty keeps it reachable only through
+        # `kubectl port-forward`. Optional per environment (deploy.yml).
+        ingress:
+          host: {{ env "HATCHET_HOST" | default "" | quote }}
+    needs:
+      - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
+      - {{ env "NAMESPACE" | default "agent-farm" }}/pgbouncer-app
 
   - name: redis
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
@@ -299,6 +356,10 @@ releases:
         value: {{ env "WEB_APP_URL" | required "WEB_APP_URL is required" | quote }}
       - name: mcpPublicBaseUrl
         value: {{ env "MCP_PUBLIC_BASE_URL" | default "" | quote }}
+      # The hatchet release's dashboard host, when it has one, for the environment health link:
+      # the engine's own SERVER_URL (api/scripts/check_hatchet_chart.py checks they match).
+      - name: jobEngineDashboardUrl
+        value: {{ if env "HATCHET_HOST" }}{{ printf "https://%s" (env "HATCHET_HOST") | quote }}{{ else }}""{{ end }}
       - name: cloudflareAccountId
         value: {{ env "CLOUDFLARE_ACCOUNT_ID" | default "" | quote }}
       - name: cloudflareApiToken
@@ -352,6 +413,14 @@ releases:
         value: {{ env "RESTORE_POINT_SCHEDULED_MAX_PER_AGENT" | default "4" | quote }}
       - name: restorePoints.schedule.maxConcurrent
         value: {{ env "RESTORE_POINT_SCHEDULE_MAX_CONCURRENT" | default "2" | quote }}
+      - name: restorePoints.storage
+        value: {{ env "RESTORE_POINT_STORAGE" | default "pvc" | quote }}
+      - name: restorePoints.maxBytesPerAgent
+        value: {{ env "RESTORE_POINT_MAX_BYTES_PER_AGENT" | default "214748364800" | quote }}
+      - name: restorePoints.garageMinFreeBytes
+        value: {{ env "RESTORE_POINT_GARAGE_MIN_FREE_BYTES" | default "21474836480" | quote }}
+      - name: restorePoints.s3JobEndpointUrl
+        value: {{ env "RESTORE_POINT_S3_JOB_ENDPOINT_URL" | default "" | quote }}
       - name: workflows.runtimeBaseUrl
         value: {{ env "WORKFLOW_RUNTIME_BASE_URL" | default "" | quote }}
       - name: agentDefaultModel
@@ -383,10 +452,8 @@ releases:
       # would be refused by every node.
       - name: kubeletStats.enabled
         value: {{ if env "KUBELET_STATS_SERVICE_ACCOUNT" }}true{{ else }}false{{ end }}
-      # Temporary sizing aid; deploy.yml sets it on staging only.
-      - name: cgroupSampler.enabled
-        value: {{ if eq (env "CGROUP_SAMPLER_ENABLED") "true" }}true{{ else }}false{{ end }}
     needs:
+      - {{ env "NAMESPACE" | default "agent-farm" }}/hatchet
       - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
       - {{ env "NAMESPACE" | default "agent-farm" }}/pgbouncer-app
       - {{ env "NAMESPACE" | default "agent-farm" }}/litellm

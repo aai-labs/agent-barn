@@ -262,21 +262,6 @@ prometheus:
               regex: kube-state-metrics
               action: keep
 
-        # Platform containers' cgroup CPU and memory, from the API chart's
-        # temporary cgroup-sampler (api/scripts/cgroup_sampler.py), found by its
-        # port's name. Its series carry the sampled container's own pod label,
-        # so the scrape keeps them as they are.
-        - job_name: cgroup-sampler
-          honor_labels: true
-          kubernetes_sd_configs:
-            - role: pod
-              namespaces:
-                own_namespace: true
-          relabel_configs:
-            - source_labels: [__meta_kubernetes_pod_container_port_name]
-              regex: cgroup-stats
-              action: keep
-
         # Platform volume figures (AF-544): the volume-stats sidecars beside
         # postgres, Prometheus and Alertmanager (files/volume_stats.py), found
         # by their port's name.
@@ -738,6 +723,24 @@ prometheus:
         group_wait: 30s
         group_interval: 5m
         repeat_interval: 4h
+        routes:
+          # The 75% volume warning stays firing until someone frees space or
+          # grows the volume, so it repeats every 12h, not 4h. Each Agent has
+          # its own alert, so a second volume filling still notifies at the
+          # next group_interval (5m), and one that keeps filling escalates to
+          # the critical rule, which keeps the 4h repeat. AgentsInErrorState
+          # stays at 4h: it is one count with no agent label, so a newly
+          # failed Agent only shows up at the next repeat.
+          # Being on separate routes, the warning and the critical are
+          # separate Slack messages: crossing 90% posts the critical alone,
+          # falling back under 90% posts its resolve, and freeing the volume
+          # from above 90% posts two resolves. Inhibiting the warning while
+          # the critical fires would not merge them (tested on v0.33.1).
+          # tests/alertmanager_routes.txt pins which alert takes which route.
+          - matchers:
+              - alertname="AgentVolumeNearlyFull"
+              - severity="warning"
+            repeat_interval: 12h
       receivers:
         - name: slack-alerts
           slack_configs:

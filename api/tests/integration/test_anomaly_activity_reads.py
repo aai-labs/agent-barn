@@ -85,7 +85,15 @@ def _tool_call(
     return row
 
 
-def _cost(agent, *, at: datetime, tokens: int = 100, is_memory: bool = False, status: str = "success") -> CostRecord:
+def _cost(
+    agent,
+    *,
+    at: datetime,
+    tokens: int = 100,
+    is_memory: bool = False,
+    status: str = "success",
+    call_type: str | None = "acompletion",
+) -> CostRecord:
     return CostRecord(
         request_id=f"req-{uuid4().hex}",
         litellm_key_hash="hash",
@@ -94,6 +102,7 @@ def _cost(agent, *, at: datetime, tokens: int = 100, is_memory: bool = False, st
         total_tokens=tokens,
         model="m",
         status=status,
+        call_type=call_type,
         agent_id=agent.id,
         organization_id=agent.organization_id,
         is_memory=is_memory,
@@ -199,6 +208,24 @@ def test_llm_calls_and_tokens_are_counted_per_hour_without_memory_processing():
         hours = context.injector.get(CostService).hourly_llm_usage(agent.id, HOUR, HOUR + timedelta(hours=1))
 
         assert_that(hours, contains_exactly(has_properties(hour=HOUR, calls=2, tokens=350)))
+
+
+def test_the_platforms_decisions_and_model_listings_are_not_counted_as_the_agents_own_calls():
+    with given(_GIVEN) as context:
+        agent = context.agent
+        _save(
+            context,
+            _cost(agent, at=HOUR + timedelta(minutes=1), tokens=100),
+            _cost(agent, at=HOUR + timedelta(minutes=2), tokens=40, call_type=None),
+            _cost(agent, at=HOUR + timedelta(minutes=3), tokens=2000, call_type="asystemone"),
+            _cost(agent, at=HOUR + timedelta(minutes=4), tokens=0, call_type="asystemone", status="failure"),
+            _cost(agent, at=HOUR + timedelta(minutes=5), tokens=0, call_type="/v1/models"),
+            _cost(agent, at=HOUR + timedelta(minutes=6), tokens=0, call_type="/models"),
+        )
+
+        hours = context.injector.get(CostService).hourly_llm_usage(agent.id, HOUR, HOUR + timedelta(hours=1))
+
+        assert_that(hours, contains_exactly(has_properties(hour=HOUR, calls=2, tokens=140, failures=0)))
 
 
 def test_failed_llm_calls_are_counted_apart_from_the_ones_that_succeeded():

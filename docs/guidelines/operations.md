@@ -16,6 +16,8 @@ as in the README setup; native transport dependencies belong to the runtime imag
 
 ## Database migrations
 
+Apply `c936d6bf47a1` then `e7193a28bf04` before deploying manifest-aware API processes. They add nullable image, legacy integer version and JSONB manifest columns. A legacy digest, integer version or missing manifest identifies an unknown snapshot until the next start. Downgrading both revisions drops these three columns and preserves the original digest column.
+
 Revision `921deb774e01` joins staging's file-sync and workflow re-run histories
 (`63c0e8364607` and `c7d4e2a91b58`) into one head. It has no schema or data
 operations, and preserves both parent histories on upgrade and downgrade.
@@ -49,6 +51,23 @@ data backfill; it leaves invitations, existing Memberships and self-signup accou
 unchanged. Downgrade retains created Organizations and Memberships to preserve user
 work. It makes no external calls; existing reconciliation and first-Agent-key
 provisioning apply. See [Identity and Organizations](../features/identity-and-organizations.md#organization-creation-and-membership-flows).
+
+Migration `b7e4c19a2d58` gives every Slack Connection with a filled **Allowed bots** list
+the Bot access policy Allowlist, so those Agents keep answering the same bots. Every other
+Slack Connection stays Off, which is not stored, and keeps ignoring bots. All Slack
+Connections move to `schema_version` 3. API replicas still on the previous image can't read a
+Connection the migration changed until they are replaced. Downgrade removes the policy, and
+keeps a list only under Allowlist on a Hermes Agent that isn't a Bot, the only place the
+previous release enforces one. See
+[Mention gating](../architecture/runtime-and-deployment.md#mention-gating).
+
+Migration `f4a61c8e27d3` turns Bot access on for every Slack Connection with no stored
+policy: Allowlist when it has Allowed bots, else Open. Off wasn't stored before, so a
+Connection someone had set to Off opens too. A stored Open or Allowlist is unchanged. The
+policy is now always stored. A running Agent answers bots only after a restart. Until every
+API replica runs this release, the previous one refuses
+[chat grants](../features/chat-grants.md#only-chosen-people) for a Connection on Open.
+Downgrade turns Open back to Off, one someone chose included, and keeps Allowlist.
 
 Migration `e7a3c9b1d5f2` requests artifact storage for every live Agent that has no
 `artifact_bucket` row, which is every Agent created before Agent creation requested it.
@@ -96,8 +115,6 @@ Testing and verification commands live in [`testing.md`](testing.md).
 The deployable services have independent Helm charts. `../../helmfile.yaml.gotmpl` controls release ordering, and `../../.github/workflows/deploy.yml` builds images and applies Helmfile. Read `../architecture/runtime-and-deployment.md` before changing runtime images, agent Kubernetes resources, chart wiring, migrations, or deployment order.
 
 Before any sync, `deploy.yml` renders every release with `helmfile template` and runs `api/scripts/check_admission.py`, which dry-runs each pod template as a Pod in the target namespace. Pod admission (the namespace LimitRange, for instance a minimum memory request per container: 48Mi on staging, 64Mi on prod) applies to Pods, not to the StatefulSets and Deployments that create them, so the workload alone passes a server dry run while its pods are refused. Any rejection fails the deploy before anything changes. An exceeded ResourceQuota only warns, since the dry run counts the pods the rollout replaces. The postgres releases and monitoring are `atomic`: a sync whose `--wait` fails rolls that release back to its last good revision rather than leaving a StatefulSet without its pod. Garage is not: its release sets `wait: false` so a first install can finish before cluster-init, and atomic would force the wait.
-
-The shared cluster grants no cAdvisor, kubelet stats or metrics API, so the platform's own pods have no CPU or memory history. To size them, staging runs a temporary `cgroup-sampler` Deployment (API chart, `cgroupSampler.enabled`, switched on by `deploy.yml` through `CGROUP_SAMPLER_ENABLED` on staging only). Every minute it execs `cat` on each running platform container's cgroup v2 files with the API's account and serves `platform_container_*` series that the monitoring chart's `cgroup-sampler` job scrapes: CPU and throttling counters (use `rate()`), working set and peak memory, and `platform_container_sample_ok` (0 for distroless images such as Garage and kube-state-metrics). Agents and Jobs are left out. Remove it once the platform pods are sized.
 
 LiteLLM uses a non-overlapping rolling update (`maxSurge: 0`, `maxUnavailable: 1`): the namespace quota cannot accommodate its old and replacement 2Gi pods at once. Upgrades briefly interrupt the proxy while Kubernetes replaces the pod; do not restore the default surge behavior unless the quota is increased first.
 
@@ -311,7 +328,7 @@ credentials.
 choose subsequent models in Platform Settings → Agent Memory. Do not share this key with Agents or attach it to
 an Organization team. The chart runs a pinned startup bridge that sends each
 operation's canonical bank as the model request's `user` field; the existing cost
-CronJob attributes LiteLLM's billed calls to that Organization without reading
+job attributes LiteLLM's billed calls to that Organization without reading
 Hindsight traces. Deployment loads the current key's SHA-256 hash through the hook-generated
 `hindsight-litellm-hashes` Secret into `MEMORY_LITELLM_KEY_HASHES`. The hook retains
 retired hashes so late/replayed calls keep their attribution. Only hashes,
@@ -324,13 +341,12 @@ SHA-256 of its dedicated LiteLLM key. The standard upstream entrypoint does not
 install our bridge and cannot attribute memory spend per Organization.
 
 The enabled gateway chart requires attribution key hashes. Keep the existing
-cost-sync CronJob (every 15 minutes) and LLM-budget-alerts snapshot job (every
+cost-sync job (every 15 minutes) and LLM-budget-alerts snapshot job (every
 5 minutes) running. All Organizations need a successful cost sync and a current
-runtime snapshot before retain/reflect become available. The local `./run.sh`
-stack runs cost sync immediately and every 15 minutes through Compose's
-`cost-sync` service. Restart that service after changing its Python code or
-environment. Compose's `budget-snapshots` service refreshes runtime snapshots immediately
-and every five minutes. Restart it after changes to code or environment. Host-run setups also need cost sync
+runtime snapshot before retain/reflect become available. Locally the
+[jobs worker](#job-engine) that `./run.sh` starts runs both on the same schedules
+(`cost-sync` and `llm-budget-alerts`); restart it with `make jobs-up` after changing
+their environment. Host-run setups also need cost sync
 on its schedule (`cd api && uv run python -c "from api.domains.costs.sync import main; main()"`). See
 [Costs](../features/costs.md#organization-llm-budgets) for freshness
 requirements, 429/503 behavior, and the observed-spend limitation. The gateway
@@ -434,8 +450,7 @@ rather than squashed, preserving saved records, grants, and development data.
 Migration `e81c2a97b4f3` also joins the memory team-key history with staging's
 Personal API Keys history. Run migrations before restarting API processes after integrating staging. Both
 `ORGANIZATION_DEFAULT_LLM_BUDGET_USD` and `AGENT_DEFAULT_LLM_BUDGET_USD` are required;
-set them before startup. The new local `budget-snapshots` service uses the same
-`--watch` loop as the budget job entry point, refreshing every five minutes.
+set them before startup.
 
 ## Organization LLM budgets
 
@@ -445,7 +460,7 @@ Admins set a lower limit of their own, a default for their Agents, and a limit p
 Agent. The behaviour contract is in
 [Costs](../features/costs.md#organization-llm-budgets).
 
-Two deployment settings are **required** — the API, its worker, every CronJob and the
+Two deployment settings are **required** — the API, its worker, the jobs worker and the
 migration job all refuse to start without them:
 
 | Setting | Meaning |
@@ -501,7 +516,7 @@ against lifetime spend until the 1st. LiteLLM's only team-wide option is
 Saving a limit writes the row first and then pushes it to LiteLLM. A
 proxy failure returns `502` with the amount already stored, because losing an
 administrator's setting because the proxy blinked is worse than a delayed push. The
-`<release>-llm-budget-reconciler` CronJob pushes stored limits onto every team and
+`<release>-llm-budget-reconciler` job pushes stored limits onto every team and
 Agent key every 15 minutes to repair exactly that kind of drift, logging
 `Organization LiteLLM budgets reconciled`. It then sets every live Agent key's model
 list ([LLM Providers](../features/llm-providers.md#provider-access)), logging
@@ -521,7 +536,7 @@ Run either pass by hand with `make reconcile-llm-budgets` or `make run-llm-budge
 Organization's Owners and Admins are notified — comma separated, each between 1 and
 100, defaulting to `80,100`. A malformed list refuses to boot rather than quietly
 alerting nobody. The value is read by the API and by the
-`<release>-llm-budget-alerts` CronJob, which runs every 5 minutes over every
+`<release>-llm-budget-alerts` job, which runs every 5 minutes over every
 Organization and every Agent key. The same thresholds apply to an Agent's own limit,
 whose alerts go to its creator and Owners. Alerting is informational: the limit is
 enforced in the request path, so the interval only bounds how late someone is told.
@@ -570,11 +585,11 @@ Business events go to the Agent Barn PostHog project (EU) through the `product_a
 - **User privacy.** Analytics never sends user email or full name. The former user-details setting has been removed; stale environment entries have no effect in updated processes. Previously sent personal details require separate PostHog cleanup.
 - **Installation label.** Events use the `WEB_APP_URL` hostname for remote installs, or `local-<first 8 UUID characters>` for localhost, loopback, unspecified IPs, or a missing host. The `installation_environment` property labels these as `remote` or `local`; it does not control telemetry. A developer stack with a custom domain is labelled remote. There is no name override, and URL changes preserve the Installation UUID. See [`../features/product-analytics.md`](../features/product-analytics.md).
 - **`ANALYTICS_POSTHOG_HOST`** and **`ANALYTICS_POSTHOG_PROJECT_TOKEN`** default to the EU host and the Agent Barn project token committed in `api/core/config.py`. Override them only to point an install at a test receiver. The project token is write-only and public by design; never commit a personal API key (`phx_`).
-- **Message counts CronJob.**
-  - `analytics-message-counts` runs at minute 15 each hour (`analyticsMessageCounts.schedule`). It sends the previous closed hour's counts, then that hour's first runs and activations.
-  - The chart renders it only when `analyticsEnabled` is `"true"`.
+- **Message counts job.**
+  - `analytics-message-counts` runs at minute 15 each hour (`api/jobs_app.py`). It sends the previous closed hour's counts, then that hour's first runs and activations.
+  - The jobs worker runs it only when `analyticsEnabled` is `"true"`.
   - Run the same pass by hand with `make report-message-counts`.
-  - It reads `ANALYTICS_*` from the API Secret only. A `kubectl set env` on the Deployments does not reach it, so override the CronJob itself when pointing a test stack at a recording endpoint.
+  - It reads `ANALYTICS_*` from the API Secret only. A `kubectl set env` on the Deployments does not reach it, so set it on the `<release>-jobs` Deployment when pointing a test stack at a recording endpoint.
 - **Outbox volume.** Every successful login writes one Outbox Message and one Event Delivery, and outbox rows are never pruned. Expect `user.logged_in` to dominate the Platform Event Delivery Monitor.
 - **Testing.** Local and staging stacks report to the real project deliberately; filter `installation_environment = remote` and exclude the staging `installation_name` to see production only. Events cannot be removed from the project, so for end-to-end checks of analytics itself set `ANALYTICS_POSTHOG_HOST` to a local recording endpoint.
 
@@ -602,7 +617,7 @@ Agents reachable by email get their own address on a dedicated subdomain, receiv
 - **Both the cluster deploy and the Worker publish fail when an environment's domain is configured but its secret is empty**: the API rejects a blank configured secret outright, so an unset value bounces every inbound message with `401` rather than degrading. Each guard selects its secret with a shell `case` over separately passed values, never `A && B || C`, which yields `C` whenever `B` is empty and would validate the wrong environment's secret. `worker.yml`'s guard exports the resolved value to `$GITHUB_ENV` and the publish step consumes that, so the value checked is provably the value uploaded — a second expression could not express three environments and would reintroduce the drift.
 - **The Worker is built from the commit being deployed.** `deploy-public.yml` passes the resolved release sha to `worker.yml`, so a `workflow_dispatch` of an older tag republishes that tag's Worker rather than whatever the dispatch ref points at.
 - **`EMAIL_INBOUND_SECRET` is written to the Worker and the cluster by the same run**, from one GitHub secret, so the two cannot drift. **Rotating it has a brief window**: the two are updated by consecutive steps, so mail arriving between them bounces `401`. To rotate without that, set the Worker's copy first with `wrangler secret put EMAIL_INBOUND_SECRET --env <env>`, then update the GitHub secret and deploy.
-- **Break-glass manual deploy** (a broken pipeline, or first-time bring-up before the token exists): `cd workers/email-inbound && pnpm install && pnpm exec wrangler deploy --env <staging|prod|cloud>`. Prefer CI — a hand-deployed Worker can drift from the committed source with nothing detecting it.
+- **Break-glass manual deploy** (a broken pipeline, or first-time bring-up before the token exists): `cd workers/email-inbound && bun install --frozen-lockfile && bunx wrangler deploy --env <staging|prod|cloud>`. Prefer CI — a hand-deployed Worker can drift from the committed source with nothing detecting it.
 - **A routing rule names one specific Worker, and CI cannot repoint it.** When an environment's rule was created against a differently-named Worker — a `--env local` one used for tunnel testing, say — publishing through CI creates the correctly-named Worker but leaves the rule pointing at the old one, so mail keeps going to the stale Worker. Cut over in this order: **let CI publish first, then repoint the rule's destination, and only then delete the old Worker.** Deleting first leaves the rule aimed at nothing and bounces every message for that domain.
 - **Delete `--env local` Workers when finished.** They point at a `cloudflared` tunnel that stops existing when the laptop closes, and an account accumulating them is an account where it is easy to point a rule at the wrong one.
 - Deploys publish a **new version of one Worker per environment**, not new Workers; Cloudflare retains ~100 versions for `wrangler rollback`. That is why the deploy is path-filtered: unrelated merges would otherwise consume the rollback history.
@@ -691,7 +706,7 @@ Organizations on Credit buy more through Stripe Checkout (see `../features/credi
 
 ## Anomaly checks
 
-The `anomaly-checks` CronJob (`anomalyChecks` chart values, `11-59/15 * * * *`) compares
+The `anomaly-checks` job (`anomalyChecks` chart values, `11-59/15 * * * *`) compares
 each Agent of an Organization where [anomaly detection](../features/anomaly-detection.md#when-detection-runs)
 runs with its own last 14 days. It checks nothing until a Platform Administrator turns it on
 in Platform settings → Unusual activity, which a new environment and an upgrade to this
@@ -699,22 +714,24 @@ release both start without; each run also stops detection for Organizations no l
 figures it reads are as fresh as they get; it reads them only up to the last completed sync.
 It needs only the API's Secret (the database), no cluster access. An Agent whose check
 fails is logged and the rest are still checked; the Job succeeds and the next run retries
-that Agent. Only a run that cannot check at all (no database) fails the Job. Locally, `./run.sh` runs it as Compose's
-`anomaly-checks` service every 15 minutes; `make run-anomaly-checks` runs one pass from the
+that Agent. Only a run that cannot check at all (no database) fails the Job. Locally the
+[jobs worker](#job-engine) runs it too; `make run-anomaly-checks` runs one pass from the
 host.
 
 ## Activity review
 
-The `activity-review` Deployment (`activityReview` chart values) has the decision model
-review each opted-in Agent's new tool calls and messages every minute
-([Activity review](../features/anomaly-detection.md#activity-review)). One replica,
-`Recreate` on rollout, so two never review the same activity. It loops every 60 seconds
-and touches `/tmp/activity-review-heartbeat` after each pass; the liveness probe restarts
-it when that is more than `heartbeatMaxAgeSeconds` (600) old. It needs only the API's
-Secret (the database and LiteLLM), no cluster access. An Agent whose review fails is
+The `activity-review` job (`activityReview.enabled` chart value, `1-59/15 * * * *`) has
+the decision model review the new tool calls and messages of each opted-in Agent that
+has any, every 15 minutes
+([Activity review](../features/anomaly-detection.md#activity-review)). It runs in the
+[jobs worker](#job-engine) like every periodic job, one pass at a time. A pass stops
+going back to busy Agents after eight minutes, is killed at 14 if it hangs, and is not
+retried; the next pass carries on from what was recorded. It uses the database and
+LiteLLM only. Its log lines (`Reviewed N agents in M organizations`, counting only Agents with activity) are in
+the worker's log, and its runs in the engine's dashboard. An Agent whose review fails is
 logged and retried next pass; after an hour of failures the review moves past that
-Agent's backlog with a warning. Locally, `./run.sh` runs it as Compose's
-`activity-review` service; `make run-activity-review` runs one pass from the host.
+Agent's backlog with a warning. Locally the [jobs worker](#job-engine) runs it too;
+`make run-activity-review` runs one pass from the host.
 
 ## Connection pooling (PgBouncer)
 
@@ -754,45 +771,107 @@ sizes and what code may not do behind it;
 
 Periodic jobs are moving onto a self-hosted Hatchet engine
 ([ADR](../adr/2026-12-15-hatchet-runs-platform-jobs.md),
-[delivery state](../features/platform-jobs/CHANGELOG.md)). Clusters are unchanged: every
-job there is still a CronJob. Locally the engine is opt-in:
+[delivery state](../features/platform-jobs/CHANGELOG.md)). Locally too, the engine is the
+only thing that runs them: `./run.sh` starts it and the jobs worker as its last step, and
+there are no Compose loop services.
 
-```bash
-./run.sh --detach   # the usual stack first
-make jobs-up        # engine + jobs worker; stops the loop services that run the same jobs
-```
+`make jobs-up` (`docker/hatchet/jobs-up.sh`) is that step on its own, and safe to repeat:
+run it to restart the worker or to bring the engine back without the rest of `./run.sh`.
+It creates a `hatchet` database on the app Postgres server, starts `hatchet-lite` (whose
+queries go through [the pooler](#connection-pooling-pgbouncer), with its schema changes
+and pub/sub listeners direct), mints a one-year worker token into `.env` as
+`HATCHET_CLIENT_TOKEN` when none is set, and starts the `jobs` worker. It also removes
+the containers of the retired loop services (`cost-sync`, `anomaly-checks` and the rest)
+left by a stack started before they were removed, so no job runs twice. `./stop.sh`
+stops the engine and the worker with everything else.
 
-`make jobs-up` (`docker/hatchet/jobs-up.sh`) is safe to repeat. It creates a `hatchet`
-database on the app Postgres server, starts `hatchet-lite` (whose queries go through
-[the pooler](#connection-pooling-pgbouncer), with its schema changes and pub/sub
-listeners direct), mints a one-year worker token
-into `.env` as `HATCHET_CLIENT_TOKEN` when none is set, stops the Compose loop services
-(`cost-sync`, `tier-sweep`, `anomaly-checks`, `workflow-maintenance`, `agent-autostop`,
-`restore-point-scheduler`, `restore-point-reconciler`, `budget-snapshots`,
-`artifact-purge`) and starts the `jobs` worker. `./run.sh` starts those loop services
-again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the worker.
+Without the engine, nothing runs the jobs locally. A job's `make run-…` target runs one
+pass from the host.
 
 - **Dashboard:** `http://localhost:8888` (`HATCHET_PORT`), bound to loopback. Sign in as
   `admin@example.com` with `HATCHET_ADMIN_PASSWORD` (default `Admin123!!`, read only when
   the engine first starts). Sign-up is off, so there is one tenant and the worker's token
   belongs to it.
-- **Which jobs run:** all sixteen, including the seven that have no loop service. That
-  includes `agent-autostop`, which stops local Agents nobody has used for the idle
-  window. Set `JOBS_ENABLED` in `.env` to a comma-separated list to run fewer.
-- **What a job needs:** the same as its CronJob. `volume-alerts` fails without the k3d
+- **Which jobs run:** all eighteen, as in a cluster. That includes `agent-autostop`,
+  which stops local Agents nobody has used for the idle window. Set `JOBS_ENABLED` in
+  `.env` to a comma-separated list to run fewer, then `make jobs-up`.
+- **What a job needs:** whatever its pass reads. `volume-alerts` fails without the k3d
   cluster and `artifact-purge` without Garage, both of which `./run.sh` starts.
 - **Adding a job:** one `Job(...)` line in `api/jobs_app.py` naming the module whose
-  `main()` is one pass. Job code never imports the engine's SDK. Until the CronJobs are
-  removed it also needs its CronJob template, and `api/tests/unit/test_jobs_app.py` fails
-  when the two disagree on name, schedule, time limit, entry point or retries.
+  `main()` is one pass, with its schedule, time limit and retries, and one line for its
+  switch in the API chart's `agentbarn-api.jobSwitches` helper. Job code never imports the
+  engine's SDK. `api/tests/unit/test_jobs_app.py` fails when the registry and the chart's
+  switches name different jobs, or when one minute would start more than four jobs.
 - **How a run behaves:** each pass is a child process of the worker, so its output is in
   `docker compose --profile hatchet logs jobs` and the end of its stderr is on the failed
   run in the dashboard. A pass is killed at its time limit or when the run is cancelled,
-  and a failed pass is retried as often as its CronJob would be.
+  and a failed pass is retried as often as its `Job(...)` line says.
 - **Starting over:** `docker compose --profile hatchet rm -sf hatchet-lite jobs`, drop the
   `hatchet` database, remove the `hatchet_lite_config` volume and clear
   `HATCHET_CLIENT_TOKEN`. The volume holds the keys that sign tokens, so a token minted
   before it was removed no longer works.
+
+### In a cluster
+
+Every deploy installs the engine (the `hatchet` release) and the `agentbarn-api-jobs`
+worker. Every job runs on the engine; the chart has no CronJobs. It needs no secret and no
+setting. A job whose own chart switch is off (`artifacts.purgeEnabled`, `memory.enabled`,
+`analyticsEnabled` and the like) is left out of the worker's `JOBS_ENABLED` and does not
+run.
+
+- **Passwords:** the chart makes the `hatchet` role's password and the dashboard
+  administrator's on the first install and keeps them in the `hatchet` Secret, which
+  survives removing the release. Read the administrator's with `kubectl -n <namespace> get
+  secret hatchet -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d`. The engine reads it only
+  when it first starts on an empty database, so editing the Secret does not change the
+  account.
+- **Database:** a `hatchet` database on `postgres-app`, owned by a `hatchet` role limited
+  to 30 connections. The engine's queries go through `pgbouncer-app`, which gets a
+  `hatchet` pool of 15 and checks the role's password against PostgreSQL itself; its
+  schema changes and `LISTEN` sessions connect to `postgres-app` directly.
+- **No way back to CronJobs:** the CronJob templates and the `JOBS_ON_ENGINE` setting
+  were removed on 2026-12-16. If the engine or the worker is down, no periodic job runs
+  until it is back; a single pass can still be run by hand with its `make` target or
+  `python -c "from <module> import main; main()"` in an API pod.
+- **Dashboard:** sign in as `admin@agent-barn.com` with the password above.
+  - **With a host** (`HATCHET_HOST`, optional per environment): open `https://<host>`.
+    `deploy.yml` sets it in its `resolve-env` job, beside each environment's namespace:
+    staging `hatchet.agent-farm-staging.k8s.aai-labs.com`, production
+    `hatchet.agentbarn.k8s.aai-labs.com`. Changing either is a change to that file, not a
+    GitHub variable. The public deploy (`deploy-public.yml`) takes it from the optional
+    `PUBLIC_HATCHET_HOST` variable ([below](#public-github-variables)). The release adds an Ingress for the
+    whole host, Traefik on `websecure` with a `letsencrypt-http01` certificate in the
+    `hatchet-tls` Secret, the engine's URL and session cookie follow the host, and
+    Platform → Environment health shows a **Job engine dashboard** button under
+    Scheduled jobs (the API's `JOB_ENGINE_DASHBOARD_URL`, which Helmfile builds from the
+    host). Under the cluster's wildcard record a `*.k8s.aai-labs.com` name needs no DNS
+    change. It cannot be a path on an AgentBarn host, because the dashboard calls the
+    engine's API at `/api` on its own host. Only the HTTP port is exposed; the worker
+    stays on gRPC inside the namespace.
+  - **Who can reach it:** anyone on the internet who has the host. The dashboard can
+    trigger and cancel that environment's jobs, and only the administrator password
+    guards it (sign-up, tenant creation and invites are off). The chart's
+    `ingress.annotations` value is the place to add a restriction, such as a Traefik
+    IP-allowlist or forward-auth middleware; nothing sets one yet.
+  - **Without one** (the default): `kubectl -n <namespace> port-forward svc/hatchet
+    8888:8888`, then `http://localhost:8888`.
+  - **Setting, changing or clearing the host** changes the engine's URL, and the engine
+    refuses tokens minted under another URL. The token hook finds the worker token
+    refused and mints a new one, and the API release, which syncs after the engine,
+    rolls the worker onto it: the host is also in the API Secret
+    (`JOB_ENGINE_DASHBOARD_URL`), so the worker's `checksum/secret` changes with it, even
+    on a re-run of the same commit. Jobs pause from the engine's restart until the
+    worker's new pod is up.
+- **Worker token:** the `hatchet-worker-token` hook Job keeps it in the
+  `hatchet-jobs-token` Secret and mints a new one only when the engine no longer accepts
+  it or it expires within 60 days. To force a new one, delete the Secret and deploy.
+  Replaced tokens are not revoked; revoke one from the dashboard.
+- **Do not change the administrator password secret** after the first install: the engine
+  keeps the first one, and the token hook would fail to sign in. For the same reason an
+  engine with a host refuses password changes from the dashboard
+  (`SERVER_ALLOW_CHANGE_PASSWORD=false`).
+- **The `hatchet-config` volume** holds the keys that sign tokens and survives
+  `helm uninstall`. Deleting it invalidates every token; the next deploy mints another.
 
 ## Tier subscriptions and the Tier sweep
 
@@ -803,13 +882,13 @@ charges nothing; it is a deployment setting (the `tiersMockPayments` API chart v
 default, and must stay off wherever customers pay. Locally, set it in `.env` and restart the
 API. Subscriptions also need a paid Tier offered under **Tiers**.
 
-The `tier-sweep` CronJob (`tierSweep` chart values, every five minutes) finishes
+The `tier-sweep` job (`tierSweep` chart values, every five minutes) finishes
 subscription activations that stopped partway, ends demo subscription periods that have run out (Stripe renews its own), ends subscriptions past due
 for longer than the payment grace period (cancelling them at Stripe), applies the Tier Holds
 of Organizations whose choosing time is up, and stops any held Agent still running. It needs the API's Secret and, like cost sync, the
 cluster access to stop and restart Agents and
-the LiteLLM master key to push credit. Locally, `./run.sh` runs it as Compose's
-`tier-sweep` service every five minutes; `make run-tier-sweep` runs one pass from the host.
+the LiteLLM master key to push credit. Locally the [jobs worker](#job-engine) runs it
+too; `make run-tier-sweep` runs one pass from the host.
 A Platform Administrator can end a demo subscription's period immediately from the Platform
 Organization page (**End period now**).
 
@@ -820,11 +899,11 @@ a database-wide setting doesn't end it.
 
 ## Idle autostop
 
-The `agent-autostop` CronJob (`agentIdleAutostop` chart values, daily at 03:02 UTC) stops
+The `agent-autostop` job (`agentIdleAutostop` chart values, daily at 03:02 UTC) stops
 running Agents nobody has used for their Organization's idle window
 ([Agents](../features/agents.md#idle-autostop)). Like the Tier sweep it needs the API's
-Secret and the cluster access to stop Agents. `agentIdleAutostop.enabled: false` removes
-the CronJob, which turns autostop off everywhere whatever Organizations chose.
+Secret and the cluster access to stop Agents. `agentIdleAutostop.enabled: false` takes
+the job out of the worker, which turns autostop off everywhere whatever Organizations chose.
 
 The platform policy is set by Platform Administrators in Platform settings → Idle Agents.
 While it is on, its days are the most any Organization gets. Until one saves it, it is two
@@ -839,11 +918,12 @@ these no longer apply:
 
 A run fails (exits non-zero) only when it stopped nothing and at least one Agent or Organization
 failed, which points at the run itself: cluster access or the database. A failing `agent-autostop`
-CronJob means idle Agents are not being stopped anywhere; its logs name each failure. Single
-failures are logged and retried by the next day's run without failing the Job.
+job means idle Agents are not being stopped anywhere; its logs name each failure. Single
+failures are logged and retried by the next day's run without failing the run.
 
-Locally `./run.sh` does not start it, so a development Agent is not stopped under you;
-`docker compose --profile k3d up agent-autostop` runs it once a day and
+Locally the [jobs worker](#job-engine) runs it daily too, so a development Agent nobody
+has used for the idle window (seven days unless Platform settings say otherwise) is
+stopped like anywhere else. To keep yours running, list every other job in `JOBS_ENABLED`;
 `make run-agent-autostop` runs one pass from the host.
 
 ## Staging environment
@@ -909,12 +989,14 @@ git push origin "$RELEASE_TAG"
 | `PUBLIC_UI_HOST` | `cloud.agentbarn.dev` |
 | `PUBLIC_WEB_APP_URL` | `https://cloud.agentbarn.dev` |
 | `PUBLIC_GRAFANA_HOST` | `grafana-app.agentbarn.dev` |
+| `PUBLIC_HATCHET_HOST` | `jobs-cloud.agentbarn.dev`, the job engine dashboard's host. Unset keeps the dashboard on `kubectl port-forward` |
 | `PUBLIC_SENDER_EMAIL` | `noreply@mail.agentbarn.dev` |
 | `PUBLIC_AGENT_EMAIL_DOMAIN` | `agents.agentbarn.dev`. Unset leaves agent email inert and skips the Worker publish |
 | `PUBLIC_AGENTBARN_TELEGRAM_BOT_USERNAME` | The public deployment's own bot, without `@`. Unset hides Agent Barn Telegram |
 | `PUBLIC_ORGANIZATION_DEFAULT_AGENT_LIMIT` | How many Agents a non-trial Organization may run until a Platform Administrator saves a default on the platform settings page. Unset is 10 |
 | `PUBLIC_STORAGE_CLASS` | `rook-ceph-block-main` (or `local-path` until Ceph OSDs exist) |
 | `PUBLIC_AGENT_STORAGE_CLASS` | Unset: Agents use `PUBLIC_STORAGE_CLASS` |
+| `PUBLIC_GARAGE_DATA_SIZE` | Unset: `10Gi`. Change it only with the [resize procedure](garage.md#resizing-the-data-volume) |
 
 ### Public GitHub secrets
 
@@ -956,6 +1038,9 @@ API and UI images as one deployable bundle. Charts and runtime base images keep
 independent versions:
 
 - Chart `version` is the packaging version. Bump it when chart templates or values change, independently of application code.
+- Add a [runtime change](../architecture/runtime-and-deployment.md#runtime-versions)
+  when changing what the API delivers at pod start. A configuration-only change
+  can signal an update without rebuilding an unchanged runtime image.
 - `hermes-base/VERSION` and `openclaw-base/VERSION` identify immutable runtime
   image contents. Bump the matching file when its Dockerfile, upstream runtime
   pin, resolved `aai-cli` revision or other build dependency, or a file copied
@@ -1004,7 +1089,7 @@ That editorial process does not change tag, image, or deployment rules.
   dashboards ConfigMap is deliberately not labeled `grafana_dashboard` — the
   cluster's central Grafana imports that label from every namespace.
 - Required GitHub Actions config: secrets `SLACK_ALERTS_WEBHOOK_URL` (incoming webhook for `#alerts`), `GRAFANA_ADMIN_PASSWORD`, and `MONITORING_WEB_PASSWORD` / `STAGING_MONITORING_WEB_PASSWORD` (basic auth on Prometheus and Alertmanager, which agent pods can otherwise reach in-namespace; 12+ alphanumeric, e.g. `openssl rand -hex 16`); variable `GRAFANA_HOST` (DNS must resolve for the http01 challenge). The credits metric polls `GET /key` for the key's `limit_remaining`, using the OpenRouter key saved in Platform Admin settings, or the `OPENROUTER_API_KEY` secret while none is saved; for `OpenRouterCreditsLow` to be meaningful, set a credit limit on that key at openrouter.ai — an unlimited key reports `+Inf`.
-- Volume alerts (AF-543, AF-544) warn when a volume has been 75% full for 15 minutes and are critical at 90%, the levels [environment health](../features/environment-health.md) shows. `AgentVolumeNearlyFull` reads the figures each Agent's health server reports; `PlatformVolumeNearlyFull` reads a `volume-stats` sidecar beside each postgres release, the Prometheus server and Alertmanager (`files/volume_stats.py`, `statvfs` on a read-only mount), and Garage's own `garage_local_disk_*` figures, which its NetworkPolicy lets the Prometheus server scrape. Recording rules in the `agent-barn.volumes` group put them all in one shape by claim name, for the platform and node alerts; `AgentVolumeNearlyFull` keeps reading the Agents' own series. Organizations also hear of their own Agents' volumes by email, from the API's `volume-alerts` CronJob ([Agent storage sizes](../features/agent-storage-sizes.md#how-full-it-is)); `volumeAlerts.enabled: false` in the API chart turns those off for the whole deployment.
+- Volume alerts (AF-543, AF-544) warn when a volume has been 75% full for 15 minutes and are critical at 90%, the levels [environment health](../features/environment-health.md) shows. `AgentVolumeNearlyFull` reads the figures each Agent's health server reports; `PlatformVolumeNearlyFull` reads a `volume-stats` sidecar beside each postgres release, the Prometheus server and Alertmanager (`files/volume_stats.py`, `statvfs` on a read-only mount), and Garage's own `garage_local_disk_*` figures, which its NetworkPolicy lets the Prometheus server scrape. Recording rules in the `agent-barn.volumes` group put them all in one shape by claim name, for the platform and node alerts; `AgentVolumeNearlyFull` keeps reading the Agents' own series. Organizations also hear of their own Agents' volumes by email, from the API's `volume-alerts` job ([Agent storage sizes](../features/agent-storage-sizes.md#how-full-it-is)); `volumeAlerts.enabled: false` in the API chart turns those off for the whole deployment.
   - A figure counts for its volume only when it is no larger than 1.25 times the claim kube-state-metrics reports. On storage that doesn't enforce sizes (local-path, as on the shared k3s cluster) every volume reports its node's disk instead; those figures raise `NodeDiskNearlyFull`, once per node at the fullest figure on it. kube-state-metrics needs to read volume claims for any of this: the shared cluster's tenant Role allows it, and elsewhere `k8s/agent-farm-user.yaml` grants it (`deploy.sh` applies it). Without it every volume alert stays silent rather than alerting on a figure it can't place. The bound is the claim's request, since what a volume was given is on its PersistentVolume, which a tenant cannot read: where storage gives a volume much more than it asked for (a provider's minimum size), these alerts stay quiet, while environment health, which reads the claim's capacity, and the emails still see it.
   - A running Agent reports its volume only once it is updated to a healthz script that does. A volume nothing runs on reports nothing and does not alert.
 - Monitoring verification and its prerequisites live in
@@ -1012,7 +1097,7 @@ That editorial process does not change tag, image, or deployment rules.
   `.github/workflows/monitoring.yml` for `helm/monitoring/**` changes.
 - Agents that were already running before the monitoring deploy are invisible to Prometheus until stopped and started once: the `/metrics` sidecar script and the Service labels the agent scrape config relies on (`agentbarn.io/component`, `agent-name`, `org-name`) only apply when the API rebuilds the agent's resources in the start flow. When only the scrape label is missing (e.g. agents predating the agentfarm→agentbarn rebrand), no restart is needed — patch the Service labels in place, which does not disturb running pods: `kubectl -n NAMESPACE label svc -l agentfarm.io/component=agent agentbarn.io/component=agent --overwrite`.
 - The product API also queries this Prometheus, for Agent CPU and memory ([`resource-usage.md`](../features/resource-usage.md)). helmfile passes `MONITORING_WEB_PASSWORD` straight to the `agentbarn-api` release (`prometheus.password`), so the API and the monitoring release always share one password, and rotating it rolls the API pods too. It is passed directly, not read from the `monitoring-web-auth` Secret, because the monitoring release deploys after the API. With the password unset, or Prometheus unreachable, the Resource usage views say so and everything else keeps working.
-- Agents report CPU and memory from their healthz script, which ships in the Agent's ConfigMap. After a deploy that changes it, a running Agent shows "Update this agent to start reporting CPU and memory" (and "update available") until it is updated once, which restarts it. Bump `hermes-base/VERSION` and `openclaw-base/VERSION` in the same change when agents must pick it up: the image tags are part of the digest, so the banner shows however the update check is later made. The bump may then be only a signal, with the image contents unchanged.
+- Agents report CPU and memory from their healthz script, which ships in the Agent's ConfigMap. After a deploy that changes it, a running Agent shows "Update this agent to start reporting CPU and memory" (and "update available") until it is updated once, which restarts it. Add a [runtime change](../architecture/runtime-and-deployment.md#runtime-versions) when Agents must pick it up.
 
 ## Operational safety
 
@@ -1077,24 +1162,47 @@ That editorial process does not change tag, image, or deployment rules.
   staging, unprefixed for production (`deploy.yml`), and `PUBLIC_`-prefixed for the public
   deploy (`deploy-public.yml`). Unset leaves the Helmfile default from `.env.deploy.spec`.
   `make check-restore-points` fails if a deploy workflow stops passing one through.
+- **Where archives are stored.** `RESTORE_POINT_STORAGE` decides where new restore point
+  archives go: `pvc` (the default) gives each its own volume, as described above; `garage`
+  streams each into the Agent's restore-point bucket in Garage. Restore points already
+  stored stay readable and restorable after a switch either way. With `garage`, a capture,
+  restore or scheduled snapshot is refused (`409`) when Garage is not configured, when the
+  Agent's bucket would pass its quota, or when Garage would keep less free space than
+  `RESTORE_POINT_GARAGE_MIN_FREE_BYTES`, and answered `503` when Garage can't be reached, as
+  is deleting a restore point stored there; a scheduled run counts all of these as
+  `skipped_storage`, and ends early when Garage does not answer.
+  Each Job gets its own Garage key in a Secret the Job owns, so the API's kubeconfig needs
+  `secrets` `create`, as it already has for Agent Secrets; Kubernetes removes the Secret with
+  its Job. The jobs worker, which runs the restore point passes, loads
+  `artifacts.existingSecret` and `artifacts.provisionerSecret` like the API does; set
+  `artifacts.existingSecret` before switching.
+- **Restore-point buckets in Garage.** `RESTORE_POINT_MAX_BYTES_PER_AGENT` (200 GiB) is each
+  Agent's restore-point bucket quota and the most one capture may upload, and a change reaches
+  an existing bucket at the Agent's next capture or restore;
+  `RESTORE_POINT_GARAGE_MIN_FREE_BYTES` (20 GiB) is the free space Garage must keep after a
+  capture, because artifacts share it; `RESTORE_POINT_S3_JOB_ENDPOINT_URL` (empty: the artifact
+  endpoint) is Garage's S3 address as restore point Job pods reach it. `GARAGE_DATA_SIZE`
+  (10Gi) is Garage's data volume, and changing it on an installed Garage follows the
+  [resize procedure](garage.md#resizing-the-data-volume). These four and
+  `RESTORE_POINT_STORAGE` are optional GitHub Variables with the same naming as above.
 - **Agent storage class.** `AGENT_STORAGE_CLASS` sets the StorageClass of Agent and restore
   point volumes only; the platform's own volumes (Postgres, Garage, Prometheus) keep
   `STORAGE_CLASS`. Unset, Agents use `STORAGE_CLASS` too. It is an optional GitHub Variable with
   the same `STAGING_`, unprefixed and `PUBLIC_` naming as above. Choose a class that enforces
   volume sizes, such as Ceph RBD: on `local-path` a volume's size is not a limit. A change
   applies to new volumes only; existing ones keep their class until they are moved.
-- **Scheduled snapshots** come from a `<release>-restore-point-schedule` CronJob
-  (`restorePoints.schedule.*`: `cron` every 5 minutes, `intervalMinutes` 360 with 0 to turn
-  snapshots off, `maxPerAgent` 4, `maxConcurrent` 2; disable the CronJob with
+- **Scheduled snapshots** come from a `<release>-restore-point-schedule` job
+  (every 5 minutes; `restorePoints.schedule.*`: `intervalMinutes` 360 with 0 to turn
+  snapshots off, `maxPerAgent` 4, `maxConcurrent` 2; switch the job off with
   `restorePoints.schedule.enabled=false`). It uses the API's kubeconfig and needs the same Job and
   PVC permissions. Each run logs `Scheduled snapshot summary: in_flight started failed`. The
-  oldest snapshots past each Agent's limits are deleted by the reconciliation CronJob below.
+  oldest snapshots past each Agent's limits are deleted by the reconciliation job below.
   `maxConcurrent` exists because each capture Job's 512Mi memory limit counts against the
   namespace's `limits.memory` quota. A run is stopped after 280s (`activeDeadlineSeconds`), so one
   that never finishes cannot hold its quota or, under `concurrencyPolicy: Forbid`, skip every later
   run. Run one pass by hand with `make snapshot-restore-points`.
 - Restore point rows resolve from live Job status when they are read, and a
-  `<release>-restore-point-reconciliation` CronJob resolves the ones nobody reads. It runs every
+  `<release>-restore-point-reconciliation` job resolves the ones nobody reads. It runs every
   10 minutes (`restorePoints.reconciliation.schedule`, disable with
   `restorePoints.reconciliation.enabled=false`) under `concurrencyPolicy: Forbid`, with each run
   stopped after 540s (`activeDeadlineSeconds`, above its own 120s budget), and needs the
@@ -1190,6 +1298,14 @@ and sets `K8S_NAMESPACE` to the release namespace and `K8S_KUBECONFIG_PATH` to
 `/etc/kubeconfig/kubeconfig`. `kubeconfigSecretName` selects the Secret, defaulting
 to `<release>-kubeconfig`. Compose mounts the local k3d kubeconfig. Run
 `make check-workflows` to verify the rendered cluster-access wiring.
+The event worker's handlers also start and stop Agents: quarantining a Bot restarts
+its Parent Agent. A start builds the Agent's workload from the API's settings, so
+Helm gives the worker what a start needs (`agentbarn-api.agentStartEnv` and
+`agentbarn-api.agentStartEnvFrom`): the runtime images, namespace, kubeconfig and
+artifact endpoint. Without them the runtime image is empty and the cluster rejects
+the Agent's Deployment. The API's helpers add the memory settings key and the Garage
+management token to these, which the worker does not hold.
+`make check-restore-points` fails if the worker's environment drifts from the API's.
 `WORKFLOW_RUNTIME_BASE_URL` is the callback endpoint Agent pods use for step
 handoff and outcome reports. Helm defaults it to the release's API Service on port
 8000; `workflows.runtimeBaseUrl` can override it and Helmfile maps the environment
@@ -1203,7 +1319,7 @@ the attempt deadline. Non-successful Agent dispatch responses are logged with
 the run identity and HTTP status. A 404 on the workflow step route indicates an
 older trigger server; pause and start that Agent to load the current configuration.
 
-`workflow-maintenance-cronjob.yaml` runs once per minute. It uses the existing
+The `workflow-maintenance` job runs once per minute. It uses the existing
 operator kubeconfig seam, reconciles up to 100 active runs, asks Agents to stop
 fenced sessions and expires text content from up to 100 settled runs per pass.
 Event workers dispatch immediately after committed workflow transitions; the

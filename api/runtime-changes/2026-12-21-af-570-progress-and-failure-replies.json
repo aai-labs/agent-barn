@@ -1,0 +1,6 @@
+{
+  "runtimes": ["openclaw", "hermes"],
+  "category": "feature",
+  "priority": "recommended",
+  "summary": "Agents post progress on long work in chat apps, and say in plain words when their model fails."
+}

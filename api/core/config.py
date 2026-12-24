@@ -1,7 +1,7 @@
 import ipaddress
 from functools import lru_cache
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -52,6 +52,9 @@ class Config(BaseSettings):
     environment: str = "local"
     web_app_url: str = "http://localhost:3000"
     mcp_public_base_url: str = ""
+    # Where Platform Administrators open the job engine's own dashboard, linked from
+    # environment health. Empty: the environment gives it no address (port-forward only).
+    job_engine_dashboard_url: str = ""
     access_token_expire_minutes: int | None = None
     refresh_token_expire_days: int | None = None
 
@@ -85,6 +88,16 @@ class Config(BaseSettings):
     restore_point_scheduled_max_per_agent: int = Field(default=4, ge=1, le=50)
     # Across all Agents. Each capture Job counts its memory limit against the namespace quota.
     restore_point_schedule_max_concurrent: int = Field(default=2, ge=1, le=20)
+    # Where new restore point archives are stored: "pvc" (one volume each) or "garage"
+    # (the Agent's restore point bucket). Existing restore points are always read from
+    # where they were stored, so switching back is safe.
+    restore_point_storage: Literal["pvc", "garage"] = "pvc"
+    # Garage bucket quota per Agent, and the byte budget a capture Job is held to.
+    restore_point_max_bytes_per_agent: int = Field(default=200 * 1024**3, ge=1024**3)
+    # Free space Garage must keep after a capture, so restore points never crowd out artifacts.
+    restore_point_garage_min_free_bytes: int = Field(default=20 * 1024**3, ge=0)
+    # Garage's S3 endpoint as restore point Job pods reach it. Empty uses ARTIFACT_S3_ENDPOINT_URL.
+    restore_point_s3_job_endpoint_url: str = ""
     # How long a managed update waits for the new pod to report ready before it
     # rolls back, counted from when the start returns. It has to cover pulling
     # an image the node has never seen, init, the start script's installs, and
@@ -386,6 +399,11 @@ class Config(BaseSettings):
     def llm_budget_alert_thresholds(self) -> list[int]:
         """Sorted and de-duplicated by the validator above."""
         return [int(part) for part in self.organization_llm_budget_alert_thresholds.split(",")]
+
+    @property
+    def is_agent_memory_available(self) -> bool:
+        """The chart sets this key on the API only when it deploys Agent Memory (`memory.enabled`)."""
+        return bool(self.memory_runtime_service_key)
 
     @property
     def memory_cost_key_hashes(self) -> frozenset[str]:

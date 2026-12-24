@@ -10,6 +10,7 @@ from api.domains.agent_tasks.models import (
     AgentTaskFileCreate,
     AgentTaskFileRead,
     AgentTaskFilter,
+    AgentTaskInterrupted,
     AgentTaskNoteCreate,
     AgentTaskNoteRead,
     AgentTaskRead,
@@ -27,6 +28,8 @@ from api.infrastructure.shared.models import PaginatedItems, Pagination
 
 # The Artifact pin kind for Task Files; each pin's owner is the File's id.
 _TASK_FILE_PIN = "task"
+
+_INTERRUPTED_NOTE = "The agent stopped while working on this."
 
 # Files on unfinished Tasks stay pinned; past this many for one Agent, its oldest are released.
 MAX_PINNED_FILES_PER_AGENT = 500
@@ -69,6 +72,19 @@ class AgentTaskService:
         if task is None:
             raise _task_not_found(task_id)
         return AgentTaskRead.model_validate(task)
+
+    def interrupt(self, organization_id: UUID, agent_id: UUID, task_id: UUID, data: AgentTaskInterrupted) -> None:
+        task = self.repository.interrupt(
+            organization_id,
+            agent_id,
+            task_id,
+            data.restarted_at,
+            data.runs_left,
+            _INTERRUPTED_NOTE,
+            lambda session, file_id: self.artifacts.release(session, _TASK_FILE_PIN, file_id),
+        )
+        if task is None:
+            raise _task_not_found(task_id)
 
     def add_note(
         self, organization_id: UUID, agent_id: UUID, task_id: UUID, data: AgentTaskNoteCreate

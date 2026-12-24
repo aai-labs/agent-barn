@@ -260,6 +260,18 @@ def test_a_bots_prompt_has_its_own_instructions_and_paths(pod):
     assert "/opt/data/memories" not in soul
 
 
+def test_a_bots_startup_check_reads_the_removed_schedules_in_its_own_profile(pod):
+    pod.manifest()
+    pod.bot()
+    (pod.files / BOT_A / "BOOT.md").write_text("Never create a job named in `REMOVED-SCHEDULES.md` in your workspace.")
+
+    _ok(pod.setup())
+
+    boot = (pod.home() / "BOOT.md").read_text()
+    assert f"`{pod.home()}/REMOVED-SCHEDULES.md`" in boot
+    assert "`REMOVED-SCHEDULES.md`" not in boot
+
+
 def test_the_parents_instructions_move_into_its_soul(pod):
     pod.manifest()
     pod.bot()
@@ -357,6 +369,30 @@ def test_a_bot_with_memory_gets_its_own_key_for_setup(pod):
 
     assert "HINDSIGHT_API_KEY" in json.loads((pod.home() / "memory-setup.json").read_text())
     assert pod.dotenv(pod.home() / ".env")["HINDSIGHT_API_KEY"] == "bot-memory"
+
+
+@pytest.mark.parametrize("parent_on", [True, False])
+@pytest.mark.parametrize("bot_on", [True, False])
+def test_a_bots_memory_follows_its_own_setting_not_its_parents(pod, parent_on, bot_on):
+    def config(enabled):
+        memory = {"provider": "hindsight", "hindsight": {"bank_id": "agentbarn"}} if enabled else {"provider": ""}
+        return {**BOT_CONFIG, "memory": memory}
+
+    shutil.copy(SCRIPTS / "memory-setup.py", pod.config / "memory-setup.py")
+    (pod.config / "hermes-config.yaml").write_text(yaml.safe_dump(config(parent_on)))
+    pod.manifest(passthrough=("MEMORY_API_KEY", "MEMORY_URL"))
+    pod.bot(
+        secret={"MEMORY_API_KEY": "bot-memory", "MEMORY_URL": "http://bot-memory"} if bot_on else None,
+        config=config(bot_on),
+    )
+
+    _ok(pod.setup())
+
+    assert pod.served() == [BOT_A]
+    settings = pod.home() / "hindsight/config.json"
+    assert settings.exists() is bot_on
+    if bot_on:
+        assert json.loads(settings.read_text()) == {"bank_id": "agentbarn", "api_url": "http://bot-memory"}
 
 
 def test_skills_go_in_the_bots_own_folder_and_stale_ones_go(pod):

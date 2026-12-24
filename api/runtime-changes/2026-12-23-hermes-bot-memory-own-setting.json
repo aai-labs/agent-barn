@@ -1,0 +1,6 @@
+{
+  "runtimes": ["hermes"],
+  "category": "fix",
+  "priority": "recommended",
+  "summary": "Each Bot's long-term memory follows its own setting. Bots with memory off start when their Parent Agent has it on, and Bots with memory on save to Agent Barn when their Parent Agent has it off."
+}

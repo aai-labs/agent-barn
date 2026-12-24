@@ -90,6 +90,24 @@ def claim_runtime_delivery(
 
 
 @runtime_communications_router.post(
+    "/{agent_id}/deliveries/interrupted",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def interrupt_runtime_deliveries(
+    agent_id: UUID,
+    service: Annotated[CommunicationsGatewayService, Injected(CommunicationsGatewayService)],
+    authorization: Annotated[str, Header()],
+    protocol_version: Annotated[str, Header(alias="X-AgentBarn-Communications-Version")],
+) -> Response:
+    agent = _authenticate(service, agent_id, authorization, protocol_version)
+    try:
+        service.interrupt_web_chat(agent)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@runtime_communications_router.post(
     "/{agent_id}/deliveries/{delivery_id}/complete",
     status_code=status.HTTP_204_NO_CONTENT,
 )
