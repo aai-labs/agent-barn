@@ -94,9 +94,6 @@ coverage.xml
 # testing
 /coverage
 
-# next.js
-/.next/
-/out/
 .codex
 # production
 /build
@@ -107,17 +104,13 @@ coverage.xml
 
 # debug
 npm-debug.log*
-.pnpm-debug.log*
 
 # env files (can opt-in for committing if needed)
 .env
 
-# vercel
-.vercel
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts
 
 test-results/
 playwright-report/
@@ -125,8 +118,6 @@ playwright-report/
 
 # Visual Studio Code
 .vscode/
-
-.pnpm-store
 
 
 # local creds for k3s, etc.

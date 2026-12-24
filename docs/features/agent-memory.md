@@ -299,7 +299,7 @@ and do not measure Hindsight extraction quality.
 - `api/memory_app.py`, `api/memory_main.py`: gateway composition and process entry point.
 - `api/domains/agents/service.py`: start-time memory credentials; Agent lifecycle persistence copies their hash.
 - `helm/hindsight/`, `helm/agentbarn-api/templates/memory-deployment.yaml`: backend and gateway deployments; Helmfile always deploys the memory releases and owns their ordering.
-- `ui/src/features/agent-memory/`: the setting, access panel, and Memory tab; composed from the Agent configuration page, the Agent detail page, and Organization Settings.
+- `web/src/features/agent-memory/`: the setting, access panel, and Memory tab; composed from the Agent configuration page, the Agent detail page, and Organization Settings.
 - `api/domains/rbac/catalog.py`: `agent.memory.manage`, `memory.access.manage`.
 - `api/tests/integration/test_agent_memory.py`: permission, tenancy and audit contract.
 - `api/tests/integration/test_memory_gateway.py`, `api/tests/fixtures/agent_memory/`: HTTP policy, credential lifecycle, and sanitized plugin request captures.

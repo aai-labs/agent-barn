@@ -1,10 +1,9 @@
 """The public Share Link page as the API sends it.
 
-A web app served as static files can't answer a link with its own status, or with a
-card naming the share for the apps that preview links (they run no script). The API can
-send this short page instead: the status, the card, and what it read, for a script of
-the web app (served at `ENTRY_SCRIPT`) to draw. Message text is only ever data here.
-The Next page at `/s/{token}` does not use it; the static web app that replaces Next will.
+The web app is static files, so nothing there can answer a link with its own status, or
+with a card naming the share for the apps that preview links (they run no script). The
+API sends this short page instead: the status, the card, and what it read, for the web
+app's script (`web/src/share-entry.tsx`) to draw. Message text is only ever data here.
 """
 
 import json

@@ -108,7 +108,7 @@ Each run records the window, session bound, model, prompt version, the selected 
 
 | Change | Also update |
 | --- | --- |
-| Who sees the Playbooks tab or provenance banner | `ui/src/features/agents/components/agent-detail-page.tsx`, `ui/src/features/playbooks/`, the e2e specs |
+| Who sees the Playbooks tab or provenance banner | `web/src/features/agents/components/agent-detail-page.tsx`, `web/src/features/playbooks/`, the e2e specs |
 | Who may start or read runs | This document, [`rbac/IMPLEMENTATION-BRIEF.md`](rbac/IMPLEMENTATION-BRIEF.md), the worker authority check in `api/domains/playbooks/processor.py` |
 | Run schema or status values | Alembic migration, `api/domains/playbooks/models.py`, the UI schema |
 | Audit payload | `api/domains/events/catalog.py`, [`domain-events.md`](domain-events.md) |
@@ -126,10 +126,10 @@ Each run records the window, session bound, model, prompt version, the selected 
 - `api/domains/playbooks/platform_*.py`: the Platform model setting.
 - `api/infrastructure/litellm/completions.py`: chat completions billed to a supplied virtual key.
 - `api/worker_app.py`: the `playbook_extraction.process` Dramatiq actor on the `playbook_extraction` queue.
-- `ui/src/features/playbooks/`: the Agent tab, run list, provenance banner, and Platform setting; `ui/src/features/platform-settings/` composes the Platform Settings sections; `ui/src/components/settings/model-setting-card.tsx` is the shared model picker.
+- `web/src/features/playbooks/`: the Agent tab, run list, provenance banner, and Platform setting; `web/src/features/platform-settings/` composes the Platform Settings sections; `web/src/components/settings/model-setting-card.tsx` is the shared model picker.
 - `api/domains/skills/service.py`: `require_playbook_target`, `require_available_organization_skill_name`, and `write_playbook_draft`.
 - `api/tests/integration/test_playbook_extractions.py`, `api/tests/steps/playbooks.py`: authorization, tenancy, conflicts, audit, cancellation, and the worker's claim and authority checks.
 - `api/tests/integration/test_playbook_pipeline.py`, `api/tests/helpers/litellm_proxy.py`: whole runs against a loopback LiteLLM proxy.
 - `api/tests/integration/test_platform_playbook_settings.py`, `api/tests/unit/test_litellm_completions.py`: the Platform setting and the completion client against a loopback proxy.
-- `ui/tests/e2e/agent-playbooks.spec.ts`, `ui/tests/e2e/settings-skill-detail-page.spec.ts`, `ui/tests/e2e/playbook-install.spec.ts`: the tab, run list, Platform setting, provenance banner, and install shortcuts.
+- `web/tests/e2e/agent-playbooks.spec.ts`, `web/tests/e2e/settings-skill-detail-page.spec.ts`, `web/tests/e2e/playbook-install.spec.ts`: the tab, run list, Platform setting, provenance banner, and install shortcuts.
 - `api/tests/integration/test_playbook_extraction_preview.py`, `api/tests/unit/test_playbook_transcripts.py`: session selection, pairing, rendering bounds, and the estimate.

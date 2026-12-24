@@ -42,6 +42,38 @@ Confirmed against Cloudflare's documentation while planning; recorded here becau
 
 ## Changes
 
+### 2026-12-24 — Worker dependencies brought up to date — PR #621
+
+- Changed: `postal-mime` 2.4.4 → 4.3.0 and `wrangler` 4.42.2 → 4.177.0, both still pinned exactly. postal-mime 4 ships as TypeScript-built ES modules and needs Node.js 20; the bundle grows from 104.67 KiB to 155.92 KiB.
+- The parser reads some messages differently. The differences found by running the same messages through `buildPayload` with both versions are below; the list is what was found, not a proof that there are no others.
+  - **Sender.** A `From` whose display text and angle address disagree on the address now names no sender, and the API drops a message without one (`202`, no reply, no bounce). 2.4.4 took the angle address. This closes several ways of showing one address while another was checked against **Who may email this agent**, and also drops malformed but honest headers such as `From: Jane @ ACME <jane@acme.test>` and `From: Jane Doe <jane@acme.test> via List`. A quoted name (`"Jane @ ACME" <jane@acme.test>`) is read as before. `From: Doe, Jane <jane@acme.test>`, which 2.4.4 could not read, now is.
+  - **Repeated headers.** The first `Subject`, `Message-ID`, `In-Reply-To`, `References` and `Date` counts (2.4.4 took the last); the same holds for `From`, which the Worker now refuses when repeated (below). Repeated `To`/`Cc` headers are read in the order written (2.4.4 reversed them, which decides who survives the 20-copy limit).
+  - **Where the headers end.** At the first line that is neither a field nor a fold. A junk line, or a field name containing a space, turns every later header into body text; a `Message-ID` after it is lost and the message is dropped as malformed.
+  - **Limits.** The parser refuses a message with more than 10,000 MIME parts, nesting deeper than 256, headers over 2 MiB, or an inline forward naming more than 10,000 addresses, where 2.4.4 read it.
+  - **Body text.** The line break before a MIME boundary is not content, so a body loses one trailing newline. Several text parts are joined by one newline instead of a blank line. An empty `text/plain` beside `text/html` gives the HTML (2.4.4 gave an empty line). Text with no charset reads as UTF-8 or windows-1252 instead of replacement characters. A quoted `format=flowed` paragraph unfolds without a stray `>`. A broken quoted-printable sequence stays as written instead of becoming a NUL character.
+  - **Files.** A `7bit` or `8bit` file keeps its bytes (2.4.4 rewrote CRLF to LF inside it) and loses the trailing line break that belonged to the boundary. A quoted-printable file loses trailing whitespace on each line and keeps CRLF. When a part gives both `filename` and `filename*`, the plain one is used (2.4.4 used the starred one), so the Agent can see an ASCII fallback name.
+- Changed: `contract/inbound-payload.json` is regenerated for the trailing newline and nothing else.
+- Changed: the Worker forwards a subject folded over several lines as one line with single spaces. postal-mime 3 and later keep the tab or spaces a client folded on, which would have reached the reply's subject.
+- Changed: a message the parser refuses for one of its limits is bounced ("Message could not be read"). Unhandled, the error made Cloudflare answer with a temporary failure, and the sending server would retry a message that can never be read.
+- Changed: a message with more than one `From` header is forwarded with no sender, so the API drops it (`202`, no reply, no bounce). The parser's choice moved from the last to the first, and which one a mail check or a mail client reads is not the same everywhere.
+- Changed: `semver` 7.8.5 → 7.8.6 in the lockfile (development tooling under `wrangler`, not in the Worker bundle), clearing GHSA-rfgr-cjwv-66j6. `bun audit` reports nothing.
+- Notes: the upgraded Worker was run in local `workerd` (`wrangler dev`), where it forwarded the contract message as `contract/inbound-payload.json` and 8 MiB and 17 MiB attachments intact. Unchanged between the versions on folded, tabbed and commented input: `Message-ID`, `In-Reply-To` and `References`, so threading and the idempotency key are stable.
+
+### 2026-12-23 — An allowed sender no one can match is refused on save — PR #619
+
+- Fixed: an Email Connection on staging was saved with the allowed sender `@aai-labs`. A domain entry admits a sender only when it equals the sender's whole domain, so the entry matched nobody and every email to the Agent was dropped with a `202` and no reply.
+- Changed: saving an Email Connection refuses an allowed sender that is neither a full address nor a whole domain written as `@acme.com`, with a `400` that names the entry and shows both forms. A domain is dotted labels of letters, digits and hyphens, so `@*.acme.com` is refused too: an entry covers its own domain only, never subdomains. Blank entries are still ignored.
+- Bounds: the check runs only when a save changes the settings (`validate_submitted_settings` on the Platform Plugin). A Connection already stored with such an entry keeps receiving mail from its other entries, keeps its `CONNECTED` health through the configuration sweep, and can still be renamed or disabled, including from the web form, which sends the settings back unchanged with every save. The entry has to be fixed only when its settings are next changed.
+- Changed: the Connection's diagnostics and Journal show a refused sender as "Sender not allowed" in place of the stored `user_denied`. The Journal already recorded each refusal (`policy_rejected`); the name did not say what had happened. Who the sender was is still not recorded: the Journal holds no sender identity.
+- Not done: the sender gets no bounce. A refused sender is still answered `202`, so a stranger cannot learn that an address exists and is restricted.
+
+### 2026-12-23 — The Worker's tooling moves from pnpm to Bun — PR #608
+
+- Changed: `workers/email-inbound` installs and runs its scripts with Bun 1.5.0, pinned in `package.json` as `web/` is. `bun.lock` replaces `pnpm-lock.yaml` and resolves the same versions. It is committed for the reason the 2026-09-03 entry gives: `--frozen-lockfile` needs it, so a transitive update cannot change the deployed Worker with nothing in the diff. The dependency cache in `worker.yml` is gone, as in `ui.yml`.
+- Changed: `worker.yml`'s Publish job runs `bun install --frozen-lockfile` before `cloudflare/wrangler-action`. The action publishes with the Wrangler it finds installed, and with none it installs the newest 4.x. `pnpm exec` installed from the lockfile on its own; Bun does not.
+- Unchanged: the Worker, Wrangler 4.42.2, and the tests, which are still plain `node --test` on Node.js 24. Run them with `bun run test`; `bun test` is Bun's own test runner.
+- Follow-up: the Publish job is first exercised by the staging deploy of this change. Its log should say "using pre-installed wrangler version 4.42.2".
+
 ### 2026-12-17 — Who a reply copies follows who may email the Agent — PR pending
 
 - Changed: an open Connection now copies everyone the sender put on `To` or `Cc`, as an allowlist one copies its allowed senders, so copying follows the same rule as who may email the Agent. Open had copied nobody, which read as reply-all being broken.
