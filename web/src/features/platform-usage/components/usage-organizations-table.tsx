@@ -1,10 +1,9 @@
-import { useMemo, useState } from "react";
-import { Download } from "lucide-react";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatSpend } from "@/features/costs/format";
 
-import type { UsageOrganization } from "../schemas";
+import type { PlatformUsage, UsageOrganization } from "../schemas";
 import {
   BILLING_FILTERS,
   type BillingFilter,
@@ -16,32 +15,33 @@ import {
   type SortDirection,
   sum,
 } from "../utils";
+import { BalanceCell, LastActivity, OrganizationBadges, SpendCell } from "./usage-cells";
 import { SortHeader, useSortToggle } from "./sort-header";
 import { UsageTableToolbar } from "./usage-table-toolbar";
 
-type SortKey =
-  | "organization"
-  | "owner"
-  | "periodSpend"
-  | "totalSpend"
-  | "creditPurchased"
-  | "amountPaid"
-  | "balance"
-  | "calls"
-  | "lastActivity";
+type SortKey = "organization" | "periodSpend" | "calls" | "totalSpend" | "bought" | "paid" | "balance" | "lastActivity";
+const TEXT_KEYS = ["organization"] as const;
 
-const COLUMNS: { key: SortKey; label: string; numeric: boolean }[] = [
-  { key: "organization", label: "Organization", numeric: false },
-  { key: "owner", label: "Owner", numeric: false },
-  { key: "periodSpend", label: "Spend in period", numeric: true },
-  { key: "totalSpend", label: "Total spend", numeric: true },
-  { key: "creditPurchased", label: "Credit bought", numeric: true },
-  { key: "amountPaid", label: "Amount paid", numeric: true },
-  { key: "balance", label: "Balance", numeric: true },
-  { key: "calls", label: "Calls", numeric: true },
-  { key: "lastActivity", label: "Last activity", numeric: true },
+// Columns under the group they belong to, so which figures cover the period and which
+// are to date is read from the header rather than a sentence.
+const GROUPS: { label: string; columns: { key: SortKey; label: string }[] }[] = [
+  {
+    label: "In period",
+    columns: [
+      { key: "periodSpend", label: "Spend" },
+      { key: "calls", label: "Calls" },
+    ],
+  },
+  { label: "To date", columns: [{ key: "totalSpend", label: "Spend" }] },
+  {
+    label: "Credit",
+    columns: [
+      { key: "bought", label: "Bought" },
+      { key: "paid", label: "Paid" },
+      { key: "balance", label: "Balance" },
+    ],
+  },
 ];
-const TEXT_KEYS = ["organization", "owner"] as const;
 
 const BILLING_LABEL: Record<BillingFilter | "all", string> = {
   all: "All billing",
@@ -54,42 +54,57 @@ function valueFor(row: UsageOrganization, key: SortKey): string | number | null 
   switch (key) {
     case "organization":
       return row.organizationName.toLowerCase();
-    case "owner":
-      return row.owner?.email.toLowerCase() ?? null;
     case "periodSpend":
       return row.periodSpend;
+    case "calls":
+      return row.periodCalls;
     case "totalSpend":
       return row.totalSpend;
-    case "creditPurchased":
+    case "bought":
       return row.creditPurchasedUsd;
-    case "amountPaid":
+    case "paid":
       return row.amountPaidUsd;
     case "balance":
       return row.balanceUsd;
-    case "calls":
-      return row.periodCalls;
     case "lastActivity":
       return row.lastActivityAt;
   }
 }
 
-function formatDay(iso: string | null): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+const num = "px-3 py-2.5 text-right tabular-nums";
+const groupStart = { borderLeft: "1px solid var(--line)" };
+
+function OrganizationName({ row }: { row: UsageOrganization }) {
+  return (
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-medium whitespace-nowrap" style={{ color: row.exists ? "var(--ink)" : "var(--ink-3)" }}>
+          {row.organizationName}
+        </span>
+        <OrganizationBadges row={row} />
+      </div>
+      <div className="mt-0.5 truncate text-[12px]" style={{ color: "var(--ink-4)" }}>
+        {row.owner ? (row.owner.fullName ? `${row.owner.fullName} · ${row.owner.email}` : row.owner.email) : "No owner"}
+      </div>
+    </div>
+  );
 }
 
-const cell = "px-2 py-2 text-right tabular-nums";
-
-/** Every Organization, searchable, filterable, sortable by any column and exportable as CSV. */
+/** Every Organization: searchable, filterable, sortable, and exportable as CSV. */
 export function UsageOrganizationsTable({
-  organizations,
+  usage,
   filters,
   onFiltersChange,
+  period,
+  isRefreshing,
 }: {
-  organizations: UsageOrganization[];
+  usage: PlatformUsage;
   filters: OrganizationFilters;
   onFiltersChange: (change: Partial<OrganizationFilters>) => void;
+  period: ReactNode;
+  isRefreshing: boolean;
 }) {
+  const { organizations, unattributed } = usage;
   const [sortKey, setSortKey] = useState<SortKey>("periodSpend");
   const [direction, setDirection] = useState<SortDirection>("desc");
   const toggle = useSortToggle(sortKey, setSortKey, setDirection, TEXT_KEYS);
@@ -97,35 +112,30 @@ export function UsageOrganizationsTable({
     () => sortRows(filterOrganizations(organizations, filters), (row) => valueFor(row, sortKey), direction),
     [organizations, filters, sortKey, direction],
   );
+  const largest = Math.max(0, ...shown.map((row) => row.periodSpend));
+  const filtered = shown.length !== organizations.length || filters.query !== "";
+  // Unattributed spend belongs to no row; it is listed with every Organization, so the
+  // total adds up to the platform's, and left out of a filtered list, which it isn't part of.
+  const showUnattributed = !filtered && (unattributed.periodSpend > 0 || unattributed.totalSpend > 0);
+  const total = (value: (row: UsageOrganization) => number | null) => sum(shown, value);
+
+  const header = (key: SortKey, label: string, first = false) => (
+    <SortHeader
+      key={key}
+      label={label}
+      numeric
+      active={key === sortKey}
+      direction={direction}
+      onSort={() => toggle(key)}
+      style={first ? groupStart : undefined}
+    />
+  );
 
   return (
-    <section className="af-card mb-6 p-4" aria-labelledby="usage-organizations-heading">
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h2
-            id="usage-organizations-heading"
-            className="m-0 text-[14px] font-semibold"
-            style={{ color: "var(--ink)" }}
-          >
-            Organizations
-          </h2>
-          <p className="m-0 mt-0.5 text-[12px]" style={{ color: "var(--ink-4)" }}>
-            Spend and calls cover the period; credit, amount paid and balance are to date. Amount paid excludes
-            subscriptions.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="af-btn flex-shrink-0"
-          disabled={shown.length === 0}
-          onClick={() => downloadCsv("platform-usage-organizations.csv", organizationsCsv(shown))}
-        >
-          <Download size={14} aria-hidden /> Export CSV
-        </button>
-      </div>
-
+    <>
       <UsageTableToolbar
         id="usage-organizations"
+        period={period}
         query={filters.query}
         onQueryChange={(query) => onFiltersChange({ query })}
         searchLabel="Search organizations or owners"
@@ -134,6 +144,8 @@ export function UsageOrganizationsTable({
         shown={shown.length}
         total={organizations.length}
         noun="organizations"
+        isRefreshing={isRefreshing}
+        onExport={() => downloadCsv("platform-usage-organizations.csv", organizationsCsv(shown))}
       >
         <Select
           value={filters.billing ?? "all"}
@@ -157,101 +169,212 @@ export function UsageOrganizationsTable({
       </UsageTableToolbar>
 
       {shown.length === 0 ? (
-        <p className="m-0 py-6 text-center text-[13px]" style={{ color: "var(--ink-3)" }}>
+        <div className="af-card px-4 py-12 text-center text-[13px]" style={{ color: "var(--ink-3)" }}>
           {organizations.length === 0 ? "No organizations yet." : "No organization matches these filters."}
-        </p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-[13px]" data-testid="usage-organizations-table">
-            <thead>
-              <tr>
-                {COLUMNS.map(({ key, label, numeric }) => (
-                  <SortHeader
-                    key={key}
-                    label={label}
-                    numeric={numeric}
-                    active={key === sortKey}
-                    direction={direction}
-                    onSort={() => toggle(key)}
-                  />
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((row) => (
-                <tr key={row.organizationId} style={{ borderTop: "1px solid var(--line)" }}>
-                  <td className="px-2 py-2 whitespace-nowrap" style={{ color: "var(--ink)" }}>
-                    <span className="font-medium">{row.organizationName}</span>
-                    {!row.exists && (
-                      <span className="ml-2 text-[12px]" style={{ color: "var(--ink-4)" }}>
-                        deleted
-                      </span>
-                    )}
-                    {row.isTrial && (
-                      <span className="ml-2 text-[12px]" style={{ color: "var(--ink-4)" }}>
-                        trial
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-2 py-2" style={{ color: "var(--ink-2)" }}>
-                    {row.owner ? (
-                      <>
-                        <div className="whitespace-nowrap">{row.owner.fullName || row.owner.email}</div>
-                        {row.owner.fullName && (
-                          <div className="text-[12px]" style={{ color: "var(--ink-4)" }}>
-                            {row.owner.email}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td className={cell} style={{ color: "var(--ink)" }}>
-                    {formatSpend(row.periodSpend)}
-                  </td>
-                  <td className={cell}>{formatSpend(row.totalSpend)}</td>
-                  <td className={cell}>{formatSpend(row.creditPurchasedUsd)}</td>
-                  <td className={cell}>{formatSpend(row.amountPaidUsd)}</td>
-                  <td
-                    className={cell}
-                    style={{ color: row.balanceUsd !== null && row.balanceUsd < 0 ? "var(--err)" : undefined }}
-                    title={
-                      row.balanceUsd !== null
-                        ? undefined
-                        : row.onCredit
-                          ? "Spend not observed yet"
-                          : "On a renewing spend limit, not credit"
-                    }
-                  >
-                    {row.balanceUsd === null ? "—" : formatSpend(row.balanceUsd)}
-                  </td>
-                  <td className={cell} style={{ color: "var(--ink-3)" }}>
-                    {row.periodCalls.toLocaleString()}
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-2 text-right" style={{ color: "var(--ink-3)" }}>
-                    {formatDay(row.lastActivityAt)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="font-semibold" style={{ borderTop: "2px solid var(--line)", color: "var(--ink)" }}>
-                <td className="px-2 py-2" colSpan={2}>
-                  Total, {shown.length} {shown.length === 1 ? "organization" : "organizations"}
-                </td>
-                <td className={cell}>{formatSpend(sum(shown, (row) => row.periodSpend))}</td>
-                <td className={cell}>{formatSpend(sum(shown, (row) => row.totalSpend))}</td>
-                <td className={cell}>{formatSpend(sum(shown, (row) => row.creditPurchasedUsd))}</td>
-                <td className={cell}>{formatSpend(sum(shown, (row) => row.amountPaidUsd))}</td>
-                <td className={cell}>{formatSpend(sum(shown, (row) => row.balanceUsd))}</td>
-                <td className={cell}>{sum(shown, (row) => row.periodCalls).toLocaleString()}</td>
-                <td />
-              </tr>
-            </tfoot>
-          </table>
         </div>
+      ) : (
+        <>
+          <div className="af-card hidden overflow-x-auto md:block">
+            <table className="w-full border-collapse text-[13px]" data-testid="usage-organizations-table">
+              <thead style={{ background: "var(--bg-soft)" }}>
+                <tr className="text-[11px] font-medium tracking-wide uppercase" style={{ color: "var(--ink-4)" }}>
+                  <th
+                    scope="col"
+                    rowSpan={2}
+                    className="px-2 pt-2.5 pb-1.5 text-left align-bottom"
+                    style={{ borderBottom: "1px solid var(--line)" }}
+                    aria-sort={sortKey === "organization" ? (direction === "asc" ? "ascending" : "descending") : "none"}
+                  >
+                    <SortButton
+                      active={sortKey === "organization"}
+                      direction={direction}
+                      onSort={() => toggle("organization")}
+                    >
+                      Organization
+                    </SortButton>
+                  </th>
+                  {GROUPS.map((group) => (
+                    <th
+                      key={group.label}
+                      scope="colgroup"
+                      colSpan={group.columns.length}
+                      className="px-3 pt-2.5 text-center"
+                      style={groupStart}
+                    >
+                      <span className="block pb-1" style={{ borderBottom: "1px solid var(--line)" }}>
+                        {group.label}
+                      </span>
+                    </th>
+                  ))}
+                  <th
+                    scope="col"
+                    rowSpan={2}
+                    className="px-2 pt-2.5 pb-1.5 text-right align-bottom"
+                    style={{ ...groupStart, borderBottom: "1px solid var(--line)" }}
+                    aria-sort={sortKey === "lastActivity" ? (direction === "asc" ? "ascending" : "descending") : "none"}
+                  >
+                    <SortButton
+                      active={sortKey === "lastActivity"}
+                      direction={direction}
+                      onSort={() => toggle("lastActivity")}
+                      numeric
+                    >
+                      Last activity
+                    </SortButton>
+                  </th>
+                </tr>
+                <tr>
+                  {GROUPS.flatMap((group) =>
+                    group.columns.map((column, index) => header(column.key, column.label, index === 0)),
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((row) => (
+                  <tr key={row.organizationId} className="af-hover-bg" style={{ borderTop: "1px solid var(--line)" }}>
+                    <td className="max-w-[22rem] px-3 py-2.5">
+                      <OrganizationName row={row} />
+                    </td>
+                    <td className={num} style={groupStart}>
+                      <SpendCell
+                        spend={row.periodSpend}
+                        previous={row.exists ? row.previousPeriodSpend : null}
+                        largest={largest}
+                      />
+                    </td>
+                    <td className={num} style={{ color: "var(--ink-3)" }}>
+                      {row.periodCalls.toLocaleString()}
+                    </td>
+                    <td className={num} style={groupStart}>
+                      {formatSpend(row.totalSpend)}
+                    </td>
+                    <td className={num} style={groupStart}>
+                      {row.creditPurchasedUsd ? formatSpend(row.creditPurchasedUsd) : <Muted />}
+                    </td>
+                    <td className={num}>{row.amountPaidUsd ? formatSpend(row.amountPaidUsd) : <Muted />}</td>
+                    <td className={num}>
+                      <BalanceCell row={row} />
+                    </td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap" style={groupStart}>
+                      <LastActivity at={row.lastActivityAt} />
+                    </td>
+                  </tr>
+                ))}
+                {showUnattributed && (
+                  <tr
+                    style={{ borderTop: "1px solid var(--line)", color: "var(--ink-3)" }}
+                    data-testid="usage-unattributed"
+                  >
+                    <td className="px-3 py-2.5">
+                      <div className="font-medium">Unattributed</div>
+                      <div className="text-[12px]" style={{ color: "var(--ink-4)" }}>
+                        Spend no organization could be named for
+                      </div>
+                    </td>
+                    <td className={num} style={groupStart}>
+                      {formatSpend(unattributed.periodSpend)}
+                    </td>
+                    <td className={num}>{unattributed.periodCalls.toLocaleString()}</td>
+                    <td className={num} style={groupStart}>
+                      {formatSpend(unattributed.totalSpend)}
+                    </td>
+                    <td colSpan={3} style={groupStart} />
+                    <td style={groupStart} />
+                  </tr>
+                )}
+              </tbody>
+              <tfoot>
+                <tr
+                  className="font-semibold"
+                  style={{ borderTop: "2px solid var(--line-strong, var(--line))", color: "var(--ink)" }}
+                >
+                  <td className="px-3 py-2.5">Total{filtered ? ` of ${shown.length} shown` : ""}</td>
+                  <td className={num} style={groupStart}>
+                    {formatSpend(total((row) => row.periodSpend) + (showUnattributed ? unattributed.periodSpend : 0))}
+                  </td>
+                  <td className={num}>
+                    {(
+                      total((row) => row.periodCalls) + (showUnattributed ? unattributed.periodCalls : 0)
+                    ).toLocaleString()}
+                  </td>
+                  <td className={num} style={groupStart}>
+                    {formatSpend(total((row) => row.totalSpend) + (showUnattributed ? unattributed.totalSpend : 0))}
+                  </td>
+                  <td className={num} style={groupStart}>
+                    {formatSpend(total((row) => row.creditPurchasedUsd))}
+                  </td>
+                  <td className={num}>{formatSpend(total((row) => row.amountPaidUsd))}</td>
+                  <td className={num}>{formatSpend(total((row) => row.balanceUsd))}</td>
+                  <td style={groupStart} />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <ol className="m-0 flex list-none flex-col gap-2.5 p-0 md:hidden" data-testid="usage-organizations-cards">
+            {shown.map((row) => (
+              <li key={row.organizationId} className="af-card p-4">
+                <OrganizationName row={row} />
+                <div className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
+                  <div>
+                    <div className="text-[11px] uppercase" style={{ color: "var(--ink-4)" }}>
+                      Spend in period
+                    </div>
+                    <SpendCell
+                      spend={row.periodSpend}
+                      previous={row.exists ? row.previousPeriodSpend : null}
+                      largest={largest}
+                      align="start"
+                    />
+                  </div>
+                  <div>
+                    <div className="text-right text-[11px] uppercase" style={{ color: "var(--ink-4)" }}>
+                      Balance
+                    </div>
+                    <div className="flex justify-end">
+                      <BalanceCell row={row} />
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-2 flex justify-between text-[12px]" style={{ color: "var(--ink-4)" }}>
+                  <span>{formatSpend(row.totalSpend)} to date</span>
+                  <LastActivity at={row.lastActivityAt} />
+                </div>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
-    </section>
+    </>
+  );
+}
+
+function Muted() {
+  return <span style={{ color: "var(--ink-5)" }}>—</span>;
+}
+
+function SortButton({
+  active,
+  direction,
+  onSort,
+  numeric = false,
+  children,
+}: {
+  active: boolean;
+  direction: SortDirection;
+  onSort: () => void;
+  numeric?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={`af-hover-bg inline-flex items-center gap-1 rounded px-1.5 py-1 text-[12.5px] font-medium tracking-normal normal-case ${numeric ? "flex-row-reverse" : ""}`}
+      style={{ color: active ? "var(--ink)" : "var(--ink-3)" }}
+      onClick={onSort}
+    >
+      {children}
+      {active && <span aria-hidden>{direction === "asc" ? "↑" : "↓"}</span>}
+    </button>
   );
 }

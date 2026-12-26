@@ -15,6 +15,8 @@ export const UsageOrganizationSchema = z.object({
   onCredit: z.boolean(),
   owner: UsageOwnerSchema.nullable(),
   periodSpend: z.number(),
+  /** Spend in the window of the same length just before the period. */
+  previousPeriodSpend: z.number(),
   periodCalls: z.number(),
   totalSpend: z.number(),
   lastActivityAt: z.string().nullable(),
@@ -33,6 +35,7 @@ export const UsageOwnerRowSchema = z.object({
   fullName: z.string().nullable(),
   organizations: z.array(z.object({ organizationId: z.string().uuid(), organizationName: z.string() })),
   periodSpend: z.number(),
+  previousPeriodSpend: z.number(),
   totalSpend: z.number(),
 });
 export type UsageOwnerRow = z.infer<typeof UsageOwnerRowSchema>;

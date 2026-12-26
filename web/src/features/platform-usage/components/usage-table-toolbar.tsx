@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { Download, Loader2 } from "lucide-react";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/search-input";
 
-/** The search, filters and count above a usage table. */
+/** One row above a usage table: the period, search, filters, the count and export. */
 export function UsageTableToolbar({
   id,
+  period,
   query,
   onQueryChange,
   searchLabel,
@@ -14,9 +16,12 @@ export function UsageTableToolbar({
   shown,
   total,
   noun,
+  onExport,
+  isRefreshing,
   children,
 }: {
   id: string;
+  period: ReactNode;
   query: string;
   onQueryChange: (query: string) => void;
   searchLabel: string;
@@ -25,6 +30,8 @@ export function UsageTableToolbar({
   shown: number;
   total: number;
   noun: string;
+  onExport: () => void;
+  isRefreshing: boolean;
   children?: ReactNode;
 }) {
   // SearchInput reports again whenever its callback changes, so hand it one that never
@@ -42,13 +49,14 @@ export function UsageTableToolbar({
   }, []);
 
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2.5">
+    <div className="mb-4 flex flex-wrap items-center gap-2.5">
+      {period}
       <SearchInput
         initialValue={query}
         onSearch={reportQuery}
         placeholder={searchLabel}
         ariaLabel={searchLabel}
-        className="w-full sm:w-72"
+        className="w-full sm:w-64"
       />
       {children}
       <label htmlFor={`${id}-spent`} className="flex items-center gap-2 text-[13px]" style={{ color: "var(--ink-2)" }}>
@@ -59,9 +67,15 @@ export function UsageTableToolbar({
         />
         Spent in period only
       </label>
-      <span className="text-[12.5px] sm:ml-auto" style={{ color: "var(--ink-4)" }}>
-        {shown === total ? `${total} ${noun}` : `${shown} of ${total} ${noun}`}
-      </span>
+      <div className="ml-auto flex items-center gap-3">
+        {isRefreshing && <Loader2 size={15} className="animate-spin" aria-label="Refreshing" />}
+        <span className="text-[12.5px]" style={{ color: "var(--ink-4)" }}>
+          {shown === total ? `${total} ${noun}` : `${shown} of ${total} ${noun}`}
+        </span>
+        <button type="button" className="af-btn" disabled={shown === 0} onClick={onExport}>
+          <Download size={14} aria-hidden /> Export CSV
+        </button>
+      </div>
     </div>
   );
 }

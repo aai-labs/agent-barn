@@ -29,6 +29,8 @@ class OrganizationSpendTotals:
     period_calls: int
     total_spend: Decimal
     last_call_at: datetime | None
+    # The window of the same length just before the period.
+    previous_spend: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,8 @@ class PlatformUsageOrganizationRead(BaseModel):
     on_credit: bool
     owner: OrganizationOwnerRead | None
     period_spend: float
+    # Spend in the window of the same length just before the period, to show a change.
+    previous_period_spend: float
     period_calls: int
     total_spend: float
     last_activity_at: datetime | None
@@ -111,6 +115,7 @@ class PlatformUsageOwnerRead(BaseModel):
     full_name: str | None
     organizations: list[OwnedOrganizationRead]
     period_spend: float
+    previous_period_spend: float
     total_spend: float
 
 
