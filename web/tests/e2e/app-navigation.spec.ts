@@ -116,7 +116,7 @@ test.describe("App navigation", () => {
       await navigation.pageContent().hover();
       await page.mouse.wheel(0, 1500);
 
-      const column = page.locator('[data-scroll-restoration-id="page"]');
+      const column = navigation.pageColumn();
       await expect.poll(() => column.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
       expect(await Promise.all(fixed.map((part) => part.boundingBox()))).toEqual(before);
@@ -125,6 +125,21 @@ test.describe("App navigation", () => {
       await navigation.mainLink("Usage").click();
       await expect(page).toHaveTitle("Usage | Agent Barn");
       await expect.poll(() => column.evaluate((element) => element.scrollTop)).toBe(0);
+    });
+
+    test("scrolls the page with the keyboard as soon as it loads", async ({ page }) => {
+      await navigation.gotoAgent(MOCK_AGENT_ID);
+      await expect(navigation.pageContent()).toBeVisible();
+      await navigation.pageContent().evaluate((main) => {
+        const filler = document.createElement("div");
+        filler.style.height = "3000px";
+        main.append(filler);
+      });
+
+      // No click first: a fresh load has to send the scroll keys to the column.
+      await page.keyboard.press("PageDown");
+
+      await expect.poll(() => navigation.pageColumn().evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
     });
 
     test("announces the page it opens and moves focus to it", async ({ page }) => {

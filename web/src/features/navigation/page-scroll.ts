@@ -12,3 +12,16 @@ export function scrollPageToTop() {
   document.querySelector(PAGE_SCROLL_SELECTOR)?.scrollTo({ top: 0 });
   window.scrollTo({ top: 0 });
 }
+
+/**
+ * The root an IntersectionObserver needs for an element on the page: the column while it
+ * scrolls (desktop), otherwise the viewport (`null`). With the viewport as root on
+ * desktop, the column clips the element first and the observer's `rootMargin` is lost.
+ * Read when the observer is made, so a window crossing the breakpoint keeps the old root
+ * until it is made again.
+ */
+export function pageScrollRoot(element: Element): HTMLElement | null {
+  const column = document.querySelector<HTMLElement>(PAGE_SCROLL_SELECTOR);
+  if (!column?.contains(element) || getComputedStyle(column).overflowY === "visible") return null;
+  return column;
+}

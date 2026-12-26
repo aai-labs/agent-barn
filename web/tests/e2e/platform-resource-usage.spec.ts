@@ -15,7 +15,7 @@ import {
   mockPlatformUsageUnavailable,
 } from "../pages/data-support/resource-usage-data-support.po";
 import { PlatformResourceUsagePage } from "../pages/platform-resource-usage-page.po";
-import { scrollPage } from "../support/page-scroll";
+import { scrollPage } from "../pages/page-scroll";
 
 const GIB = 1024 ** 3;
 

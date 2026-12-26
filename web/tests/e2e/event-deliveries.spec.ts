@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import UserContext from "../fixtures/user-context.json";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { delivery, emptySummary } from "../pages/data-support/event-delivery-data-support.po";
-import { scrollPage } from "../support/page-scroll";
+import { scrollPage } from "../pages/page-scroll";
 
 const MONITOR_URL = "/dashboard/platform/event-deliveries";
 

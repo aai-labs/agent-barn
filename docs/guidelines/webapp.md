@@ -26,7 +26,8 @@ On desktop the page column scrolls, not the window. A dashboard page MUST NOT sc
 measure the window directly: it uses `scrollPageToTop`
 (`../../web/src/features/navigation/page-scroll.ts`) instead of `window.scrollTo`, and
 `usePageVirtualizer` (`../../web/src/features/navigation/hooks/use-page-virtualizer.ts`)
-instead of `useWindowVirtualizer`. A sticky element inside a page is offset from the top of
+instead of `useWindowVirtualizer`. An IntersectionObserver that watches for content near the
+screen passes `pageScrollRoot(element)` as its `root`. A sticky element inside a page is offset from the top of
 the column, not the window.
 
 ## Accessibility

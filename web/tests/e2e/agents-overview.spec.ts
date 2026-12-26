@@ -15,7 +15,7 @@ import {
   mockResourceUsage,
   mockUsageSnapshot,
 } from "../pages/data-support/resource-usage-data-support.po";
-import { scrollPage } from "../support/page-scroll";
+import { scrollPage } from "../pages/page-scroll";
 
 const ADA = mockOverviewItem({
   id: MOCK_SECOND_AGENT_ID,

@@ -1,12 +1,13 @@
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { LlmBudgetBanner } from "@/features/organizations/components/llm-budget-banner";
 import { usePlatformView } from "@/features/organizations/hooks/use-platform-view";
 import { cn } from "@/lib/utils";
 
+import { DESKTOP_QUERY } from "../hooks/use-is-desktop";
 import { PAGE_FRAME_CLASS, usePageFrame, type PageFrame } from "../hooks/use-page-frame";
-import { PAGE_SCROLL_ID } from "../page-scroll";
+import { PAGE_SCROLL_ID, PAGE_SCROLL_SELECTOR } from "../page-scroll";
 import { ContextPanel } from "./context-panel";
 import { MobileBottomBar } from "./mobile-bottom-bar";
 import { MobileTopBar } from "./mobile-top-bar";
@@ -23,6 +24,7 @@ import { PathBar } from "./path-bar";
  * bounce carry them along. On phones the window scrolls.
  */
 export function AppShell({ children }: { children: ReactNode }) {
+  useFocusPageOnLoad();
   return (
     <div className="min-h-screen lg:flex lg:h-screen lg:overflow-hidden" style={{ background: "var(--bg)" }}>
       <NavRail />
@@ -45,6 +47,23 @@ export function AppShell({ children }: { children: ReactNode }) {
       <MobileBottomBar />
     </div>
   );
+}
+
+/**
+ * On a fresh load nothing has focus, so the keyboard's scroll keys (Page Down, Space,
+ * arrows) scroll the window, which on desktop no longer moves. Focusing the page content,
+ * as `RouteAnnouncer` does after a navigation, sends them to the column instead.
+ */
+function useFocusPageOnLoad() {
+  useEffect(() => {
+    if (!window.matchMedia(DESKTOP_QUERY).matches) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const main = document.querySelector<HTMLElement>(`${PAGE_SCROLL_SELECTOR} main`);
+    if (!main) return;
+    if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+    main.dataset.routeFocus = "";
+    main.focus({ preventScroll: true });
+  }, []);
 }
 
 function FramedPageColumn({ children }: { children: ReactNode }) {

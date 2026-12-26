@@ -18,7 +18,7 @@ export function NavRail() {
   return (
     <nav
       aria-label="Main"
-      className="sticky top-0 z-20 hidden h-screen w-[76px] flex-shrink-0 flex-col items-center gap-1 overflow-y-auto py-3.5 lg:flex"
+      className="z-20 hidden h-screen w-[76px] flex-shrink-0 flex-col items-center gap-1 overflow-y-auto py-3.5 lg:flex"
       style={{ background: rail.tone === "platform" ? PLATFORM_RAIL_BACKGROUND : RAIL_BACKGROUND }}
     >
       <Link to="/dashboard" aria-label="Agent Barn home" className="mb-4 rounded-lg">

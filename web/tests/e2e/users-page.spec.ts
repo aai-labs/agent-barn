@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { DataSupport } from "../pages/data-support/data-support.po";
-import { scrollPage } from "../support/page-scroll";
+import { scrollPage } from "../pages/page-scroll";
 
 const USERS_URL = "/dashboard/platform/users";
 

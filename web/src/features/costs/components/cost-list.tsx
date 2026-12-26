@@ -115,11 +115,7 @@ export function CostList({
   }
 
   return (
-    <div
-      className="af-card overflow-hidden"
-      ref={listRef}
-      data-testid="cost-list"
-    >
+    <div className="af-card overflow-hidden" ref={listRef} data-testid="cost-list">
       <ListHeader grid={grid} showOrganization={showOrganization} />
       <div style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}>
         {virtualRows.map((virtualRow) => {

@@ -83,7 +83,7 @@ export function PathBar() {
 
   return (
     <header
-      className="sticky top-0 z-20 hidden h-14 flex-shrink-0 items-center gap-0.5 px-4 lg:flex"
+      className="z-20 hidden h-14 flex-shrink-0 items-center gap-0.5 px-4 lg:flex"
       style={{ background: "var(--bg)", borderBottom: "1px solid var(--line)" }}
     >
       <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-0.5">

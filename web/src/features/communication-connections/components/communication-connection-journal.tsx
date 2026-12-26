@@ -213,10 +213,7 @@ export function CommunicationConnectionJournal({
             </div>
           ))}
         </div>
-        <div
-          ref={listRef}
-          style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}
-        >
+        <div ref={listRef} style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}>
           {virtualRows.map((virtualRow) => {
             const isLoaderRow = virtualRow.index >= journal.entries.length;
             const entry = journal.entries[virtualRow.index];

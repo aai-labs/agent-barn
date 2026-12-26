@@ -22,7 +22,7 @@ import {
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { mockTemplateCheck, mockTemplateConflict } from "../pages/data-support/platform-template-data-support.po";
 import { activeOneDriveConnection, oneDriveEntry } from "../pages/data-support/sync-provider-data-support.po";
-import { scrollPage } from "../support/page-scroll";
+import { scrollPage } from "../pages/page-scroll";
 
 const filesAreSent = "It sends the Template's files to the model provider.";
 

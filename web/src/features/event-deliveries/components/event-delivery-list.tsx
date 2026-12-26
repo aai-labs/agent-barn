@@ -122,10 +122,7 @@ export function EventDeliveryList({
           </div>
         ))}
       </div>
-      <div
-        ref={listRef}
-        style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}
-      >
+      <div ref={listRef} style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}>
         {virtualRows.map((virtualRow) => {
           const isLoaderRow = virtualRow.index >= deliveries.length;
           const delivery = deliveries[virtualRow.index];

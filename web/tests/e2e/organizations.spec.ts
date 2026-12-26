@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { OrganizationDetailPage } from "../pages/organization-detail-page.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { ORG_A_ID, ORG_B_ID } from "../pages/data-support/organization-data-support.po";
-import { scrollPage } from "../support/page-scroll";
+import { scrollPage } from "../pages/page-scroll";
 
 const ORGS_URL = "/dashboard/platform/organizations";
 const DETAIL_URL = `/dashboard/${ORG_A_ID}/members`;
