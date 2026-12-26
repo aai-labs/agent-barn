@@ -11,7 +11,7 @@ import { UsageOrganizationsTable } from "./usage-organizations-table";
 import { UsagePageHeader } from "./usage-page-header";
 import { UsagePeriodControls } from "./usage-period-filter";
 
-const route = getRouteApi("/_app/dashboard/platform/usage/organizations");
+const route = getRouteApi("/_app/dashboard/platform/usage/organizations/");
 
 /** Every Organization's spend, credit and balance: searchable, filterable and exportable. */
 export function UsageOrganizationsPage() {

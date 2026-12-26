@@ -121,8 +121,8 @@ function Totals({ usage }: { usage: PlatformUsage }) {
 function OrganizationLink({ row }: { row: UsageOrganization }) {
   return (
     <Link
-      to="/dashboard/platform/usage/organizations"
-      search={{ org: row.organizationName }}
+      to="/dashboard/platform/usage/organizations/$organizationId"
+      params={{ organizationId: row.organizationId }}
       className="truncate font-medium hover:underline"
       style={{ color: "var(--ink)" }}
     >

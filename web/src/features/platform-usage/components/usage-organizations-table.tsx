@@ -2,6 +2,7 @@ import { type ReactNode, useMemo, useState } from "react";
 
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatSpend } from "@/features/costs/format";
+import { Link } from "@/shared/link";
 
 import type { PlatformUsage, UsageOrganization } from "../schemas";
 import {
@@ -78,9 +79,14 @@ function OrganizationName({ row }: { row: UsageOrganization }) {
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="font-medium whitespace-nowrap" style={{ color: row.exists ? "var(--ink)" : "var(--ink-3)" }}>
+        <Link
+          to="/dashboard/platform/usage/organizations/$organizationId"
+          params={{ organizationId: row.organizationId }}
+          className="font-medium whitespace-nowrap hover:underline"
+          style={{ color: row.exists ? "var(--ink)" : "var(--ink-3)" }}
+        >
           {row.organizationName}
-        </span>
+        </Link>
         <OrganizationBadges row={row} />
       </div>
       <div className="mt-0.5 truncate text-[12px]" style={{ color: "var(--ink-4)" }}>

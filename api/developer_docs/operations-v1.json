@@ -1311,6 +1311,11 @@
   ],
   [
     "GET",
+    "/platform/usage/organizations/{organization_id}",
+    "get_platform_organization_usage_platform_usage_organizations__organization_id__get"
+  ],
+  [
+    "GET",
     "/platform/users",
     "list_users_platform_users_get"
   ],

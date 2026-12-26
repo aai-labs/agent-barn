@@ -30,7 +30,15 @@ function colorFor(key: string, index: number) {
 }
 
 /** Spend per month for the last 12 months, stacked by the Organizations that spent most. */
-export function MonthlySpendChart({ monthly }: { monthly: MonthlyUsage }) {
+export function MonthlySpendChart({
+  monthly,
+  title = "Spend per month",
+  description = "The last 12 months by UTC calendar month, the five organizations that spent most named. This month is to date.",
+}: {
+  monthly: MonthlyUsage;
+  title?: string;
+  description?: string;
+}) {
   const [showTable, setShowTable] = useState(false);
   const { rows, config, keys } = useMemo(() => {
     // Chart keys become CSS variable names, so an id is prefixed to a safe name.
@@ -55,11 +63,10 @@ export function MonthlySpendChart({ monthly }: { monthly: MonthlyUsage }) {
       <div className="mb-2 flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <h2 id="usage-monthly-heading" className="m-0 text-[14px] font-semibold" style={{ color: "var(--ink)" }}>
-            Spend per month
+            {title}
           </h2>
           <p className="m-0 mt-0.5 text-[12px]" style={{ color: "var(--ink-4)" }}>
-            The last 12 months by UTC calendar month, the five organizations that spent most named. This month is to
-            date.
+            {description}
           </p>
         </div>
         {hasSpend && (

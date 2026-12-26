@@ -58,6 +58,21 @@ class MonthlyOrganizationSpend:
 
 
 @dataclass(frozen=True)
+class MonthlyAgentSpend:
+    month: datetime
+    agent_id: UUID | None
+    agent_name: str | None
+    spend: Decimal
+
+
+@dataclass(frozen=True)
+class OrganizationFacts:
+    tier_name: str | None
+    live_agents: int
+    members: int
+
+
+@dataclass(frozen=True)
 class OrganizationOwner:
     user_id: UUID
     email: str
@@ -172,3 +187,45 @@ class PlatformUsageMonthlyRead(BaseModel):
     months: list[datetime]
     totals: list[float]
     series: list[MonthlySpendSeries]
+
+
+class AgentUsageRead(BaseModel):
+    """One Agent's spend in the period. `agent_id` None is spend without an Agent, named
+    by its records (Agent Memory, Template checks)."""
+
+    agent_id: UUID | None
+    agent_name: str
+    period_spend: float
+    previous_period_spend: float
+    calls: int
+
+
+class ModelUsageRead(BaseModel):
+    model: str
+    period_spend: float
+    calls: int
+
+
+class CreditHistoryEntryRead(BaseModel):
+    """One change to the Organization's credit. The payment reference and who made the
+    change are left out: neither is needed to read usage."""
+
+    kind: str
+    credit_usd: float
+    amount_paid_usd: float | None
+    created_at: datetime
+
+
+class PlatformUsageOrganizationDetailRead(BaseModel):
+    from_date: datetime
+    to_date: datetime
+    period: StatsPeriod | None
+    organization: PlatformUsageOrganizationRead
+    created_at: datetime | None
+    tier_name: str | None
+    live_agents: int
+    members: int
+    monthly: PlatformUsageMonthlyRead
+    agents: list[AgentUsageRead]
+    models: list[ModelUsageRead]
+    credit_history: list[CreditHistoryEntryRead]

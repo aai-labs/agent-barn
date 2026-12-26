@@ -39,8 +39,10 @@ from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.integration.test_billing import BILLING, _setup, an_owner_on_credit
 from api.tests.integration.test_spend_limits import events_named
+from api.tests.steps.agent import there_is_an_agent
 from api.tests.steps.cost import cost_records_are_clean, there_are_cost_records
 from api.tests.steps.organization import there_is_an_organization, there_is_an_organization_with_user_and_access_token
+from api.tests.steps.template import there_is_a_template
 from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
 
 USAGE = "/api/v1/platform/usage"
@@ -642,3 +644,87 @@ def test_each_organization_and_owner_carries_its_spend_in_the_window_before():
 
     assert_that(row_for(body, context.organization.id), has_entries(period_spend=3.0, previous_period_spend=2.0))
     assert_that(body["owners"][0], has_entries(period_spend=3.0, previous_period_spend=2.0))
+
+
+# --- one Organization ----------------------------------------------------------------
+
+DETAIL = "/api/v1/platform/usage/organizations/{organization_id}"
+
+
+def test_organization_detail_is_refused_to_a_user_without_platform_access():
+    with given(_given(an_owner_on_credit())) as context:
+        response = context.client.get(
+            DETAIL.format(organization_id=context.organization.id), headers=_auth(context.access_token)
+        )
+
+    assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN))
+
+
+def test_an_unknown_organization_is_not_found():
+    with given(_given(a_platform_viewer())) as context:
+        response = context.client.get(DETAIL.format(organization_id=uuid7()), headers=_auth(context.viewer_token))
+
+    assert_that(response.status_code, equal_to(status.HTTP_404_NOT_FOUND))
+
+
+def test_organization_detail_reads_its_agents_models_and_facts():
+    with given(
+        _given(
+            an_owner_on_credit(),
+            there_is_a_template(),
+            there_is_an_agent(name="Sales Agent"),
+            there_are_cost_records(count=2, spend="1.5", model="openrouter/a"),
+            there_are_cost_records(spend="1.0", model="openrouter/b"),
+            there_are_cost_records(spend="2.0", occurred_at=datetime.now(UTC) - timedelta(days=35)),
+            there_are_cost_records(spend="0.25", without_agent=True, agent_name="Agent Memory", is_memory=True),
+            a_platform_viewer(),
+        )
+    ) as context:
+        body = context.client.get(
+            DETAIL.format(organization_id=context.organization.id),
+            params={"period": "THIRTY_DAYS"},
+            headers=_auth(context.viewer_token),
+        ).json()
+
+    assert_that(body["organization"], has_entries(organization_name="Jane's Organization", period_spend=4.25))
+    assert_that(body, has_entries(live_agents=1, members=1))
+    assert_that(
+        body["agents"],
+        contains_exactly(
+            has_entries(agent_name="Sales Agent", period_spend=4.0, previous_period_spend=2.0, calls=3),
+            has_entries(agent_id=none(), agent_name="Agent Memory", period_spend=0.25),
+        ),
+    )
+    assert_that(body["models"][0], has_entries(model="openrouter/a", period_spend=3.0, calls=2))
+    assert_that(
+        [series["label"] for series in body["monthly"]["series"]], contains_exactly("Sales Agent", "Agent Memory")
+    )
+
+
+def test_organization_detail_lists_credit_newest_first_without_payment_references():
+    with given(_given(an_owner_on_credit(), a_platform_viewer())) as context:
+        grant(context, CreditGrantKind.PURCHASE, "20", amount_paid_usd=Decimal("21.00"), external_ref="pi_secret")
+        body = context.client.get(
+            DETAIL.format(organization_id=context.organization.id), headers=_auth(context.viewer_token)
+        ).json()
+
+    history = body["credit_history"]
+    assert_that([entry["kind"] for entry in history], contains_exactly("purchase", "trial"))
+    assert_that(history[0], has_entries(credit_usd=20.0, amount_paid_usd=21.0))
+    assert_that("pi_secret" in str(body), equal_to(False))
+
+
+def test_an_organization_deleted_since_it_spent_has_a_detail_from_its_records():
+    gone = uuid7()
+    with given(
+        _given(
+            there_are_cost_records(
+                spend="2.0", without_agent=True, organization_id=gone, organization_name="Gone Organization"
+            ),
+            a_platform_viewer(),
+        )
+    ) as context:
+        body = context.client.get(DETAIL.format(organization_id=gone), headers=_auth(context.viewer_token)).json()
+
+    assert_that(body["organization"], has_entries(organization_name="Gone Organization", exists=False))
+    assert_that(body, has_entries(live_agents=0, credit_history=[]))

@@ -3,18 +3,26 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
+from fastapi import HTTPException, status
 from injector import inject, singleton
 
 from api.domains.costs.memory_budget import MemoryBudgetAccounting
+from api.domains.costs.models import CostFilter
+from api.domains.costs.repository import CostRepository
 from api.domains.organizations.models import Organization
+from api.domains.organizations.repository import OrganizationRepository
 from api.domains.platform_admin.models import StatsWindow
 from api.domains.platform_usage.models import (
+    AgentUsageRead,
+    CreditHistoryEntryRead,
     CreditTotals,
+    ModelUsageRead,
     MonthlySpendSeries,
     OrganizationOwnerRead,
     OrganizationSpendTotals,
     OwnedOrganizationRead,
     PlatformUsageMonthlyRead,
+    PlatformUsageOrganizationDetailRead,
     PlatformUsageOrganizationRead,
     PlatformUsageOwnerRead,
     PlatformUsagePeriodTotals,
@@ -50,6 +58,59 @@ def month_starts(now: datetime, count: int) -> list[datetime]:
     return months[::-1]
 
 
+def stack_by_month(
+    months: list[datetime],
+    rows: list[tuple[datetime, str | None, str | None, Decimal]],
+    *,
+    other_label: str,
+    fallback_label: str,
+) -> PlatformUsageMonthlyRead:
+    """Spend per month as stacked series: the `TOP_ORGANIZATIONS_SHOWN` keys that spent
+    most across the months, everything else under `other_label`, and rows without a key
+    as the unattributed bucket. Each row is (month, key, label, spend)."""
+    index = {month: position for position, month in enumerate(months)}
+    by_key: dict[str, Decimal] = {}
+    names: dict[str, str] = {}
+    for _, key, label, spend in rows:
+        if key is not None:
+            by_key[key] = by_key.get(key, Decimal(0)) + spend
+            names[key] = label or names.get(key, fallback_label)
+    top = sorted(by_key, key=lambda key: (-by_key[key], names[key].lower()))
+    top = [key for key in top[:TOP_ORGANIZATIONS_SHOWN] if by_key[key] > 0]
+
+    def empty() -> list[float]:
+        return [0.0] * len(months)
+
+    series = {key: empty() for key in top}
+    other, unattributed, totals = empty(), empty(), empty()
+    for month, key, _, spend in rows:
+        position = index.get(month.astimezone(UTC))
+        if position is None:
+            continue
+        totals[position] += float(spend)
+        if key is None:
+            unattributed[position] += float(spend)
+        elif key in series:
+            series[key][position] += float(spend)
+        else:
+            other[position] += float(spend)
+
+    def as_uuid(key: str) -> UUID | None:
+        try:
+            return UUID(key)
+        except ValueError:
+            return None
+
+    result = [
+        MonthlySpendSeries(key=key, label=names[key], organization_id=as_uuid(key), spend=series[key]) for key in top
+    ]
+    if any(other):
+        result.append(MonthlySpendSeries(key="other", label=other_label, spend=other))
+    if any(unattributed):
+        result.append(MonthlySpendSeries(key="unattributed", label="Unattributed", spend=unattributed))
+    return PlatformUsageMonthlyRead(months=months, totals=totals, series=result)
+
+
 def net_paid(gross_paid: Decimal, returned_credit: Decimal, credit: CreditTotals) -> Decimal:
     """What was paid, less the money behind credit taken back.
 
@@ -73,6 +134,8 @@ class PlatformUsageService:
 
     repository: PlatformUsageRepository
     outside_team: MemoryBudgetAccounting
+    costs: CostRepository
+    organizations: OrganizationRepository
 
     def get_usage(self, window: StatsWindow) -> PlatformUsageRead:
         spend_rows = self.repository.spend_by_organization(window)
@@ -152,44 +215,111 @@ class PlatformUsageService:
         """Spend per UTC calendar month, stacked by the Organizations that spent most
         across the months shown, everything else, and the unattributed bucket."""
         months = month_starts(now or datetime.now(UTC), MONTHS_SHOWN)
-        index = {month: position for position, month in enumerate(months)}
         rows = self.repository.monthly_spend_by_organization(months[0])
+        return stack_by_month(
+            months,
+            [
+                (row.month, str(row.organization_id) if row.organization_id else None, row.organization_name, row.spend)
+                for row in rows
+            ],
+            other_label="Other organizations",
+            fallback_label="Organization",
+        )
 
-        by_organization: dict[UUID, Decimal] = {}
-        names: dict[UUID, str] = {}
-        for row in rows:
-            if row.organization_id is not None:
-                by_organization[row.organization_id] = by_organization.get(row.organization_id, Decimal(0)) + row.spend
-                names[row.organization_id] = row.organization_name or names.get(row.organization_id, "Organization")
-        top = sorted(by_organization, key=lambda key: (-by_organization[key], names[key].lower()))
-        top = [key for key in top[:TOP_ORGANIZATIONS_SHOWN] if by_organization[key] > 0]
+    def get_organization(self, organization_id: UUID, window: StatsWindow) -> PlatformUsageOrganizationDetailRead:
+        """One Organization's usage: its row as the Organizations page shows it, its spend
+        per month by Agent, per Agent and per model in the period, and its credit history.
+        An Organization deleted since it spent is read from its cost records alone."""
+        spend_rows = self.repository.spend_by_organization(window, organization_id)
+        spend = next(iter(spend_rows), None)
+        found = self.repository.organizations_with_owners(organization_id)
+        if not found and spend is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
 
-        def empty() -> list[float]:
-            return [0.0] * len(months)
+        if found:
+            organization, owner = found[0]
+            row = self._organization_row(
+                organization,
+                owner=OrganizationOwnerRead(**owner.__dict__) if owner else None,
+                spend=spend or _NO_SPEND,
+                credit=self.repository.credit_by_organization(window, organization_id).get(
+                    organization_id, CreditTotals()
+                ),
+                uncounted=self.outside_team.spend_outside_team_on_credit([organization]).get(organization_id),
+            )
+            facts = self.repository.organization_facts(organization_id)
+            grants = self.organizations.list_credit_grants(organization_id)
+            created_at = organization.created_at
+        else:
+            assert spend is not None
+            row = self._deleted_organization_row(spend)
+            facts, grants, created_at = None, [], None
 
-        series = {key: empty() for key in top}
-        other, unattributed, totals = empty(), empty(), empty()
-        for row in rows:
-            position = index.get(row.month.astimezone(UTC))
-            if position is None:
-                continue
-            spend = float(row.spend)
-            totals[position] += spend
-            if row.organization_id is None:
-                unattributed[position] += spend
-            elif row.organization_id in series:
-                series[row.organization_id][position] += spend
-            else:
-                other[position] += spend
+        months = month_starts(datetime.now(UTC), MONTHS_SHOWN)
+        monthly = stack_by_month(
+            months,
+            [
+                (
+                    entry.month,
+                    str(entry.agent_id) if entry.agent_id else f"name:{entry.agent_name or 'Unattributed'}",
+                    entry.agent_name,
+                    entry.spend,
+                )
+                for entry in self.repository.monthly_spend_by_agent(organization_id, months[0])
+            ],
+            other_label="Other agents",
+            fallback_label="Agent",
+        )
 
-        result = [
-            MonthlySpendSeries(key=str(key), label=names[key], organization_id=key, spend=series[key]) for key in top
+        filters = CostFilter(organization_id=organization_id)
+        previous = StatsWindow(
+            start=window.start - (window.end - window.start),
+            end=window.start,
+            period=None,
+            granularity=window.granularity,
+        )
+        before = {
+            (agent_id, name): spent
+            for agent_id, name, spent, *_ in self.costs.spend_by_agent(previous, filters, name_spend_without_agent=True)
+        }
+        agents = [
+            AgentUsageRead(
+                agent_id=agent_id,
+                agent_name=name or "Unattributed",
+                period_spend=float(spent),
+                previous_period_spend=float(before.get((agent_id, name), Decimal(0))),
+                calls=calls,
+            )
+            for agent_id, name, spent, calls, *_ in self.costs.spend_by_agent(
+                window, filters, name_spend_without_agent=True
+            )
         ]
-        if any(other):
-            result.append(MonthlySpendSeries(key="other", label="Other organizations", spend=other))
-        if any(unattributed):
-            result.append(MonthlySpendSeries(key="unattributed", label="Unattributed", spend=unattributed))
-        return PlatformUsageMonthlyRead(months=months, totals=totals, series=result)
+        models = [
+            ModelUsageRead(model=model, period_spend=float(spent), calls=calls)
+            for model, spent, _prompt, _completion, calls in self.costs.model_breakdown(window, filters)
+        ]
+        return PlatformUsageOrganizationDetailRead(
+            from_date=window.start,
+            to_date=window.end,
+            period=window.period,
+            organization=row,
+            created_at=created_at,
+            tier_name=facts.tier_name if facts else None,
+            live_agents=facts.live_agents if facts else 0,
+            members=facts.members if facts else 0,
+            monthly=monthly,
+            agents=agents,
+            models=models,
+            credit_history=[
+                CreditHistoryEntryRead(
+                    kind=grant.kind.value,
+                    credit_usd=float(grant.credit_usd),
+                    amount_paid_usd=None if grant.amount_paid_usd is None else float(grant.amount_paid_usd),
+                    created_at=grant.created_at,
+                )
+                for grant in reversed(grants)
+            ],
+        )
 
     @staticmethod
     def _organization_row(

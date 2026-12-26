@@ -75,7 +75,8 @@ def there_are_cost_records(
                 organization_name if organization_name is not None else getattr(context.organization, "name", None)
             )
             if without_agent:
-                resolved_agent_id = resolved_agent_name = None
+                # As memory and Template check records are: no Agent, but a name when given.
+                resolved_agent_id, resolved_agent_name = None, agent_name
         # Rows walk backwards from the base time, so `count` rows land inside one
         # burst at the default spacing and in separate ones at a wide spacing.
         base = occurred_at if occurred_at is not None else datetime.now(UTC) - timedelta(minutes=minutes_ago)

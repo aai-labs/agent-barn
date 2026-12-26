@@ -2,6 +2,7 @@ import { type ReactNode, useMemo, useState } from "react";
 
 import { Badge } from "@/components/badge";
 import { formatSpend } from "@/features/costs/format";
+import { Link } from "@/shared/link";
 
 import type { UsageOwnerRow } from "../schemas";
 import { downloadCsv, filterOwners, type OwnerFilters, ownersCsv, sortRows, type SortDirection, sum } from "../utils";
@@ -48,7 +49,14 @@ function OwnedOrganizations({ row }: { row: UsageOwnerRow }) {
   return (
     <div className="flex flex-wrap gap-1">
       {named.map((organization) => (
-        <Badge key={organization.organizationId}>{organization.organizationName}</Badge>
+        <Link
+          key={organization.organizationId}
+          to="/dashboard/platform/usage/organizations/$organizationId"
+          params={{ organizationId: organization.organizationId }}
+          className="rounded-full hover:underline"
+        >
+          <Badge>{organization.organizationName}</Badge>
+        </Link>
       ))}
       {rest > 0 && (
         <Badge

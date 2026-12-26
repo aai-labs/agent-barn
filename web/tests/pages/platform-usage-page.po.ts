@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 /** Locators and user actions for Platform → Usage. Assertions live in the spec. */
 export class PlatformUsagePage {
-  constructor(private page: Page) {}
+  constructor(readonly page: Page) {}
 
   async goto(query = "") {
     await this.page.goto(`/dashboard/platform/usage${query}`);
@@ -10,6 +10,22 @@ export class PlatformUsagePage {
 
   async gotoOrganizations(query = "") {
     await this.page.goto(`/dashboard/platform/usage/organizations${query}`);
+  }
+
+  async gotoOrganization(organizationId: string, query = "") {
+    await this.page.goto(`/dashboard/platform/usage/organizations/${organizationId}${query}`);
+  }
+
+  organizationAgents(): Locator {
+    return this.page.getByTestId("usage-organization-agents").locator("tbody tr");
+  }
+
+  organizationModels(): Locator {
+    return this.page.getByTestId("usage-organization-models").locator("tbody tr");
+  }
+
+  organizationCredit(): Locator {
+    return this.page.getByTestId("usage-organization-credit").locator("tbody tr");
   }
 
   async gotoUsers(query = "") {

@@ -125,6 +125,53 @@ export const mockMonthlyUsage = {
   ],
 };
 
+export const mockOrganizationDetail = {
+  from_date: "2026-12-01T00:00:00Z",
+  to_date: "2026-12-26T00:00:00Z",
+  period: null,
+  organization: mockPlatformUsage.organizations[0],
+  created_at: "2026-05-14T09:00:00Z",
+  tier_name: "Team",
+  live_agents: 3,
+  members: 4,
+  monthly: {
+    months: MONTHS,
+    totals: [0, 0, 0, 0, 0, 10, 20, 30, 45, 70, 100, 120],
+    series: [
+      {
+        key: "agent-sales",
+        label: "Sales Agent",
+        organization_id: null,
+        spend: [0, 0, 0, 0, 0, 10, 15, 20, 30, 50, 70, 90],
+      },
+      {
+        key: "name:Agent Memory",
+        label: "Agent Memory",
+        organization_id: null,
+        spend: [0, 0, 0, 0, 0, 0, 5, 10, 15, 20, 30, 30],
+      },
+    ],
+  },
+  agents: [
+    {
+      agent_id: "dddd4444-4444-4444-8444-444444444444",
+      agent_name: "Sales Agent",
+      period_spend: 90,
+      previous_period_spend: 60,
+      calls: 1100,
+    },
+    { agent_id: null, agent_name: "Agent Memory", period_spend: 30, previous_period_spend: 30, calls: 400 },
+  ],
+  models: [
+    { model: "openrouter/anthropic/claude-sonnet-5.6", period_spend: 100, calls: 900 },
+    { model: "openrouter/openai/gpt-5-mini", period_spend: 20, calls: 600 },
+  ],
+  credit_history: [
+    { kind: "purchase", credit_usd: 200, amount_paid_usd: 210, created_at: "2026-12-02T10:00:00Z" },
+    { kind: "trial", credit_usd: 200, amount_paid_usd: null, created_at: "2026-05-14T09:00:00Z" },
+  ],
+};
+
 /** The signed-in user as a Platform Viewer: no Platform Privilege, and no Membership. */
 export const viewerUserContext = {
   ...UserContext,
@@ -156,6 +203,19 @@ export class PlatformUsageDataSupport {
         status,
         contentType: "application/json",
         body: JSON.stringify(status === 200 ? body : { detail: "Refused" }),
+      });
+    });
+  }
+
+  async interceptGetOrganizationUsage({
+    status = 200,
+    body = mockOrganizationDetail,
+  }: { status?: number; body?: unknown } = {}) {
+    await this.page.route("**/api/v1/platform/usage/organizations/*", async (route) => {
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status === 200 ? body : { detail: "Organization not found" }),
       });
     });
   }

@@ -60,7 +60,6 @@ import { Route as AppDashboardPlatformTemplatesIndexRouteImport } from './routes
 import { Route as AppDashboardPlatformTemplatesTemplateKeyRouteImport } from './routes/_app/dashboard/platform/templates/$templateKey'
 import { Route as AppDashboardPlatformTemplatesNewRouteImport } from './routes/_app/dashboard/platform/templates/new'
 import { Route as AppDashboardPlatformUsageIndexRouteImport } from './routes/_app/dashboard/platform/usage/index'
-import { Route as AppDashboardPlatformUsageOrganizationsRouteImport } from './routes/_app/dashboard/platform/usage/organizations'
 import { Route as AppDashboardPlatformUsageUsersRouteImport } from './routes/_app/dashboard/platform/usage/users'
 import { Route as AppDashboardPlatformUsersIndexRouteImport } from './routes/_app/dashboard/platform/users/index'
 import { Route as AppDashboardPlatformUsersIdRouteImport } from './routes/_app/dashboard/platform/users/$id'
@@ -71,6 +70,8 @@ import { Route as AppDashboardOrgIdSettingsSkillsSkillIdRouteImport } from './ro
 import { Route as AppDashboardOrgIdSettingsSkillsNewRouteImport } from './routes/_app/dashboard/$orgId/settings/skills/new'
 import { Route as AppDashboardOrgIdSettingsTemplatesTemplateKeyRouteImport } from './routes/_app/dashboard/$orgId/settings/templates/$templateKey'
 import { Route as AppDashboardOrgIdSettingsTemplatesNewRouteImport } from './routes/_app/dashboard/$orgId/settings/templates/new'
+import { Route as AppDashboardPlatformUsageOrganizationsIndexRouteImport } from './routes/_app/dashboard/platform/usage/organizations/index'
+import { Route as AppDashboardPlatformUsageOrganizationsOrganizationIdRouteImport } from './routes/_app/dashboard/platform/usage/organizations/$organizationId'
 import { Route as AppDashboardOrgIdAgentsIdConnectionsConnectionIdRouteImport } from './routes/_app/dashboard/$orgId/agents/$id/connections/$connectionId'
 import { Route as AppDashboardOrgIdAgentsIdSkillsSkillIdRouteImport } from './routes/_app/dashboard/$orgId/agents/$id/skills/$skillId'
 import { Route as AppDashboardOrgIdAgentsIdSkillsNewRouteImport } from './routes/_app/dashboard/$orgId/agents/$id/skills/new'
@@ -359,12 +360,6 @@ const AppDashboardPlatformUsageIndexRoute =
     path: '/usage/',
     getParentRoute: () => AppDashboardPlatformRouteRoute,
   } as any)
-const AppDashboardPlatformUsageOrganizationsRoute =
-  AppDashboardPlatformUsageOrganizationsRouteImport.update({
-    id: '/usage/organizations',
-    path: '/usage/organizations',
-    getParentRoute: () => AppDashboardPlatformRouteRoute,
-  } as any)
 const AppDashboardPlatformUsageUsersRoute =
   AppDashboardPlatformUsageUsersRouteImport.update({
     id: '/usage/users',
@@ -424,6 +419,18 @@ const AppDashboardOrgIdSettingsTemplatesNewRoute =
     id: '/settings/templates/new',
     path: '/settings/templates/new',
     getParentRoute: () => AppDashboardOrgIdRouteRoute,
+  } as any)
+const AppDashboardPlatformUsageOrganizationsIndexRoute =
+  AppDashboardPlatformUsageOrganizationsIndexRouteImport.update({
+    id: '/usage/organizations/',
+    path: '/usage/organizations/',
+    getParentRoute: () => AppDashboardPlatformRouteRoute,
+  } as any)
+const AppDashboardPlatformUsageOrganizationsOrganizationIdRoute =
+  AppDashboardPlatformUsageOrganizationsOrganizationIdRouteImport.update({
+    id: '/usage/organizations/$organizationId',
+    path: '/usage/organizations/$organizationId',
+    getParentRoute: () => AppDashboardPlatformRouteRoute,
   } as any)
 const AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute =
   AppDashboardOrgIdAgentsIdConnectionsConnectionIdRouteImport.update({
@@ -486,7 +493,6 @@ export interface FileRoutesByFullPath {
   '/dashboard/platform/skills/new': typeof AppDashboardPlatformSkillsNewRoute
   '/dashboard/platform/templates/$templateKey': typeof AppDashboardPlatformTemplatesTemplateKeyRoute
   '/dashboard/platform/templates/new': typeof AppDashboardPlatformTemplatesNewRoute
-  '/dashboard/platform/usage/organizations': typeof AppDashboardPlatformUsageOrganizationsRoute
   '/dashboard/platform/usage/users': typeof AppDashboardPlatformUsageUsersRoute
   '/dashboard/platform/users/$id': typeof AppDashboardPlatformUsersIdRoute
   '/dashboard/$orgId/agents/': typeof AppDashboardOrgIdAgentsIndexRoute
@@ -504,7 +510,9 @@ export interface FileRoutesByFullPath {
   '/dashboard/$orgId/settings/skills/new': typeof AppDashboardOrgIdSettingsSkillsNewRoute
   '/dashboard/$orgId/settings/templates/$templateKey': typeof AppDashboardOrgIdSettingsTemplatesTemplateKeyRoute
   '/dashboard/$orgId/settings/templates/new': typeof AppDashboardOrgIdSettingsTemplatesNewRoute
+  '/dashboard/platform/usage/organizations/$organizationId': typeof AppDashboardPlatformUsageOrganizationsOrganizationIdRoute
   '/dashboard/$orgId/agents/$id/': typeof AppDashboardOrgIdAgentsIdIndexRoute
+  '/dashboard/platform/usage/organizations/': typeof AppDashboardPlatformUsageOrganizationsIndexRoute
   '/dashboard/$orgId/agents/$id/connections/$connectionId': typeof AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute
   '/dashboard/$orgId/agents/$id/skills/$skillId': typeof AppDashboardOrgIdAgentsIdSkillsSkillIdRoute
   '/dashboard/$orgId/agents/$id/skills/new': typeof AppDashboardOrgIdAgentsIdSkillsNewRoute
@@ -547,7 +555,6 @@ export interface FileRoutesByTo {
   '/dashboard/platform/skills/new': typeof AppDashboardPlatformSkillsNewRoute
   '/dashboard/platform/templates/$templateKey': typeof AppDashboardPlatformTemplatesTemplateKeyRoute
   '/dashboard/platform/templates/new': typeof AppDashboardPlatformTemplatesNewRoute
-  '/dashboard/platform/usage/organizations': typeof AppDashboardPlatformUsageOrganizationsRoute
   '/dashboard/platform/usage/users': typeof AppDashboardPlatformUsageUsersRoute
   '/dashboard/platform/users/$id': typeof AppDashboardPlatformUsersIdRoute
   '/dashboard/$orgId/agents': typeof AppDashboardOrgIdAgentsIndexRoute
@@ -565,7 +572,9 @@ export interface FileRoutesByTo {
   '/dashboard/$orgId/settings/skills/new': typeof AppDashboardOrgIdSettingsSkillsNewRoute
   '/dashboard/$orgId/settings/templates/$templateKey': typeof AppDashboardOrgIdSettingsTemplatesTemplateKeyRoute
   '/dashboard/$orgId/settings/templates/new': typeof AppDashboardOrgIdSettingsTemplatesNewRoute
+  '/dashboard/platform/usage/organizations/$organizationId': typeof AppDashboardPlatformUsageOrganizationsOrganizationIdRoute
   '/dashboard/$orgId/agents/$id': typeof AppDashboardOrgIdAgentsIdIndexRoute
+  '/dashboard/platform/usage/organizations': typeof AppDashboardPlatformUsageOrganizationsIndexRoute
   '/dashboard/$orgId/agents/$id/connections/$connectionId': typeof AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute
   '/dashboard/$orgId/agents/$id/skills/$skillId': typeof AppDashboardOrgIdAgentsIdSkillsSkillIdRoute
   '/dashboard/$orgId/agents/$id/skills/new': typeof AppDashboardOrgIdAgentsIdSkillsNewRoute
@@ -615,7 +624,6 @@ export interface FileRoutesById {
   '/_app/dashboard/platform/skills/new': typeof AppDashboardPlatformSkillsNewRoute
   '/_app/dashboard/platform/templates/$templateKey': typeof AppDashboardPlatformTemplatesTemplateKeyRoute
   '/_app/dashboard/platform/templates/new': typeof AppDashboardPlatformTemplatesNewRoute
-  '/_app/dashboard/platform/usage/organizations': typeof AppDashboardPlatformUsageOrganizationsRoute
   '/_app/dashboard/platform/usage/users': typeof AppDashboardPlatformUsageUsersRoute
   '/_app/dashboard/platform/users/$id': typeof AppDashboardPlatformUsersIdRoute
   '/_app/dashboard/$orgId/agents/': typeof AppDashboardOrgIdAgentsIndexRoute
@@ -633,7 +641,9 @@ export interface FileRoutesById {
   '/_app/dashboard/$orgId/settings/skills/new': typeof AppDashboardOrgIdSettingsSkillsNewRoute
   '/_app/dashboard/$orgId/settings/templates/$templateKey': typeof AppDashboardOrgIdSettingsTemplatesTemplateKeyRoute
   '/_app/dashboard/$orgId/settings/templates/new': typeof AppDashboardOrgIdSettingsTemplatesNewRoute
+  '/_app/dashboard/platform/usage/organizations/$organizationId': typeof AppDashboardPlatformUsageOrganizationsOrganizationIdRoute
   '/_app/dashboard/$orgId/agents/$id/': typeof AppDashboardOrgIdAgentsIdIndexRoute
+  '/_app/dashboard/platform/usage/organizations/': typeof AppDashboardPlatformUsageOrganizationsIndexRoute
   '/_app/dashboard/$orgId/agents/$id/connections/$connectionId': typeof AppDashboardOrgIdAgentsIdConnectionsConnectionIdRoute
   '/_app/dashboard/$orgId/agents/$id/skills/$skillId': typeof AppDashboardOrgIdAgentsIdSkillsSkillIdRoute
   '/_app/dashboard/$orgId/agents/$id/skills/new': typeof AppDashboardOrgIdAgentsIdSkillsNewRoute
@@ -682,7 +692,6 @@ export interface FileRouteTypes {
     | '/dashboard/platform/skills/new'
     | '/dashboard/platform/templates/$templateKey'
     | '/dashboard/platform/templates/new'
-    | '/dashboard/platform/usage/organizations'
     | '/dashboard/platform/usage/users'
     | '/dashboard/platform/users/$id'
     | '/dashboard/$orgId/agents/'
@@ -700,7 +709,9 @@ export interface FileRouteTypes {
     | '/dashboard/$orgId/settings/skills/new'
     | '/dashboard/$orgId/settings/templates/$templateKey'
     | '/dashboard/$orgId/settings/templates/new'
+    | '/dashboard/platform/usage/organizations/$organizationId'
     | '/dashboard/$orgId/agents/$id/'
+    | '/dashboard/platform/usage/organizations/'
     | '/dashboard/$orgId/agents/$id/connections/$connectionId'
     | '/dashboard/$orgId/agents/$id/skills/$skillId'
     | '/dashboard/$orgId/agents/$id/skills/new'
@@ -743,7 +754,6 @@ export interface FileRouteTypes {
     | '/dashboard/platform/skills/new'
     | '/dashboard/platform/templates/$templateKey'
     | '/dashboard/platform/templates/new'
-    | '/dashboard/platform/usage/organizations'
     | '/dashboard/platform/usage/users'
     | '/dashboard/platform/users/$id'
     | '/dashboard/$orgId/agents'
@@ -761,7 +771,9 @@ export interface FileRouteTypes {
     | '/dashboard/$orgId/settings/skills/new'
     | '/dashboard/$orgId/settings/templates/$templateKey'
     | '/dashboard/$orgId/settings/templates/new'
+    | '/dashboard/platform/usage/organizations/$organizationId'
     | '/dashboard/$orgId/agents/$id'
+    | '/dashboard/platform/usage/organizations'
     | '/dashboard/$orgId/agents/$id/connections/$connectionId'
     | '/dashboard/$orgId/agents/$id/skills/$skillId'
     | '/dashboard/$orgId/agents/$id/skills/new'
@@ -810,7 +822,6 @@ export interface FileRouteTypes {
     | '/_app/dashboard/platform/skills/new'
     | '/_app/dashboard/platform/templates/$templateKey'
     | '/_app/dashboard/platform/templates/new'
-    | '/_app/dashboard/platform/usage/organizations'
     | '/_app/dashboard/platform/usage/users'
     | '/_app/dashboard/platform/users/$id'
     | '/_app/dashboard/$orgId/agents/'
@@ -828,7 +839,9 @@ export interface FileRouteTypes {
     | '/_app/dashboard/$orgId/settings/skills/new'
     | '/_app/dashboard/$orgId/settings/templates/$templateKey'
     | '/_app/dashboard/$orgId/settings/templates/new'
+    | '/_app/dashboard/platform/usage/organizations/$organizationId'
     | '/_app/dashboard/$orgId/agents/$id/'
+    | '/_app/dashboard/platform/usage/organizations/'
     | '/_app/dashboard/$orgId/agents/$id/connections/$connectionId'
     | '/_app/dashboard/$orgId/agents/$id/skills/$skillId'
     | '/_app/dashboard/$orgId/agents/$id/skills/new'
@@ -1200,13 +1213,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDashboardPlatformUsageIndexRouteImport
       parentRoute: typeof AppDashboardPlatformRouteRoute
     }
-    '/_app/dashboard/platform/usage/organizations': {
-      id: '/_app/dashboard/platform/usage/organizations'
-      path: '/usage/organizations'
-      fullPath: '/dashboard/platform/usage/organizations'
-      preLoaderRoute: typeof AppDashboardPlatformUsageOrganizationsRouteImport
-      parentRoute: typeof AppDashboardPlatformRouteRoute
-    }
     '/_app/dashboard/platform/usage/users': {
       id: '/_app/dashboard/platform/usage/users'
       path: '/usage/users'
@@ -1276,6 +1282,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/dashboard/$orgId/settings/templates/new'
       preLoaderRoute: typeof AppDashboardOrgIdSettingsTemplatesNewRouteImport
       parentRoute: typeof AppDashboardOrgIdRouteRoute
+    }
+    '/_app/dashboard/platform/usage/organizations/': {
+      id: '/_app/dashboard/platform/usage/organizations/'
+      path: '/usage/organizations'
+      fullPath: '/dashboard/platform/usage/organizations/'
+      preLoaderRoute: typeof AppDashboardPlatformUsageOrganizationsIndexRouteImport
+      parentRoute: typeof AppDashboardPlatformRouteRoute
+    }
+    '/_app/dashboard/platform/usage/organizations/$organizationId': {
+      id: '/_app/dashboard/platform/usage/organizations/$organizationId'
+      path: '/usage/organizations/$organizationId'
+      fullPath: '/dashboard/platform/usage/organizations/$organizationId'
+      preLoaderRoute: typeof AppDashboardPlatformUsageOrganizationsOrganizationIdRouteImport
+      parentRoute: typeof AppDashboardPlatformRouteRoute
     }
     '/_app/dashboard/$orgId/agents/$id/connections/$connectionId': {
       id: '/_app/dashboard/$orgId/agents/$id/connections/$connectionId'
@@ -1398,7 +1418,6 @@ interface AppDashboardPlatformRouteRouteChildren {
   AppDashboardPlatformSkillsNewRoute: typeof AppDashboardPlatformSkillsNewRoute
   AppDashboardPlatformTemplatesTemplateKeyRoute: typeof AppDashboardPlatformTemplatesTemplateKeyRoute
   AppDashboardPlatformTemplatesNewRoute: typeof AppDashboardPlatformTemplatesNewRoute
-  AppDashboardPlatformUsageOrganizationsRoute: typeof AppDashboardPlatformUsageOrganizationsRoute
   AppDashboardPlatformUsageUsersRoute: typeof AppDashboardPlatformUsageUsersRoute
   AppDashboardPlatformUsersIdRoute: typeof AppDashboardPlatformUsersIdRoute
   AppDashboardPlatformAgentsIndexRoute: typeof AppDashboardPlatformAgentsIndexRoute
@@ -1408,6 +1427,8 @@ interface AppDashboardPlatformRouteRouteChildren {
   AppDashboardPlatformTemplatesIndexRoute: typeof AppDashboardPlatformTemplatesIndexRoute
   AppDashboardPlatformUsageIndexRoute: typeof AppDashboardPlatformUsageIndexRoute
   AppDashboardPlatformUsersIndexRoute: typeof AppDashboardPlatformUsersIndexRoute
+  AppDashboardPlatformUsageOrganizationsOrganizationIdRoute: typeof AppDashboardPlatformUsageOrganizationsOrganizationIdRoute
+  AppDashboardPlatformUsageOrganizationsIndexRoute: typeof AppDashboardPlatformUsageOrganizationsIndexRoute
 }
 
 const AppDashboardPlatformRouteRouteChildren: AppDashboardPlatformRouteRouteChildren =
@@ -1437,8 +1458,6 @@ const AppDashboardPlatformRouteRouteChildren: AppDashboardPlatformRouteRouteChil
       AppDashboardPlatformTemplatesTemplateKeyRoute,
     AppDashboardPlatformTemplatesNewRoute:
       AppDashboardPlatformTemplatesNewRoute,
-    AppDashboardPlatformUsageOrganizationsRoute:
-      AppDashboardPlatformUsageOrganizationsRoute,
     AppDashboardPlatformUsageUsersRoute: AppDashboardPlatformUsageUsersRoute,
     AppDashboardPlatformUsersIdRoute: AppDashboardPlatformUsersIdRoute,
     AppDashboardPlatformAgentsIndexRoute: AppDashboardPlatformAgentsIndexRoute,
@@ -1451,6 +1470,10 @@ const AppDashboardPlatformRouteRouteChildren: AppDashboardPlatformRouteRouteChil
       AppDashboardPlatformTemplatesIndexRoute,
     AppDashboardPlatformUsageIndexRoute: AppDashboardPlatformUsageIndexRoute,
     AppDashboardPlatformUsersIndexRoute: AppDashboardPlatformUsersIndexRoute,
+    AppDashboardPlatformUsageOrganizationsOrganizationIdRoute:
+      AppDashboardPlatformUsageOrganizationsOrganizationIdRoute,
+    AppDashboardPlatformUsageOrganizationsIndexRoute:
+      AppDashboardPlatformUsageOrganizationsIndexRoute,
   }
 
 const AppDashboardPlatformRouteRouteWithChildren =

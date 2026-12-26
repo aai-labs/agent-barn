@@ -86,3 +86,35 @@ export const MonthlyUsageSchema = z.object({
   ),
 });
 export type MonthlyUsage = z.infer<typeof MonthlyUsageSchema>;
+
+export const OrganizationDetailSchema = z.object({
+  fromDate: z.string(),
+  toDate: z.string(),
+  period: z.string().nullable(),
+  organization: UsageOrganizationSchema,
+  createdAt: z.string().nullable(),
+  tierName: z.string().nullable(),
+  liveAgents: z.number(),
+  members: z.number(),
+  monthly: MonthlyUsageSchema,
+  agents: z.array(
+    z.object({
+      /** Null for spend without an Agent, named by its records (Agent Memory, Template checks). */
+      agentId: z.string().uuid().nullable(),
+      agentName: z.string(),
+      periodSpend: z.number(),
+      previousPeriodSpend: z.number(),
+      calls: z.number(),
+    }),
+  ),
+  models: z.array(z.object({ model: z.string(), periodSpend: z.number(), calls: z.number() })),
+  creditHistory: z.array(
+    z.object({
+      kind: z.string(),
+      creditUsd: z.number(),
+      amountPaidUsd: z.number().nullable(),
+      createdAt: z.string(),
+    }),
+  ),
+});
+export type OrganizationDetail = z.infer<typeof OrganizationDetailSchema>;
