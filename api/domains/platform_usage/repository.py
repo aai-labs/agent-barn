@@ -38,9 +38,12 @@ class PlatformUsageRepository:
 
     def spend_by_organization(self, window: StatsWindow) -> list[OrganizationSpendTotals]:
         """Every Organization that ever spent, the unattributed bucket included, in one
-        pass over the cost records: the period's figures are filtered aggregates of the
-        same scan as the lifetime ones."""
+        pass over the cost records: the period's figures, and the window of the same
+        length just before it, are filtered aggregates of the same scan as the lifetime
+        ones."""
         in_window = sa.and_(col(CostRecord.occurred_at) >= window.start, col(CostRecord.occurred_at) < window.end)
+        previous_start = window.start - (window.end - window.start)
+        in_previous = sa.and_(col(CostRecord.occurred_at) >= previous_start, col(CostRecord.occurred_at) < window.start)
         query = sa.select(
             col(CostRecord.organization_id),
             sa.func.max(col(CostRecord.organization_name)),
@@ -48,6 +51,7 @@ class PlatformUsageRepository:
             sa.func.count().filter(in_window),
             sa.func.coalesce(sa.func.sum(col(CostRecord.spend)), 0),
             sa.func.max(col(CostRecord.occurred_at)),
+            sa.func.coalesce(sa.func.sum(col(CostRecord.spend)).filter(in_previous), 0),
         ).group_by(col(CostRecord.organization_id))
         with self.delegate.engine.connect() as connection:
             rows = connection.execute(query).all()
@@ -59,6 +63,7 @@ class PlatformUsageRepository:
                 period_calls=int(row[3]),
                 total_spend=_decimal(row[4]),
                 last_call_at=row[5],
+                previous_spend=_decimal(row[6]),
             )
             for row in rows
         ]

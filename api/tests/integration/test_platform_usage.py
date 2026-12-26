@@ -627,3 +627,18 @@ def test_credit_granted_is_reported_for_an_organization_on_credit():
         body = context.client.get(USAGE, headers=_auth(context.viewer_token)).json()
 
     assert_that(row_for(body, context.organization.id), has_entries(credit_granted_usd=10.0))
+
+
+def test_each_organization_and_owner_carries_its_spend_in_the_window_before():
+    with given(
+        _given(
+            an_owner_on_credit(),
+            there_are_cost_records(spend="3.0", without_agent=True, occurred_at=datetime.now(UTC) - timedelta(days=5)),
+            there_are_cost_records(spend="2.0", without_agent=True, occurred_at=datetime.now(UTC) - timedelta(days=35)),
+            a_platform_viewer(),
+        )
+    ) as context:
+        body = context.client.get(USAGE, params={"period": "THIRTY_DAYS"}, headers=_auth(context.viewer_token)).json()
+
+    assert_that(row_for(body, context.organization.id), has_entries(period_spend=3.0, previous_period_spend=2.0))
+    assert_that(body["owners"][0], has_entries(period_spend=3.0, previous_period_spend=2.0))

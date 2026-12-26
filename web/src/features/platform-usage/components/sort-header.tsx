@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 
 import type { SortDirection } from "../utils";
@@ -9,18 +10,20 @@ export function SortHeader({
   active,
   direction,
   onSort,
+  style,
 }: {
   label: string;
   numeric: boolean;
   active: boolean;
   direction: SortDirection;
   onSort: () => void;
+  style?: CSSProperties;
 }) {
   return (
     <th
       scope="col"
-      className={`whitespace-nowrap px-2 py-2 font-medium ${numeric ? "text-right" : "text-left"}`}
-      style={{ borderBottom: "1px solid var(--line)" }}
+      className={`whitespace-nowrap px-2 pb-1.5 font-medium ${numeric ? "text-right" : "text-left"}`}
+      style={{ borderBottom: "1px solid var(--line)", ...style }}
       aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : "none"}
     >
       <button

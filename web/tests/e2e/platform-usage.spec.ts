@@ -115,8 +115,16 @@ test.describe("Platform usage", () => {
       await expect(usage.heading("Organizations")).toBeVisible();
       await expect(usage.organizationRows()).toHaveCount(3);
       await expect(usage.organizationRows().first()).toContainText("ada@acme.test");
-      await expect(usage.organizationRows().nth(2)).toContainText("deleted");
-      await expect(usage.unattributed()).toContainText("$2.50 in the period (40 calls)");
+      await expect(usage.organizationRows().first()).toContainText("33%");
+      await expect(usage.organizationRows().first()).toContainText("On credit");
+      await expect(usage.organizationRows().first()).toContainText("Low");
+      await expect(usage.organizationRows().nth(1)).toContainText("Trial");
+      await expect(usage.organizationRows().nth(1)).toContainText("new");
+      await expect(usage.organizationRows().nth(1)).toContainText("Renewing limit");
+      await expect(usage.organizationRows().nth(2)).toContainText("Deleted");
+      await expect(usage.unattributed()).toContainText("$2.50");
+      await expect(usage.unattributed()).toContainText("40");
+      await expect(usage.organizationsFooter()).toContainText("$152.50");
     });
 
     test("sorts organizations by a column", async () => {
@@ -137,7 +145,8 @@ test.describe("Platform usage", () => {
       await usage.searchOrganizations("ada@acme");
 
       await expect(usage.organizationRows()).toHaveCount(1);
-      await expect(usage.organizationsFooter()).toContainText("Total, 1 organization");
+      await expect(usage.organizationsFooter()).toContainText("Total of 1 shown");
+      await expect(usage.unattributed()).toHaveCount(0);
       await expect(usage.organizationsFooter()).toContainText("$120.00");
       await expect(page).toHaveURL(/org=ada%40acme|org=ada@acme/);
     });
@@ -185,6 +194,18 @@ test.describe("Platform usage", () => {
       await expect(usage.ownerRows().first()).toContainText("bo@bright.test");
       await expect(usage.ownersFooter()).toContainText("$30.00");
     });
+  });
+
+  test("shows organizations as cards on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await data.users.interceptGetUserContextRequest();
+    await data.platformUsage.interceptUsagePages();
+
+    await usage.gotoOrganizations();
+
+    await expect(usage.organizationCards()).toHaveCount(3);
+    await expect(usage.organizationCards().first()).toContainText("Acme Robotics");
+    await expect(usage.organizationCards().first()).toContainText("$120.00");
   });
 
   test.describe("as a Platform Viewer", () => {

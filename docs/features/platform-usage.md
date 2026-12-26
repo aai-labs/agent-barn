@@ -78,8 +78,15 @@ only: on the hosted cloud, cloud tenants; a self-hosted installation's spend is 
   (`billing`: on credit, renewing limit, trial) and by spend in the period (`spent`);
   Users searches name, email and owned Organizations (`user`) and filters by spend
   (`spent`). Filtering is done in the browser over the one read. Each table's footer
-  totals the rows its filters show, and CSV export takes those rows. The Organizations
-  page also states the unattributed spend.
+  totals the rows its filters show, and CSV export takes those rows.
+- **Each Organization and owner carries its spend in the window before**
+  (`previous_period_spend`, from the same pass over the cost records), shown as a change
+  beside its spend in the period ("new" when nothing was spent before; none for a deleted
+  Organization). Organizations' columns are grouped as In period, To date and Credit;
+  balance shows what is left of the credit granted, flagged Low (20% or less) or Out with
+  a label and icon, and "Renewing limit" for an Organization not on credit. Unattributed
+  spend is a row of its own, shown only with every Organization listed, so the total is
+  the platform's. On a phone both tables are lists of cards.
 
 ## Source map
 

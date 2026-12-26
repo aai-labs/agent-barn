@@ -217,6 +217,7 @@ class PlatformUsageService:
             on_credit=on_credit,
             owner=owner,
             period_spend=float(spend.period_spend),
+            previous_period_spend=float(spend.previous_spend),
             period_calls=spend.period_calls,
             total_spend=float(spend.total_spend),
             last_activity_at=spend.last_call_at,
@@ -237,6 +238,7 @@ class PlatformUsageService:
             on_credit=False,
             owner=None,
             period_spend=float(spend.period_spend),
+            previous_period_spend=float(spend.previous_spend),
             period_calls=spend.period_calls,
             total_spend=float(spend.total_spend),
             last_activity_at=spend.last_call_at,
@@ -260,6 +262,7 @@ class PlatformUsageService:
                     full_name=row.owner.full_name,
                     organizations=[],
                     period_spend=0.0,
+                    previous_period_spend=0.0,
                     total_spend=0.0,
                 ),
             )
@@ -267,5 +270,6 @@ class PlatformUsageService:
                 OwnedOrganizationRead(organization_id=row.organization_id, organization_name=row.organization_name)
             )
             entry.period_spend += row.period_spend
+            entry.previous_period_spend += row.previous_period_spend
             entry.total_spend += row.total_spend
         return sorted(owners.values(), key=lambda owner: (-owner.period_spend, -owner.total_spend, owner.email))

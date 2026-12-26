@@ -11,24 +11,19 @@ const PERIOD_LABEL: Record<UsagePeriod, string> = {
   custom: "Custom dates",
 };
 
-/** The period a Usage page reads: this month, the last 30 days, or picked dates. */
-export function UsagePeriodFilter({
-  period,
-  from,
-  to,
-  onPeriodChange,
-  onRangeChange,
-  isRefreshing,
-}: {
+type PeriodProps = {
   period: UsagePeriod;
   from: string | undefined;
   to: string | undefined;
   onPeriodChange: (period: UsagePeriod) => void;
   onRangeChange: (from: string, to: string) => void;
-  isRefreshing: boolean;
-}) {
+};
+
+/** The period a Usage page reads: this month, the last 30 days, or picked dates. Placed
+ *  in a toolbar of the caller's. */
+export function UsagePeriodControls({ period, from, to, onPeriodChange, onRangeChange }: PeriodProps) {
   return (
-    <div className="mb-5 flex flex-wrap items-center gap-2.5">
+    <>
       <Select value={period} onValueChange={(value) => onPeriodChange(value as UsagePeriod)}>
         <SelectTrigger className="af-input !h-auto" style={{ width: "10rem" }} aria-label="Period">
           <SelectValue />
@@ -53,6 +48,35 @@ export function UsagePeriodFilter({
           ariaLabel="Date range"
         />
       )}
+    </>
+  );
+}
+
+/** The period controls on a row of their own. */
+export function UsagePeriodFilter({
+  period,
+  from,
+  to,
+  onPeriodChange,
+  onRangeChange,
+  isRefreshing,
+}: {
+  period: UsagePeriod;
+  from: string | undefined;
+  to: string | undefined;
+  onPeriodChange: (period: UsagePeriod) => void;
+  onRangeChange: (from: string, to: string) => void;
+  isRefreshing: boolean;
+}) {
+  return (
+    <div className="mb-5 flex flex-wrap items-center gap-2.5">
+      <UsagePeriodControls
+        period={period}
+        from={from}
+        to={to}
+        onPeriodChange={onPeriodChange}
+        onRangeChange={onRangeChange}
+      />
       {isRefreshing && <Loader2 size={15} className="animate-spin" aria-label="Refreshing" />}
     </div>
   );

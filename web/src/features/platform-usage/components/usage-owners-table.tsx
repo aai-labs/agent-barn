@@ -1,27 +1,23 @@
-import { useMemo, useState } from "react";
-import { Download } from "lucide-react";
+import { type ReactNode, useMemo, useState } from "react";
 
+import { Badge } from "@/components/badge";
 import { formatSpend } from "@/features/costs/format";
 
 import type { UsageOwnerRow } from "../schemas";
 import { downloadCsv, filterOwners, type OwnerFilters, ownersCsv, sortRows, type SortDirection, sum } from "../utils";
 import { SortHeader, useSortToggle } from "./sort-header";
+import { SpendCell } from "./usage-cells";
 import { UsageTableToolbar } from "./usage-table-toolbar";
 
 type SortKey = "user" | "organizations" | "periodSpend" | "totalSpend";
-
-const COLUMNS: { key: SortKey; label: string; numeric: boolean }[] = [
-  { key: "user", label: "User", numeric: false },
-  { key: "organizations", label: "Organizations owned", numeric: false },
-  { key: "periodSpend", label: "Spend in period", numeric: true },
-  { key: "totalSpend", label: "Total spend", numeric: true },
-];
-const TEXT_KEYS = ["user", "organizations"] as const;
+const TEXT_KEYS = ["user"] as const;
+// Owned Organizations named in a row before the rest are counted.
+const ORGANIZATIONS_NAMED = 3;
 
 function valueFor(row: UsageOwnerRow, key: SortKey): string | number {
   switch (key) {
     case "user":
-      return row.email.toLowerCase();
+      return (row.fullName || row.email).toLowerCase();
     case "organizations":
       return row.organizations.length;
     case "periodSpend":
@@ -29,6 +25,43 @@ function valueFor(row: UsageOwnerRow, key: SortKey): string | number {
     case "totalSpend":
       return row.totalSpend;
   }
+}
+
+function UserName({ row }: { row: UsageOwnerRow }) {
+  return (
+    <div className="min-w-0">
+      <div className="truncate font-medium" style={{ color: "var(--ink)" }}>
+        {row.fullName || row.email}
+      </div>
+      {row.fullName && (
+        <div className="truncate text-[12px]" style={{ color: "var(--ink-4)" }}>
+          {row.email}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OwnedOrganizations({ row }: { row: UsageOwnerRow }) {
+  const named = row.organizations.slice(0, ORGANIZATIONS_NAMED);
+  const rest = row.organizations.length - named.length;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {named.map((organization) => (
+        <Badge key={organization.organizationId}>{organization.organizationName}</Badge>
+      ))}
+      {rest > 0 && (
+        <Badge
+          title={row.organizations
+            .slice(ORGANIZATIONS_NAMED)
+            .map((o) => o.organizationName)
+            .join(", ")}
+        >
+          +{rest} more
+        </Badge>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -39,111 +72,128 @@ export function UsageOwnersTable({
   owners,
   filters,
   onFiltersChange,
+  period,
+  isRefreshing,
 }: {
   owners: UsageOwnerRow[];
   filters: OwnerFilters;
   onFiltersChange: (change: Partial<OwnerFilters>) => void;
+  period: ReactNode;
+  isRefreshing: boolean;
 }) {
   const [sortKey, setSortKey] = useState<SortKey>("periodSpend");
   const [direction, setDirection] = useState<SortDirection>("desc");
   const toggle = useSortToggle(sortKey, setSortKey, setDirection, TEXT_KEYS);
-  const sorted = useMemo(
+  const shown = useMemo(
     () => sortRows(filterOwners(owners, filters), (row) => valueFor(row, sortKey), direction),
     [owners, filters, sortKey, direction],
   );
+  const largest = Math.max(0, ...shown.map((row) => row.periodSpend));
+  const filtered = shown.length !== owners.length;
+  const num = "px-3 py-2.5 text-right tabular-nums";
 
   return (
-    <section className="af-card mb-6 p-4" aria-labelledby="usage-owners-heading">
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h2 id="usage-owners-heading" className="m-0 text-[14px] font-semibold" style={{ color: "var(--ink)" }}>
-            Users: spend of owned organizations
-          </h2>
-          <p className="m-0 mt-0.5 text-[12px]" style={{ color: "var(--ink-4)" }}>
-            What the organizations each user owns spent, not the user&apos;s own spend: spend is recorded per
-            organization and agent, not per person.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="af-btn flex-shrink-0"
-          disabled={sorted.length === 0}
-          onClick={() => downloadCsv("platform-usage-owners.csv", ownersCsv(sorted))}
-        >
-          <Download size={14} aria-hidden /> Export CSV
-        </button>
-      </div>
-
+    <>
       <UsageTableToolbar
         id="usage-owners"
+        period={period}
         query={filters.query}
         onQueryChange={(query) => onFiltersChange({ query })}
-        searchLabel="Search users or their organizations"
+        searchLabel="Search users or organizations"
         spentOnly={filters.spentOnly}
         onSpentOnlyChange={(spentOnly) => onFiltersChange({ spentOnly })}
-        shown={sorted.length}
+        shown={shown.length}
         total={owners.length}
         noun="users"
+        isRefreshing={isRefreshing}
+        onExport={() => downloadCsv("platform-usage-owners.csv", ownersCsv(shown))}
       />
 
-      {sorted.length === 0 ? (
-        <p className="m-0 py-6 text-center text-[13px]" style={{ color: "var(--ink-3)" }}>
+      {shown.length === 0 ? (
+        <div className="af-card px-4 py-12 text-center text-[13px]" style={{ color: "var(--ink-3)" }}>
           {owners.length === 0 ? "No organization has an owner." : "No user matches these filters."}
-        </p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-[13px]" data-testid="usage-owners-table">
-            <thead>
-              <tr>
-                {COLUMNS.map(({ key, label, numeric }) => (
-                  <SortHeader
-                    key={key}
-                    label={label}
-                    numeric={numeric}
-                    active={key === sortKey}
-                    direction={direction}
-                    onSort={() => toggle(key)}
-                  />
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((row) => (
-                <tr key={row.userId} style={{ borderTop: "1px solid var(--line)" }}>
-                  <td className="px-2 py-2" style={{ color: "var(--ink)" }}>
-                    <div className="font-medium whitespace-nowrap">{row.fullName || row.email}</div>
-                    {row.fullName && (
-                      <div className="text-[12px]" style={{ color: "var(--ink-4)" }}>
-                        {row.email}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-2 py-2" style={{ color: "var(--ink-2)" }}>
-                    {row.organizations.map((organization) => organization.organizationName).join(", ")}
-                  </td>
-                  <td className="px-2 py-2 text-right tabular-nums" style={{ color: "var(--ink)" }}>
-                    {formatSpend(row.periodSpend)}
-                  </td>
-                  <td className="px-2 py-2 text-right tabular-nums">{formatSpend(row.totalSpend)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="font-semibold" style={{ borderTop: "2px solid var(--line)", color: "var(--ink)" }}>
-                <td className="px-2 py-2" colSpan={2}>
-                  Total, {sorted.length} {sorted.length === 1 ? "user" : "users"}
-                </td>
-                <td className="px-2 py-2 text-right tabular-nums">
-                  {formatSpend(sum(sorted, (row) => row.periodSpend))}
-                </td>
-                <td className="px-2 py-2 text-right tabular-nums">
-                  {formatSpend(sum(sorted, (row) => row.totalSpend))}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
         </div>
+      ) : (
+        <>
+          <div className="af-card hidden overflow-x-auto md:block">
+            <table className="w-full border-collapse text-[13px]" data-testid="usage-owners-table">
+              <thead style={{ background: "var(--bg-soft)" }}>
+                <tr>
+                  {(
+                    [
+                      ["user", "User", false],
+                      ["organizations", "Organizations owned", false],
+                      ["periodSpend", "Spend in period", true],
+                      ["totalSpend", "Spend to date", true],
+                    ] as const
+                  ).map(([key, label, numeric]) => (
+                    <SortHeader
+                      key={key}
+                      label={label}
+                      numeric={numeric}
+                      active={key === sortKey}
+                      direction={direction}
+                      onSort={() => toggle(key)}
+                      style={{ paddingTop: "0.5rem" }}
+                    />
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((row) => (
+                  <tr key={row.userId} className="af-hover-bg" style={{ borderTop: "1px solid var(--line)" }}>
+                    <td className="max-w-[18rem] px-3 py-2.5">
+                      <UserName row={row} />
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <OwnedOrganizations row={row} />
+                    </td>
+                    <td className={num}>
+                      <div className="ml-auto max-w-[12rem]">
+                        <SpendCell spend={row.periodSpend} previous={row.previousPeriodSpend} largest={largest} />
+                      </div>
+                    </td>
+                    <td className={num}>{formatSpend(row.totalSpend)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="font-semibold" style={{ borderTop: "2px solid var(--line)", color: "var(--ink)" }}>
+                  <td className="px-3 py-2.5" colSpan={2}>
+                    Total{filtered ? ` of ${shown.length} shown` : ""}
+                  </td>
+                  <td className={num}>{formatSpend(sum(shown, (row) => row.periodSpend))}</td>
+                  <td className={num}>{formatSpend(sum(shown, (row) => row.totalSpend))}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <ol className="m-0 flex list-none flex-col gap-2.5 p-0 md:hidden" data-testid="usage-owners-cards">
+            {shown.map((row) => (
+              <li key={row.userId} className="af-card p-4">
+                <UserName row={row} />
+                <div className="mt-2">
+                  <OwnedOrganizations row={row} />
+                </div>
+                <div className="mt-3 flex items-end justify-between gap-4 text-[13px]">
+                  <div className="flex-1">
+                    <SpendCell
+                      spend={row.periodSpend}
+                      previous={row.previousPeriodSpend}
+                      largest={largest}
+                      align="start"
+                    />
+                  </div>
+                  <span className="text-[12px] whitespace-nowrap" style={{ color: "var(--ink-4)" }}>
+                    {formatSpend(row.totalSpend)} to date
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
-    </section>
+    </>
   );
 }

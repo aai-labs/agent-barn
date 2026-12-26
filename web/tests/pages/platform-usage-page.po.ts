@@ -48,8 +48,13 @@ export class PlatformUsagePage {
     return this.page.getByTestId(testId);
   }
 
+  /** Organization rows, without the unattributed row. */
   organizationRows(): Locator {
-    return this.page.getByTestId("usage-organizations-table").locator("tbody tr");
+    return this.page.getByTestId("usage-organizations-table").locator("tbody tr:not([data-testid])");
+  }
+
+  organizationCards(): Locator {
+    return this.page.getByTestId("usage-organizations-cards").getByRole("listitem");
   }
 
   ownerRows(): Locator {
@@ -65,9 +70,8 @@ export class PlatformUsagePage {
   }
 
   async exportOrganizations() {
-    const section = this.page.getByRole("region", { name: "Organizations", exact: true });
     const download = this.page.waitForEvent("download");
-    await section.getByRole("button", { name: "Export CSV" }).click();
+    await this.page.getByRole("button", { name: "Export CSV" }).click();
     return download;
   }
 
@@ -81,7 +85,7 @@ export class PlatformUsagePage {
   }
 
   async searchUsers(text: string) {
-    await this.page.getByRole("textbox", { name: "Search users or their organizations" }).fill(text);
+    await this.page.getByRole("textbox", { name: "Search users or organizations" }).fill(text);
   }
 
   async chooseBilling(label: string) {
@@ -90,10 +94,7 @@ export class PlatformUsagePage {
   }
 
   async onlyOrganizationsThatSpent() {
-    await this.page
-      .getByRole("region", { name: "Organizations", exact: true })
-      .getByLabel("Spent in period only")
-      .check();
+    await this.page.getByLabel("Spent in period only").check();
   }
 
   organizationsFooter(): Locator {
