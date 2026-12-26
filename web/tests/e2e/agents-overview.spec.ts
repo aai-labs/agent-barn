@@ -15,6 +15,7 @@ import {
   mockResourceUsage,
   mockUsageSnapshot,
 } from "../pages/data-support/resource-usage-data-support.po";
+import { scrollPage } from "../pages/page-scroll";
 
 const ADA = mockOverviewItem({
   id: MOCK_SECOND_AGENT_ID,
@@ -321,7 +322,7 @@ test.describe("Agents overview", () => {
       await expect(overview.details()).toBeAttached();
       await expect.poll(() => usageReads.length).toBe(1);
 
-      await page.evaluate(() => window.scrollTo(0, 0));
+      await scrollPage(page, "top");
       const belowTheFold = await overview
         .details()
         .evaluate((el) => el.getBoundingClientRect().top - window.innerHeight);

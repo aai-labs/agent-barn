@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import UserContext from "../fixtures/user-context.json";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { delivery, emptySummary } from "../pages/data-support/event-delivery-data-support.po";
+import { scrollPage } from "../pages/page-scroll";
 
 const MONITOR_URL = "/dashboard/platform/event-deliveries";
 
@@ -71,7 +72,7 @@ test.describe("Event Delivery Monitor (platform_admin)", () => {
     await page.goto(MONITOR_URL);
     await expect(page.getByText("handler.0")).toBeVisible();
 
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await scrollPage(page, "bottom");
 
     await expect(page.getByText("handler.20")).toBeVisible();
   });
@@ -108,7 +109,7 @@ test.describe("Event Delivery Monitor (platform_admin)", () => {
     });
     await page.goto(MONITOR_URL);
     await expect(page.getByText("handler.0")).toBeVisible();
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await scrollPage(page, "bottom");
     await secondPageResponse;
 
     await expect(page.getByText("handler.overlap")).toHaveCount(1);
@@ -134,7 +135,7 @@ test.describe("Event Delivery Monitor (platform_admin)", () => {
     });
 
     await page.goto(MONITOR_URL);
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await scrollPage(page, "bottom");
 
     await expect(page.getByText(/unable to load more deliveries/i)).toBeVisible();
 

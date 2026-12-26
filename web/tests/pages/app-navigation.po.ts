@@ -1,5 +1,7 @@
 import { Locator, Page } from "@playwright/test";
 
+import { PAGE_SCROLL_SELECTOR } from "@/features/navigation/page-scroll";
+
 import { TEST_ORG_ID } from "../constants";
 
 /** The dashboard's navigation: the rail, the path bar, the section panel and their phone forms. */
@@ -103,6 +105,11 @@ export class AppNavigation {
 
   pageContent(): Locator {
     return this.page.getByRole("main");
+  }
+
+  /** What scrolls the page on desktop (`src/features/navigation/page-scroll.ts`). */
+  pageColumn(): Locator {
+    return this.page.locator(PAGE_SCROLL_SELECTOR);
   }
 
   sheet(): Locator {
