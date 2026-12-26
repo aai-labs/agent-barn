@@ -81,11 +81,23 @@ spec:
               value: "false"
             - name: SERVER_ALLOW_INVITES
               value: "false"
+            # The engine's own counts of finished runs and connected workers, on the
+            # metrics port below. The monitoring chart's Prometheus scrapes the pod and
+            # alerts on them (JobEngineDown, JobsWorkerDown, NoJobSucceeding). The engine
+            # serves them without a sign-in, so the port is on neither the Service nor
+            # the Ingress.
+            - name: SERVER_PROMETHEUS_ENABLED
+              value: "true"
+            - name: SERVER_PROMETHEUS_ADDRESS
+              value: ":{{ .Values.metricsPort }}"
           ports:
             - name: http
               containerPort: 8888
             - name: grpc
               containerPort: {{ .Values.service.grpc }}
+            # Found by this name by the monitoring chart's `hatchet` scrape job.
+            - name: metrics
+              containerPort: {{ .Values.metricsPort }}
           # The engine migrates its database before it listens.
           startupProbe:
             httpGet:
