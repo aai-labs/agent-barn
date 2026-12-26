@@ -145,7 +145,7 @@ def check_metrics_reach_the_alerts() -> None:
     assert worker_name is not None
     selector = f'hatchet_tenant_worker_slots{{worker_name="{worker_name.group(1)}"}}'
     (group,) = [group for group in monitoring["alerting_rules.yml"]["groups"] if group["name"] == "agent-barn.jobs"]
-    rules = {rule["alert"]: rule["expr"] for rule in group["rules"]}
+    rules = {rule["alert"]: rule["expr"] for rule in group["rules"] if "alert" in rule}
     for alert in ("JobsWorkerDown", "NoJobSucceeding"):
         check(selector in rules[alert], f"{alert} must read the worker the adapter registers: {selector}")
 
