@@ -254,12 +254,13 @@ class PlatformUsageService:
                 uncounted=self.outside_team.spend_outside_team_on_credit([organization]).get(organization_id),
             )
             facts = self.repository.organization_facts(organization_id)
+            tier = self.usage.summary(organization_id).tier
             grants = self.organizations.list_credit_grants(organization_id)
             created_at = organization.created_at
         else:
             assert spend is not None
             row = self._deleted_organization_row(spend)
-            facts, grants, created_at = None, [], None
+            facts, grants, created_at, tier = None, [], None, None
 
         months = month_starts(datetime.now(UTC), MONTHS_SHOWN)
         monthly = stack_by_month(
@@ -309,7 +310,7 @@ class PlatformUsageService:
             period=window.period,
             organization=row,
             created_at=created_at,
-            tier_name=tier.name if (tier := self.usage.summary(organization_id).tier) and facts else None,
+            tier_name=tier.name if tier else None,
             live_agents=facts.live_agents if facts else 0,
             members=facts.members if facts else 0,
             monthly=monthly,
