@@ -2,7 +2,7 @@
 
 Status: Active
 Epic: AF-253
-Related context: [`../agents.md`](../agents.md), [`../../adr/2026-08-09-agent-scoped-template-overrides.md`](../../adr/2026-08-09-agent-scoped-template-overrides.md), [`../../../.scratch/af-253-agent-config-tuning/spec.md`](../../../.scratch/af-253-agent-config-tuning/spec.md)
+Related context: [`../agents.md`](../agents.md), [`../../adr/2026-08-09-agent-scoped-template-overrides.md`](../../adr/2026-08-09-agent-scoped-template-overrides.md)
 
 ## Current state
 

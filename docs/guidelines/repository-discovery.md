@@ -45,10 +45,6 @@ version-only name and generated notes. Apply the reviewed introduction and displ
 title after that workflow finishes, and check them again if it is rerun. Editing
 release copy never changes tags, images, or deployments.
 
-A [v0.22.0 introduction](../release-notes/v0.22.0-introduction.md) is a sample of
-the template filled in for an existing release. If publishing it, keep the
-release's existing technical changelog beneath the introduction.
-
 ## Publish approachable contributor tasks
 
 The [starter-task drafts](../contributing/starter-tasks.md) are proposed issue
