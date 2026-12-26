@@ -143,11 +143,11 @@ function Figures({ detail }: { detail: OrganizationDetail }) {
           Balance
         </p>
         <div className="text-[20px]">
-          <BalanceCell row={row} align="start" />
+          <BalanceCell row={row} align="start" showGranted={false} />
         </div>
         {row.creditGrantedUsd !== null && (
           <p className="m-0 mt-1 text-[12px]" style={{ color: "var(--ink-3)" }}>
-            granted · {formatSpend(row.creditPurchasedUsd)} bought
+            {formatSpend(row.creditGrantedUsd)} granted · {formatSpend(row.creditPurchasedUsd)} bought
           </p>
         )}
       </div>

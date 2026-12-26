@@ -54,7 +54,11 @@ export function useOrganizationUsage(
         })
       ).data;
     },
-    placeholderData: keepPreviousData,
+    // Keep this Organization's figures while another period loads, never another's.
+    placeholderData: (previous, previousQuery) => {
+      const scope = previousQuery?.queryKey[2] as { organizationId?: string } | undefined;
+      return scope?.organizationId === organizationId ? previous : undefined;
+    },
   });
   return {
     detail: query.data,

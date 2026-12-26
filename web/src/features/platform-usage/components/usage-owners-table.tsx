@@ -59,15 +59,16 @@ function OwnedOrganizations({ row }: { row: UsageOwnerRow }) {
           <Badge>{organization.organizationName}</Badge>
         </Link>
       ))}
-      {rest > 0 && (
+      {/* The button stays where it is, so focus stays on it whichever way it turns. */}
+      {row.organizations.length > ORGANIZATIONS_NAMED && (
         <button
           type="button"
           className="rounded-full text-[11.5px] font-medium hover:underline"
           style={{ color: "var(--ink-2)" }}
-          aria-expanded={false}
-          onClick={() => setExpanded(true)}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((shown) => !shown)}
         >
-          +{rest} more
+          {expanded ? "Show fewer" : `+${rest} more`}
         </button>
       )}
     </div>

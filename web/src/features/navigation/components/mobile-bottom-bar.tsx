@@ -170,7 +170,8 @@ function MoreSheetBody({
         >
           <User size={16} aria-hidden style={{ color: "var(--ink-3)" }} /> Account
         </Link>
-        {entersPlatform(user) && !overflow.some((item) => item.key === "exit") && (
+        {/* The way into Platform View, so not offered from inside it. */}
+        {entersPlatform(user) && !isPlatformView && !overflow.some((item) => item.key === "exit") && (
           <Link
             to={user.isPlatformAdmin ? "/dashboard/platform" : "/dashboard/platform/usage"}
             onClick={onNavigate}
