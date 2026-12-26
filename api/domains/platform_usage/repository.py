@@ -21,7 +21,6 @@ from api.domains.platform_usage.models import (
     previous_start,
 )
 from api.domains.rbac.catalog import OrganizationRole
-from api.domains.tiers.models import Tier
 from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -211,7 +210,7 @@ class PlatformUsageRepository:
         ]
 
     def organization_facts(self, organization_id: UUID) -> OrganizationFacts:
-        """Its Tier's name, its live Agents and its Members."""
+        """Its live Agents and its Members."""
         live_agents = (
             sa.select(sa.func.count())
             .select_from(Agent)
@@ -224,12 +223,6 @@ class PlatformUsageRepository:
             .where(col(OrganizationUser.organization_id) == organization_id)
             .scalar_subquery()
         )
-        tier = (
-            sa.select(col(Tier.name))
-            .join(Organization, col(Organization.tier_id) == col(Tier.id))
-            .where(col(Organization.id) == organization_id)
-            .scalar_subquery()
-        )
         with self.delegate.engine.connect() as connection:
-            row = connection.execute(sa.select(tier, live_agents, members)).one()
-        return OrganizationFacts(tier_name=row[0], live_agents=int(row[1]), members=int(row[2]))
+            row = connection.execute(sa.select(live_agents, members)).one()
+        return OrganizationFacts(live_agents=int(row[0]), members=int(row[1]))

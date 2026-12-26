@@ -77,7 +77,6 @@ class MonthlyAgentSpend:
 
 @dataclass(frozen=True)
 class OrganizationFacts:
-    tier_name: str | None
     live_agents: int
     members: int
 

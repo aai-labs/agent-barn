@@ -32,6 +32,7 @@ from api.domains.platform_usage.models import (
     previous_start,
 )
 from api.domains.platform_usage.repository import PlatformUsageRepository
+from api.domains.usage.guard import UsageGuard
 
 _NO_SPEND = OrganizationSpendTotals(
     organization_id=None,
@@ -138,6 +139,8 @@ class PlatformUsageService:
     outside_team: MemoryBudgetAccounting
     costs: CostRepository
     organizations: OrganizationRepository
+    # The Tier is the tiers domain's; its name is read through the guard, as Billing does.
+    usage: UsageGuard
 
     def get_usage(self, window: StatsWindow) -> PlatformUsageRead:
         spend_rows = self.repository.spend_by_organization(window)
@@ -306,7 +309,7 @@ class PlatformUsageService:
             period=window.period,
             organization=row,
             created_at=created_at,
-            tier_name=facts.tier_name if facts else None,
+            tier_name=tier.name if (tier := self.usage.summary(organization_id).tier) and facts else None,
             live_agents=facts.live_agents if facts else 0,
             members=facts.members if facts else 0,
             monthly=monthly,
