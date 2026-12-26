@@ -6,7 +6,7 @@ Read before changing spend attribution, the cost sync job, cost healing, cost su
 
 ## Role in the system
 
-Costs owns a persistent record of every billed LLM call. A CronJob pulls LiteLLM's spend log into the `cost_record` table, attributes each row to an agent and organization, and recovers costs LiteLLM failed to record by asking OpenRouter what it actually charged. The Agent, org and platform read surfaces query that table, never LiteLLM.
+Costs owns a persistent record of every billed LLM call. A periodic job pulls LiteLLM's spend log into the `cost_record` table, attributes each row to an agent and organization, and recovers costs LiteLLM failed to record by asking OpenRouter what it actually charged. The Agent, org and platform read surfaces query that table, never LiteLLM.
 
 Reading the proxy at request time — the earlier arrangement — meant a failed query rendered as a confident $0.00, corrected figures had nowhere to live, and server-side filtering and pagination were impossible.
 
@@ -75,6 +75,10 @@ Reading the proxy at request time — the earlier arrangement — meant a failed
 ## Playbook Extraction attribution
 
 A [Playbook Extraction](playbooks.md#model-and-billing) calls models with its source Agent's own LiteLLM key, so its spend is attributed to that Agent like the Agent's own calls, shows on its Costs tab, and counts against its Agent and Organization budgets. No separate key, marker, or bucket exists; the run also records its own token usage and LiteLLM-reported cost.
+
+## Template Check attribution
+
+[Template Checks](templates-and-skills.md#template-checks) use LiteLLM keys of their own, which belong to no Agent. An Organization's key is on its team, so its checks, including those of an Agent's Override Draft, count against the Organization's AI budget and not the Agent's. Cost sync recognizes the key by its hash and records the call with the Organization, `agent_id=NULL` and the display name `Template checks`. The ranked Agent table lists calls without an Agent by that name, so checks and Agent Memory each have a row. The platform's own key belongs to no Organization, so its spend is in the platform's unattributed totals. Each check also records its own LiteLLM-reported cost.
 
 ## Agent Memory attribution
 
@@ -227,7 +231,7 @@ the setting retained. Only changed fields are written, because re-sending a wind
 reschedules the renewal date. When an Organization-wide change moves many Agents,
 only the keys whose resolved limit actually changed are rewritten; a key that cannot
 be updated is left to reconciliation rather than failing a change already saved. The
-reconciliation CronJob pushes every team and every Agent key, and also re-applies the
+reconciliation job pushes every team and every Agent key, and also re-applies the
 "never above the Organization" rule, so an Agent limit left above a lowered
 Organization limit by an interrupted request is brought back within it. It then sets
 every live Agent key's model list ([LLM Providers](llm-providers.md#provider-access)).
@@ -278,10 +282,12 @@ reply, including from scheduled runs. Any other refused endpoint, or a request t
 proxy cannot read back, still gets a terminal `402` with the same message.
 
 The proxy also records the refusal in the container
-(`/tmp/agentbarn-llm-terminal-error.json`). The Communications adapter in the same
-container reports a Web Chat or Email turn during which the refusal was recorded as
-`SPEND_LIMIT_REACHED`, whether the runtime failed the turn or ended it with the
-notice, and does not post the notice as an Agent reply. Communications turns that code
+([model proxy notices](../architecture/runtime-and-deployment.md#model-proxy-notices)). The
+Communications adapter in the same container reports a Web Chat or Email turn that ended
+with the notice, or that the runtime failed after the refusal, as `SPEND_LIMIT_REACHED`, and
+does not post the notice as an Agent reply. A turn that recovered and ended with another
+reply succeeds. A [Workflow step](agent-workflows.md) that ends with the notice fails with
+it as the reason. Communications turns that code
 into a terminal, non-retried failure shown under the message in Web Chat. The wording
 deliberately does not say whose limit it was: the rejection is the same whether the
 Agent's or its Organization's ran out. The notice reply is kept in the runtime's
@@ -289,8 +295,8 @@ session history like any other assistant message.
 
 ## Operational
 
-- Local `./run.sh` starts the Compose `cost-sync` service: it syncs immediately and every 15 minutes using the same entrypoint with `--watch`. Runs never overlap; a failed run retries on the next interval. The UI reads imported records, so calls recorded only in LiteLLM stay invisible until this job runs.
-- The CronJob runs every 15 minutes under `concurrencyPolicy: Forbid`. `COST_SYNC_MAX_RUNTIME_SECONDS` must stay below the schedule interval: an overrunning pass does not overlap, it silently costs the next tick.
+- Locally the jobs worker that `./run.sh` starts runs the same `cost-sync` job every 15 minutes ([job engine](../guidelines/operations.md#job-engine)); `cd api && uv run python -c "from api.domains.costs.sync import main; main()"` runs one pass now. Runs never overlap; a failed run is retried as its registry line says. The UI reads imported records, so calls recorded only in LiteLLM stay invisible until this job runs.
+- The job runs every 15 minutes, one run at a time. `COST_SYNC_MAX_RUNTIME_SECONDS` must stay below the schedule interval: an overrunning pass does not overlap, it silently costs the next tick.
 - Unlike the event reconciler, this job talks to the Kubernetes API — it reads the LiteLLM master key from the `litellm` Secret. It needs the service account, `K8S_NAMESPACE`, `K8S_KUBECONFIG_PATH` and the mounted kubeconfig, or it fails on first run with `Secret 'litellm' not found`.
 - `/spend/logs/v2` needs the LiteLLM **master** key; the virtual key in `litellmApiKeySecretName` cannot authenticate it.
 - The entrypoint is `python -c "from api.domains.costs.sync import main; main()"`, never `python -m`. Running the module as `__main__` re-imports it under a second name, so its `CostSynchronizer` no longer matches the class AppModule's provider bound.
@@ -322,25 +328,25 @@ Agents own LiteLLM key creation, encryption, deletion blocking, and lifecycle st
 | LiteLLM client                | `../../api/infrastructure/litellm/`         |
 | OpenRouter client             | `../../api/infrastructure/openrouter/`      |
 | Agent key lifecycle           | `../../api/domains/agents/service.py`       |
-| CronJob                       | `../../helm/agentbarn-api/templates/cost-sync-cronjob.yaml` |
+| Schedule                      | `../../api/jobs_app.py` (schedule and time limit) |
 | Org budget storage and policy | `../../api/domains/organizations/llm_budget_service.py`, `../../api/domains/organizations/routes.py` |
 | Agent spend limits            | `../../api/domains/agents/llm_budget.py`, `../../api/domains/agents/routes.py`, `../../api/domains/agent_settings/service.py` (default Agent limit) |
-| Org budget reconciler         | `../../api/domains/organizations/llm_budget_reconciliation.py` (`make reconcile-llm-budgets`), `../../helm/agentbarn-api/templates/llm-budget-reconciliation-cronjob.yaml` |
-| Spend limit UI                | `../../ui/src/features/spend-limits/` (Settings → Spend limits: organization limit, default Agent limit, Agent limits table), `../../ui/src/features/agents/components/agent-spend-limit-settings.tsx`, `../../ui/src/features/organizations/components/llm-budget-card.tsx` (ceiling), `../../ui/src/features/organizations/components/spend-limit-status.tsx` and `llm-budget-banner.tsx` (Costs page) |
-| Threshold alerts              | `../../api/domains/organizations/llm_budget_alerts.py` (`make run-llm-budget-alerts`), `../../helm/agentbarn-api/templates/llm-budget-alerts-cronjob.yaml` |
+| Org budget reconciler         | `../../api/domains/organizations/llm_budget_reconciliation.py` (`make reconcile-llm-budgets`), `../../api/jobs_app.py` (schedule and time limit) |
+| Spend limit UI                | `../../web/src/features/spend-limits/` (Settings → Spend limits: organization limit, default Agent limit, Agent limits table), `../../web/src/features/agents/components/agent-spend-limit-settings.tsx`, `../../web/src/features/organizations/components/llm-budget-card.tsx` (ceiling), `../../web/src/features/organizations/components/spend-limit-status.tsx` and `llm-budget-banner.tsx` (Costs page) |
+| Threshold alerts              | `../../api/domains/organizations/llm_budget_alerts.py` (`make run-llm-budget-alerts`), `../../api/jobs_app.py` (schedule and time limit) |
 | Budget notification email     | `../../api/domains/organizations/event_handlers.py`, `../../api/domains/agents/event_handlers.py` (Agent limits), `../../api/infrastructure/email/templates/organization-budget-template.mjml` |
 | Agent-facing rejection        | `../../api/domains/agents/scripts/hermes/healthz-server.py`, `../../api/domains/agents/scripts/openclaw/healthz-server.js` |
-| UI schemas, hooks, and charts | `../../ui/src/features/costs/`              |
-| Agent Costs tab               | `../../ui/src/features/costs/components/agent-costs-panel.tsx`, composed by `../../ui/src/features/agents/components/agent-detail-page.tsx` |
+| UI schemas, hooks, and charts | `../../web/src/features/costs/`              |
+| Agent Costs tab               | `../../web/src/features/costs/components/agent-costs-panel.tsx`, composed by `../../web/src/features/agents/components/agent-detail-page.tsx` |
 | Spend on the Agents overview  | `spend_for_agents` in `../../api/domains/costs/service.py` and `../../api/domains/costs/repository.py`, assembled by `../../api/domains/resource_usage/service.py` |
 | Local fixtures                | `../../api/scripts/seed_cost_fixtures.py` (`make seed-costs`) |
-| Tests                         | `../../api/tests/unit/test_cost_sync.py`, `../../api/tests/unit/test_monthly_costs.py`, `../../api/tests/integration/test_costs.py`, `../../api/tests/integration/test_platform_costs.py`, `../../ui/tests/e2e/costs.spec.ts`, `../../ui/tests/e2e/platform-costs.spec.ts`, `../../ui/tests/e2e/agent-detail-page.spec.ts` (Costs tab), `../../api/tests/unit/test_organization_llm.py`, `../../api/tests/integration/test_organization_llm.py`, `../../api/tests/unit/test_spend_limits.py`, `../../api/tests/integration/test_spend_limits.py`, `../../api/tests/integration/test_spend_limits_migration.py`, `../../ui/tests/e2e/organization-llm-budget.spec.ts`, `../../ui/tests/e2e/spend-limits.spec.ts` |
+| Tests                         | `../../api/tests/unit/test_cost_sync.py`, `../../api/tests/unit/test_monthly_costs.py`, `../../api/tests/integration/test_costs.py`, `../../api/tests/integration/test_platform_costs.py`, `../../web/tests/e2e/costs.spec.ts`, `../../web/tests/e2e/platform-costs.spec.ts`, `../../web/tests/e2e/agent-detail-page.spec.ts` (Costs tab), `../../api/tests/unit/test_organization_llm.py`, `../../api/tests/integration/test_organization_llm.py`, `../../api/tests/unit/test_spend_limits.py`, `../../api/tests/integration/test_spend_limits.py`, `../../api/tests/integration/test_spend_limits_migration.py`, `../../web/tests/e2e/organization-llm-budget.spec.ts`, `../../web/tests/e2e/spend-limits.spec.ts` |
 
 ## Change impact
 
 Changing the sync or heal predicates changes what is recorded as money, so cover them in unit tests before touching the job. Changing attribution affects agent key lifecycle, deleted-agent behavior, and the unattributed bucket. Changing the schedule requires rechecking `COST_SYNC_MAX_RUNTIME_SECONDS`. Status changes require checking both persisted AgentStatus and the cost-facing mapped labels. A new Agent-surface route must go through `_authorized_agent` and be added to the assigned/hidden bypass test in `../../api/tests/integration/test_agent_rbac.py`.
 
-The KPIs page ([`business-value.md`](business-value.md#kpi-dashboard)) reuses `../../ui/src/features/costs/format.ts`, `StatCard` from `cost-summary-cards.tsx`, and `useCostUrlFilters`, and links to Costs with its own `from` and `to`. A change to those helpers, or to the Costs page's `from`/`to` query keys, must re-run `../../ui/tests/e2e/kpis.spec.ts` as well as `costs.spec.ts`.
+The KPIs page ([`business-value.md`](business-value.md#kpi-dashboard)) reuses `../../web/src/features/costs/format.ts`, `StatCard` from `cost-summary-cards.tsx`, and `useCostUrlFilters`, and links to Costs with its own `from` and `to`. A change to those helpers, or to the Costs page's `from`/`to` query keys, must re-run `../../web/tests/e2e/kpis.spec.ts` as well as `costs.spec.ts`.
 
 Platform Admins select the shared Hindsight processing model in
 [Platform Settings](agent-memory.md#platform-memory-processing-model). Changing

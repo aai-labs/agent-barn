@@ -32,6 +32,14 @@ Related context: [`../agent-memory.md`](../agent-memory.md), [`../rbac/IMPLEMENT
 
 ## Changes
 
+### 2026-12-14 — on by default for new Agents (AF-510)
+
+- Changed: a newly hired Agent starts with memory on where Agent Memory is deployed
+  and its Tier includes it, and the hire publishes `agent.memory.enabled` with
+  `agent.created`, so the audit log and feature adoption count it. Bots and Agents
+  hired before this keep starting off and keep their setting. Owners can still
+  turn it off. See [Agent Memory](../agent-memory.md#memory-data-contract).
+
 ### 2026-12-10 — recall deadlines and cancel on disconnect (AF-537)
 
 - Changed: the gateway gives recall a whole-request deadline by budget: `low`

@@ -10,12 +10,14 @@ from injector import inject, singleton
 from sqlalchemy import exists, func, or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
+from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import Session, col, select
 
 from api.domains.agent_memory.repository import stage_agent_memory_cleanup
 from api.domains.agent_sizes.models import AgentSize, OrganizationAgentSize
 from api.domains.agent_storage_sizes.models import AgentStorageSize, OrganizationAgentStorageSize
 from api.domains.agent_tasks.cleanup import stage_agent_task_cleanup
+from api.domains.agents.browser import size_holds_browser, storage_holds_browser
 from api.domains.agents.exceptions import AgentLimitReached
 from api.domains.agents.models import (
     MANAGED_UPDATE_STALE_SECONDS,
@@ -58,18 +60,25 @@ from api.domains.events.catalog import (
     AGENT_ACCESS_REVOKED,
     AGENT_AGENT_SIZE_CHANGED,
     AGENT_AGENT_STORAGE_SIZE_CHANGED,
+    AGENT_BROWSER_CHANGED,
+    AGENT_CRASHED,
     AGENT_CREATED,
     AGENT_DELETED,
+    AGENT_FAILED,
     AGENT_GENERAL_ACCESS_CHANGED,
+    AGENT_LISTEN_IN_TOOLS_CHANGED,
     AGENT_LLM_BUDGET_CHANGED,
     AGENT_MANAGED_UPDATE_BACKUP_SKIPPED,
+    AGENT_MEMORY_ENABLED,
     AGENT_QUARANTINE_RELEASED,
     AGENT_QUARANTINED,
     AGENT_SECRET_ADDED,
     AGENT_SECRET_REMOVED,
+    AGENT_STARTED,
     AGENT_UPDATED,
     EVENT_REGISTRY,
 )
+from api.domains.events.models import DomainEventEnvelope
 from api.domains.events.repository import OutboxMessageRepository
 from api.domains.integrations.isolation import default_isolation, isolation_read
 from api.domains.integrations.models import AgentIntegrationIsolation, AgentIntegrationRuntime
@@ -91,6 +100,10 @@ from api.domains.users.organization_users.models import OrganizationUser
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.infrastructure.shared.models import Pagination
 
+FAILURE_EMAIL_INTERVAL = timedelta(hours=1)
+FAILURE_ACTOR = ActorIdentity(type=ActorIdentityType.SYSTEM, id="agent-failures")
+_HEALTH_STATE_COLUMNS = frozenset({"exits_seen_until", "unready_since", "crashed_since"})
+
 
 @dataclass(frozen=True)
 class AgentLifecycleEventResult:
@@ -104,6 +117,24 @@ class AgentSizeUnavailable(Exception):
 
 class AgentSizeSetByPlatform(Exception):
     """The Organization tried to change a size a Platform Administrator set."""
+
+
+class AgentSizeTooSmallForBrowser(Exception):
+    """The Agent has Browser on, or is turning it on, and its size has too little memory."""
+
+    def __init__(self, size_name: str, *, set_by_platform: bool = False) -> None:
+        super().__init__(size_name)
+        self.size_name = size_name
+        self.set_by_platform = set_by_platform
+
+
+class AgentStorageTooSmallForBrowser(Exception):
+    """The Agent has Browser on, or is turning it on, and its storage size is too small."""
+
+    def __init__(self, storage_size_name: str, *, set_by_platform: bool = False) -> None:
+        super().__init__(storage_size_name)
+        self.storage_size_name = storage_size_name
+        self.set_by_platform = set_by_platform
 
 
 class AgentStorageSizeUnavailable(Exception):
@@ -128,6 +159,7 @@ class AgentStorageSizeTooSmall(Exception):
 class AgentLifecycleEmailRecipient:
     email: str
     full_name: str | None
+    through_bot: bool = False
 
 
 def agent_scope_predicates(authorization_scope: AuthorizationScope, *, include_deleted: bool = False):
@@ -211,6 +243,108 @@ class AgentRepository:
                 )
             ).all()
             return [(row[0], row[1], row[2]) for row in rows]
+
+    def list_volume_alert_targets(self) -> list[Agent]:
+        """Every live Agent, for the volume alerts pass (AF-543). Platform-wide by design: a
+        system pass, never a request."""
+        with Session(self.delegate.engine) as session:
+            # Not bots: they share their Agent's volume and are never measured on their own.
+            query = (
+                select(Agent)
+                .where(col(Agent.deleted_at).is_(None), col(Agent.parent_agent_id).is_(None))
+                .order_by(col(Agent.created_at).asc())
+            )
+            return list(session.exec(query).all())
+
+    def list_health_check_targets(self) -> list[Agent]:
+        with Session(self.delegate.engine) as session:
+            query = select(Agent).where(col(Agent.deleted_at).is_(None), col(Agent.status) == AgentStatus.RUNNING)
+            return list(session.exec(query.order_by(col(Agent.created_at).asc())).all())
+
+    def record_health_state(
+        self, agent_id: UUID, values: dict[str, datetime | None], *, crash_reason: str | None
+    ) -> list[UUID]:
+        unknown = set(values) - _HEALTH_STATE_COLUMNS
+        if unknown:
+            raise ValueError(f"not health state columns: {sorted(unknown)}")
+        with Session(self.delegate.engine) as session:
+            persisted = self._lock_live_agent(session, agent_id)
+            if persisted is None or persisted.status != AgentStatus.RUNNING:
+                return []
+            for name, value in values.items():
+                setattr(persisted, name, value)
+            flag_modified(persisted, "updated_at")
+            session.add(persisted)
+            delivery_ids = (
+                self._stage_outage(session, persisted, AGENT_CRASHED, crash_reason=crash_reason) if crash_reason else []
+            )
+            session.commit()
+            return delivery_ids
+
+    # The only columns the volume alerts pass writes.
+    _VOLUME_STATE_COLUMNS = frozenset(
+        {
+            "volume_used_bytes",
+            "volume_available_bytes",
+            "volume_measured_at",
+            "volume_not_measured",
+            "volume_alerted_level",
+        }
+    )
+
+    def record_volume_state(
+        self,
+        agent_id: UUID,
+        *,
+        as_of: Agent | None = None,
+        event: DomainEventEnvelope | None = None,
+        **values: object,
+    ) -> list[UUID] | None:
+        """Write only the volume columns, and stage `event` in the same transaction, returning
+        its deliveries to dispatch once committed.
+
+        Only those columns, so the pass never overwrites a change made to the Agent while it
+        ran; and not `updated_at`, which says when a person last changed the Agent and guards
+        their saves against each other: a pass every 10 minutes must not look like an edit.
+
+        With `as_of`, the Agent as the pass read it, nothing is written or staged, and None is
+        returned, if its volume was replaced since: a storage move that finished meanwhile
+        forgot the old volume, whose figures and alert must not come back.
+        """
+        unknown = set(values) - self._VOLUME_STATE_COLUMNS
+        if unknown:
+            raise ValueError(f"not volume state columns: {sorted(unknown)}")
+        conditions = [col(Agent.id) == agent_id]
+        if as_of is not None:
+            conditions += [
+                col(Agent.provisioned_storage_bytes).is_not_distinct_from(as_of.provisioned_storage_bytes),
+                col(Agent.storage_move_step).is_not_distinct_from(as_of.storage_move_step),
+            ]
+        with Session(self.delegate.engine) as session:
+            result = session.exec(
+                sa.update(Agent).where(*conditions).values(**values, updated_at=col(Agent.updated_at))
+            )
+            if as_of is not None and result.rowcount == 0:
+                session.rollback()
+                return None
+            delivery_ids: list[UUID] = []
+            if event is not None:
+                self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+                delivery_ids = self.outbox_repository.delivery_ids_for_event(session, event.event_id)
+            session.commit()
+        return delivery_ids
+
+    def forget_volume_state(self, agent_id: UUID) -> None:
+        """Forget how full the Agent's volume was and the alert it raised, as once the volume
+        is replaced. Unmeasured until the next pass."""
+        self.record_volume_state(
+            agent_id,
+            volume_used_bytes=None,
+            volume_available_bytes=None,
+            volume_measured_at=None,
+            volume_not_measured=None,
+            volume_alerted_level=None,
+        )
 
     def list_llm_budget_targets(self, organization_id: UUID | None = None, *, with_key: bool = True) -> list[Agent]:
         """Live Agents for spend-limit work: by default only those holding a key a
@@ -1192,6 +1326,25 @@ class AgentRepository:
             )
             self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
             event_ids = [event.event_id]
+            if agent.memory_enabled:
+                # Memory on by default is still memory turned on: audit and adoption count it.
+                memory_event = EVENT_REGISTRY.build_event(
+                    event_name=AGENT_MEMORY_ENABLED,
+                    schema_version=1,
+                    occurred_at=event.occurred_at,
+                    organization_id=agent.organization_id,
+                    actor=actor,
+                    subject=event.subject,
+                    correlation_id=event.correlation_id,
+                    payload={
+                        "organization_id": agent.organization_id,
+                        "agent_id": agent.id,
+                        "actor_display": actor_display or "",
+                        "subject_display": agent.name,
+                    },
+                )
+                self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=memory_event)
+                event_ids.append(memory_event.event_id)
             if size is not None:
                 event_ids.append(
                     self._stage_agent_size_changed(
@@ -1253,13 +1406,15 @@ class AgentRepository:
         request fails fast with 409 instead of racing this one through runtime
         provisioning or teardown.
 
-        Uses a session-scoped Postgres advisory lock (non-blocking): it is not tied
-        to any single transaction, so the caller may commit intermediate work while
-        still holding it. It is released when this context manager exits, or, as a
-        crash safety net, automatically by Postgres when the underlying connection
-        closes. Callers must not release it (let the `with` block exit) until after
-        their own writes have committed, or a losing request could still observe
-        stale state once it acquires the lock.
+        Uses a non-blocking, transaction-level Postgres advisory lock in a transaction
+        held open on its own connection, so a transaction-pooling proxy (PgBouncer)
+        keeps it on one server connection. The caller's own work runs in other
+        sessions, so it may commit intermediate work while the lock is held. The lock
+        is released when this context manager exits, or, as a crash safety net, by
+        Postgres when the transaction ends with the connection. Callers must not
+        release it (let the `with` block exit) until after their own writes have
+        committed, or a losing request could still observe stale state once it
+        acquires the lock.
         """
         with Session(self.delegate.engine) as session:
             parent_id = session.scalar(select(Agent.parent_agent_id).where(col(Agent.id) == agent_id))
@@ -1270,21 +1425,20 @@ class AgentRepository:
     def sharepoint_sign_in_lock(self, agent_id: UUID) -> Iterator[bool]:
         """Serialize finishing SharePoint sign-ins for one Agent, so two administrators'
         sign-ins can't each read the granted sites and overwrite the other's result. Same
-        non-blocking, session-scoped advisory lock as ``lifecycle_lock``."""
+        non-blocking advisory lock as ``lifecycle_lock``."""
         with self._try_advisory_lock(f"agent-sharepoint-sign-in:{agent_id}") as acquired:
             yield acquired
 
     @contextmanager
     def _try_advisory_lock(self, lock_key: str) -> Iterator[bool]:
+        # Transaction-level, never session-level: behind a transaction-pooling proxy a
+        # session lock taken outside a transaction stays on a server connection that
+        # other clients then share. The session's transaction ends, and the lock with
+        # it, when the block does.
         with Session(self.delegate.engine) as session:
-            acquired = bool(
-                session.scalar(text("SELECT pg_try_advisory_lock(hashtext(:lock_key))"), {"lock_key": lock_key})
+            yield bool(
+                session.scalar(text("SELECT pg_try_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": lock_key})
             )
-            try:
-                yield acquired
-            finally:
-                if acquired:
-                    session.scalar(text("SELECT pg_advisory_unlock(hashtext(:lock_key))"), {"lock_key": lock_key})
 
     def claim_managed_update(self, agent_id: UUID) -> bool:
         """Mark a managed update as running, unless one already is.
@@ -1360,7 +1514,10 @@ class AgentRepository:
         )
 
     def release_managed_update(self, agent_id: UUID) -> None:
-        self._update_agent(agent_id, {"managed_update_heartbeat_at": None})
+        self._update_agent(
+            agent_id,
+            {"managed_update_heartbeat_at": None, "exits_seen_until": datetime.now(UTC), "unready_since": None},
+        )
 
     def record_managed_update_outcome(
         self,
@@ -1519,7 +1676,8 @@ class AgentRepository:
         *,
         failure_reason: str | None = None,
         backup_removed: bool = False,
-    ) -> None:
+        start_failed: bool = False,
+    ) -> list[UUID]:
         """End a move, saying how. It no longer holds its target size. The backup it took stays
         named, unless `backup_removed` says it is gone."""
         values: dict[str, Any] = {
@@ -1530,10 +1688,18 @@ class AgentRepository:
             "storage_move_restart": False,
             "storage_move_outcome": outcome,
             "storage_move_failure_reason": failure_reason[:500] if failure_reason else None,
+            "exits_seen_until": datetime.now(UTC),
+            "unready_since": None,
         }
         if backup_removed:
             values["storage_move_restore_point_id"] = None
-        self._update_agent(agent_id, values)
+        with Session(self.delegate.engine) as session:
+            persisted = self._lock_live_agent(session, agent_id)
+            session.exec(sa.update(Agent).where(col(Agent.id) == agent_id).values(**values))
+            failed = start_failed and persisted is not None and persisted.status == AgentStatus.ERROR
+            delivery_ids = self._stage_failure(session, persisted) if failed else []
+            session.commit()
+            return delivery_ids
 
     def forget_storage_move_backup(self, agent_id: UUID, restore_point_id: UUID) -> None:
         """Stop naming a finished move's backup once it is removed. Left alone once another move
@@ -1587,6 +1753,80 @@ class AgentRepository:
             requested=requested,
         )
 
+    def save_with_failure_event(self, agent: Agent, *, report: bool = True) -> list[UUID]:
+        with Session(self.delegate.engine) as session:
+            persisted = self._lock_live_agent(session, agent.id)
+            if persisted is None:
+                return []
+            self._copy_lifecycle_fields(persisted, agent)
+            persisted.pinned_runtime_image = agent.pinned_runtime_image
+            delivery_ids = self._stage_failure(session, persisted) if report else []
+            session.commit()
+            return delivery_ids
+
+    @staticmethod
+    def _lock_live_agent(session: Session, agent_id: UUID) -> Agent | None:
+        return session.exec(
+            select(Agent).where(col(Agent.id) == agent_id, col(Agent.deleted_at).is_(None)).with_for_update()
+        ).first()
+
+    @staticmethod
+    def _copy_lifecycle_fields(persisted: Agent, agent: Agent) -> None:
+        # Only the fields a lifecycle transition owns are copied onto the locked row,
+        # so a concurrent edit elsewhere is not clobbered by this caller's stale copy.
+        # Anything start/stop writes has to be listed here or it is silently dropped.
+        persisted.status = agent.status
+        persisted.last_error = agent.last_error
+        persisted.last_error_code = agent.last_error_code
+        persisted.last_error_detail = agent.last_error_detail
+        persisted.ingest_key_encrypted = agent.ingest_key_encrypted
+        persisted.memory_key_hash = agent.memory_key_hash
+        persisted.running_model = agent.running_model
+        persisted.running_resources = agent.running_resources
+        persisted.running_browser = agent.running_browser
+        persisted.running_listen_in_tools = agent.running_listen_in_tools
+        persisted.provisioned_storage_bytes = agent.provisioned_storage_bytes
+        persisted.running_agents_md_chars = agent.running_agents_md_chars
+        persisted.running_runtime_image = agent.running_runtime_image
+        persisted.running_runtime_manifest = agent.running_runtime_manifest
+        persisted.running_config_version = agent.running_config_version
+        persisted.running_config_digest = agent.running_config_digest
+        persisted.communication_key_encrypted = agent.communication_key_encrypted
+
+    def _stage_failure(self, session: Session, persisted: Agent) -> list[UUID]:
+        return self._stage_outage(session, persisted, AGENT_FAILED, failure_code=persisted.last_error_code)
+
+    def _stage_outage(self, session: Session, persisted: Agent, event_name: str, **reason: str | None) -> list[UUID]:
+        now = datetime.now(UTC)
+        emailed_at = persisted.failure_emailed_at
+        send_email = emailed_at is None or now - emailed_at >= FAILURE_EMAIL_INTERVAL
+        if send_email:
+            persisted.failure_emailed_at = now
+        session.add(persisted)
+        event = EVENT_REGISTRY.build_event(
+            event_name=event_name,
+            schema_version=1,
+            occurred_at=now,
+            organization_id=persisted.organization_id,
+            actor=FAILURE_ACTOR,
+            subject=SubjectIdentity(
+                type=SubjectIdentityType.AGENT,
+                id=persisted.id,
+                organization_id=persisted.organization_id,
+            ),
+            correlation_id=uuid4(),
+            payload={
+                "organization_id": persisted.organization_id,
+                "agent_id": persisted.id,
+                "agent_name": persisted.name,
+                "runtime": persisted.agent_type,
+                "send_email": send_email,
+                **reason,
+            },
+        )
+        self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+        return self.outbox_repository.delivery_ids_for_event(session, event.event_id)
+
     def _record_agent_event(
         self,
         agent: Agent,
@@ -1614,21 +1854,11 @@ class AgentRepository:
                 return AgentLifecycleEventResult(agent=agent, delivery_ids=[])
             if in_transaction is not None:
                 in_transaction(session)
-            # Only the fields a lifecycle transition owns are copied onto the locked row,
-            # so a concurrent edit elsewhere is not clobbered by this caller's stale copy.
-            # Anything start/stop writes has to be listed here or it is silently dropped.
-            persisted.status = agent.status
-            persisted.last_error = agent.last_error
-            persisted.last_error_code = agent.last_error_code
-            persisted.last_error_detail = agent.last_error_detail
-            persisted.ingest_key_encrypted = agent.ingest_key_encrypted
-            persisted.memory_key_hash = agent.memory_key_hash
-            persisted.running_model = agent.running_model
-            persisted.running_resources = agent.running_resources
-            persisted.provisioned_storage_bytes = agent.provisioned_storage_bytes
-            persisted.running_agents_md_chars = agent.running_agents_md_chars
-            persisted.running_config_digest = agent.running_config_digest
-            persisted.communication_key_encrypted = agent.communication_key_encrypted
+            self._copy_lifecycle_fields(persisted, agent)
+            if event_name == AGENT_STARTED:
+                persisted.unready_since = None
+                persisted.crashed_since = None
+                persisted.failure_emailed_at = None
             session.add(persisted)
             session.flush()
             payload: dict[str, Any] = {
@@ -1662,6 +1892,8 @@ class AgentRepository:
             )
             self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
             delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
+            if persisted.status == AgentStatus.ERROR:
+                delivery_ids += self._stage_failure(session, persisted)
             session.commit()
             return AgentLifecycleEventResult(agent=persisted, delivery_ids=delivery_ids)
 
@@ -1790,6 +2022,13 @@ class AgentRepository:
                     agent_size_id, size = None, None
                     if previous_id is None:
                         return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
+            if persisted.browser_enabled and not by_platform:
+                # Under the row lock, so Browser turned on meanwhile is seen. A Platform
+                # Administrator's override may still go under it: the Agent then starts
+                # without a browser (browser.py).
+                starts_on = size if size is not None else self._lock_default_size(session)
+                if not size_holds_browser(starts_on):
+                    raise AgentSizeTooSmallForBrowser(starts_on.name)
             previous = session.get(AgentSize, previous_id) if previous_id is not None else None
             persisted.agent_size_id = agent_size_id
             persisted.agent_size_set_by_platform = set_by_platform
@@ -1807,6 +2046,154 @@ class AgentRepository:
                 correlation_id=uuid4(),
             )
             delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event_id)))
+            session.commit()
+            return AgentLifecycleEventResult(agent=persisted, delivery_ids=delivery_ids)
+
+    @staticmethod
+    def _lock_default_size(session: Session) -> AgentSize:
+        """Share-lock the default size, so a catalog edit cannot change it before commit."""
+        return session.exec(
+            select(AgentSize).where(col(AgentSize.is_default).is_(True)).with_for_update(read=True)
+        ).one()
+
+    def set_agent_browser_with_event(
+        self,
+        agent: Agent,
+        enabled: bool,
+        *,
+        actor: ActorIdentity,
+        actor_display: str,
+    ) -> AgentLifecycleEventResult | None:
+        """Turn Browser on or off for the Agent's next start and stage `agent.browser.changed`.
+
+        Writes only `browser_enabled` on the locked row. Turning it on re-checks, under share
+        locks on the size the Agent starts on and the storage size it gets, that both hold a
+        browser, so a size chosen meanwhile cannot leave it on too little memory or storage. No
+        Event when nothing changed. None when the Agent is gone. Raises
+        AgentSizeTooSmallForBrowser and AgentStorageTooSmallForBrowser.
+        """
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            persisted = session.exec(
+                select(Agent)
+                .where(
+                    col(Agent.id) == agent.id,
+                    col(Agent.organization_id) == agent.organization_id,
+                    col(Agent.deleted_at).is_(None),
+                )
+                .with_for_update()
+            ).first()
+            if persisted is None:
+                return None
+            previous = persisted.browser_enabled
+            if previous == enabled:
+                return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
+            if enabled:
+                size = (
+                    session.get(AgentSize, persisted.agent_size_id, with_for_update={"read": True})
+                    if persisted.agent_size_id is not None
+                    else self._lock_default_size(session)
+                )
+                if size is None or not size_holds_browser(size):
+                    raise AgentSizeTooSmallForBrowser(
+                        size.name if size is not None else "its size",
+                        set_by_platform=persisted.agent_size_set_by_platform,
+                    )
+                storage_size = (
+                    session.get(AgentStorageSize, persisted.agent_storage_size_id, with_for_update={"read": True})
+                    if persisted.agent_storage_size_id is not None
+                    else self._lock_default_storage_size(session)
+                )
+                if storage_size is None or not storage_holds_browser(storage_size):
+                    raise AgentStorageTooSmallForBrowser(
+                        storage_size.name if storage_size is not None else "its storage size",
+                        set_by_platform=persisted.agent_storage_size_set_by_platform,
+                    )
+            persisted.browser_enabled = enabled
+            persisted.updated_at = datetime.now(UTC)
+            session.add(persisted)
+            session.flush()
+            event = EVENT_REGISTRY.build_event(
+                event_name=AGENT_BROWSER_CHANGED,
+                schema_version=1,
+                occurred_at=datetime.now(UTC),
+                organization_id=persisted.organization_id,
+                actor=actor,
+                subject=SubjectIdentity(
+                    type=SubjectIdentityType.AGENT,
+                    id=persisted.id,
+                    organization_id=persisted.organization_id,
+                ),
+                correlation_id=uuid4(),
+                payload={
+                    "organization_id": persisted.organization_id,
+                    "agent_id": persisted.id,
+                    "browser_enabled": enabled,
+                    "previous_browser_enabled": previous,
+                    "actor_display": actor_display,
+                    "subject_display": persisted.name,
+                },
+            )
+            self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+            delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
+            session.commit()
+            return AgentLifecycleEventResult(agent=persisted, delivery_ids=delivery_ids)
+
+    def set_listen_in_tools_with_event(
+        self,
+        agent: Agent,
+        allowed_tools: list[str] | None,
+        *,
+        actor: ActorIdentity,
+        actor_display: str,
+    ) -> AgentLifecycleEventResult | None:
+        """Set the tools the Agent's listen-in turns may use from its next start, and stage
+        `agent.listen_in_tools.changed`.
+
+        Writes only `listen_in_allowed_tools` on the locked row. No Event when nothing changed.
+        None when the Agent is gone.
+        """
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            persisted = session.exec(
+                select(Agent)
+                .where(
+                    col(Agent.id) == agent.id,
+                    col(Agent.organization_id) == agent.organization_id,
+                    col(Agent.deleted_at).is_(None),
+                )
+                .with_for_update()
+            ).first()
+            if persisted is None:
+                return None
+            previous = persisted.listen_in_allowed_tools
+            if previous == allowed_tools:
+                return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
+            persisted.listen_in_allowed_tools = None if allowed_tools is None else list(allowed_tools)
+            persisted.updated_at = datetime.now(UTC)
+            session.add(persisted)
+            session.flush()
+            event = EVENT_REGISTRY.build_event(
+                event_name=AGENT_LISTEN_IN_TOOLS_CHANGED,
+                schema_version=1,
+                occurred_at=datetime.now(UTC),
+                organization_id=persisted.organization_id,
+                actor=actor,
+                subject=SubjectIdentity(
+                    type=SubjectIdentityType.AGENT,
+                    id=persisted.id,
+                    organization_id=persisted.organization_id,
+                ),
+                correlation_id=uuid4(),
+                payload={
+                    "organization_id": persisted.organization_id,
+                    "agent_id": persisted.id,
+                    "allowed_tools": persisted.listen_in_allowed_tools,
+                    "previous_allowed_tools": previous,
+                    "actor_display": actor_display,
+                    "subject_display": persisted.name,
+                },
+            )
+            self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+            delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
             session.commit()
             return AgentLifecycleEventResult(agent=persisted, delivery_ids=delivery_ids)
 
@@ -1983,8 +2370,9 @@ class AgentRepository:
         lock: a size smaller than the Agent's volume already is, the default it would
         follow included, is refused, since a volume claim never shrinks: the Agent's files
         have to move first (see storage_move.py). Except when the platform clears its
-        override, which only lifts the lock. Raises
-        AgentStorageSizeUnavailable, AgentStorageSizeSetByPlatform and AgentStorageSizeTooSmall.
+        override, which only lifts the lock. And, for the Organization, a storage size too
+        small for a browser while Browser is on. Raises AgentStorageSizeUnavailable,
+        AgentStorageSizeSetByPlatform, AgentStorageTooSmallForBrowser and AgentStorageSizeTooSmall.
         """
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             persisted = session.exec(
@@ -2017,12 +2405,17 @@ class AgentRepository:
                     session, persisted.organization_id, agent_storage_size_id, any_enabled=by_platform
                 )
             # The size the Agent would get: the one named, else the default it follows.
-            resulting = (
-                size
-                or session.exec(
-                    select(AgentStorageSize).where(col(AgentStorageSize.is_default)).with_for_update(read=True)
-                ).one()
-            )
+            resulting = size or self._lock_default_storage_size(session)
+            # Under the row lock, so Browser turned on meanwhile is seen. As with the size, a
+            # Platform Administrator may still go under it, and a move's size was checked when it
+            # was asked for: the Agent then starts without a browser (browser.py).
+            if (
+                persisted.browser_enabled
+                and not by_platform
+                and not chosen_earlier
+                and not storage_holds_browser(resulting)
+            ):
+                raise AgentStorageTooSmallForBrowser(resulting.name)
             provisioned = persisted.provisioned_storage_bytes
             # Clearing an override only lifts the lock: the Agent follows the default but keeps
             # the volume it has, since a volume never shrinks. Checking it would leave an Agent
@@ -2061,6 +2454,13 @@ class AgentRepository:
             delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event_id)))
             session.commit()
             return AgentLifecycleEventResult(agent=persisted, delivery_ids=delivery_ids)
+
+    @staticmethod
+    def _lock_default_storage_size(session: Session) -> AgentStorageSize:
+        """Share-lock the default storage size, so a catalog edit cannot change it before commit."""
+        return session.exec(
+            select(AgentStorageSize).where(col(AgentStorageSize.is_default)).with_for_update(read=True)
+        ).one()
 
     @staticmethod
     def _lock_choosable_storage_size(
@@ -2372,7 +2772,7 @@ class AgentRepository:
             return delivery_ids
 
     def find_lifecycle_email_recipients(
-        self, agent_id: UUID, organization_id: UUID
+        self, agent_id: UUID, organization_id: UUID, *, can_read: Callable[[UUID, UUID], bool] | None = None
     ) -> list[AgentLifecycleEmailRecipient]:
         with Session(self.delegate.engine) as session:
             agent = session.exec(
@@ -2384,29 +2784,47 @@ class AgentRepository:
             ).first()
             if agent is None:
                 return []
-            users: list[User] = []
-            if agent.created_by_user_id is not None:
-                creator = session.get(User, agent.created_by_user_id)
-                if creator is not None:
-                    users.append(creator)
-            owner_users = session.exec(
-                select(User)
-                .join(OrganizationUser, col(OrganizationUser.user_id) == col(User.id))
-                .join(AgentAccess, col(AgentAccess.membership_id) == col(OrganizationUser.id))
-                .where(
-                    col(AgentAccess.agent_id) == agent_id,
-                    col(AgentAccess.organization_id) == organization_id,
-                    col(AgentAccess.access_role_id) == AGENT_OWNER_ROLE_ID,
-                )
-            ).all()
-            users.extend(owner_users)
-        recipients: dict[str, AgentLifecycleEmailRecipient] = {}
-        for user in users:
-            recipients.setdefault(
-                str(user.email).lower(),
-                AgentLifecycleEmailRecipient(email=str(user.email), full_name=user.full_name),
+            recipients: dict[str, AgentLifecycleEmailRecipient] = {}
+            for owned in [agent, *(self._live_bots(session, agent_id) if can_read is not None else [])]:
+                for user in self._creator_and_owners(session, owned, can_read):
+                    recipients.setdefault(
+                        str(user.email).lower(),
+                        AgentLifecycleEmailRecipient(
+                            email=str(user.email), full_name=user.full_name, through_bot=owned.id != agent_id
+                        ),
+                    )
+            return list(recipients.values())
+
+    @staticmethod
+    def _creator_and_owners(
+        session: Session, agent: Agent, can_read: Callable[[UUID, UUID], bool] | None
+    ) -> list[User]:
+        creators = (
+            select(User, OrganizationUser.id)
+            .outerjoin(
+                OrganizationUser,
+                sa.and_(
+                    col(OrganizationUser.user_id) == col(User.id),
+                    col(OrganizationUser.organization_id) == agent.organization_id,
+                ),
             )
-        return list(recipients.values())
+            .where(col(User.id) == agent.created_by_user_id)
+        )
+        owners = (
+            select(User, OrganizationUser.id)
+            .join(OrganizationUser, col(OrganizationUser.user_id) == col(User.id))
+            .join(AgentAccess, col(AgentAccess.membership_id) == col(OrganizationUser.id))
+            .where(
+                col(AgentAccess.agent_id) == agent.id,
+                col(AgentAccess.organization_id) == agent.organization_id,
+                col(AgentAccess.access_role_id) == AGENT_OWNER_ROLE_ID,
+            )
+        )
+        return [
+            user
+            for user, membership_id in [*session.exec(creators), *session.exec(owners)]
+            if can_read is None or (membership_id is not None and can_read(membership_id, agent.id))
+        ]
 
     def find_notified_lifecycle_email_recipients(self, delivery_id: UUID) -> set[str]:
         with Session(self.delegate.engine) as session:
@@ -2454,13 +2872,17 @@ class AgentRepository:
 
     def find_live_bots(self, parent_id: UUID) -> list[Agent]:
         with Session(self.delegate.engine) as session:
-            return list(
-                session.exec(
-                    select(Agent)
-                    .where(col(Agent.parent_agent_id) == parent_id, col(Agent.deleted_at).is_(None))
-                    .order_by(col(Agent.bot_slot).asc())
-                ).all()
-            )
+            return self._live_bots(session, parent_id)
+
+    @staticmethod
+    def _live_bots(session: Session, parent_id: UUID) -> list[Agent]:
+        return list(
+            session.exec(
+                select(Agent)
+                .where(col(Agent.parent_agent_id) == parent_id, col(Agent.deleted_at).is_(None))
+                .order_by(col(Agent.bot_slot).asc())
+            ).all()
+        )
 
     def find_deleted_bots(self, parent_id: UUID) -> list[Agent]:
         with Session(self.delegate.engine) as session:

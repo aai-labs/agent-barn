@@ -5,6 +5,7 @@ import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from fastapi import status
@@ -27,10 +28,12 @@ from api.domains.communications.models import (
 )
 from api.domains.communications.plugins.base import ATTACHED_FILES_HEADER
 from api.domains.communications.plugins.email import INBOUND_FRAMING, REFUSED_FILES_HEADER
+from api.domains.communications.processor import OutboundCommunicationProcessor
 from api.domains.conversations.models import AgentChatMessage, ConversationType, MessageDirection
 from api.domains.ingest.models import IngestCommunicationEventBatch, IngestNativeTranscriptMessage
 from api.domains.ingest.service import IngestService
 from api.infrastructure.crypto import encrypt_token
+from api.infrastructure.email.client import EmailClient
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import (
@@ -209,6 +212,35 @@ def test_an_email_claim_disables_progress_updates_and_frames_the_runtime_prompt(
                     "Subject: Question about pricing\n\nWhat does the team plan cost?"
                 ),
             )
+
+
+def test_a_reply_copies_the_allowed_people_the_sender_copied() -> None:
+    with given(_GIVEN) as context:
+        address = _create_email_connection(context, allowed_senders=["@acme.test"])
+        _post(
+            context,
+            _payload(address, header_to=[address], cc=["Lead@acme.test", "outsider@elsewhere.test"]),
+        )
+        runtime = _runtime_auth(context)
+        claimed = context.communications_client.post(
+            f"/communications/v1/agents/{context.agent.id}/deliveries/claim", headers=runtime
+        ).json()
+
+        with when("the agent replies and the reply is sent"):
+            context.communications_client.post(
+                f"/communications/v1/agents/{context.agent.id}/deliveries/{claimed['delivery_id']}/replies",
+                json={"idempotency_key": "reply-1", "text": "It is 40 EUR per seat."},
+                headers=runtime,
+            )
+            with patch.object(EmailClient, "send", autospec=True) as send:
+                context.injector.get(OutboundCommunicationProcessor).process_one()
+
+        with then("the agent was told who is copied, and only the allowed colleague is"):
+            assert_that(claimed["envelope"]["text"], contains_string("Cc: lead@acme.test\n"))
+            assert_that(claimed["envelope"]["text"], not_(contains_string("outsider@elsewhere.test")))
+            email = send.call_args.args[1]
+            assert_that(email.to_email, equal_to(CUSTOMER))
+            assert_that(email.cc, equal_to(["lead@acme.test"]))
 
 
 def test_a_wrong_shared_secret_is_rejected() -> None:

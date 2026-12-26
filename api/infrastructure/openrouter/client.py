@@ -22,6 +22,10 @@ DECISION_MODELS_PARAMS = {"output_modalities": "decisions"}
 _cache: dict[str, tuple[float, list[dict]]] = {}
 _cache_lock = threading.Lock()
 _key_locks: dict[str, threading.Lock] = {}
+# How long a failed fetch is remembered, so the lookups that follow it (an Agent start makes
+# several) don't each wait for OpenRouter to time out again.
+_FAILURE_TTL_SECONDS = 60
+_failures: dict[str, tuple[float, str]] = {}
 
 
 class CreditsStatus(str, enum.Enum):
@@ -63,6 +67,12 @@ def _optional_number(value: object) -> float | None:
     return float(value)
 
 
+def _modalities(architecture: object, name: str) -> list[str]:
+    """The modalities a catalogue entry lists under name, none when it doesn't say."""
+    listed = architecture.get(name) if isinstance(architecture, dict) else None
+    return [str(modality) for modality in listed] if isinstance(listed, list) else []
+
+
 def _classify(data: object) -> OpenRouterCredits:
     """Turn a /key payload into one of the three states.
 
@@ -98,6 +108,7 @@ def clear_models_cache() -> None:
     global _credits_cache
     with _cache_lock:
         _cache.clear()
+        _failures.clear()
         _key_locks.clear()
     with _credits_lock:
         _credits_cache = None
@@ -115,6 +126,8 @@ def _key_lock(key: str) -> threading.Lock:
 def _cached(key: str, fetch: Callable[[], list[dict]]) -> list[dict]:
     """Returns the cached catalogue for key, refreshing via fetch on miss/expiry.
     Per-key locking ensures a miss triggers exactly one OpenRouter fetch.
+    When a refresh fails, the last good catalogue is served, or the failure is raised if
+    there is none, and OpenRouter isn't asked again for _FAILURE_TTL_SECONDS.
     """
     ttl = get_config().openrouter_models_cache_ttl_seconds
     now = time.monotonic()
@@ -129,10 +142,23 @@ def _cached(key: str, fetch: Callable[[], list[dict]]) -> list[dict]:
             entry = _cache.get(key)
             if entry and now - entry[0] < ttl:
                 return entry[1]
-        data = fetch()
-        with _cache_lock:
-            _cache[key] = (time.monotonic(), data)
-        return data
+            failure = _failures.get(key)
+        if failure is None or now - failure[0] >= _FAILURE_TTL_SECONDS:
+            try:
+                data = fetch()
+            except OpenRouterError as error:
+                failure = (time.monotonic(), str(error))
+                with _cache_lock:
+                    _failures[key] = failure
+                logger.warning("Could not refresh the OpenRouter catalogue: %s", error)
+            else:
+                with _cache_lock:
+                    _cache[key] = (time.monotonic(), data)
+                    _failures.pop(key, None)
+                return data
+        if entry:
+            return entry[1]
+        raise OpenRouterError(failure[1])
 
 
 @inject
@@ -247,9 +273,15 @@ class OpenRouterClient:
             resp.raise_for_status()
         except httpx.HTTPError as exc:
             raise OpenRouterError(f"Failed to fetch OpenRouter models: {exc}") from exc
+        try:
+            entries = resp.json().get("data")
+        except ValueError, AttributeError:
+            entries = None
+        if not isinstance(entries, list):
+            raise OpenRouterError("Unexpected OpenRouter models response")
         models: list[dict] = []
-        for entry in resp.json().get("data", []):
-            model_id = entry.get("id")
+        for entry in entries:
+            model_id = entry.get("id") if isinstance(entry, dict) else None
             if not model_id:
                 continue
             models.append(
@@ -264,7 +296,10 @@ class OpenRouterClient:
                         else {}
                     ),
                     **(
-                        {"output_modalities": entry["architecture"].get("output_modalities", [])}
+                        {
+                            "input_modalities": _modalities(entry["architecture"], "input_modalities"),
+                            "output_modalities": _modalities(entry["architecture"], "output_modalities"),
+                        }
                         if "architecture" in entry
                         else {}
                     ),

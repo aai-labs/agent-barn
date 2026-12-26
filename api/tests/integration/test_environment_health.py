@@ -14,7 +14,7 @@ from uuid import uuid4, uuid7
 
 import pytest
 from fastapi import status
-from hamcrest import assert_that, contains_exactly, equal_to, has_entries, has_item, none, not_none
+from hamcrest import assert_that, contains_exactly, contains_inanyorder, equal_to, has_entries, has_item, none, not_none
 from kubernetes.client import (
     CoreV1Event,
     V1ContainerState,
@@ -57,7 +57,9 @@ from sqlmodel import Session
 from api.domains.agents.models import Agent, AgentRestorePoint, AgentStatus, RestorePointOrigin, RestorePointStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.conversations.models import MessageDirection
-from api.domains.environment_health import cluster
+from api.domains.environment_health import cluster, history
+from api.domains.environment_health.models import VolumeUsageLevel, VolumeUsageSource
+from api.domains.environment_health.service import EnvironmentHealthService
 from api.domains.restore_points.repository import RestorePointRepository
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -208,8 +210,26 @@ def response_text(body) -> str:
     return json.dumps(body)
 
 
-def _get(context):
-    return context.client.get(_URL, headers=_auth(context.access_token))
+_SECTIONS = ("status", "agents", "workloads", "storage")
+
+
+def _get(context, section: str = ""):
+    """The overview, or one of the page's other parts."""
+    return context.client.get(f"{_URL}/{section}".rstrip("/"), headers=_auth(context.access_token))
+
+
+def _every_part(context) -> dict:
+    """What an administrator who opens every part of the page is shown, the overview's level included."""
+    sections = [_get(context, section).json() for section in _SECTIONS]
+    overview = _get(context).json()
+    # A source one part could not read stays unread, whichever part read it too.
+    sources: dict[str, dict] = {}
+    for row in (row for part in (*sections, overview) for row in part["sources"]):
+        if sources.get(row["source"], {}).get("state", "available") == "available":
+            sources[row["source"]] = row
+    totals = {name: count for part in sections for name, count in part.get("totals", {}).items()}
+    merged = {name: value for part in (*sections, overview) for name, value in part.items()}
+    return {**merged, "sources": list(sources.values()), "totals": totals}
 
 
 def _sources(body) -> dict[str, str]:
@@ -221,7 +241,8 @@ def _sources(body) -> dict[str, str]:
 
 def test_environment_health_requires_authentication():
     with given(_BASE_GIVEN) as context:
-        assert_that(context.client.get(_URL).status_code, equal_to(status.HTTP_401_UNAUTHORIZED))
+        for url in (_URL, *(f"{_URL}/{section}" for section in _SECTIONS)):
+            assert_that(context.client.get(url).status_code, equal_to(status.HTTP_401_UNAUTHORIZED), url)
 
 
 def test_an_organization_owner_is_refused_and_the_cluster_is_never_asked():
@@ -230,9 +251,8 @@ def test_an_organization_owner_is_refused_and_the_cluster_is_never_asked():
     ) as context:
         _quiet_cluster(context)
 
-        response = _get(context)
-
-        assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN))
+        for section in ("", *_SECTIONS):
+            assert_that(_get(context, section).status_code, equal_to(status.HTTP_403_FORBIDDEN), section)
         _cluster(context).list_pods.assert_not_called()
         _prometheus(context).query.assert_not_called()
 
@@ -280,7 +300,7 @@ def test_the_page_names_agents_from_the_database_across_organizations():
 
         with then("every part is there, and the agent is filed under its own organization"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
-            body = response.json()
+            body = _every_part(context)
             assert_that(body["level"], equal_to("critical"))
             assert_that(body["namespace"], equal_to("agent-farm"))
             assert_that(set(_sources(body).values()), equal_to({"available"}))
@@ -321,7 +341,7 @@ def test_a_failed_agent_shows_its_quota_detail():
         agent.last_error = "raw text from the cluster with a token=abc"
         repository.delegate.save(agent)
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         [failed] = body["failed_agents"]
         assert_that(failed["agent"], has_entries(agent_name="Cy", organization_name=context.globex.name))
@@ -351,7 +371,7 @@ def test_a_warning_event_is_explained_and_its_message_is_not_carried():
             )
         ]
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(body["level"], equal_to("warning"))
         [event] = body["events"]
@@ -359,6 +379,71 @@ def test_a_warning_event_is_explained_and_its_message_is_not_carried():
         assert_that(event["agent"]["agent_name"], equal_to("Ada"))
         assert_that(event["count"], equal_to(3))
         assert "discord-bot-token" not in str(body)
+
+
+# --- one part at a time --------------------------------------------------
+
+
+_CLUSTER_READS = {
+    "list_pods",
+    "list_deployments",
+    "list_stateful_sets",
+    "list_replica_sets",
+    "list_pvcs",
+    "list_services",
+    "list_cron_jobs",
+    "list_namespace_jobs",
+    "list_resource_quotas",
+    "list_warning_events",
+}
+
+
+@pytest.mark.parametrize(
+    ("section", "expected", "slow_queries"),
+    [
+        ("", _CLUSTER_READS - {"list_cron_jobs", "list_namespace_jobs", "list_warning_events"}, {"peaks"}),
+        ("status", _CLUSTER_READS, {"peaks", "restarts"}),
+        ("agents", {"list_pods", "list_pvcs"}, set()),
+        (
+            "workloads",
+            _CLUSTER_READS - {"list_pvcs", "list_services", "list_resource_quotas"},
+            {"restarts"},
+        ),
+        ("storage", {"list_pods", "list_pvcs"}, {"last_volumes"}),
+    ],
+)
+def test_each_part_reads_only_what_it_shows(section, expected, slow_queries):
+    with given([*_BASE_GIVEN, *_platform_admin(f"env-admin-part-{section or 'overview'}@example.com")]) as context:
+        _quiet_cluster(context)
+        k8s = _cluster(context)
+        for method in _CLUSTER_READS:
+            getattr(k8s, method).reset_mock()
+        asked: list[str] = []
+        _prometheus(context).query.side_effect = lambda promql, at: asked.append(promql) or []
+
+        response = _get(context, section)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+        assert_that({method for method in _CLUSTER_READS if getattr(k8s, method).called}, equal_to(expected))
+        marks = {
+            "peaks": "max_over_time((",
+            "restarts": "kube_pod_container_status_restarts_total",
+            "last_volumes": "last_over_time",
+        }
+        assert_that({name for name, mark in marks.items() if any(mark in q for q in asked)}, equal_to(slow_queries))
+
+
+def test_the_overview_says_which_parts_need_a_look():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-attention@example.com")]) as context:
+        _quiet_cluster(context)
+        assert_that(_get(context, "status").json(), has_entries(level="ok", attention=[]))
+
+        claim = _claim("lost-volume", "1Gi")
+        claim.status.phase = "Lost"
+        _cluster(context).list_pvcs.return_value = [claim]
+        _cluster(context).list_pods.return_value = [_pod("worker-1", ready=False, waiting="CrashLoopBackOff")]
+
+        assert_that(_get(context, "status").json(), has_entries(level="warning", attention=["workloads", "storage"]))
 
 
 # --- capacity ------------------------------------------------------------
@@ -377,7 +462,7 @@ def test_without_the_quota_the_entered_ceilings_are_compared_with_the_claims_and
             headers=_auth(context.access_token),
         )
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_sources(body)["resource_quotas"], equal_to("forbidden"))
         lines = {line["resource"]: line for line in body["capacity"]}
@@ -404,7 +489,7 @@ def test_volume_claims_and_services_are_counted_against_their_entered_ceilings()
             headers=_auth(context.access_token),
         )
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_sources(body)["services"], equal_to("available"))
         lines = {line["resource"]: line for line in body["capacity"]}
@@ -439,7 +524,7 @@ def test_a_spike_in_the_last_day_shows_beside_the_current_figure():
 
         _prometheus(context).query.side_effect = answer
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         lines = {line["resource"]: line for line in body["capacity"]}
         assert_that(lines["limits.cpu"], has_entries(used=10.0, peak=39.6, peak_ratio=0.99, level="warning"))
@@ -473,6 +558,105 @@ def test_peaks_that_cannot_be_read_leave_the_current_figures():
         assert_that(lines["limits.cpu"], has_entries(used=10.0, peak=none(), level="ok"))
 
 
+def test_both_peaks_are_read_at_once():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-peaks-together@example.com")]) as context:
+        _quiet_cluster(context)
+        # Each peak query answers only once the other has started: one after the other, the
+        # first waits out the barrier and both peaks are lost.
+        barrier = threading.Barrier(2, timeout=5)
+
+        def answer(promql: str, at):
+            if not promql.startswith("max_over_time("):
+                return []
+            barrier.wait()
+            if promql.startswith("max_over_time(count("):
+                return [PrometheusSample({}, 21.0)]
+            return [PrometheusSample({"kind": "limits", "resource": "cpu"}, 39.6)]
+
+        _prometheus(context).query.side_effect = answer
+
+        lines = {line["resource"]: line for line in _get(context).json()["capacity"]}
+
+        assert_that(lines["pods"], has_entries(peak=21))
+        assert_that(lines["limits.cpu"], has_entries(peak=39.6))
+
+
+def _is_history(promql: str) -> bool:
+    return promql.startswith("max_over_time(") or "kube_pod_container_status_restarts_total" in promql
+
+
+def test_peaks_and_restart_history_are_reused_for_five_minutes_while_the_rest_stays_live(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(history, "monotonic", lambda: clock["now"])
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-history@example.com")]) as context:
+        _quiet_cluster(context)
+        asked: list[str] = []
+        peak = {"pods": 21.0}
+
+        def answer(promql: str, at):
+            asked.append(promql)
+            return [PrometheusSample({}, peak["pods"])] if promql.startswith("max_over_time(count(") else []
+
+        _prometheus(context).query.side_effect = answer
+
+        def load() -> tuple[int, int, float]:
+            """What the level asked Prometheus for, and the pods' peak the overview then shows."""
+            asked.clear()
+            _get(context, "status")
+            slow = sum(_is_history(promql) for promql in asked)
+            live = len(asked) - slow
+            lines = {line["resource"]: line for line in _get(context).json()["capacity"]}
+            return slow, live, lines["pods"]["peak"]
+
+        with when("the page is loaded, and again inside five minutes"):
+            first_slow, first_live, _ = load()
+            peak["pods"] = 30.0
+            clock["now"] += 299
+            timed = _reads_timed(context)
+            second = load()
+
+        with then("only the live queries run again"):
+            assert_that(first_slow, equal_to(3))
+            assert_that(second, equal_to((0, first_live, 21.0)))
+
+        with then("a reused answer is not timed as a read, which would hide how slow the real ones are"):
+            again = _reads_timed(context)
+            # Once for the level and once for the overview.
+            assert_that(again["pods"] - timed["pods"], equal_to(2))
+            for read in ("capacity_peaks", "restart_history"):
+                assert_that(again[read] - timed[read], equal_to(0), read)
+
+        with when("five minutes have passed"):
+            clock["now"] += 2
+            third = load()
+
+        with then("the history is read again"):
+            assert_that(third, equal_to((3, first_live, 30.0)))
+
+
+def test_history_that_could_not_be_read_is_asked_for_again_on_the_next_load():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-history-down@example.com")]) as context:
+        _quiet_cluster(context)
+
+        def down(promql: str, at):
+            if _is_history(promql):
+                raise PrometheusError("Prometheus request failed: ReadTimeout")
+            return []
+
+        _prometheus(context).query.side_effect = down
+        assert_that(_sources(_get(context, "status").json())["prometheus"], equal_to("unavailable"))
+
+        _prometheus(context).query.side_effect = lambda promql, at: (
+            [PrometheusSample({}, 21.0)] if promql.startswith("max_over_time(count(") else []
+        )
+        body = _get(context).json()
+
+        assert_that(_sources(body)["prometheus"], equal_to("available"))
+        assert_that({line["resource"]: line["peak"] for line in body["capacity"]}["pods"], equal_to(21))
+
+
 def test_a_pod_oom_killed_through_the_week_is_listed_from_its_restart_history():
     with given([*_BASE_GIVEN, *_platform_admin("env-admin-restarts@example.com")]) as context:
         _quiet_cluster(context)
@@ -489,7 +673,7 @@ def test_a_pod_oom_killed_through_the_week_is_listed_from_its_restart_history():
 
         _prometheus(context).query.side_effect = answer
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(body["restart_window_days"], equal_to(7))
         assert_that(
@@ -513,7 +697,7 @@ def test_without_restart_history_the_pods_are_still_judged_by_themselves():
 
         _prometheus(context).query.side_effect = answer
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_sources(body)["prometheus"], equal_to("unavailable"))
         assert_that(
@@ -551,7 +735,7 @@ def test_the_deployed_build_and_when_it_rolled_out_are_shown():
             _released("agentbarn-ui", sha, six_days_ago),
         ]
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(
             body["deployed"],
@@ -570,7 +754,7 @@ def test_services_left_on_an_older_build_are_a_warning():
             _released("agentbarn-gateway", "0123abcd", now - timedelta(days=20)),
         ]
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(body["deployed"], has_entries(build_sha="7f306e1b", mixed=True, behind=["agentbarn-gateway"]))
         assert_that(body["level"], equal_to("warning"))
@@ -607,7 +791,7 @@ def test_a_cron_job_whose_last_run_failed_is_listed_first_and_warns():
             )
         ]
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_sources(body), has_entries(cron_jobs="available", jobs="available"))
         assert_that(
@@ -625,7 +809,7 @@ def test_refused_cron_jobs_say_so_and_leave_the_rest():
         _quiet_cluster(context)
         _cluster(context).list_cron_jobs.side_effect = _forbidden()
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_sources(body)["cron_jobs"], equal_to("forbidden"))
         assert_that(body["cron_jobs"], equal_to([]))
@@ -716,7 +900,7 @@ def test_failing_and_overdue_scheduled_backups_are_counted_and_named_by_agent():
         _scheduled(context, hal, RestorePointStatus.READY, timedelta(hours=4))
         _scheduled(context, hal, RestorePointStatus.FAILED, timedelta(hours=1))
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         backups = body["backups"]
         # Ada is overdue too, but is counted and named once, as failing.
@@ -748,7 +932,7 @@ def test_with_scheduled_backups_switched_off_none_are_overdue():
         _quiet_cluster(context)
         _backdate(context, context.ada, timedelta(days=3))
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(body["backups"], has_entries(enabled=False, failed=[], overdue=[]))
         assert_that(body["level"], equal_to("ok"))
@@ -787,7 +971,7 @@ def test_agents_no_one_wrote_to_for_two_weeks_are_listed_with_what_they_hold():
         _cluster(context).list_pvcs.return_value = [_claim(f"agent-{ada.id}", "2Gi", _agent_labels(ada.id))]
         _cluster(context).list_pods.return_value = [_pod(f"agent-{ada.id}-1-a", _agent_labels(ada.id))]
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(body["idle_after_days"], equal_to(14))
         assert_that(
@@ -809,6 +993,30 @@ def test_agents_no_one_wrote_to_for_two_weeks_are_listed_with_what_they_hold():
         assert_that(body["level"], equal_to("ok"))
 
 
+def test_the_job_engine_dashboard_is_linked_where_the_environment_gives_it_an_address():
+    with given(
+        [
+            set_env_variable({"JOB_ENGINE_DASHBOARD_URL": "https://jobs.example.com"}),
+            *_BASE_GIVEN,
+            *_platform_admin("env-admin-engine@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+
+        body = _every_part(context)
+
+        assert_that(body["job_engine_dashboard_url"], equal_to("https://jobs.example.com"))
+
+
+def test_without_an_address_no_job_engine_dashboard_is_linked():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-no-engine@example.com")]) as context:
+        _quiet_cluster(context)
+
+        body = _every_part(context)
+
+        assert_that(body["job_engine_dashboard_url"], none())
+
+
 def test_a_long_list_carries_the_worst_rows_and_says_how_many_there_are(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(cluster, "LIST_LIMIT", 1)
     with given(
@@ -827,7 +1035,7 @@ def test_a_long_list_carries_the_worst_rows_and_says_how_many_there_are(monkeypa
             _pod("agentbarn-ui-1-a", {"app": "agentbarn-ui"}, ready=False),
         ]
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(len(body["idle_agents"]), equal_to(1))
         assert_that(len(body["workloads"]["issues"]), equal_to(1))
@@ -843,7 +1051,7 @@ def test_refused_services_leave_their_line_unknown():
         k8s.list_resource_quotas.side_effect = _forbidden()
         k8s.list_services.side_effect = _forbidden()
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_sources(body)["services"], equal_to("forbidden"))
         lines = {line["resource"]: line for line in body["capacity"]}
@@ -865,7 +1073,7 @@ def test_a_readable_quota_takes_over_from_the_entered_ceilings():
             headers=_auth(context.access_token),
         )
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(
             body["capacity"],
@@ -887,7 +1095,7 @@ def test_a_refused_optional_read_leaves_the_rest_of_the_page():
         response = _get(context)
 
         assert_that(response.status_code, equal_to(status.HTTP_200_OK))
-        body = response.json()
+        body = _every_part(context)
         sources = _sources(body)
         assert_that(sources["events"], equal_to("forbidden"))
         assert_that(sources["stateful_sets"], equal_to("unavailable"))
@@ -919,7 +1127,7 @@ def test_with_no_cluster_to_read_the_page_says_so_instead_of_failing():
         response = _get(context)
 
         assert_that(response.status_code, equal_to(status.HTTP_200_OK))
-        body = response.json()
+        body = _every_part(context)
         assert_that(set(_sources(body).values()), equal_to({"not_configured"}))
         assert_that(body["level"], equal_to("unknown"))
         assert_that(body["capacity"][0], has_entries(resource="requests.storage", used=none()))
@@ -931,7 +1139,7 @@ def test_prometheus_being_down_leaves_the_cluster_parts():
         _prometheus(context).query.side_effect = PrometheusError("Prometheus request failed: ConnectError")
         _cluster(context).list_pods.return_value = [_pod("agentbarn-api-1")]
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_sources(body)["prometheus"], equal_to("unavailable"))
         assert_that(body["workloads"]["pods_total"], equal_to(1))
@@ -951,7 +1159,7 @@ def test_a_failed_runtime_query_keeps_the_firing_alerts():
 
         _prometheus(context).query.side_effect = answer
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_sources(body)["prometheus"], equal_to("unavailable"))
         assert_that([a["name"] for a in body["alerts"]], contains_exactly("APIDown"))
@@ -985,10 +1193,33 @@ def test_the_cluster_is_read_all_at_once_not_one_source_after_another():
         for method in reads:
             getattr(k8s, method).side_effect = together
 
-        body = _get(context).json()
+        body = _get(context, "status").json()
 
         sources = _sources(body)
         assert_that({sources[source] for source in sources if source != "prometheus"}, equal_to({"available"}))
+
+
+def _reads_timed(context) -> dict[str, float]:
+    """How many times each read was timed, as the API's own /metrics reports it."""
+    prefix = 'agentbarn_environment_health_read_seconds_count{read="'
+    return {
+        line.removeprefix(prefix).split('"')[0]: float(line.rsplit(" ", 1)[1])
+        for line in context.client.get("/metrics").text.splitlines()
+        if line.startswith(prefix)
+    }
+
+
+def test_how_long_each_read_took_is_measured_even_when_it_fails():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-timed@example.com")]) as context:
+        _quiet_cluster(context)
+        _cluster(context).list_warning_events.side_effect = _forbidden()
+        before = _reads_timed(context)
+
+        _get(context, "status")
+
+        after = _reads_timed(context)
+        for read in ("pods", "events", "capacity_peaks", "restart_history", "identities", "backups"):
+            assert_that(after.get(read, 0) - before.get(read, 0), equal_to(1), read)
 
 
 def test_a_lost_volume_makes_the_overall_health_a_warning():
@@ -998,7 +1229,7 @@ def test_a_lost_volume_makes_the_overall_health_a_warning():
         claim.status.phase = "Lost"
         _cluster(context).list_pvcs.return_value = [claim]
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(body["volumes"]["attention"], contains_exactly(has_entries(name="lost-volume", phase="Lost")))
         assert_that(body["level"], equal_to("warning"))
@@ -1071,7 +1302,7 @@ def test_the_kubelet_measures_agent_and_platform_volumes():
         }
         k8s.kubelet_stats_summary.side_effect = lambda address: summaries[address]
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_sources(body)["kubelet"], equal_to("available"))
         usage = _usage_by_name(body)
@@ -1085,6 +1316,27 @@ def test_the_kubelet_measures_agent_and_platform_volumes():
         )
         assert_that(body["totals"]["volume_usage"], equal_to(2))
         assert_that(body["level"], equal_to("ok"))
+
+
+def test_the_overview_never_waits_for_a_node_or_the_weeks_history():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-overview-fast@example.com")]) as context:
+        _quiet_cluster(context)
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [_claim("data-postgres-app-0", "10Gi")]
+        k8s.list_pods.return_value = [_mounting_pod("postgres-app-0", "data-postgres-app-0", node="node-b")]
+        k8s.kubelet_stats_summary.side_effect = AssertionError("the overview asked a node")
+
+        def answer(promql: str, at):
+            assert "kube_pod_container_status_restarts_total" not in promql, "the overview read the restart history"
+            return []
+
+        _prometheus(context).query.side_effect = answer
+
+        response = _get(context)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+        assert "kubelet" not in _sources(response.json())
+        k8s.kubelet_stats_summary.assert_not_called()
 
 
 # 403: the account may not read node stats. 401: the kubelet does not accept the account at all.
@@ -1115,7 +1367,7 @@ def test_without_kubelet_access_agents_report_their_own_volume_and_platform_volu
 
         _prometheus(context).query.side_effect = answer
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_sources(body)["kubelet"], equal_to("forbidden"))
         usage = _usage_by_name(body)
@@ -1154,7 +1406,7 @@ def test_a_stopped_agent_shows_the_last_figure_it_reported_and_the_page_stays_ok
 
         _prometheus(context).query.side_effect = answer
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         row = _usage_by_name(body)[f"agent-{cy}"]
         assert_that(
@@ -1189,7 +1441,7 @@ def test_a_failed_last_figure_query_leaves_monitoring_available_and_the_page_ok(
 
         _prometheus(context).query.side_effect = answer
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_sources(body)["prometheus"], equal_to("available"))
         assert_that(_usage_by_name(body)[f"agent-{cy}"], has_entries(level="not_measured", not_measured="not_mounted"))
@@ -1210,7 +1462,7 @@ def test_with_the_kubelet_read_switched_off_no_node_is_asked():
         k8s.list_pvcs.return_value = [_claim("data-postgres-app-0", "10Gi")]
         k8s.list_pods.return_value = [_mounting_pod("postgres-app-0", "data-postgres-app-0")]
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         k8s.kubelet_stats_summary.assert_not_called()
         assert_that(_sources(body)["kubelet"], equal_to("not_configured"))
@@ -1227,7 +1479,7 @@ def test_a_full_platform_volume_makes_the_page_critical():
             "data-postgres-app-0", size=10 * _GiB, used=int(9.5 * _GiB)
         )
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_usage_by_name(body)["data-postgres-app-0"], has_entries(level="critical"))
         assert_that(body["level"], equal_to("critical"))
@@ -1250,9 +1502,211 @@ def test_one_node_that_cannot_answer_keeps_the_others_readings():
 
         k8s.kubelet_stats_summary.side_effect = summary
 
-        body = _get(context).json()
+        body = _every_part(context)
 
         assert_that(_sources(body)["kubelet"], equal_to("unavailable"))
         usage = _usage_by_name(body)
         assert_that(usage["data-postgres-app-0"], has_entries(level="ok", source="kubelet"))
         assert_that(usage["data-garage-0"], has_entries(level="not_measured", not_measured="no_reading"))
+
+
+# --- Each Agent's volume, for the storage alerts and the Agent's storage tile (AF-543) ---
+
+
+def _health_service(context) -> EnvironmentHealthService:
+    return context.injector.get(EnvironmentHealthService)
+
+
+def test_each_agents_own_volume_is_measured_the_way_the_page_measures_it():
+    with given([*_BASE_GIVEN, _two_organizations("env-av-a@example.com", "env-av-b@example.com")]) as context:
+        _quiet_cluster(context)
+        ada = context.ada.id
+        k8s = _cluster(context)
+        restore_point_labels = {**_agent_labels(ada), "agentbarn.io/component": "restore-point"}
+        k8s.list_pvcs.return_value = [
+            _claim(f"agent-{ada}", "1Gi", _agent_labels(ada)),
+            _claim("restore-point-1", "1Gi", restore_point_labels),
+            _claim("data-postgres-app-0", "10Gi"),
+        ]
+        k8s.list_pods.return_value = [
+            _mounting_pod(f"agent-{ada}-0", f"agent-{ada}", _agent_labels(ada), node="node-a"),
+            _mounting_pod("postgres-app-0", "data-postgres-app-0", node="node-b"),
+        ]
+        summaries = {
+            _NODE_ADDRESSES["node-a"]: _kubelet_summary(f"agent-{ada}", size=_GiB, used=_GiB // 2),
+            _NODE_ADDRESSES["node-b"]: _kubelet_summary("data-postgres-app-0", size=10 * _GiB, used=_GiB),
+        }
+        k8s.kubelet_stats_summary.side_effect = lambda address: summaries[address]
+
+        usage = _health_service(context).agent_volume_usage()
+
+        # Neither the platform's volume nor the restore point's: only each Agent's own.
+        assert_that(list(usage), contains_exactly(ada))
+        row = usage[ada]
+        assert_that(row.used_bytes, equal_to(_GiB // 2))
+        assert_that(row.level, equal_to(VolumeUsageLevel.OK))
+        assert_that(row.source, equal_to(VolumeUsageSource.KUBELET))
+        assert row.agent is not None
+        assert_that(row.agent.organization_id, equal_to(context.acme.id))
+
+
+def test_without_the_kubelet_an_agent_speaks_for_its_volume_and_a_stopped_one_keeps_its_last_figure():
+    with given([*_BASE_GIVEN, _two_organizations("env-av-c@example.com", "env-av-d@example.com")]) as context:
+        _quiet_cluster(context)
+        ada, cy = context.ada.id, context.cy.id
+        k8s = _cluster(context)
+        stopped_claim = _claim(f"agent-{cy}", "1Gi", _agent_labels(cy))
+        # A last figure counts only once its claim is known to predate it.
+        stopped_claim.metadata.creation_timestamp = datetime(2026, 11, 1, tzinfo=UTC)
+        k8s.list_pvcs.return_value = [_claim(f"agent-{ada}", "1Gi", _agent_labels(ada)), stopped_claim]
+        k8s.list_pods.return_value = [_mounting_pod(f"agent-{ada}-0", f"agent-{ada}", _agent_labels(ada))]
+        k8s.kubelet_stats_summary.side_effect = ApiException(status=403, reason="Forbidden")
+        measured_at = datetime(2026, 12, 6, 9, 30, tzinfo=UTC)
+        target = {"app": f"agent-{cy}", "job": "agent"}
+
+        def answer(promql: str, at):
+            if "last_over_time" in promql:
+                return [
+                    *(
+                        PrometheusSample({**target, "__name__": sample.labels["__name__"]}, sample.value)
+                        for sample in _volume_gauges(cy, size=_GiB, used=int(0.95 * _GiB))
+                    ),
+                    PrometheusSample({**target, "figure": "measured_at"}, measured_at.timestamp()),
+                ]
+            if "agent_volume" in promql:
+                return _volume_gauges(ada, size=_GiB, used=int(0.8 * _GiB))
+            return []
+
+        _prometheus(context).query.side_effect = answer
+
+        usage = _health_service(context).agent_volume_usage()
+
+        assert_that(usage[ada].level, equal_to(VolumeUsageLevel.WARNING))
+        assert_that(usage[ada].source, equal_to(VolumeUsageSource.AGENT))
+        assert_that(usage[ada].last_measured_at, none())
+        assert_that(usage[cy].level, equal_to(VolumeUsageLevel.CRITICAL))
+        assert_that(usage[cy].last_measured_at, equal_to(measured_at))
+
+
+@pytest.mark.parametrize("failing", ["pods", "claims", "prometheus"])
+def test_a_read_that_fails_is_raised_rather_than_reported_as_nothing_measured(failing):
+    # Read as "not measured", a passing outage would look like every volume emptying.
+    with given(
+        [*_BASE_GIVEN, _two_organizations(f"env-av-{failing}-a@example.com", f"env-av-{failing}-b@example.com")]
+    ) as context:
+        _quiet_cluster(context)
+        ada = context.ada.id
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [_claim(f"agent-{ada}", "1Gi", _agent_labels(ada))]
+        k8s.list_pods.return_value = [_mounting_pod(f"agent-{ada}-0", f"agent-{ada}", _agent_labels(ada))]
+        if failing == "pods":
+            k8s.list_pods.side_effect = ApiException(status=500, reason="Internal Server Error")
+        elif failing == "claims":
+            k8s.list_pvcs.side_effect = ApiException(status=500, reason="Internal Server Error")
+        else:
+
+            def answer(promql: str, at):
+                if "last_over_time" not in promql and "agent_volume" in promql:
+                    raise PrometheusError("Prometheus request failed: ReadTimeout")
+                return []
+
+            _prometheus(context).query.side_effect = answer
+
+        with pytest.raises((ApiException, PrometheusError)):
+            _health_service(context).agent_volume_usage()
+
+
+# --- Platform volumes, for the platform storage alerts (AF-544) -----------------
+
+
+def _sidecar_gauges(claim: str, *, size: int, used: int) -> list[PrometheusSample]:
+    target = {"claim": claim, "job": "volume-stats"}
+    return [
+        PrometheusSample({**target, "__name__": "platform_volume_size_bytes"}, float(size)),
+        PrometheusSample({**target, "__name__": "platform_volume_used_bytes"}, float(used)),
+        PrometheusSample({**target, "__name__": "platform_volume_available_bytes"}, float(size - used)),
+    ]
+
+
+def _answer_platform(samples: list[PrometheusSample]):
+    def answer(promql: str, at):
+        return samples if "platform_volume" in promql else []
+
+    return answer
+
+
+def test_without_the_kubelet_the_page_shows_what_is_measured_beside_a_platform_volume():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-vol-sidecar@example.com")]) as context:
+        _quiet_cluster(context)
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [_claim("data-postgres-app-0", "10Gi")]
+        k8s.list_pods.return_value = [_mounting_pod("postgres-app-0", "data-postgres-app-0")]
+        k8s.kubelet_stats_summary.side_effect = ApiException(status=403, reason="Forbidden")
+        _prometheus(context).query.side_effect = _answer_platform(
+            _sidecar_gauges("data-postgres-app-0", size=10 * _GiB, used=8 * _GiB)
+        )
+
+        body = _every_part(context)
+
+        assert_that(_usage_by_name(body)["data-postgres-app-0"], has_entries(level="warning", source="platform"))
+
+
+def test_platform_volumes_and_node_disks_are_measured_for_the_alerts():
+    with given([*_BASE_GIVEN, _two_organizations("env-pv-a@example.com", "env-pv-b@example.com")]) as context:
+        _quiet_cluster(context)
+        ada = context.ada.id
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [
+            _claim(f"agent-{ada}", "1Gi", _agent_labels(ada)),
+            _claim("data-postgres-app-0", "10Gi"),
+            _claim("storage-prometheus-server-0", "10Gi"),
+        ]
+        k8s.list_pods.return_value = [
+            _mounting_pod(f"agent-{ada}-0", f"agent-{ada}", _agent_labels(ada), node="node-a"),
+            _mounting_pod("postgres-app-0", "data-postgres-app-0", node="node-a"),
+            _mounting_pod("prometheus-server-0", "storage-prometheus-server-0", node="node-b"),
+        ]
+        k8s.kubelet_stats_summary.side_effect = ApiException(status=403, reason="Forbidden")
+        _prometheus(context).query.side_effect = _answer_platform(
+            [
+                *_sidecar_gauges("data-postgres-app-0", size=10 * _GiB, used=int(9.5 * _GiB)),
+                # Storage that doesn't enforce sizes: the node's disk, not the claim.
+                *_sidecar_gauges("storage-prometheus-server-0", size=200 * _GiB, used=160 * _GiB),
+            ]
+        )
+
+        usage = _health_service(context).platform_volume_usage()
+
+        # Only the platform's volumes, never an Agent's.
+        by_name = {row.name: row for row in usage.volumes}
+        assert_that(list(by_name), contains_inanyorder("data-postgres-app-0", "storage-prometheus-server-0"))
+        assert_that(by_name["data-postgres-app-0"].level, equal_to(VolumeUsageLevel.CRITICAL))
+        assert_that(by_name["storage-prometheus-server-0"].level, equal_to(VolumeUsageLevel.NOT_MEASURED))
+        (disk,) = usage.nodes
+        assert_that(disk.node, equal_to("node-b"))
+        assert_that(disk.used_ratio, equal_to(0.8))
+        assert_that(disk.level, equal_to(VolumeUsageLevel.WARNING))
+
+
+@pytest.mark.parametrize("failing", ["pods", "claims", "prometheus"])
+def test_a_failed_platform_read_is_raised_rather_than_reported_as_nothing_measured(failing):
+    with given([*_BASE_GIVEN, *_platform_admin(f"env-admin-pv-{failing}@example.com")]) as context:
+        _quiet_cluster(context)
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [_claim("data-postgres-app-0", "10Gi")]
+        k8s.list_pods.return_value = [_mounting_pod("postgres-app-0", "data-postgres-app-0")]
+        if failing == "pods":
+            k8s.list_pods.side_effect = ApiException(status=500, reason="Internal Server Error")
+        elif failing == "claims":
+            k8s.list_pvcs.side_effect = ApiException(status=500, reason="Internal Server Error")
+        else:
+
+            def answer(promql: str, at):
+                if "platform_volume" in promql:
+                    raise PrometheusError("Prometheus request failed: ReadTimeout")
+                return []
+
+            _prometheus(context).query.side_effect = answer
+
+        with pytest.raises((ApiException, PrometheusError)):
+            _health_service(context).platform_volume_usage()

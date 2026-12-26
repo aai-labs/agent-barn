@@ -695,6 +695,78 @@ def test_slack_custom_server_must_be_a_plain_https_url_other_than_slack(url: str
         )
 
 
+def _validated_allowed_bots(allowed_bot_ids: list[str]) -> dict:
+    return (
+        SlackPlatformPlugin(ValidationConfig())
+        .validate_configuration(
+            {"allowed_bot_ids": allowed_bot_ids},
+            {"bot_token": "xoxb-one", "app_token": "xapp-one"},
+            organization_id=uuid4(),
+            agent_id=uuid4(),
+        )
+        .settings
+    )
+
+
+def test_slack_allowed_bots_are_trimmed_and_stored() -> None:
+    assert _validated_allowed_bots([" U0BOT1 ", "", "W0BOT2"])["allowed_bot_ids"] == ["U0BOT1", "W0BOT2"]
+
+
+@pytest.mark.parametrize("raw", [[], ["", "  "]])
+def test_slack_without_allowed_bots_stays_readable_by_a_release_without_the_setting(raw: list[str]) -> None:
+    assert "allowed_bot_ids" not in _validated_allowed_bots(raw)
+
+
+def test_slack_allowed_bots_refuse_a_bot_id_and_ask_for_the_user_id() -> None:
+    with pytest.raises(ValueError, match="B0CJ9F29S7J.*user ID, which starts with U"):
+        _validated_allowed_bots(["U0BOT1", "B0CJ9F29S7J"])
+
+
+def test_slack_form_lists_bot_access_between_channel_access_and_direct_messages() -> None:
+    fields = list(SlackPlatformPlugin.settings_model.model_json_schema()["properties"])
+    position = fields.index("bot_policy")
+
+    assert fields[position - 1 : position + 3] == ["group_policy", "bot_policy", "allowed_bot_ids", "dm_policy"]
+
+
+def _validated_bot_policy(settings: dict) -> dict:
+    return (
+        SlackPlatformPlugin(ValidationConfig())
+        .validate_configuration(
+            settings,
+            {"bot_token": "xoxb-one", "app_token": "xapp-one"},
+            organization_id=uuid4(),
+            agent_id=uuid4(),
+        )
+        .settings
+    )
+
+
+@pytest.mark.parametrize(
+    ("settings", "stored"),
+    [
+        ({}, "open"),
+        ({"bot_policy": "off"}, "off"),
+        ({"bot_policy": "open"}, "open"),
+        ({"bot_policy": "allowlist"}, "allowlist"),
+    ],
+)
+def test_slack_bot_access_is_open_by_default_and_always_stored(settings: dict, stored: str) -> None:
+    assert _validated_bot_policy(settings)["bot_policy"] == stored
+
+
+def test_slack_bot_access_refuses_an_unknown_policy() -> None:
+    with pytest.raises(ValueError, match="bot_policy"):
+        _validated_bot_policy({"bot_policy": "all"})
+
+
+@pytest.mark.parametrize("policy", ["off", "allowlist", "open"])
+@pytest.mark.parametrize(("group_policy", "chosen"), [("allowlist", True), ("open", False)])
+def test_slack_bot_access_does_not_decide_who_may_steer_the_agent(policy: str, group_policy: str, chosen: bool) -> None:
+    settings = {"group_policy": group_policy, "dm_policy": "off", "bot_policy": policy}
+    assert SlackPlatformPlugin(ValidationConfig()).admits_only_chosen_people(settings) is chosen
+
+
 def test_whatsapp_plugin_needs_no_credentials_and_normalizes_numbers() -> None:
     validated = WhatsAppPlatformPlugin().validate_configuration(
         {"allowed_numbers": ["+1 (555) 123-4567", "15551234567", "+251 911 234567"]},

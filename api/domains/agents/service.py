@@ -32,13 +32,21 @@ from api.domains.agent_storage_sizes.lookup import (
     AgentStorageSizeLookupService,
 )
 from api.domains.agent_storage_sizes.lookup import to_option as to_storage_option
-from api.domains.agent_storage_sizes.models import GIB, storage_quantity
+from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize, storage_quantity
 from api.domains.agents.aai_cli_artifacts import (
     build_local_tools_policy_md,
     build_tool_context_md,
 )
 from api.domains.agents.aai_cli_skills import build_skills_manifest
 from api.domains.agents.authorization import AgentAuthorization
+from api.domains.agents.browser import (
+    BROWSER_MIN_MEMORY_LIMIT_BYTES,
+    BROWSER_MIN_STORAGE_BYTES,
+    browser_applies,
+    browser_is_pending,
+    size_holds_browser,
+    storage_holds_browser,
+)
 from api.domains.agents.builders import (
     HERMES_DEFAULT_MAX_TURNS,
     HERMES_WORKSPACE_DIR,
@@ -63,6 +71,7 @@ from api.domains.agents.builders import (
     native_channel_env,
     native_discord_channel,
     native_discord_env,
+    native_slack_bot_access,
     native_slack_channel,
     native_slack_env,
     native_telegram_channel,
@@ -71,14 +80,16 @@ from api.domains.agents.builders import (
     native_whatsapp_env,
     runtime_teams_channel,
     runtime_teams_env,
+    slack_bot_policy,
     with_passthrough_placeholders,
 )
 from api.domains.agents.builders.openclaw import (
     OpenClawBot,
+    declare_image_input,
     multi_agent_gateway_config,
     multi_agent_runtime_env,
 )
-from api.domains.agents.error_messages import friendly_pod_reason
+from api.domains.agents.error_messages import BOT_STARTUP_MESSAGE, friendly_pod_reason
 from api.domains.agents.exceptions import (
     STORAGE_MOVING_DETAIL,
     AgentLimitReached,
@@ -92,6 +103,7 @@ from api.domains.agents.exceptions import (
 )
 from api.domains.agents.key_models import AgentKeyModelService
 from api.domains.agents.limits import MAX_BOT_LIMIT
+from api.domains.agents.listen_in_tools import listen_in_tools_pending, running_listen_in_tools
 from api.domains.agents.llm_budget import AgentLlmBudgetService
 from api.domains.agents.models import (
     PROVIDER_DISPLAY_NAMES,
@@ -105,6 +117,7 @@ from api.domains.agents.models import (
     AgentFilter,
     AgentHealthItemRead,
     AgentHealthRead,
+    AgentJobProfile,
     AgentLogHistoryRead,
     AgentLogSnapshot,
     AgentLogsRead,
@@ -145,6 +158,7 @@ from api.domains.agents.models import (
     GmailContent,
     GoogleWorkspaceContent,
     ManagedUpdateOutcome,
+    RestartReason,
     RestorePointStatus,
     SecretProvider,
     SharePointContent,
@@ -170,20 +184,24 @@ from api.domains.agents.provisioning_errors import (
     model_unavailable_failure,
     normalize_agent_provisioning_error,
     persisted_provisioning_error,
+    runtime_crashed_failure,
+    update_failed_failure,
 )
 from api.domains.agents.repository import (
     AgentRepository,
     AgentSizeSetByPlatform,
+    AgentSizeTooSmallForBrowser,
     AgentSizeUnavailable,
     AgentStorageSizeSetByPlatform,
     AgentStorageSizeTooSmall,
     AgentStorageSizeUnavailable,
+    AgentStorageTooSmallForBrowser,
 )
-from api.domains.agents.runtime_digest import agent_runtime_config_digest
 from api.domains.agents.runtime_policy import build_platform_policy_md
+from api.domains.agents.runtime_versions import pending_changes
+from api.domains.agents.runtime_versions import snapshot as runtime_snapshot
 from api.domains.agents.selection import (
     SelectionValidator,
-    ensure_approval_mode_supported,
     ensure_max_turns_supported,
     ensure_verbose_mode_supported,
     is_model_allowed,
@@ -235,6 +253,7 @@ from api.domains.integrations.runtime import (
 )
 from api.domains.llm_providers.access import NO_LLM_PROVIDER
 from api.domains.llm_providers.lookup import LlmProviderAccessLookup
+from api.domains.llm_providers.model_images import ModelImageLookup
 from api.domains.llm_providers.models import OPENROUTER_SLUG
 from api.domains.mcp_servers import runtime as mcp_runtime
 from api.domains.mcp_servers.repository import McpServerRepository
@@ -254,6 +273,8 @@ from api.domains.shared_credentials.models import SharedCredential
 from api.domains.shared_credentials.repository import SharedCredentialRepository
 from api.domains.skills.models import PinnedSkill, Skill, SkillVersion, derive_tools_pointer
 from api.domains.skills.repository import SkillRepository
+from api.domains.template_checks.models import TemplateCheckSource
+from api.domains.template_checks.service import TemplateCheckService
 from api.domains.templates.models import AgentTemplate, PlatformTemplate, TemplateRead
 from api.domains.templates.renderer import render_template
 from api.domains.templates.repository import TemplateRepository
@@ -268,7 +289,7 @@ from api.infrastructure.integration_validators import (
 from api.infrastructure.integration_validators.atlassian_utils import (
     with_atlassian_cloud_id,
 )
-from api.infrastructure.kubernetes.client import KubernetesClient
+from api.infrastructure.kubernetes.client import CRASH_LOOPS, KubernetesClient
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError
 from api.infrastructure.openrouter.client import OpenRouterClient
 from api.infrastructure.shared.models import PaginatedItems, Pagination
@@ -339,11 +360,20 @@ def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) 
     """Mark a stopped Agent STOPPED, or ERROR with `failure`, with nothing running."""
     agent.running_model = ""
     agent.running_resources = None
+    agent.running_browser = None
+    agent.running_listen_in_tools = None
     agent.running_agents_md_chars = None
+    agent.running_runtime_image = None
+    agent.running_config_version = None
+    agent.running_runtime_manifest = None
     agent.running_config_digest = ""
     if failure is None:
         agent.status = AgentStatus.STOPPED
         return
+    _set_failure(agent, failure)
+
+
+def _set_failure(agent: Agent, failure: NormalizedAgentProvisioningError) -> None:
     agent.status = AgentStatus.ERROR
     agent.last_error = failure.display_message
     agent.last_error_code = failure.code
@@ -364,6 +394,52 @@ class _ModelFields(TypedDict):
     effective_model: str
     running_model: str
     pending_model: str
+
+
+class _BrowserFields(TypedDict):
+    browser_enabled: bool
+    pending_browser: bool
+    browser_size_too_small: bool
+    browser_storage_too_small: bool
+
+
+def _browser_fields(agent: Agent, size: AgentSize, storage_size: AgentStorageSize) -> _BrowserFields:
+    """The Browser setting as `AgentRead` reports it, against the size the Agent starts on
+    and the storage size it gets."""
+    if agent.parent_agent_id is not None:
+        return {
+            "browser_enabled": False,
+            "pending_browser": False,
+            "browser_size_too_small": False,
+            "browser_storage_too_small": False,
+        }
+    return {
+        "browser_enabled": agent.browser_enabled,
+        "pending_browser": browser_is_pending(
+            agent.running_browser,
+            browser_applies(agent.agent_type, agent.browser_enabled, size, storage_size),
+        ),
+        "browser_size_too_small": agent.browser_enabled and not size_holds_browser(size),
+        "browser_storage_too_small": agent.browser_enabled and not storage_holds_browser(storage_size),
+    }
+
+
+class _ListenInToolsFields(TypedDict):
+    listen_in_allowed_tools: list[str] | None
+    pending_listen_in_tools: bool
+
+
+def _listen_in_tools_fields(agent: Agent) -> _ListenInToolsFields:
+    """The listen-in tools as `AgentRead` reports them. A Bot has no setting of its own and its
+    listen-in turns use all of its tools."""
+    if agent.parent_agent_id is not None:
+        return {"listen_in_allowed_tools": None, "pending_listen_in_tools": False}
+    return {
+        "listen_in_allowed_tools": agent.listen_in_allowed_tools,
+        "pending_listen_in_tools": listen_in_tools_pending(
+            agent.running_listen_in_tools, agent.listen_in_allowed_tools
+        ),
+    }
 
 
 def _model_fields(agent: Agent, effective_default_model: str) -> _ModelFields:
@@ -443,6 +519,74 @@ def _size_set_by_platform() -> HTTPException:
     )
 
 
+_BROWSER_MEMORY_GIB = BROWSER_MIN_MEMORY_LIMIT_BYTES // 1024**3
+
+
+def _browser_needs_memory(size_name: str, bigger: AgentSize | None, *, set_by_platform: bool) -> HTTPException:
+    """Turning Browser on for an Agent on a size without the memory a browser needs."""
+    if set_by_platform:
+        then = "A platform administrator set this agent's size; ask them for a bigger one."
+    elif bigger is not None:
+        then = f"Choose {bigger.name} or bigger for this agent first."
+    else:
+        then = "None of the sizes your organization can choose has enough; ask a platform administrator."
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=f"Browser needs a size with at least {_BROWSER_MEMORY_GIB} GiB of memory, and {size_name} has less. {then}",
+    )
+
+
+def _size_too_small_for_browser(size_name: str) -> HTTPException:
+    """Choosing a size without the memory a browser needs for an Agent with Browser on."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=(
+            f"This agent has Browser on, which needs at least {_BROWSER_MEMORY_GIB} GiB of memory, "
+            f"and {size_name} has less. Turn Browser off first."
+        ),
+    )
+
+
+_BROWSER_STORAGE_GIB = BROWSER_MIN_STORAGE_BYTES // 1024**3
+
+
+def _browser_needs_storage(
+    storage_size_name: str, bigger: AgentStorageSize | None, *, set_by_platform: bool
+) -> HTTPException:
+    """Turning Browser on for an Agent on a storage size without the room a browser takes."""
+    if set_by_platform:
+        then = "A platform administrator set this agent's storage; ask them for a bigger one."
+    elif bigger is not None:
+        then = f"Choose {bigger.name} or bigger for this agent's storage first."
+    else:
+        then = "None of the storage sizes your organization can choose has enough; ask a platform administrator."
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=(
+            f"Browser needs a storage size of at least {_BROWSER_STORAGE_GIB} GiB, "
+            f"and {storage_size_name} has less. {then}"
+        ),
+    )
+
+
+def _storage_too_small_for_browser(storage_size_name: str) -> HTTPException:
+    """Choosing a storage size without the room a browser takes for an Agent with Browser on."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=(
+            f"This agent has Browser on, which needs a storage size of at least {_BROWSER_STORAGE_GIB} GiB, "
+            f"and {storage_size_name} has less. Turn Browser off first."
+        ),
+    )
+
+
+def _browser_unsupported() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Browser is available on OpenClaw agents only.",
+    )
+
+
 NO_INTERRUPTED_STORAGE_MOVE_DETAIL = "This agent has no interrupted storage move to finish."
 
 # Hands a claimed storage move to whatever runs it: `StorageMoveService.run`, scheduled as a
@@ -514,6 +658,10 @@ class _AssembledAgent:
     env_names: frozenset[str]
     tool_env_names: frozenset[str]
     overlay: dict | None = None
+    # The start gives the pod a browser (see browser.py).
+    browser: bool = False
+    # The tools its listen-in turns may use; None for all (see listen_in_tools.py).
+    listen_in_allowed_tools: list[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -599,7 +747,9 @@ class AgentService:
     artifact_buckets: ArtifactBucketRepository
     usage: UsageGuard
     llm_provider_access: LlmProviderAccessLookup
+    model_images: ModelImageLookup
     key_models: AgentKeyModelService
+    checks: TemplateCheckService
 
     def _org_id(self, context: CurrentUserContext) -> UUID:
         return context.require_current_user_organization().organization_id
@@ -668,6 +818,38 @@ class AgentService:
             detail="You don't have permission to choose an agent's size.",
         )
 
+    def _require_browser_manage(self, context: CurrentUserContext, org_id: UUID) -> None:
+        self.authorization.policy.require(
+            context,
+            org_id,
+            PermissionKey.AGENT_BROWSER_MANAGE,
+            detail="You don't have permission to change an agent's browser.",
+        )
+
+    def _require_listen_in_manage(self, context: CurrentUserContext, org_id: UUID) -> None:
+        self.authorization.policy.require(
+            context,
+            org_id,
+            PermissionKey.AGENT_LISTEN_IN_MANAGE,
+            detail="You don't have permission to change an agent's listen-in tools.",
+        )
+
+    def _smallest_size_for_browser(self, org_id: UUID) -> AgentSize | None:
+        """The size with the least memory the Organization can choose that holds a browser."""
+        fits = sorted(
+            (size for size in self.agent_sizes.choosable(org_id) if size_holds_browser(size)),
+            key=lambda size: (size.memory_limit_bytes, size.sort_order),
+        )
+        return fits[0] if fits else None
+
+    def _smallest_storage_size_for_browser(self, org_id: UUID) -> AgentStorageSize | None:
+        """The storage size with the least room the Organization can choose that holds a browser."""
+        fits = sorted(
+            (size for size in self.agent_storage_sizes.choosable(org_id) if storage_holds_browser(size)),
+            key=lambda size: (size.storage_bytes, size.sort_order),
+        )
+        return fits[0] if fits else None
+
     def _size_to_store(self, agent_size_id: UUID | None, org_id: UUID) -> UUID | None:
         """The `agent_size_id` to store for a size someone asked for.
 
@@ -692,10 +874,6 @@ class AgentService:
         if size is None:
             raise _storage_size_unavailable()
         return None if size.is_default else size.id
-
-    @staticmethod
-    def _ensure_approval_mode_supported(agent_type: AgentType, approval_mode: CommandApprovalMode | None) -> None:
-        ensure_approval_mode_supported(agent_type, approval_mode)
 
     @staticmethod
     def _ensure_verbose_mode_supported(agent_type: AgentType, verbose_mode: bool | None) -> None:
@@ -884,6 +1062,7 @@ class AgentService:
         shared_credential_names: Mapping[UUID, str] | None = None,
         size_catalog: AgentSizeCatalog | None = None,
         storage_size_catalog: AgentStorageSizeCatalog | None = None,
+        pending_mcp_servers: bool = False,
     ) -> AgentRead:
         shared_ids = [s.shared_credential_id for s in (secrets or []) if s.shared_credential_id is not None]
         credential_names = shared_credential_names if shared_credential_names is not None else {}
@@ -942,7 +1121,31 @@ class AgentService:
             if storage_size_catalog is not None
             else self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
         )
+        model = _model_fields(agent, effective_default_model)
+        browser = _browser_fields(agent, size, storage_size)
+        listen_in = _listen_in_tools_fields(agent)
+        pending_size = agent.parent_agent_id is None and size_is_pending(agent.running_resources, size)
+        reasons: list[RestartReason] = []
+        if agent.status == AgentStatus.RUNNING:
+            if model["pending_model"]:
+                reasons.append("model")
+            if pending_size:
+                reasons.append("size")
+            if browser["pending_browser"]:
+                reasons.append("browser")
+            if listen_in["pending_listen_in_tools"]:
+                reasons.append("listen_in_tools")
+            if pending_mcp_servers:
+                reasons.append("mcp_servers")
+        running_parent = agent.parent_agent_id is None and agent.status == AgentStatus.RUNNING
+        manifest = (
+            None
+            if agent.running_config_digest or agent.running_config_version is not None
+            else agent.running_runtime_manifest
+        )
+        changes = pending_changes(agent.agent_type, manifest) if running_parent else []
         return AgentRead(
+            runtime_changes=changes,
             id=agent.id,
             name=agent.name,
             status=agent.status,
@@ -954,22 +1157,27 @@ class AgentService:
             template_pin_type=template_pin_type,
             override_version=override_version,
             model=agent.model,
-            **_model_fields(agent, effective_default_model),
+            **model,
             agent_size_id=agent.agent_size_id,
             agent_size=to_option(size),
-            pending_size=agent.parent_agent_id is None and size_is_pending(agent.running_resources, size),
+            pending_size=pending_size,
             agent_size_set_by_platform=agent.agent_size_set_by_platform,
+            **browser,
+            **listen_in,
+            restart_required=bool(reasons),
+            restart_reasons=reasons,
             agent_storage_size_id=agent.agent_storage_size_id,
             agent_storage_size=to_storage_option(storage_size),
             agent_storage_size_set_by_platform=agent.agent_storage_size_set_by_platform,
             provisioned_storage_bytes=agent.provisioned_storage_bytes,
-            # The recorded digest names the image the pod actually started on, so an
-            # Agent pinned behind the platform pin (rolled back) reports an update too.
+            volume_used_bytes=agent.volume_used_bytes,
+            volume_available_bytes=agent.volume_available_bytes,
+            volume_measured_at=agent.volume_measured_at,
+            volume_not_measured=agent.volume_not_measured,
+            # Compare with the platform target even when a rollback pin survived a restart.
             update_available=(
-                agent.parent_agent_id is None
-                and agent.status == AgentStatus.RUNNING
-                and agent.running_config_digest
-                != agent_runtime_config_digest(self.config.openclaw_image, self.config.hermes_image)
+                running_parent
+                and (manifest is None or bool(changes) or agent.running_runtime_image != self._platform_pin_for(agent))
             ),
             update_in_progress=managed_update_in_flight(agent),
             last_managed_update=(
@@ -983,12 +1191,9 @@ class AgentService:
             ),
             agents_md_over_limit=_agents_md_over_limit(agent),
             storage_move=self._storage_move_read(agent, storage_size_catalog),
-            # OpenClaw ignores approval_mode; report the effective AUTO default
-            # instead of a stored value from before this became enforced, so
-            # reads stay truthful even for agents persisted prior to this check.
-            approval_mode=(agent.approval_mode if agent.agent_type == AgentType.HERMES else CommandApprovalMode.AUTO),
-            # OpenClaw ignores verbose_mode for the same reason; report the
-            # effective no-op default rather than a stored value.
+            approval_mode=agent.approval_mode,
+            # OpenClaw ignores verbose_mode; report the effective no-op default
+            # rather than a stored value.
             verbose_mode=agent.verbose_mode if agent.agent_type == AgentType.HERMES else False,
             # Same for max_turns: only the Hermes builder reads it.
             max_turns=agent.max_turns if agent.agent_type == AgentType.HERMES else None,
@@ -1058,11 +1263,11 @@ class AgentService:
                         return
                     if (
                         latest.state == "ready"
-                        and reason == "CrashLoopBackOff"
+                        and reason in CRASH_LOOPS
                         and not self._failed_for_good(pod_name, reason)
                     ):
                         return
-                    self._record_provisioning_failure(current, RuntimeError("Agent runtime exited"))
+                    self._record_provisioning_failure(current, runtime_crashed_failure())
                     agent.status = current.status
                     agent.last_error = current.last_error
                     agent.last_error_code = current.last_error_code
@@ -1139,6 +1344,10 @@ class AgentService:
             last_call_at=call_times.get(agent.id),
             template_key=template_key,
             template_version=template.version if template else 0,
+            pending_mcp_servers=(
+                agent.status == AgentStatus.RUNNING
+                and agent.id in self.mcp_servers.pending_restart_ids([agent.id], read_scope)
+            ),
             template_pin_type=pin_type,
             override_version=template.version if isinstance(template, AgentTemplateOverrideVersion) else None,
         )
@@ -1253,6 +1462,11 @@ class AgentService:
             )
             return self._create_agent(definition, context, parent_agent_id=parent.id, bot_slot=slot)
 
+    def _memory_on_by_default(self, organization_id: UUID) -> bool:
+        """A new Agent remembers wherever Agent Memory is deployed and its Tier includes it.
+        Owners can still turn it off; Agents hired before this default keep their setting."""
+        return self.config.is_agent_memory_available and self.usage.allows(organization_id, UsageAction.ENABLE_MEMORY)
+
     def _bot_limit(self, organization_id: UUID) -> int:
         """How many Bots each of the Organization's Parent Agents may hold: its own limit,
         its Tier's, else the platform's default. A lower limit keeps the Bots there are."""
@@ -1287,7 +1501,6 @@ class AgentService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=NO_LLM_PROVIDER)
         self._require_pool(org_id, lambda: self.llm_provider_access.check_models(run_models, org_id))
         self._ensure_model_allowed(data.model, org_id)
-        self._ensure_approval_mode_supported(data.agent_type, data.approval_mode)
         self._ensure_verbose_mode_supported(data.agent_type, data.verbose_mode)
         self._ensure_max_turns_supported(data.agent_type, data.max_turns)
         # Omitted means the default, which anyone who may create an Agent gets.
@@ -1342,6 +1555,7 @@ class AgentService:
             agent_storage_size_id=agent_storage_size_id,
             parent_agent_id=parent_agent_id,
             bot_slot=bot_slot,
+            memory_enabled=parent_agent_id is None and self._memory_on_by_default(org_id),
         )
         self._set_pin(agent, template)
 
@@ -1550,6 +1764,10 @@ class AgentService:
             # withdrawn succeeds as the no-op it is.
             return self._get_agent_read(agent, context)
         to_store = self._size_to_store(agent_size_id, agent.organization_id)
+        if agent.browser_enabled:
+            chosen = self.agent_sizes.resolve(to_store)
+            if not size_holds_browser(chosen):
+                raise _size_too_small_for_browser(chosen.name)
         with self.repository.lifecycle_lock(agent.id) as acquired:
             if not acquired:
                 raise HTTPException(
@@ -1568,8 +1786,119 @@ class AgentService:
             except AgentSizeSetByPlatform:
                 # A Platform Administrator set it after the check above.
                 raise _size_set_by_platform() from None
+            except AgentSizeTooSmallForBrowser as refused:
+                # Browser was turned on after the check above.
+                raise _size_too_small_for_browser(refused.size_name) from None
         if result is None:
             # Deleted between the visibility check and the write.
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent.id} not found")
+        self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
+        return self._get_agent_read(result.agent, context)
+
+    def set_agent_browser(self, agent_id: UUID, enabled: bool, context: CurrentUserContext) -> AgentRead:
+        """Turn Browser on or off for the Agent's next start.
+
+        Never stops or restarts the Agent: a running Agent reads `pending_browser` until its
+        next start. Turning it on needs a size with the memory a browser takes and a storage
+        size with its room. Holds the lifecycle lock, as choosing a size does, since a start or
+        stop can save the whole row.
+        """
+        agent = self.authorization.require_action(
+            context,
+            agent_id,
+            PermissionKey.AGENT_BROWSER_MANAGE,
+            detail="You don't have permission to change this agent's browser.",
+        )
+        refuse_on_bot(agent)
+        # The Organization grant, which the Agent check above takes for granted from an
+        # Owner or Admin role.
+        self._require_browser_manage(context, agent.organization_id)
+        if enabled == agent.browser_enabled:
+            return self._get_agent_read(agent, context)
+        if enabled and agent.agent_type != AgentType.OPENCLAW:
+            raise _browser_unsupported()
+        if enabled:
+            size = self.agent_sizes.resolve(agent.agent_size_id)
+            if not size_holds_browser(size):
+                raise _browser_needs_memory(
+                    size.name,
+                    self._smallest_size_for_browser(agent.organization_id),
+                    set_by_platform=agent.agent_size_set_by_platform,
+                )
+            storage_size = self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
+            if not storage_holds_browser(storage_size):
+                raise _browser_needs_storage(
+                    storage_size.name,
+                    self._smallest_storage_size_for_browser(agent.organization_id),
+                    set_by_platform=agent.agent_storage_size_set_by_platform,
+                )
+        with self.repository.lifecycle_lock(agent.id) as acquired:
+            if not acquired:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Agent {agent.id} has a lifecycle operation already in progress",
+                )
+            try:
+                result = self.repository.set_agent_browser_with_event(
+                    agent,
+                    enabled,
+                    actor=resolve_actor_identity(context, agent.organization_id),
+                    actor_display=context.user.full_name or context.user.email,
+                )
+            except AgentSizeTooSmallForBrowser as refused:
+                # The size changed after the check above.
+                raise _browser_needs_memory(
+                    refused.size_name,
+                    self._smallest_size_for_browser(agent.organization_id),
+                    set_by_platform=refused.set_by_platform,
+                ) from None
+            except AgentStorageTooSmallForBrowser as refused:
+                # The storage size changed after the check above.
+                raise _browser_needs_storage(
+                    refused.storage_size_name,
+                    self._smallest_storage_size_for_browser(agent.organization_id),
+                    set_by_platform=refused.set_by_platform,
+                ) from None
+        if result is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent.id} not found")
+        self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
+        return self._get_agent_read(result.agent, context)
+
+    def set_listen_in_tools(
+        self, agent_id: UUID, allowed_tools: list[str] | None, context: CurrentUserContext
+    ) -> AgentRead:
+        """Set the tools the Agent's listen-in turns may use from its next start: None for all
+        of its tools, a list for only those.
+
+        Never stops or restarts the Agent: a running Agent reads `pending_listen_in_tools`
+        until its next start. Holds the lifecycle lock, as the Browser setting does, since a
+        start or stop can save the whole row.
+        """
+        agent = self.authorization.require_action(
+            context,
+            agent_id,
+            PermissionKey.AGENT_LISTEN_IN_MANAGE,
+            detail="You don't have permission to change this agent's listen-in tools.",
+        )
+        refuse_on_bot(agent)
+        # The Organization grant, which the Agent check above takes for granted from an
+        # Owner or Admin role.
+        self._require_listen_in_manage(context, agent.organization_id)
+        if allowed_tools == agent.listen_in_allowed_tools:
+            return self._get_agent_read(agent, context)
+        with self.repository.lifecycle_lock(agent.id) as acquired:
+            if not acquired:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Agent {agent.id} has a lifecycle operation already in progress",
+                )
+            result = self.repository.set_listen_in_tools_with_event(
+                agent,
+                allowed_tools,
+                actor=resolve_actor_identity(context, agent.organization_id),
+                actor_display=context.user.full_name or context.user.email,
+            )
+        if result is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent.id} not found")
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return self._get_agent_read(result.agent, context)
@@ -1605,6 +1934,10 @@ class AgentService:
         if agent_storage_size_id == agent.agent_storage_size_id:
             return self._get_agent_read(agent, context)
         to_store = self._storage_size_to_store(agent_storage_size_id, agent.organization_id)
+        if agent.browser_enabled:
+            chosen = self.agent_storage_sizes.resolve(to_store)
+            if not storage_holds_browser(chosen):
+                raise _storage_too_small_for_browser(chosen.name)
         with self.repository.lifecycle_lock(agent.id) as acquired:
             if not acquired:
                 raise HTTPException(
@@ -1622,6 +1955,9 @@ class AgentService:
                 raise _storage_size_unavailable() from None
             except AgentStorageSizeSetByPlatform:
                 raise _storage_size_set_by_platform() from None
+            except AgentStorageTooSmallForBrowser as refused:
+                # Browser was turned on after the check above.
+                raise _storage_too_small_for_browser(refused.storage_size_name) from None
             except AgentStorageSizeTooSmall as error:
                 too_small = error
             else:
@@ -1896,7 +2232,9 @@ class AgentService:
                 skills=self.override_repository.get_skills_for_draft(existing.id),
                 author=self.override_repository.get_author(existing.created_by_user_id),
             )
-        return self._create_override_draft(agent, org_id, context)[0]
+        started = self._create_override_draft(agent, org_id, context)[0]
+        self.checks.check_changed_text(started.source_template_key, TemplateCheckSource.DRAFT, org_id, agent.id)
+        return started
 
     def _create_override_draft(
         self, agent: Agent, org_id: UUID, context: CurrentUserContext
@@ -1977,6 +2315,7 @@ class AgentService:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        self.checks.check_changed_text(saved.source_template_key, TemplateCheckSource.DRAFT, org_id, agent.id)
         return self._override_draft_read(
             saved,
             skills=self.override_repository.get_skills_for_draft(saved.id),
@@ -2408,6 +2747,10 @@ class AgentService:
             ],
         )
 
+    def live_bots(self, parent: Agent) -> list[Agent]:
+        """A Parent Agent's live Bots. The caller has already resolved and authorized the parent."""
+        return self.repository.find_live_bots(parent.id)
+
     def list_bots(self, agent_id: UUID, context: CurrentUserContext) -> list[AgentRead]:
         parent = self.authorization.require_visible(context, agent_id)
         read_scope = self.authorization.require_collection_scope(context, PermissionKey.AGENT_READ)
@@ -2455,6 +2798,9 @@ class AgentService:
         size_catalog = self.agent_sizes.catalog()
         storage_size_catalog = self.agent_storage_sizes.catalog()
 
+        pending_mcp = self.mcp_servers.pending_restart_ids(
+            [a.id for a in agents if a.status == AgentStatus.RUNNING], read_scope
+        )
         return [
             self._build_agent_read(
                 agent,
@@ -2480,6 +2826,7 @@ class AgentService:
                 shared_credential_names=shared_credential_names,
                 size_catalog=size_catalog,
                 storage_size_catalog=storage_size_catalog,
+                pending_mcp_servers=agent.id in pending_mcp,
             )
             for agent in agents
         ]
@@ -2599,9 +2946,6 @@ class AgentService:
 
         if SecretProvider.SHAREPOINT in (data.removed_secret_providers or []):
             self._refuse_forgetting_granted_sites(agent.id)
-
-        if "approval_mode" in updated:
-            self._ensure_approval_mode_supported(agent.agent_type, updated["approval_mode"])
 
         if "verbose_mode" in updated:
             self._ensure_verbose_mode_supported(agent.agent_type, updated["verbose_mode"])
@@ -3067,7 +3411,16 @@ class AgentService:
         except Exception:
             logger.exception("Could not remove the runtime of agent %s after its start was refused", agent.id)
 
-    def _record_provisioning_failure(self, agent: Agent, exc: Exception) -> HTTPException:
+    def _save_failure(self, agent: Agent) -> None:
+        pod = self.repository.get_by_id(pod_agent_id(agent))
+        in_operation = pod is not None and (managed_update_in_flight(pod) or storage_move_unfinished(pod))
+        self.event_delivery_dispatcher.enqueue_immediate(
+            self.repository.save_with_failure_event(agent, report=not in_operation)
+        )
+
+    def _record_provisioning_failure(
+        self, agent: Agent, cause: Exception | NormalizedAgentProvisioningError
+    ) -> HTTPException:
         """Persist a sanitized failure on the Agent and build the error to raise.
 
         The full exception is already in the logs; only the normalized form is
@@ -3080,17 +3433,15 @@ class AgentService:
             logger.exception("Could not terminate failed runtime for agent %s", agent.id)
         self.integrations.set_state(agent.id, "failed")
         self.credential_gateway.revoke_for_agent(agent.id, agent.organization_id)
-        normalized = (
-            model_unavailable_failure()
-            if isinstance(exc, ModelUnavailable)
-            else normalize_agent_provisioning_error(exc)
-        )
-        agent.status = AgentStatus.ERROR
-        agent.last_error = normalized.display_message
-        agent.last_error_code = normalized.code
-        agent.last_error_detail = normalized.detail
+        if isinstance(cause, NormalizedAgentProvisioningError):
+            normalized = cause
+        elif isinstance(cause, ModelUnavailable):
+            normalized = model_unavailable_failure()
+        else:
+            normalized = normalize_agent_provisioning_error(cause)
+        _set_failure(agent, normalized)
         try:
-            self.repository.save(agent)
+            self._save_failure(agent)
         except Exception:
             # A database fault is one of the things that lands here, and it would
             # raise again on this write. The caller still gets the classified cause.
@@ -3255,23 +3606,24 @@ class AgentService:
         agent.last_error = None
         agent.last_error_code = None
         agent.last_error_detail = None
+        agent.unready_since = None
+        agent.crashed_since = None
+        agent.failure_emailed_at = None
         # Pin what this pod was started on. The runtime reads its config once, so this
         # is the model it serves until someone restarts it — however the Organization
         # default moves in the meantime.
         agent.running_model = assembled.effective_model
         # Likewise the resources, so a size changed while it runs reads as pending.
         agent.running_resources = size_resources(assembled.size)
+        # And the browser, so turning it on or off while it runs reads as pending.
+        agent.running_browser = assembled.browser
+        # And the listen-in tools, so a change made while it runs reads as pending.
+        agent.running_listen_in_tools = running_listen_in_tools(assembled.listen_in_allowed_tools)
         agent.running_agents_md_chars = len(assembled.config_map.data["AGENTS.md"])
-        if agent.agent_type == AgentType.HERMES:
-            agent.running_config_digest = agent_runtime_config_digest(
-                self.config.openclaw_image,
-                self._effective_runtime_image(agent),
-            )
-        else:
-            agent.running_config_digest = agent_runtime_config_digest(
-                self._effective_runtime_image(agent),
-                self.config.hermes_image,
-            )
+        agent.running_runtime_image = self._effective_runtime_image(agent)
+        agent.running_runtime_manifest = runtime_snapshot(agent.agent_type)
+        agent.running_config_version = None
+        agent.running_config_digest = ""
         agent.ingest_key_encrypted = encrypt_token(assembled.ingest_key, self.config.agent_token_encryption_key)
         agent.memory_key_hash = (
             hashlib.sha256(assembled.memory_key.encode()).hexdigest() if assembled.memory_key else None
@@ -3357,6 +3709,16 @@ class AgentService:
         # it has none, read at every start so a changed size reaches the Agent the next time
         # it starts.
         size = self.agent_sizes.resolve(agent.agent_size_id)
+        # Read at every start too, against the size it starts on and the storage size it gets.
+        # A Bot shares its parent's pod and has no setting of its own.
+        browser = browser_applies(
+            agent.agent_type,
+            agent.browser_enabled,
+            size,
+            self.agent_storage_sizes.resolve(agent.agent_storage_size_id),
+        )
+        # The tools listen-in turns may use. A Bot has no setting of its own: all of its tools.
+        listen_in_allowed_tools = agent.listen_in_allowed_tools if agent.parent_agent_id is None else None
         resources = container_resources(
             cpu_request_millicores=size.cpu_request_millicores,
             cpu_limit_millicores=size.cpu_limit_millicores,
@@ -3386,7 +3748,9 @@ class AgentService:
                 max_turns=agent.max_turns,
                 slack_listen_in=native_slack[0].get("listen_in_channel_ids") if native_slack else None,
                 discord_listen_in=native_discord.settings.get("listen_in_channel_ids") if native_discord else None,
+                listen_in_allowed_tools=listen_in_allowed_tools,
                 custom_slack=bool(native_slack and native_slack[0].get("api_url")),
+                slack_allowed_bots=bool(native_slack and slack_bot_policy(native_slack[0]) != "off"),
                 whatsapp_settings=native_whatsapp.settings if native_whatsapp else None,
             )
             if agent.parent_agent_id is not None:
@@ -3431,9 +3795,11 @@ class AgentService:
         else:
             native_channels: dict[str, dict] = {}
             native_credentials: dict[str, dict] = {}
+            slack_bot_access = None
             if native_slack := self._native_slack_connection(agent.id):
                 slack_settings, native_credentials["slack"], home_channel = native_slack
                 native_channels["slack"] = native_slack_channel(slack_settings, home_channel)
+                slack_bot_access = native_slack_bot_access(slack_settings)
             if native_discord := self._native_connection_configuration(agent.id, "discord"):
                 native_credentials["discord"] = native_discord.credentials
                 native_channels["discord"] = native_discord_channel(native_discord.settings)
@@ -3452,7 +3818,13 @@ class AgentService:
                 native_credentials["telegram"] = {"bot_token": agentbarn_telegram.api_token}
                 native_channels["telegram"] = agentbarn_telegram_channel(agentbarn_telegram)
             overlay = build_openclaw_gateway_config(
-                effective_model, llm_proxy_url, native_channels, memory_enabled=agent.memory_enabled
+                effective_model,
+                llm_proxy_url,
+                native_channels,
+                memory_enabled=agent.memory_enabled,
+                listen_in_allowed_tools=listen_in_allowed_tools,
+                slack_bot_access=slack_bot_access,
+                approval_mode=CommandApprovalMode(agent.approval_mode).value,
             )
             hermes_cfg = None
             secret = build_secret_runtime(
@@ -3641,6 +4013,8 @@ class AgentService:
         secret.string_data.update(custom_artifacts.env)
         secret.string_data.update(artifacts.env)
         if overlay is not None:
+            if self.model_images.accepts_images(effective_model, org_id):
+                declare_image_input(overlay)
             # Always present, even empty: init-openclaw.js replaces mcp.servers wholesale, so a
             # server removed since the last start does not survive on the volume.
             overlay["mcp"] = {
@@ -3884,6 +4258,7 @@ class AgentService:
                 bootstrap_md=rendered.bootstrap_md,
                 heartbeat_md=rendered.heartbeat_md,
                 openclaw_config_overlay=overlay,
+                browser_enabled=browser,
                 aai_cli_config_toml=aai_config_toml,
                 aai_cli_setup_sh=aai_setup_sh,
                 gog_setup_sh=gog_setup_sh,
@@ -3926,6 +4301,8 @@ class AgentService:
             env_names=frozenset(secret.string_data),
             tool_env_names=tool_env_names,
             overlay=overlay,
+            browser=browser,
+            listen_in_allowed_tools=listen_in_allowed_tools,
         )
 
     def _persist_started(self, agent: Agent, actor: ActorIdentity, previous_status: str) -> Agent:
@@ -4111,6 +4488,27 @@ class AgentService:
             if pod.status != AgentStatus.RUNNING:
                 return
             self._start_agent_unchecked(self._stop_agent_unchecked(pod, actor), actor)
+
+    def change_then_restart(self, agent_id: UUID, actor: ActorIdentity, change: Callable[[Agent], None]) -> None:
+        """Run `change` on a running Agent, then restart it, both under its lifecycle lock,
+        for a change its runtime only drops when it restarts. Refused with a 409, before
+        `change` runs, while another lifecycle operation holds the Agent: one that left it
+        running would keep the old state in memory."""
+        with self.repository.lifecycle_lock(agent_id) as acquired:
+            if not acquired:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="The Agent is busy starting, stopping or updating. Try again in a moment.",
+                )
+            current = self.repository.get_by_id(agent_id)
+            if current is None or current.deleted_at is not None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
+            _refuse_during_managed_update(current)
+            refuse_during_storage_move(current)
+            if current.status != AgentStatus.RUNNING:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The Agent is not running.")
+            change(current)
+            self._start_agent_unchecked(self._stop_agent_unchecked(current, actor), actor)
 
     def stop_running_held(self, actor: ActorIdentity) -> None:
         """Stop every Agent still running though it is suspended or quarantined: one whose
@@ -4314,7 +4712,10 @@ class AgentService:
             bot_failure = failure if bot.id in failed_ids else None
             record_stop(bot, bot_failure)
             self.integrations.set_state(bot.id, "stopped" if bot_failure is None else "failed")
-            self.repository.save(bot)
+            if bot_failure is None:
+                self.repository.save(bot)
+            else:
+                self._save_failure(bot)
 
     def _fail_bots(self, parent: Agent) -> None:
         ns = self.config.k8s_namespace
@@ -4673,9 +5074,9 @@ class AgentService:
         agent = self.repository.get_by_id(agent_id)
         if agent is None:
             return
-        agent.status = AgentStatus.ERROR
+        _set_failure(agent, update_failed_failure())
         agent.pinned_runtime_image = previous_image
-        self.repository.save(agent)
+        self.event_delivery_dispatcher.enqueue_immediate(self.repository.save_with_failure_event(agent))
         self.repository.record_managed_update_outcome(
             agent_id, ManagedUpdateOutcome.ROLLBACK_FAILED, restore_point_id=backup_id
         )
@@ -4720,7 +5121,7 @@ class AgentService:
         them instead. A crash loop is final once the container has failed twice,
         so a crashing image does not burn the whole window before rolling back.
         """
-        if reason == "CrashLoopBackOff":
+        if reason in CRASH_LOOPS:
             return self.k8s.get_pod_restart_count(deployment, self.config.k8s_namespace) >= 2
         return reason in ("CreateContainerConfigError", "CreateContainerError")
 
@@ -4896,15 +5297,36 @@ class AgentService:
         agent = self.repository.get_by_id(agent_id)
         return agent.created_at if agent is not None else None
 
-    def agent_role(self, agent_id: UUID) -> tuple[str, str | None] | None:
-        """The name and description of the template an Agent is pinned to, or None
-        without one. Background work only (the anomaly check's classification): no
-        caller and no authorization scope."""
+    def agent_job_profile(self, agent_id: UUID) -> AgentJobProfile | None:
+        """What an Agent is set up to do: its pinned template's name, description and
+        instructions (IDENTITY.md then AGENTS.md, as written), the providers it is
+        connected to and its skills' names. None once it is gone. Background work only
+        (the anomaly check and activity review): no caller and no authorization scope."""
         agent = self.repository.get_by_id(agent_id)
-        template = self.template_repository.get_pinned_template(agent) if agent is not None else None
-        if template is None:
+        if agent is None:
             return None
-        return template.template_name, template.description
+        template = self.template_repository.get_pinned_template(agent)
+        instructions = (
+            "\n\n".join(text.strip() for text in (template.identity_md, template.agents_md) if text and text.strip())
+            if template is not None
+            else ""
+        )
+        return AgentJobProfile(
+            name=template.template_name if template is not None else None,
+            description=template.description if template is not None else None,
+            instructions=instructions or None,
+            integrations=tuple(
+                sorted(
+                    {
+                        SecretProvider(secret.provider).value
+                        for secret in self.repository.get_secrets_for_agent(agent_id)
+                    }
+                )
+            ),
+            skills=tuple(
+                sorted(skill.name for _, skill in self.skill_repository.get_agent_skills_with_details(agent_id))
+            ),
+        )
 
     def count_active_agents(self, organization_id: UUID) -> int:
         """Number of non-deleted agents in an org. Used by other domains (e.g. org
@@ -5291,10 +5713,7 @@ class AgentService:
             if "served_bots" not in data:
                 return AgentHealthRead(status="initializing")
             if str(agent.id) not in data["served_bots"]:
-                return AgentHealthRead(
-                    status="error",
-                    reason="This Bot could not start. Fix its settings, then restart its Parent Agent.",
-                )
+                return AgentHealthRead(status="error", reason=BOT_STARTUP_MESSAGE)
         return AgentHealthRead.model_validate(data)
 
     def runtime_restarts(self, agent: Agent) -> AgentRuntimeDiagnosticsRead | None:

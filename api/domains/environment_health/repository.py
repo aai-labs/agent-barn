@@ -27,6 +27,13 @@ _RUNTIME_HEALTH = '{job="agent", __name__=~"agent_healthz_ok|agent_healthz_ever_
 _AGENT_VOLUMES = (
     '{job="agent", __name__=~"agent_volume_size_bytes|agent_volume_used_bytes|agent_volume_available_bytes"}'
 )
+# What is measured beside each platform volume: the monitoring chart's volume-stats sidecars
+# and Garage's own disk figures, each labelled with its claim by the scrape (AF-544).
+_PLATFORM_VOLUMES = (
+    '{job="volume-stats", __name__=~"platform_volume_size_bytes|platform_volume_used_bytes|'
+    'platform_volume_available_bytes"}'
+    ' or {job="garage", __name__=~"garage_local_disk_total|garage_local_disk_avail"}'
+)
 # How far back a stopped Agent's last figures are looked for: the monitoring chart's retention.
 LAST_FIGURES_WINDOW = "15d"
 # The subquery's step, no longer than the 5-minute lookback so no sample falls between two steps.
@@ -141,6 +148,9 @@ class EnvironmentHealthRepository:
 
     def agent_volumes(self, *, at: datetime) -> list[PrometheusSample]:
         return self.prometheus.query(_AGENT_VOLUMES, at)
+
+    def platform_volumes(self, *, at: datetime) -> list[PrometheusSample]:
+        return self.prometheus.query(_PLATFORM_VOLUMES, at)
 
     def last_agent_volumes(self, *, at: datetime) -> list[PrometheusSample]:
         return self.prometheus.query(last_agent_volumes_query(), at)

@@ -1,0 +1,44 @@
+"""Which parts of the environment health page the overview points to."""
+
+from datetime import UTC, datetime
+
+from hamcrest import assert_that, equal_to
+
+from api.domains.environment_health.models import (
+    HealthSection,
+    ScheduledBackupsRead,
+    VolumeAllocationRead,
+    VolumeGroup,
+    VolumeUsageLevel,
+    VolumeUsageRead,
+    WorkloadsRead,
+)
+from api.domains.environment_health.service import sections_needing_attention
+
+
+def _attention(*usage: VolumeUsageRead) -> list[HealthSection]:
+    return sections_needing_attention(
+        workloads=WorkloadsRead(),
+        unhealthy_runtimes=[],
+        failed_agents=[],
+        volumes=VolumeAllocationRead(usage=list(usage)),
+        events=[],
+        cron_jobs=[],
+        backups=ScheduledBackupsRead(),
+    )
+
+
+def _volume(level: VolumeUsageLevel, *, last_measured_at: datetime | None = None) -> VolumeUsageRead:
+    return VolumeUsageRead(
+        name="agent-volume", group=VolumeGroup.STOPPED_AGENTS, level=level, last_measured_at=last_measured_at
+    )
+
+
+def test_a_volume_filling_up_now_points_to_storage():
+    assert_that(_attention(_volume(VolumeUsageLevel.WARNING)), equal_to([HealthSection.STORAGE]))
+
+
+def test_a_stopped_agents_last_figure_points_nowhere_however_full_it_was():
+    # Nothing writes to a stopped Agent's volume, so its last figure is no reading of now.
+    last = datetime(2026, 12, 1, tzinfo=UTC)
+    assert_that(_attention(_volume(VolumeUsageLevel.CRITICAL, last_measured_at=last)), equal_to([]))

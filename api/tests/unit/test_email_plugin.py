@@ -12,6 +12,7 @@ from api.domains.communications.models import (
     PlatformCapability,
 )
 from api.domains.communications.plugins.email import (
+    COPY_LIMIT,
     DISPLAY_NAME_LIMIT,
     INBOUND_FRAMING,
     MAX_REFERENCES,
@@ -96,8 +97,8 @@ def _outbound(text: str = "It is $20 per seat.", **metadata_overrides) -> Outbou
     )
 
 
-def _sent(plugin: EmailPlatformPlugin, client: RecordingEmailClient, envelope) -> Email:
-    plugin.send(_settings(plugin), _credentials(plugin), envelope, idempotency_key="reply-1")
+def _sent(plugin: EmailPlatformPlugin, client: RecordingEmailClient, envelope, **settings) -> Email:
+    plugin.send(_settings(plugin, **settings), _credentials(plugin), envelope, idempotency_key="reply-1")
     return client.sent[0]
 
 
@@ -122,6 +123,11 @@ def test_the_payload_the_worker_actually_produces_is_understood_by_the_plugin() 
     assert envelope.provider_metadata["subject"] == contract["subject"]
     assert envelope.provider_metadata["message_id"] == contract["message_id"]
     assert envelope.provider_metadata["references"] == " ".join(contract["references"])
+
+    [allowlisted] = plugin.normalize_inbound(
+        _settings(plugin, sender_policy="allowlist", allowed_senders=["@acme.test"]), contract
+    )
+    assert allowlisted.provider_metadata["cc"] == "ops@acme.test lead@acme.test kim@acme.test"
 
 
 def test_descriptor_declares_webhook_ingress_and_a_managed_address() -> None:
@@ -274,6 +280,20 @@ def test_the_agent_is_told_the_message_is_addressed_to_it_and_that_its_reply_is_
     assert prompt.lower().index("reply") < prompt.index("What does the team plan cost?")
 
 
+@pytest.mark.parametrize("cc", [[], ["lead@acme.com"]])
+def test_the_agent_is_told_it_cannot_change_who_receives_its_reply(cc) -> None:
+    """An Agent once promised to copy a colleague on every reply, which nothing lets it do."""
+    plugin = _plugin()
+    [envelope] = plugin.normalize_inbound(
+        _settings(plugin, sender_policy="allowlist", allowed_senders=["@acme.com"]), _inbound(cc=cc)
+    )
+
+    framing = plugin.runtime_prompt(envelope).split("\n\nFrom:")[0]
+
+    assert "cannot add or remove recipients" in framing
+    assert "change who they copy" in framing
+
+
 @pytest.mark.parametrize(
     "quoted",
     [
@@ -392,6 +412,49 @@ def test_a_domain_entry_does_not_match_a_lookalike_suffix() -> None:
     assert plugin.normalize_inbound(settings, _inbound()) == []
 
 
+@pytest.mark.parametrize(
+    "entry", ["jane@acme.com", "@acme.com", "@ACME.co.uk", "  @acme.com  ", "", "@mail.acme-corp.com", "@münchen.de"]
+)
+def test_an_allowlist_entry_a_sender_can_match_may_be_saved(entry: str) -> None:
+    plugin = _plugin()
+
+    plugin.validate_submitted_settings(_settings(plugin, sender_policy="allowlist", allowed_senders=[entry]))
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "@acme",
+        "acme.com",
+        "jane@acme",
+        "jane",
+        "@acme.",
+        "@.com",
+        "a@b@acme.com",
+        "@ac me.com",
+        "@*.acme.com",
+        "<jane@acme.com>",
+        "jane@acme.com;",
+        "@acme.com/",
+        "@acme.com\u200b",
+        "@" + "a" * 250 + ".com",
+    ],
+)
+def test_an_allowlist_entry_no_sender_can_match_is_refused_on_save(entry: str) -> None:
+    plugin = _plugin()
+
+    with pytest.raises(ValueError, match="is not a full address"):
+        plugin.validate_submitted_settings(_settings(plugin, sender_policy="allowlist", allowed_senders=[entry]))
+
+
+def test_a_stored_entry_that_can_never_match_still_parses_and_admits_the_other_entries() -> None:
+    plugin = _plugin()
+    settings = _settings(plugin, sender_policy="allowlist", allowed_senders=["@acme", CUSTOMER])
+
+    assert len(plugin.normalize_inbound(settings, _inbound())) == 1
+    assert plugin.validate_external(settings, _credentials(plugin)) is None
+
+
 def test_the_default_settings_admit_nobody_until_an_operator_opts_in() -> None:
     plugin = _plugin()
 
@@ -403,6 +466,156 @@ def test_a_reply_can_only_be_addressed_to_the_inbound_sender() -> None:
     plugin = _plugin(client)
 
     assert _sent(plugin, client, _outbound()).to_email == CUSTOMER
+
+
+def _copied(plugin: EmailPlatformPlugin, header_to=(), cc=(), **settings) -> str | None:
+    """What an admitted message records as the people its reply copies."""
+    settings = {"sender_policy": "allowlist", "allowed_senders": ["@acme.com"], **settings}
+    [envelope] = plugin.normalize_inbound(
+        _settings(plugin, **settings), _inbound(header_to=list(header_to), cc=list(cc))
+    )
+    return cast(str | None, envelope.provider_metadata.get("cc"))
+
+
+def test_a_reply_copies_the_people_the_sender_copied() -> None:
+    copied = _copied(_plugin(), header_to=[AGENT_ADDRESS, "ops@acme.com"], cc=["Lead@Acme.com"])
+
+    assert copied == "ops@acme.com lead@acme.com"
+
+
+def test_a_reply_copies_only_people_who_may_email_the_agent() -> None:
+    copied = _copied(_plugin(), cc=["lead@acme.com", "outsider@elsewhere.test"])
+
+    assert copied == "lead@acme.com"
+
+
+def test_an_open_connection_copies_everyone_the_sender_addressed() -> None:
+    """Who may be copied follows who may email the agent: on Open, that is anyone."""
+    copied = _copied(
+        _plugin(),
+        header_to=[AGENT_ADDRESS, "ops@elsewhere.test"],
+        cc=["lead@acme.com"],
+        sender_policy="open",
+    )
+
+    assert copied == "ops@elsewhere.test lead@acme.com"
+
+
+def test_an_open_connection_still_skips_what_is_not_one_plain_address() -> None:
+    copied = _copied(_plugin(), cc=["lead@acme.com, other@elsewhere.test", "ok@elsewhere.test"], sender_policy="open")
+
+    assert copied == "ok@elsewhere.test"
+
+
+def test_a_reply_does_not_copy_the_sender_or_the_agent_and_copies_each_person_once() -> None:
+    copied = _copied(
+        _plugin(),
+        header_to=[AGENT_ADDRESS, "lead@acme.com"],
+        cc=[CUSTOMER.upper(), "lead@acme.com", AGENT_ADDRESS],
+        allowed_senders=["@acme.com", "@agents.agentbarn.dev"],
+    )
+
+    assert copied == "lead@acme.com"
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "lead@acme.com, other@acme.com",
+        "lead@acme.com\r\nBcc: other@acme.com",
+        "lead @acme.com",
+        "l\u00e9ad@acme.com",
+        f"{'a' * 250}@acme.com",
+        "",
+    ],
+)
+def test_an_entry_that_is_not_one_plain_address_is_never_copied(entry) -> None:
+    assert _copied(_plugin(), cc=[entry]) is None
+
+
+def test_the_number_of_people_copied_is_bounded() -> None:
+    copied = _copied(_plugin(), cc=[f"person{index}@acme.com" for index in range(COPY_LIMIT + 5)])
+
+    assert copied is not None
+    assert len(copied.split()) == COPY_LIMIT
+
+
+def test_a_reply_sends_its_copies_as_cc() -> None:
+    client = RecordingEmailClient()
+    plugin = _plugin(client)
+
+    sent = _sent(
+        plugin,
+        client,
+        _outbound(cc="lead@acme.com ops@acme.com"),
+        sender_policy="allowlist",
+        allowed_senders=["@acme.com"],
+    )
+
+    assert sent.to_email == CUSTOMER
+    assert sent.cc == ["lead@acme.com", "ops@acme.com"]
+
+
+def test_a_reply_without_copies_has_no_cc() -> None:
+    client = RecordingEmailClient()
+    plugin = _plugin(client)
+
+    assert _sent(plugin, client, _outbound()).cc == []
+
+
+def test_a_copy_no_longer_allowed_when_the_reply_is_sent_is_dropped() -> None:
+    """The allowlist can narrow between admission and the reply, which may wait on a
+    long run or an approval; the reply honours the settings it is sent under."""
+    client = RecordingEmailClient()
+    plugin = _plugin(client)
+
+    sent = _sent(
+        plugin,
+        client,
+        _outbound(cc="lead@acme.com ops@elsewhere.test"),
+        sender_policy="allowlist",
+        allowed_senders=["@acme.com"],
+    )
+
+    assert sent.cc == ["lead@acme.com"]
+
+
+def test_the_agents_reply_cannot_choose_who_is_copied() -> None:
+    """Only the people the sender addressed are copied. Nothing the Agent writes is
+    read as a recipient, however it is phrased."""
+    client = RecordingEmailClient()
+    plugin = _plugin(client)
+
+    sent = _sent(
+        plugin,
+        client,
+        _outbound(text="Cc: lead@acme.com\nBcc: ops@acme.com"),
+        sender_policy="allowlist",
+        allowed_senders=["@acme.com"],
+    )
+
+    assert sent.cc == []
+    assert sent.to_email == CUSTOMER
+
+
+def test_the_agent_is_told_who_its_reply_is_copied_to() -> None:
+    plugin = _plugin()
+    [envelope] = plugin.normalize_inbound(
+        _settings(plugin, sender_policy="allowlist", allowed_senders=["@acme.com"]),
+        _inbound(cc=["lead@acme.com"]),
+    )
+
+    prompt = plugin.runtime_prompt(envelope)
+
+    assert "Cc: lead@acme.com" in prompt
+    assert "also sent to everyone under Cc" in prompt
+
+
+def test_the_agent_is_not_told_of_copies_when_there_are_none() -> None:
+    plugin = _plugin()
+    [envelope] = plugin.normalize_inbound(_settings(plugin), _inbound())
+
+    assert "Cc:" not in plugin.runtime_prompt(envelope)
 
 
 def test_a_reply_is_sent_from_the_agents_own_address() -> None:

@@ -11,6 +11,8 @@ from uuid import UUID, uuid4, uuid7
 import pytest
 from fastapi import status
 from hamcrest import assert_that, contains_exactly, contains_inanyorder, equal_to, has_entries, has_length
+from sqlalchemy import text
+from sqlmodel import Session
 
 from api.domains.agent_sizes.models import STANDARD_SIZE_ID
 from api.domains.agent_sizes.repository import AgentSizeRepository
@@ -204,6 +206,10 @@ def test_a_name_is_unique_whatever_its_case():
         {"memory_limit_bytes": -1},
         {"cpu_limit_millicores": 64_001},
         {"memory_limit_bytes": 256 * _GIB + 1},
+        # Below the floor an Agent runtime can boot on: staging held a 26057-byte default.
+        {"cpu_request_millicores": 49},
+        {"memory_request_bytes": 256 * _MIB - 1},
+        {"memory_request_bytes": 256 * _MIB, "memory_limit_bytes": 256 * _MIB - 1},
         {"name": "   "},
         {"is_default": True},
     ],
@@ -226,6 +232,59 @@ def test_an_edit_is_checked_against_the_values_it_keeps():
         with then("it is refused, and nothing is recorded"):
             assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))
             assert_that(_events(context, PLATFORM_AGENT_SIZE_CHANGED), has_length(0))
+
+
+def test_the_smallest_size_an_agent_can_boot_on_is_accepted():
+    with given([*_BASE_GIVEN, *_platform_admin("size-admin-floor@example.com")]) as context:
+        response = _create(
+            context,
+            {
+                "name": "Smallest",
+                "cpu_request_millicores": 50,
+                "cpu_limit_millicores": 50,
+                "memory_request_bytes": 256 * _MIB,
+                "memory_limit_bytes": 256 * _MIB,
+            },
+        )
+
+        assert_that(response.status_code, equal_to(status.HTTP_201_CREATED))
+
+
+def test_a_stored_size_below_the_floor_cannot_become_the_default_until_it_is_raised():
+    with given([*_BASE_GIVEN, *_platform_admin("size-admin-legacy@example.com")]) as context:
+        large = _create(context).json()
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            session.connection().execute(
+                text("UPDATE agent_sizes SET memory_request_bytes = 26057, memory_limit_bytes = 124503 WHERE id = :id"),
+                {"id": large["id"]},
+            )
+            session.commit()
+
+        with when("an admin makes the size saved before the floor existed the default"):
+            response = _patch(context, large["id"], {"is_default": True})
+
+        with then("it is refused and Standard stays the default"):
+            assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))
+            defaults = [size["name"] for size in _sizes(context) if size["is_default"]]
+            assert_that(defaults, contains_exactly("Standard"))
+
+        with when("an admin only disables it"):
+            response = _patch(context, large["id"], {"enabled": False})
+
+        with then("that is allowed, so it can be taken out of use"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(response.json(), has_entries(enabled=False))
+
+        with when("its memory is raised in the same save"):
+            response = _patch(
+                context,
+                large["id"],
+                {"memory_request_bytes": 512 * _MIB, "memory_limit_bytes": _GIB, "enabled": True, "is_default": True},
+            )
+
+        with then("it becomes the default"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(response.json(), has_entries(is_default=True))
 
 
 def test_each_changed_field_leaves_one_event_and_an_unchanged_save_none():

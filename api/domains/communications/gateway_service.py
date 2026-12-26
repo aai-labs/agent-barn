@@ -2,6 +2,7 @@ import logging
 import secrets
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -114,9 +115,10 @@ class CommunicationsGatewayService:
     def claim_runtime_delivery(self, agent: Agent) -> RuntimeDeliveryRead | None:
         if agent.status != AgentStatus.RUNNING:
             raise RuntimeError("Agent is not running")
-        self.delivery_repository.reclaim_expired_inbound(
+        ended = self.delivery_repository.reclaim_expired_inbound(
             agent_id=agent.id,
         )
+        self._publish_changed(agent.id, [delivery.delivery_id for delivery in ended])
         delivery = self.delivery_repository.claim_next_inbound(
             agent_id=agent.id,
             reclaim_expired=False,
@@ -212,6 +214,21 @@ class CommunicationsGatewayService:
                 CommunicationSignal(type=CommunicationSignalType.MESSAGE_CHANGED, delivery_id=delivery_id),
             )
         return completed
+
+    def interrupt_web_chat(self, agent: Agent) -> None:
+        if agent.status != AgentStatus.RUNNING:
+            raise RuntimeError("Agent is not running")
+        self._publish_changed(agent.id, self.delivery_repository.interrupt_web_chat(agent.id))
+
+    def end_waiting_web_chat(self, agent_id: UUID, *, accepted_before: datetime) -> None:
+        ended = self.delivery_repository.end_waiting_web_chat(agent_id, accepted_before=accepted_before)
+        self._publish_changed(agent_id, ended)
+
+    def _publish_changed(self, agent_id: UUID, delivery_ids: list[UUID]) -> None:
+        for delivery_id in delivery_ids:
+            self._publish_signal(
+                agent_id, CommunicationSignal(type=CommunicationSignalType.MESSAGE_CHANGED, delivery_id=delivery_id)
+            )
 
     def renew_runtime_delivery_lease(
         self,

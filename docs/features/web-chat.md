@@ -79,7 +79,7 @@ need `agent.update`, and every route acts only on the caller's own chats.
 | `GET messages` | `activity.read` | One chat's messages in time order. Without a cursor, the newest `limit` (1–500, default 500). `before_id` returns the `limit` messages just before that message; `after_id` returns the messages after it. Giving both is `422`. |
 | `POST messages` | `agent.update` | Sends `text` (up to 20,000 characters) and up to 10 `attachment_ids` to `thread_id`; `202` with the stored message. Needs text or a file; `text` may be empty when files are attached. Refused when the Organization's [Tier](tiers.md) leaves out Web Chat, unless `approval_id` answers a command approval the Agent asked for; an approval answer carries no files. |
 | `POST threads/{thread_id}/stop` | `agent.update` | Cancels the chat's active turn and stops the runtime's work on it ([cancellation](../architecture/runtime-and-deployment.md)); on OpenClaw a command the turn already started still runs to its end. `204` whether or not one was active. |
-| `GET stream` | `activity.read` | Server-sent events for one chat: without `from_id`, the newest 500 messages; with `from_id`, that message and every later one. Then each new or changed message as it is committed, with keep-alive comments while idle. |
+| `GET stream` | `activity.read` | Server-sent events for one chat. It opens with a comment at once, so the stream reads as connected before any message or wakeup (the API's compression middleware holds response headers until the first chunk). Then, without `from_id`, the newest 500 messages; with `from_id`, that message and every later one. Then each new or changed message as it is committed, with keep-alive comments while idle. |
 
 Each message carries its Delivery's status, `cancel_requested_at`, a safe `error_message`
 when the turn failed, and the `approval` an approval prompt asks for
@@ -95,15 +95,51 @@ Member it chats with is covered in [Chat grants](chat-grants.md).
 When a model call fails during a turn, the Agent's in-pod model proxy records why, the
 same way it records a spent limit ([costs](costs.md)), and the failed turn's
 `error_message` says so in plain words: `MODEL_KEY_REJECTED` when the model service
-answers `401`, `MODEL_ACCESS_DENIED` for `403`, and `MODEL_UNAVAILABLE` for a `408`, a
-`5xx`, or when the service cannot be reached. Only `MODEL_UNAVAILABLE` is retried. Only
+answers `401`, `MODEL_CREDIT_EXHAUSTED` for `402`, `MODEL_ACCESS_DENIED` for `403`,
+`MODEL_NOT_FOUND` for `404`, `MODEL_BUSY` for `429`, and `MODEL_UNAVAILABLE` for a `408`, a
+`5xx`, or when the service cannot be reached. The proxy retries the last two itself before
+it gives up, and only those two make the turn retryable. Only
 failed chat completions are recorded, and the record is read only when the turn has
 already failed, so a call that failed and then succeeded on retry inside a successful
 turn changes nothing. The record holds the latest failure for each model key, and the
 runtimes give the proxy no way to tell which turn made the call. So it is used only for
 a turn during which no other Web Chat or email turn of the Agent ran; a turn that
 overlapped another keeps its own reply or error, and that error is classified as any
-other failure. Email turns get the same codes; native chat channels are unchanged.
+other failure. A turn that ends with a notice the proxy gave as a reply fails with that
+notice's code, overlapped or not
+([model proxy notices](../architecture/runtime-and-deployment.md#model-proxy-notices)). Email turns get the same codes, and native chat channels post the same words as a reply.
+
+### When the Agent stops
+
+A Web Chat message is never answered again by itself after its Agent stopped. It ends as
+failed, and the chat says why under it:
+
+| Code | When |
+|---|---|
+| `AGENT_INTERRUPTED` | The Agent was working on the message when its runtime stopped |
+| `AGENT_DOWN` | The message was still waiting and the Agent isn't coming back |
+| `EMPTY_REPLY` | The turn ended without a reply, for any other reason |
+
+- **After a restart** the new runtime adapter reports the messages the last one left in
+  progress, ones waiting for an approval included, before it takes a new one
+  ([protocol](../architecture/runtime-and-deployment.md#runtime-neutral-communications)). A
+  message whose claim expired ends the same way.
+- **When the Agent doesn't come back**, the [`agent-health-check`](agents.md#crash-emails)
+  job ends messages that have waited 3 minutes or longer. It does so when the Agent has not
+  been `RUNNING` for 3 minutes, has crashed and not been ready for 3 minutes, or has not been
+  ready for 10. A restart stops and starts the Agent in two requests, so a stop only counts
+  after those 3 minutes. An Agent being started, stopped, updated, moved or restored is left
+  alone, and the job looks at the Agent again before it ends anything.
+- **OpenClaw** resumes an interrupted turn itself after a restart. The `agentbarn-notices`
+  plugin ends that resumed run in `connection:` sessions only, so Slack, Discord and
+  Telegram keep resuming.
+- **Hermes** reports an interrupted run as completed, with the text written so far. Its
+  `agentbarn-notices` plugin records the interruption, so that text is not sent as the answer.
+  Only losing the runtime's event stream counts as an interruption. When the adapter can't
+  reach Agent Barn with a finished answer, it sends that answer again, with the same key,
+  until the claim it held would have run out, rather than running the turn again. After that
+  the claim expires.
+- **Email** is retried as before. Stopping a turn still shows it as stopped.
 
 ## Attached files
 
@@ -124,7 +160,7 @@ deleted. A chat whose first message has only files is titled like one with no me
 
 The Chat tab loads a chat's newest 100 messages and offers "Load earlier messages" while a
 full page came back; the chat list loads 100 chats at a time with "Show more"
-(`../../ui/src/features/agents/hooks/use-web-chat.ts`, `use-web-chat-threads.ts`).
+(`../../web/src/features/agents/hooks/use-web-chat.ts`, `use-web-chat-threads.ts`).
 
 The composer's paperclip shows only while the Agent's file storage is ready. Each chosen
 file uploads at once and shows as a chip; removing a chip deletes the uploaded file, and a
@@ -132,7 +168,7 @@ message takes at most 10. Send waits for uploads still running: a chip removed m
 left out of the message, and when one of them fails, the others stay attached, so removing
 the failed one and sending again sends the rest. A sent file shows under its message as a chip that downloads it,
 or as "Unavailable" once it is no longer available
-(`../../ui/src/features/agents/components/web-chat-attachments.tsx`).
+(`../../web/src/features/agents/components/web-chat-attachments.tsx`).
 
 An Agent's link to its own connection page (`/connect/{organization}/{agent}`) shows under
 its message as a card, in place of the bare link, whose **Add key** or **Replace key** opens the
@@ -163,7 +199,7 @@ reloads the archived chats and whether the open chat is archived.
 When a chat's title changes while the chat list is shown (its first message arrives, its
 generated title is stored, or it is renamed), the new title types in a character at a time;
 with reduced motion it switches at once
-(`../../ui/src/features/agents/hooks/use-typed-text.ts`).
+(`../../web/src/features/agents/hooks/use-typed-text.ts`).
 
 When the viewer has sent at least two of the open chat's loaded messages and the pane has
 room beside the message column, a rail at the chat's left edge has one tick per message
@@ -171,7 +207,7 @@ they sent. Hovering or focusing a tick shows the start of that message, or its f
 when it has no text; choosing it scrolls the message to the top of the chat and marks that tick current until
 the viewer scrolls; otherwise the tick for the message in view is current. The arrow keys, Home and End move between
 ticks. Only loaded messages get ticks; "Load earlier messages" adds the earlier ones
-(`../../ui/src/features/agents/components/web-chat-prompt-navigator.tsx`).
+(`../../web/src/features/agents/components/web-chat-prompt-navigator.tsx`).
 
 Below the desktop layout the Chat tab is a framed panel with its own chat list beside the
 chat. On a phone-width screen (under 640px) the list moves into a sheet opened from the

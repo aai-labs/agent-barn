@@ -1,0 +1,6 @@
+{
+  "runtimes": ["openclaw", "hermes"],
+  "category": "improvement",
+  "priority": "passive",
+  "summary": "Track which platform changes this Agent has applied."
+}

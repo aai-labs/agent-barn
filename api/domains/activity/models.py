@@ -31,6 +31,14 @@ class ActivityTrigger(str, enum.Enum):
     BACKGROUND = "background"
 
 
+class BackgroundWake(PydanticBaseModel):
+    """A wake no person's message started, for lining up against an Agent's own schedule runs."""
+
+    started_at: datetime
+    ended_at: datetime
+    spend: float
+
+
 class ActivityTotals(PydanticBaseModel):
     calls: int = 0
     wakes: int = 0

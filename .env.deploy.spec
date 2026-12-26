@@ -199,6 +199,19 @@ RESTORE_POINT_MAX_PER_AGENT=5
 RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES=360
 RESTORE_POINT_SCHEDULED_MAX_PER_AGENT=4
 RESTORE_POINT_SCHEDULE_MAX_CONCURRENT=2
+# Where new restore point archives go: pvc (a volume each) or garage (the Agent's
+# bucket). Archives already stored stay readable either way.
+RESTORE_POINT_STORAGE=pvc
+# Restore-point buckets in Garage: each Agent's bucket quota and the most one
+# capture may upload, and the free space Garage must keep after a capture, in
+# bytes (200 GiB, 20 GiB).
+RESTORE_POINT_MAX_BYTES_PER_AGENT=214748364800
+RESTORE_POINT_GARAGE_MIN_FREE_BYTES=21474836480
+# Garage's S3 endpoint as Job pods reach it. Empty uses the artifact endpoint.
+RESTORE_POINT_S3_JOB_ENDPOINT_URL=
+# Garage's data volume, shared by artifacts and restore point archives. Changing it
+# on an installed Garage needs the resize procedure in docs/guidelines/garage.md.
+GARAGE_DATA_SIZE=10Gi
 # The deploy workflows read each of these from an optional GitHub Variable of the
 # same name, prefixed STAGING_ on staging and PUBLIC_ on the public deploy (e.g.
 # STAGING_RESTORE_POINT_SCHEDULED_MAX_PER_AGENT). Unset means the value above.
@@ -245,3 +258,15 @@ AGENT_DEFAULT_MODEL=
 # For deploy.sh, prepare the fixed Kubernetes Secrets and Garage layout first.
 # Maintenance defaults to enabled.
 ARTIFACT_PURGE_ENABLED=
+
+# Job engine. The hatchet release is always installed: it creates its role and database
+# on postgres-app, makes its own passwords (kept in the `hatchet` Secret), and runs every
+# periodic job. It needs no setting.
+#
+# Optional: a hostname for its dashboard, e.g. hatchet.k8s.example.com. Set, the release
+# adds an Ingress on that host with a cert-manager (letsencrypt-http01) certificate, so
+# DNS must already point it at the cluster. The dashboard can trigger and cancel jobs
+# and is protected only by the administrator password, so leave it empty unless that is
+# acceptable; empty, reach it with `kubectl port-forward svc/hatchet 8888:8888`. Set,
+# Platform environment health also links to it.
+# HATCHET_HOST=

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@11.17.0",
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
@@ -11,9 +11,9 @@
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
-    "postal-mime": "2.4.4"
+    "postal-mime": "4.3.0"
   },
   "devDependencies": {
-    "wrangler": "4.42.2"
+    "wrangler": "4.177.0"
   }
 }

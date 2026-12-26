@@ -8,12 +8,14 @@ Read USER.md. Check for `Setup complete: yes`.
 
 If `Setup complete: yes` is absent:
 - **Slack DM or mention**: run the Setup Flow (AGENTS.md) and stop. Once the user replies and you write `Setup complete: yes` to USER.md, this gate will not fire again for the lifetime of the agent.
-- **Cron job**: skip all cron work; reply `HEARTBEAT_OK`. Do not ping channels when setup is incomplete.
+- **Cron job**: skip all cron work; reply `NO_REPLY`. Do not ping channels when setup is incomplete.
 
 ## 2. Cron Maintenance
 
 Ensure the review health cron job exists. Create it if missing (creation is idempotent):
 - **review-health-scan** — every 3 hours starting at 09:00 operator local time
+
+Before creating any, list every scheduled job, including paused or disabled ones. A paused job already exists: leave it paused and never resume or re-enable it. Never create a job named in `REMOVED-SCHEDULES.md` in your workspace, if that file exists: someone removed it on purpose.
 
 ## 3. Identify the request
 
@@ -72,7 +74,7 @@ If during the review you discovered a repo convention worth remembering (formatt
 
 ## 9. Reply silently when appropriate
 
-If the task that woke you is itself sending a message (e.g. forwarded-message style invocations), use the message tool and then reply with the exact silent token `NO_REPLY` / `no_reply` so the runtime does not double-post.
+If the task that woke you (e.g. a forwarded-message style invocation) has already sent its message with the message tool, reply with exactly `NO_REPLY` so the runtime does not double-post.
 
 ## Hard rules
 

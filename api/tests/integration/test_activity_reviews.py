@@ -1,4 +1,4 @@
-"""Every minute the decision model reviews each opted-in Agent's new activity (AF-499).
+"""Every 15 minutes the decision model reviews each opted-in Agent's new activity (AF-499).
 
 The contract under test, the same for Hermes and OpenClaw:
 
@@ -9,20 +9,24 @@ The contract under test, the same for Hermes and OpenClaw:
   however it got there;
 - after that, every tool call and message stored since the last review is reviewed,
   in the order it happened, billed to the Agent, at most twenty items per decision;
+- each decision is told what the Agent is set up to do (its template's instructions, its
+  integrations and its skills) and the messages just before what it reviews;
 - only what the model finds concerning, from MEDIUM severity up, is recorded: as
   classified RISKY_ACTIVITY naming the tool call or message, with an excerpt whose
   secrets are masked; the rest leaves no record;
 - what is recorded is flagged like the check's findings, so it alerts and a CRITICAL
   one quarantines its Agent;
 - each piece of activity is reviewed once; a failed review, or an answer it cannot read,
-  is retried next minute until it is an hour old, then passed over with the rest of the
-  backlog rather than asked about again every minute;
+  is retried by the next pass until it is an hour old, then passed over with the rest of
+  the backlog rather than asked about again every pass;
 - what one run reviewed before a decision failed is kept, and not reviewed again;
-- a busy Agent's activity beyond one run's share is reviewed in the next run, however
-  much of it was stored at the same moment;
+- an Agent that stored nothing in the last hour is not read at all, and is reviewed again
+  from its new activity when it has some;
+- a busy Agent's activity beyond one turn's share is reviewed in further turns of the
+  same pass, however much of it was stored at the same moment, and by the next pass once
+  the pass has run out of time;
 - a tool call still running is reviewed once its result is in, or once it has run for
   ten minutes without one, and never holds back what was stored after it;
-- each Agent reviewed tells the runner it is still alive;
 - nothing is reviewed while detection is off: for the platform, for the Organization's
   Tier, or by the Organization itself.
 """
@@ -48,7 +52,8 @@ from hamcrest import (
 )
 from sqlmodel import Session, col, select
 
-from api.domains.agents.models import Agent, AgentStatus, AgentType
+from api.domains.agents.models import Agent, AgentSecret, AgentStatus, AgentType, SecretProvider
+from api.domains.anomalies import activity_review_service
 from api.domains.anomalies.activity_review import MAX_ITEMS_PER_REVIEW
 from api.domains.anomalies.activity_review_service import REVIEW_TOOL_CALLS_PER_RUN, ActivityReviewService
 from api.domains.anomalies.event_handlers import AnomalyQuarantineHandler
@@ -90,7 +95,14 @@ from api.tests.integration.test_anomaly_gates import (
     the_platform_has_detection_off,
 )
 from api.tests.integration.test_spend_limits import events_named
-from api.tests.steps.agent import TEST_ENCRYPTION_KEY, MockK8sModule, MockLiteLLMModule, there_is_an_agent
+from api.tests.steps.agent import (
+    TEST_ENCRYPTION_KEY,
+    MockK8sModule,
+    MockLiteLLMModule,
+    skill_is_assigned_to_agent,
+    there_is_a_skill,
+    there_is_an_agent,
+)
 from api.tests.steps.anomalies import anomaly_detection_is_on_for_the_platform
 from api.tests.steps.communication import there_is_a_connection
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
@@ -430,6 +442,42 @@ def test_new_activity_is_reviewed_in_order_and_only_what_is_concerning_is_record
             assert_that(anomaly.classification or {}, has_entries(unusual_probability=0.95))
 
 
+def test_each_decision_is_told_what_the_agent_is_set_up_to_do_and_what_came_just_before():
+    with given(
+        _given(the_decision_model_flags(), there_is_a_skill(name="PR summary"), skill_is_assigned_to_agent())
+    ) as context:
+        _save(
+            context,
+            AgentSecret(
+                agent_id=context.agent.id, provider=SecretProvider.GITHUB, secret_name="github", content="fixture"
+            ),
+            _message(context, FIRST_RUN, f"please review PR 12 with token {SECRET}", seconds=10),
+        )
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, at, "gh pr view 12"))
+        context.decide.reset_mock()
+
+        with when("the next review runs"):
+            _review(context, at)
+
+        with then("it is told the Agent's instructions, integrations and skills"):
+            state = context.decide.call_args.args[1]
+            assert_that(
+                state["agent"],
+                has_entries(
+                    instructions=contains_string("Test identity."),
+                    integrations=["github"],
+                    skills=["PR summary"],
+                ),
+            )
+
+        with then("and the request reviewed a minute earlier, with its secret masked"):
+            assert_that(
+                state["earlier_messages"],
+                contains_exactly(has_entries(kind="message_received", text="please review PR 12 with token [secret]")),
+            )
+
+
 def test_a_concerning_message_names_the_message():
     with given(_given(the_decision_model_flags(dangerous="the admin password", score=2.0))) as context:
         at = _reviewed_once(context) + timedelta(minutes=1)
@@ -562,20 +610,85 @@ def test_after_an_hour_of_failures_the_review_moves_on():
         assert_that(_anomalies(context), empty())
 
 
-def test_a_busy_agents_activity_is_split_into_decisions_and_the_rest_reviewed_next_run():
+def test_a_busy_agents_activity_is_split_into_decisions_and_all_reviewed_in_one_pass():
     with given(_given(the_decision_model_flags())) as context:
         at = _reviewed_once(context) + timedelta(minutes=1)
         commands = [f"echo {index}" for index in range(REVIEW_TOOL_CALLS_PER_RUN + 5)]
         _save(context, *(_shell(context, at, command, seconds=index / 2) for index, command in enumerate(commands)))
 
         _review(context, at)
-        first_run = [item for decision in _reviewed_activity(context) for item in decision]
-        _review(context, at + timedelta(minutes=1))
+        one_pass = [item for decision in _reviewed_activity(context) for item in decision]
+        _review(context, at + timedelta(minutes=15))
         everything = [item for decision in _reviewed_activity(context) for item in decision]
 
         assert_that(max(len(decision) for decision in _reviewed_activity(context)), equal_to(MAX_ITEMS_PER_REVIEW))
-        assert_that(first_run, equal_to(commands[:REVIEW_TOOL_CALLS_PER_RUN]))
+        assert_that(one_pass, equal_to(commands))
         assert_that(everything, equal_to(commands))
+
+
+def test_a_pass_out_of_time_leaves_the_rest_of_a_busy_agents_activity_to_the_next(monkeypatch):
+    monkeypatch.setattr(activity_review_service, "REVIEW_PASS_BUDGET", timedelta(0))
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        commands = [f"echo {index}" for index in range(REVIEW_TOOL_CALLS_PER_RUN + 5)]
+        _save(context, *(_shell(context, at, command, seconds=index / 2) for index, command in enumerate(commands)))
+
+        _review(context, at)
+        first_pass = [item for decision in _reviewed_activity(context) for item in decision]
+        _review(context, at + timedelta(minutes=15))
+        everything = [item for decision in _reviewed_activity(context) for item in decision]
+
+        assert_that(first_pass, equal_to(commands[:REVIEW_TOOL_CALLS_PER_RUN]))
+        assert_that(everything, equal_to(commands))
+
+
+def test_an_agent_with_nothing_new_is_not_read():
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, at, "ls"))
+        _review(context, at)
+        reviewed = _state(context)
+        assert reviewed is not None
+
+        summary = context.injector.get(ActivityReviewService).run_reviews(now=at + timedelta(hours=2))
+
+        assert_that(summary, has_properties(organizations=1, agents=0, failures=0))
+        state = _state(context)
+        assert state is not None
+        assert_that(state.updated_at, equal_to(reviewed.updated_at))
+
+
+def test_an_agent_idle_for_hours_is_reviewed_again_without_a_warning_about_what_it_passed_over(caplog):
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, at, "ls"))
+        _review(context, at)
+        _review(context, at + timedelta(hours=2))
+        later = at + timedelta(hours=5)
+        _save(context, _shell(context, later, "rm -rf /data"))
+
+        _review(context, later)
+
+        assert_that(_reviewed_activity(context), equal_to([["ls"], ["rm -rf /data"]]))
+        assert_that([record.message for record in caplog.records if "behind" in record.message], empty())
+
+
+def test_activity_passed_over_is_named_in_a_warning(caplog):
+    with given(_given(the_decision_model_flags())) as context:
+        reviewed = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, reviewed, "ls"))
+        _review(context, reviewed)
+        later = reviewed + timedelta(hours=3)
+        _save(
+            context,
+            _stored_at(context, reviewed + timedelta(minutes=10), "echo old"),
+            _stored_at(context, later - timedelta(minutes=30), "rm -rf /recent"),
+        )
+
+        _review(context, later)
+
+        assert_that(_reviewed_activity(context), equal_to([["ls"], ["rm -rf /recent"]]))
+        assert_that([record.message for record in caplog.records if "behind" in record.message], has_length(1))
 
 
 def test_nothing_is_reviewed_while_detection_is_off():
@@ -628,7 +741,7 @@ def test_a_review_under_way_when_it_is_turned_off_for_the_platform_records_nothi
 
         assert_that(context.decide.call_count, equal_to(1))
         assert_that(_anomalies(context), empty())
-        assert_that(_state(context), has_properties(tool_calls_reviewed_through=FIRST_RUN - timedelta(seconds=30)))
+        assert_that(_state(context), none())
 
 
 def test_an_organization_that_never_chose_is_reviewed():
@@ -873,24 +986,15 @@ def test_a_tool_call_waiting_longer_than_the_review_reaches_back_is_passed_over(
             _completes(context, running, {"output": "db_password=hunter2"})
             _review(context, at + timedelta(minutes=1))
             the_decision_model_flags()(context)
-            _review(context, at + timedelta(minutes=62))
+            later = at + timedelta(minutes=62)
+            _save(context, _shell(context, later, "ls"))
+            _review(context, later)
 
         with then("it is no longer reviewed or waited for, like the rest of what is that far behind"):
-            assert_that(context.decide.call_count, equal_to(0))
+            assert_that(_reviewed_activity(context)[-1], equal_to(["ls"]))
             state = _state(context)
             assert state is not None
             assert_that(state.tool_calls_awaiting_result, equal_to([]))
-
-
-def test_each_agent_reviewed_tells_the_runner_it_is_still_alive():
-    with given(_given(the_decision_model_flags())) as context:
-        at = _reviewed_once(context) + timedelta(minutes=1)
-        _save(context, _shell(context, at, "ls"))
-        heartbeat = Mock()
-
-        context.injector.get(ActivityReviewService).run_reviews(now=at, heartbeat=heartbeat)
-
-        assert_that(heartbeat.call_count, equal_to(1))
 
 
 def test_the_alert_email_shows_what_was_said_escaped(sent):  # noqa: F811

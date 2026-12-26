@@ -1,0 +1,6 @@
+{
+  "runtimes": ["hermes"],
+  "category": "improvement",
+  "priority": "passive",
+  "summary": "Internal change to Agent startup. Nothing changes for Hermes Agents."
+}

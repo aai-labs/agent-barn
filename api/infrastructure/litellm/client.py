@@ -60,6 +60,7 @@ class LiteLLMModelPrice:
     supports_function_calling: bool = False
     supports_response_schema: bool = False
     supports_decisions: bool = False
+    supports_vision: bool = False
 
 
 def _price(value: object) -> Decimal | None:
@@ -98,6 +99,7 @@ def _model_price(key: str, entry: object) -> LiteLLMModelPrice | None:
         supports_function_calling=entry.get("supports_function_calling") is True,
         supports_response_schema=entry.get("supports_response_schema") is True,
         supports_decisions=isinstance(endpoints, list) and DECISIONS_ENDPOINT in endpoints,
+        supports_vision=entry.get("supports_vision") is True,
     )
 
 
@@ -454,6 +456,30 @@ class LiteLLMClient:
             if key and not self.delete_key(key):
                 self.block_key(key)
             raise LiteLLMError("Could not provision memory processing key") from None
+
+    def generate_service_key(
+        self, alias: str, max_budget: float, budget_duration: str, models: list[str], team_id: str | None = None
+    ) -> str:
+        try:
+            response = httpx.post(
+                f"{self.config.litellm_base_url}/key/generate",
+                headers=self._headers(self._master_key()),
+                json={
+                    "key_alias": alias,
+                    "max_budget": max_budget,
+                    "budget_duration": _budget_duration(budget_duration),
+                    "models": models,
+                    **({"team_id": team_id} if team_id is not None else {}),
+                },
+                timeout=self._TIMEOUT,
+            )
+            response.raise_for_status()
+            key = response.json()["key"]
+            if not isinstance(key, str) or not key:
+                raise ValueError()
+            return key
+        except httpx.HTTPError, KeyError, ValueError, TypeError:
+            raise LiteLLMError("Could not create the service key") from None
 
     def generate_key(
         self,

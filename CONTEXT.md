@@ -212,6 +212,9 @@ _Avoid_: quota (the cluster's own object), usage limit, budget
 The implementation that executes an agent. Agent Barn currently supports Hermes and OpenClaw.
 _Avoid_: platform
 
+**Runtime Manifest**:
+The set of platform change IDs included when a Runtime starts. OpenClaw and Hermes have independent manifests. A shared change belongs to both.
+
 **Agent Restore Point**:
 A captured, restorable copy of one Agent's persistent volume contents, together with a record of the Agent's configuration pins at capture time. Capture and restore both require a stopped Agent, and restore replaces the volume contents in place. The archive deliberately excludes credential material and any state the Agent's start script regenerates, so it holds the Agent's own work rather than a byte-exact image of the volume.
 _Avoid_: snapshot, backup, volume image, checkpoint
@@ -288,7 +291,7 @@ A durable request accepted through one Agent Webhook, identified idempotently by
 _Avoid_: webhook message, Communication Delivery
 
 **Agent Trigger Job**:
-A one-shot job accepted and owned by an Agent Runtime after a Webhook Invocation. Its result is delivered through the Agent Webhook's selected runtime-owned Communication Connection.
+A one-shot job accepted and owned by an Agent Runtime after a Webhook Invocation. Its result is delivered through the Agent Webhook's selected runtime-owned Communication Connection when one is selected; with "No channel post" nothing is posted to chat.
 _Avoid_: Communication Delivery, webhook reply
 
 **Runtime-owned Connection**:
@@ -298,6 +301,10 @@ _Avoid_: native Connection
 **Listen-in channel**:
 A shared room, listed on a Communication Connection, where the Agent reads every message without being mentioned and posts only when it has something useful to add. Mentions are still required in every other room.
 _Avoid_: ambient room, free-response channel, lurking
+
+**Listen-in tools**:
+The tools an Agent may use on a turn started by a message in a Listen-in channel that doesn't mention it. Every tool by default; an Organization Owner or Admin can limit an Agent to a list. Posting always works.
+_Avoid_: listening tools, room tools
 
 **Runtime Webhook Relay**:
 The product API boundary that authenticates and policy-checks a provider webhook, then forwards the accepted request to a private Agent Runtime listener and returns that listener's HTTP response to the provider.
@@ -327,6 +334,10 @@ _Avoid_: mailbox, alias, inbox
 A named amount of CPU and memory, as a request and a limit, from the platform-wide catalog Platform Administrators keep. Every Agent runs on one: the size its Organization chose for it, or the catalog's default. A Platform Administrator decides which sizes each Organization may choose, and its Owners and Admins choose among them; a Platform Administrator may also set one Agent's size, which its Organization then cannot change. Values are chosen from the catalog, never typed in per Agent.
 _Avoid_: preset (a Template word), plan, tier, instance type
 
+**Agent Browser**:
+An Agent's Browser setting: when its Organization's Owners or Admins turn it on, an OpenClaw Agent on a size with at least 2Gi of memory and a storage size of at least 2Gi installs agent-browser and Chrome onto its volume at its next start and is told how to use them. It controls that install and the instructions, not whether the Agent may run a browser.
+_Avoid_: browser permission, Chromium (the image carries none)
+
 **Template**:
 A versioned Markdown configuration lineage used to create and run agents. Predefined templates are Platform Resources; custom templates belong to one Organization.
 _Avoid_: prompt, preset
@@ -338,6 +349,14 @@ _Avoid_: template slug, editable identifier
 **Template Version**:
 A numbered configuration within a Template lineage. An Agent pins a specific version rather than following the latest automatically.
 _Avoid_: template revision
+
+**Template Check**:
+An automatic reading of the saved text of a Template, or of an Agent's Override Draft, that finds its Template Conflicts. It changes nothing and never holds up saving or publishing.
+_Avoid_: template validation, lint, review
+
+**Template Conflict**:
+A line of a Template or Override Draft that tells an Agent to do something a platform rule forbids, or not to do something it requires. Platform rules are the sections Agent Barn adds to an Agent's instructions, and they win. The people who manage the Template, or may edit the Agent, can dismiss one, which hides it until the quoted text is gone.
+_Avoid_: error, violation
 
 **Agent Template Override**:
 An Agent-scoped version lineage containing private customizations of a Template. Its versions are available only through that Agent and can be selected independently of the shared Template lineage.
@@ -619,7 +638,7 @@ _Avoid_: webhook
 - The API field `agent_type` represents the **Runtime**, while product documentation uses “runtime.” Treat Runtime as the domain term; changing the API field requires a compatibility decision.
 - The persisted field `openclaw_msg_id` stores the runtime-external message identifier for both OpenClaw and Hermes messages. Its name is narrower than its current meaning.
 - “Integration” is sometimes used for both the external service and its credential. Use **Integration** for the service and **Agent Secret** for the stored credential payload.
-- “Bot” names both a **Bot** (an Agent inside a Parent Agent) and the bot account or app installed on a Platform for a Communication Connection. Use **Bot** for the Agent and "bot install" for the Platform account.
+- “Bot” names both a **Bot** (an Agent inside a Parent Agent) and the bot account or app installed on a Platform for a Communication Connection. Use **Bot** for the Agent and "bot install" for the Platform account. The Slack settings "Bot access" and "Allowed bots" are about Slack bot accounts, never Bots.
 - “Owner” names both an Organization Role and a default Agent Access Role. Use **Organization Owner** for tenant governance and **Agent Owner** for full authority over one Agent.
 - “Restore” names two unrelated actions. **Template Restore** seeds a Draft Template Version from an earlier published version and is additive — it never destroys anything. Restoring an **Agent Restore Point** replaces an Agent's volume contents in place and is destructive. Always qualify which one is meant; never write “restore” unqualified.
 

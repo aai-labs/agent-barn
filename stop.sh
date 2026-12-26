@@ -33,7 +33,7 @@ fi
 COMPOSE="docker compose -f compose.yml"
 # down only touches services whose profile is active; list every profile in compose.yml
 # so the k3d background jobs, LiteLLM and local Hindsight stop too.
-COMPOSE_ALL="${COMPOSE} --profile k3d --profile local-hindsight"
+COMPOSE_ALL="${COMPOSE} --profile k3d --profile local-hindsight --profile hatchet"
 CLUSTER="${K3D_CLUSTER:-agentfarm-dev}"
 
 # Also handles a pre-adoption standalone store and refreshes older private config.
@@ -43,6 +43,10 @@ if [[ -f .garage/state.json ]]; then
   (cd api && uv run python scripts/provision_garage.py down)
   unset GARAGE_SAVED_STATE_DIR GARAGE_SAVED_S3_PORT GARAGE_SAVED_VOLUME_PREFIX
 fi
+
+# The Garage S3 forwarder sits on both the Compose and the cluster network, so neither can be
+# removed while it runs. run.sh starts it again.
+docker rm -f "k3d-${CLUSTER}-garage-s3" >/dev/null 2>&1 || true
 
 if [[ "$CLEAN" == true ]]; then
   step "Stopping and removing containers (volumes preserved)"

@@ -75,7 +75,7 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 
 ## Source map and change impact
 
-- `../../ui/src/features/connected-apps/components/connect-ai-app-panel.tsx`: the connect panel.
+- `../../web/src/features/connected-apps/components/connect-ai-app-panel.tsx`: the connect panel.
 - `../../api/domains/inbound_mcp/routes.py`: the URL route, and the thin MCP route wired to the `require_web_app_origin` and `get_mcp_caller` dependencies. `get_mcp_caller` accepts Personal API Keys and Connected App tokens, adds the `resource_metadata` challenge to 401s, and leaves write checks to the caller.
 - `../../api/domains/inbound_mcp/host.py`: per-request stateless session manager (`mcp_exchange`), tool host (`mcp_tool`, `current_context`, `service`), read-only filtering and guard, HTTP error to tool error mapping.
 - `../../api/domains/inbound_mcp/*_tools.py`: tools by capability; each calls an existing service.

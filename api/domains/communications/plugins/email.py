@@ -27,15 +27,32 @@ from api.infrastructure.email.models import Email
 
 IDENTITY_LENGTH_LIMIT = 512
 ADDRESS_LIMIT = 254
+# A reply copies at most this many of the people the sender addressed, well under
+# Cloudflare's 50 recipients per message.
+COPY_LIMIT = 20
+# One bare ASCII address: no display name, list separator or whitespace, so an
+# address from the sender's headers can never add a recipient or a header.
+PLAIN_ADDRESS = re.compile(
+    r"^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
+    r"@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+)
+# An allowlist entry in a form a sender can match: a full address, or a whole domain
+# written as @acme.com. The domain is letters, digits and hyphens in dotted labels, in
+# any script, so `@*.acme.com` is refused: an entry is compared whole and never as a
+# pattern. Looser than PLAIN_ADDRESS, because an entry is never written to a header.
+USABLE_SENDER_ENTRY = re.compile(r"^[^@\s]*@(?:[^\W_]|-)+(?:\.(?:[^\W_]|-)+)+$")
 DISPLAY_NAME_LIMIT = 255
 SUBJECT_LIMIT = 998
 REFERENCES_HEADER_BYTE_LIMIT = 2048
 MAX_REFERENCES = 100
 MAX_BODY_CHARS = 100_000
+COPIES_FRAMING = "Your reply is also sent to everyone under Cc."
 INBOUND_FRAMING = (
     "You have received the email below and you are replying to it directly. "
     "Write your reply to the sender as your whole response — it is sent to them "
-    "verbatim as the email reply, so do not describe the email or ask what to do with it."
+    "verbatim as the email reply, so do not describe the email or ask what to do with it. "
+    "You cannot add or remove recipients: if asked to copy someone or leave someone off, tell the sender "
+    "to change who they copy on their email."
 )
 UNATTENDED_LOCAL_PARTS = frozenset({"mailer-daemon", "postmaster", "no-reply", "noreply", "donotreply"})
 BULK_PRECEDENCE = frozenset({"bulk", "list", "junk"})
@@ -65,7 +82,8 @@ class EmailSettings(PlatformSettings):
         title="Who may email this agent",
         description=(
             "Allowlist accepts only the senders below. Open accepts mail from anyone who knows the address; "
-            "the agent replies only to whoever wrote to it either way."
+            "a reply also copies the people the sender put on To or Cc who could email this agent themselves: "
+            "everyone with Open, only allowed senders with Allowlist."
         ),
     )
     allowed_senders: list[str] = Field(
@@ -97,7 +115,9 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
         "full addresses where it matters.\n\n"
         "What the agent can do\n"
         "• The agent can only reply to someone who wrote to it first. It cannot start a conversation or add "
-        "another recipient.\n"
+        "another recipient. Its reply also copies the people the sender put on To or Cc who could email it "
+        "themselves: everyone with Open, only allowed senders with Allowlist. A forwarded email's own "
+        "recipients are never copied.\n"
         "• Files attached to an email reach the agent, up to 10 per email, counting images shown in its body. A whole email may be 25 MB, which "
         "leaves about 18 MB for its files. Replies are plain text and carry no attachments."
     )
@@ -131,6 +151,17 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
             )
         return None
 
+    def validate_submitted_settings(self, settings: PlatformSettings) -> None:
+        assert isinstance(settings, EmailSettings)
+        for raw_entry in settings.allowed_senders:
+            entry = raw_entry.strip()
+            if entry and (len(entry) > ADDRESS_LIMIT or not USABLE_SENDER_ENTRY.fullmatch(entry)):
+                raise ValueError(
+                    f'Allowed senders: "{entry[:ADDRESS_LIMIT]}" is not a full address such as jane@acme.com '
+                    "or a whole domain written as @acme.com. A domain entry covers that domain only, "
+                    "not its subdomains."
+                )
+
     def normalize_inbound(
         self,
         settings: PlatformSettings,
@@ -159,6 +190,14 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
         subject = str(payload.get("subject") or "").strip()[:SUBJECT_LIMIT]
         sender_name = str(payload.get("from_name") or "").strip()[:DISPLAY_NAME_LIMIT] or None
         thread_id = references[0] if references else (str(payload.get("in_reply_to") or "").strip() or message_id)
+        metadata = {
+            "message_id": message_id,
+            "subject": subject,
+            "references": " ".join(references),
+            "recipient": recipient,
+        }
+        if copies := _copies(settings, _addressed(payload), sender, recipient):
+            metadata["cc"] = " ".join(copies)
 
         return InboundAdmissionResult(
             CommunicationPolicyDisposition.ACCEPTED,
@@ -174,12 +213,7 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
                     ),
                     sender=CommunicationSender(id=sender, display_name=sender_name),
                     text=_without_quoted_history(str(payload.get("text") or "")),
-                    provider_metadata={
-                        "message_id": message_id,
-                        "subject": subject,
-                        "references": " ".join(references),
-                        "recipient": recipient,
-                    },
+                    provider_metadata=metadata,
                 ),
             ),
         )
@@ -190,6 +224,7 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
             envelope.sender.display_name,
             str(envelope.provider_metadata.get("subject") or ""),
             envelope.text,
+            str(envelope.provider_metadata.get("cc") or "").split(),
         )
         sections = [message]
         if envelope.attachments:
@@ -207,7 +242,8 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
         *,
         idempotency_key: str,
     ) -> str:
-        del settings, credentials
+        assert isinstance(settings, EmailSettings)
+        del credentials
         metadata = envelope.provider_metadata
         agent_address = str(metadata.get("recipient") or "")
         if not agent_address:
@@ -221,8 +257,13 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
         if references:
             headers["References"] = references
 
+        # Copies are the people the sender addressed, recorded when the message was
+        # admitted, never anything the reply says. They are checked again here because
+        # the allowlist may have narrowed while the reply was being written.
+        recipient = envelope.location.id
+        copies = _copies(settings, str(metadata.get("cc") or "").split(), recipient, agent_address)
         email = Email(
-            to_email=envelope.location.id,
+            to_email=recipient,
             subject=_reply_subject(str(metadata.get("subject") or "")),
             html_part="",
             text_part=envelope.text,
@@ -230,6 +271,7 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
             from_email=agent_address,
             reply_to=agent_address,
             headers=headers,
+            cc=copies,
         )
         self._client.send(email)
         # Cloudflare's send API accepts no idempotency field and returns no message
@@ -270,6 +312,34 @@ def _is_unattended(payload: dict[str, Any], sender: str) -> bool:
     return sender.split("@", 1)[0] in UNATTENDED_LOCAL_PARTS
 
 
+def _addressed(payload: dict[str, Any]) -> list[str]:
+    addressed: list[str] = []
+    for key in ("header_to", "cc"):
+        raw = payload.get(key)
+        if isinstance(raw, list):
+            addressed.extend(str(entry) for entry in raw)
+    return addressed
+
+
+def _copies(settings: EmailSettings, addresses: list[str], *excluded: str) -> list[str]:
+    """The addresses a reply copies: plain ones that could email the agent, once each.
+
+    Who may be copied follows Who may email this agent, so an Open Connection copies
+    everyone the sender addressed and an Allowlist copies only allowed senders.
+    """
+    skip = {address.strip().lower() for address in excluded}
+    copies: list[str] = []
+    for raw in addresses:
+        address = raw.strip().lower()
+        if address in skip or address in copies:
+            continue
+        if len(address) > ADDRESS_LIMIT or not PLAIN_ADDRESS.fullmatch(address):
+            continue
+        if _sender_admitted(settings, address):
+            copies.append(address)
+    return copies[:COPY_LIMIT]
+
+
 def _sender_admitted(settings: EmailSettings, sender: str) -> bool:
     if settings.sender_policy == "open":
         return True
@@ -295,7 +365,7 @@ def _occurred_at(raw: Any) -> datetime:
     return datetime.now(UTC)
 
 
-def _readable_message(sender: str, sender_name: str | None, subject: str, body: str) -> str:
+def _readable_message(sender: str, sender_name: str | None, subject: str, body: str, copies: list[str]) -> str:
     """Frame the message as addressed to the Agent, not as a document handed to it.
 
     A bare `From:`/`Subject:` block reads to a model like a forwarded artifact, and
@@ -303,7 +373,11 @@ def _readable_message(sender: str, sender_name: str | None, subject: str, body: 
     Agent also cannot otherwise know its whole response is delivered verbatim.
     """
     origin = f"{sender_name} <{sender}>" if sender_name else sender
-    return f"{INBOUND_FRAMING}\n\nFrom: {origin}\nSubject: {subject}\n\n{body}"
+    if not copies:
+        return f"{INBOUND_FRAMING}\n\nFrom: {origin}\nSubject: {subject}\n\n{body}"
+    return (
+        f"{INBOUND_FRAMING} {COPIES_FRAMING}\n\nFrom: {origin}\nCc: {', '.join(copies)}\nSubject: {subject}\n\n{body}"
+    )
 
 
 def _without_quoted_history(body: str) -> str:

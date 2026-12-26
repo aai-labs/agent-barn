@@ -1,0 +1,6 @@
+{
+  "runtimes": ["openclaw"],
+  "category": "security",
+  "priority": "recommended",
+  "summary": "With command approval on Auto or Manual, Agents can't change OpenClaw's own files, and scheduled jobs that run commands without a check are paused."
+}

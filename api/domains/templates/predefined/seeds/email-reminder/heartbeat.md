@@ -4,7 +4,7 @@ Run the email check when a heartbeat fires.
 
 ## Guard
 
-If `USER.md setup_complete` is `false`, skip all work and reply `HEARTBEAT_OK`.
+If `USER.md setup_complete` is `false`, skip all work and reply `NO_REPLY`.
 
 ## Named Cron Job
 

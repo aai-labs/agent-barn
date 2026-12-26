@@ -83,7 +83,7 @@ dropped in favour of the page kept earlier: onboarding never returns to itself.
    through the Gmail step, to this Agent's Web Chat without requiring a Telegram link.
 3. **Build my own: Set up your agent**. The wizard shares the hire dialog's form logic
    and ordinary create/start calls, including template-required Skills, group choices,
-   credential validation, model inheritance and Hermes command approval. No quick-start
+   credential validation, model inheritance and command approval. No quick-start
    Agent or Telegram Connection is created. A failed start retries the created Agent
    rather than consuming another trial slot. Back is available before creation.
    Templates are paginated in groups of six full cards, without an inner scrolling
@@ -138,6 +138,7 @@ self-signed-up user back to `/onboarding` until they finish.
 | A self-signed-up user creates no Organizations until their trial has ended (`user.trial_ended_at`), by a credit purchase, a subscription or a Platform Administrator, so deleting the trial unlocks nothing; nor does anyone owning an active Trial Organization (403; the selector hides the option). Once it has ended, every Organization they create runs on Credit, starting with none, and on the none Tier while a paid Tier can be subscribed to ([Tiers](tiers.md#free-and-sign-up)), as does every Organization created by anyone a Platform Administrator didn't set up, except that an invited member whose address never had a trial gets one as their first Organization ([Credit](credit.md)). Those trials skip onboarding, which is for self-signups | `OrganizationService.create_organization_for_current_user` |
 | A Trial Organization runs at most the platform's trial agent limit, unless a Platform Administrator set its own [Agent Limit](identity-and-organizations.md#agent-limit), counted under a lock as an Agent is stored (409). The limit applies to existing trials at once; a trial over a lowered limit keeps its Agents but hires no more | `AgentRepository.create_with_creator_access`, `AgentService.create_agent` |
 | At most the platform's cap on active trials exist at once, counted under a lock at sign-up; a sign-up past it is refused (`?error=trials_full`) with nothing created or recorded, so the address can come back. Ending, expiring or deleting a trial frees its place; no cap is the default | `GoogleSignInService._sign_up`, `TrialSettingsService.trials_full` |
+| Platform Administrators choose which email domains may start a trial: any (the default), every domain but the blocklist, or only the allowlist. A listed domain also covers its subdomains. A refused domain is turned away (`?error=domain_not_allowed`) with nothing created or recorded; with **Still allow paid sign-up** on and a paid Tier to subscribe to, it gets an Organization on none instead. An invited member with a refused domain gets the same outcome for their first Organization: 403, or one on Credit with no trial. Existing accounts always sign in | `TrialSettingsRead.domain_allowed`, `GoogleSignInService._sign_up`, `OrganizationService.create_organization_for_current_user` |
 | Trial Credit is a one-off Model Spend Limit: the first grant on the Organization's [Credit](credit.md) ledger | [Costs](costs.md#organization-llm-budgets) |
 | A trial whose credit runs out is expired (`trial_expired_at`, `organization.trial.expired`) when its budget-exhausted alert is delivered: it keeps its Agents and stays a trial, but no longer counts as active. A Platform Administrator raising its credit makes it active again (if still spent, the next alert expires it again). Buying credit converts it (or any trial) into an ordinary Organization that stays on Credit | `OrganizationTrialExpiryHandler`, `OrganizationService.convert_trial` |
 | A Platform Administrator ends a trial, choosing the spend limit and renewal window it goes on to; it leaves Free and becomes platform-managed. Subscribing to a paid Tier also ends it, moving it onto that Tier | `POST /platform/organizations/{id}/end-trial` with `{budget_usd, budget_duration}`, the platform Organization page; [Tiers](tiers.md#subscriptions) |
@@ -156,6 +157,17 @@ self-signup returns 400 and the page disables the switch while signup is off. Th
 checks availability again under lock. Withdrawing the last usable Tier leaves the signup
 setting as it was. The page warns that new users will be turned away while it remains on
 without a usable Tier, and shows how many trials are active.
+The **Sign-up domains** card on the same page edits `signup_domain_mode` (`any`,
+`blocklist`, `allowlist`), `blocked_domains`, `allowed_domains` and
+`refused_domains_may_subscribe`, each audited the same way, except that a list's Event
+carries how many domains were added and removed and names up to 20 of each, since two
+whole lists can outgrow the Event payload. Lists are stored lowercased, sorted, without
+duplicates and in ASCII (an internationalised domain as punycode, which an address in
+either form matches); an entry that isn't a domain, or more than 1,000 distinct domains,
+is refused (422). The blocklist starts with common free email providers, stored with the
+settings so administrators can add or remove any of them without a release. It only
+deters: a Google account can carry an address at any domain, so the allowlist is the
+mode that actually restricts sign-up. Allowing only listed domains with none listed is refused (400).
 Until the first save, self-signup is disabled and there is no cap; the credit and limit are
 Free's seeded $10 and one Agent. Self-signup requires positive Trial Credit.
 Updates validate the combined settings first: administrators may enable signup and set
@@ -207,8 +219,8 @@ own address, and a per-address limit would throttle everyone together.
 | --- | --- |
 | Onboarding status and Agent setup | `../../api/domains/onboarding/service.py`, `../../api/domains/onboarding/routes.py` |
 | Trial settings | `../../api/domains/onboarding/settings_service.py`, `../../api/domains/onboarding/repository.py` |
-| Onboarding UI | `../../ui/src/features/onboarding/`, `../../ui/src/app/onboarding/page.tsx`, `../../ui/src/app/(auth)/signup/page.tsx` |
-| Tests | `../../api/tests/integration/test_onboarding.py`, `../../api/tests/integration/test_trial_organizations.py`, `../../api/tests/integration/test_platform_trial_settings.py`, `../../ui/tests/e2e/trial-onboarding.spec.ts`, `../../ui/tests/e2e/platform-trials.spec.ts` |
+| Onboarding UI | `../../web/src/features/onboarding/`, `../../web/src/routes/_app/onboarding.tsx`, `../../web/src/routes/_auth/signup.tsx` |
+| Tests | `../../api/tests/integration/test_onboarding.py`, `../../api/tests/integration/test_trial_organizations.py`, `../../api/tests/integration/test_platform_trial_settings.py`, `../../web/tests/e2e/trial-onboarding.spec.ts`, `../../web/tests/e2e/platform-trials.spec.ts` |
 
 ## Change impact
 

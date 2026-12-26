@@ -89,6 +89,18 @@ class StorageMoveOutcome(str, enum.Enum):
     MOVE_FAILED = "MOVE_FAILED"
 
 
+class RestorePointStorage(str, enum.Enum):
+    """Where a restore point's archive is kept. Each row is read from where it was stored."""
+
+    PVC = "PVC"
+    GARAGE = "GARAGE"
+
+
+class RestorePointArchiveFormat(str, enum.Enum):
+    TAR_GZ = "TAR_GZ"
+    TAR_ZST = "TAR_ZST"
+
+
 class ManagedUpdateOutcome(str, enum.Enum):
     """How an Agent's last managed update ended."""
 
@@ -718,6 +730,11 @@ class Agent(BaseModel, table=True):
         default="",
         sa_column=Column(sa.String(), nullable=False, server_default=""),
     )
+    # Null for stopped Agents and pods started before explicit runtime versions.
+    running_runtime_image: str | None = SqlField(default=None, sa_column=Column(sa.String(), nullable=True))
+    running_runtime_manifest: dict | None = SqlField(default=None, sa_column=Column(JSONB, nullable=True))
+    running_config_version: int | None = SqlField(default=None, nullable=True)
+    # Older writers still stamp this column during a rolling deploy.
     running_config_digest: str = SqlField(
         default="",
         sa_column=Column(sa.String(64), nullable=False, server_default=""),
@@ -763,10 +780,53 @@ class Agent(BaseModel, table=True):
         default=None,
         sa_column=Column(sa.BigInteger(), nullable=True),
     )
+    # How full the Agent's volume was when the volume alerts last looked (volume_alerts.py,
+    # AF-543), for its storage tile and notice. Used and available as `df` counts them; both
+    # None when it could not be measured, with why in `volume_not_measured` (a
+    # NotMeasuredReason value). `volume_measured_at` is when the figure was taken: for a
+    # stopped Agent, the last figure it reported before it stopped.
+    volume_used_bytes: int | None = SqlField(default=None, sa_column=Column(sa.BigInteger(), nullable=True))
+    volume_available_bytes: int | None = SqlField(default=None, sa_column=Column(sa.BigInteger(), nullable=True))
+    volume_measured_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
+    volume_not_measured: str | None = SqlField(default=None, nullable=True, max_length=32)
+    # The highest level ("warning" or "critical") alerted since the volume was last below
+    # the warning level; None re-arms the alert.
+    volume_alerted_level: str | None = SqlField(default=None, nullable=True, max_length=16)
     # The container requests and limits the running pod was started with, as
     # `RunningResources`; None means "not running". Like `running_model`, it stays put
     # while the size changes underneath it, which is how a pending size is told apart.
     running_resources: dict[str, int] | None = SqlField(
+        default=None,
+        sa_column=Column(JSONB, nullable=True),
+    )
+    # The Organization turned Browser on: at its next start an OpenClaw Agent on a size with
+    # enough memory gets agent-browser and Chrome installed onto its volume and is told how to
+    # use them. See docs/features/agent-browser.md.
+    browser_enabled: bool = SqlField(
+        default=False,
+        sa_column=Column(sa.Boolean(), nullable=False, server_default=sa.false()),
+    )
+    # Whether the running pod was started with the browser; None means "not running". Like
+    # `running_resources`, it stays put while the setting changes, which is how a pending
+    # change is told apart.
+    running_browser: bool | None = SqlField(
+        default=None,
+        sa_column=Column(sa.Boolean(), nullable=True),
+    )
+    # The tools a listen-in turn may use: None means all of the Agent's tools, a list only
+    # those, plus the tool the Agent posts with. See docs/architecture/runtime-and-deployment.md
+    # (Mention gating).
+    listen_in_allowed_tools: list[str] | None = SqlField(
+        default=None,
+        sa_column=Column(JSONB, nullable=True),
+    )
+    # What the running pod was started with, as {"allowed_tools": None | [...]}; None means
+    # "not running", which a None list alone could not tell apart from "all tools".
+    running_listen_in_tools: dict | None = SqlField(
         default=None,
         sa_column=Column(JSONB, nullable=True),
     )
@@ -854,6 +914,25 @@ class Agent(BaseModel, table=True):
     )
     last_error_code: str | None = SqlField(default=None, nullable=True, max_length=100)
     last_error_detail: str | None = SqlField(default=None, nullable=True, max_length=500)
+    failure_emailed_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
+    exits_seen_until: datetime = SqlField(
+        default_factory=lambda: datetime.now(UTC),
+        sa_column=Column(sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+    )
+    unready_since: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
+    crashed_since: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
 
     ingest_key_encrypted: str | None = SqlField(default=None, nullable=True)
     communication_key_encrypted: str | None = SqlField(default=None, nullable=True)
@@ -1183,7 +1262,39 @@ class AgentRestorePoint(BaseModel, table=True):
         sa_column=Column(Enum(RestorePointOrigin), nullable=False, server_default="MANUAL"),
     )
     agent_type: AgentType = SqlField(sa_column=Column(sa.String(20), nullable=False))
-    pvc_name: str = SqlField(nullable=False, max_length=253)
+    storage_backend: RestorePointStorage = SqlField(
+        default=RestorePointStorage.PVC,
+        sa_column=Column(Enum(RestorePointStorage), nullable=False, server_default="PVC"),
+    )
+    # Set for PVC rows. A row moved into Garage keeps it until its old volume is released.
+    pvc_name: str | None = SqlField(default=None, nullable=True, max_length=253)
+    # The archive's key inside the Agent's restore-point bucket. Set for Garage rows.
+    object_key: str | None = SqlField(default=None, nullable=True, max_length=255)
+    archive_format: RestorePointArchiveFormat | None = SqlField(
+        default=None,
+        sa_column=Column(Enum(RestorePointArchiveFormat), nullable=True),
+    )
+    # Hex SHA-256 of the archive bytes, checked before a restore wipes the volume.
+    archive_sha256: str | None = SqlField(default=None, nullable=True, max_length=64)
+    # The most a capture into Garage was allowed to write. Set aside from Garage's free space
+    # while it runs, which can't show those bytes yet.
+    archive_reserved_bytes: int | None = SqlField(default=None, sa_column=Column(sa.BigInteger(), nullable=True))
+    # When reconciliation last found the archive still in Garage.
+    verified_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
+    # The Job copying this PVC row's archive into Garage, while one runs.
+    transfer_job_name: str | None = SqlField(default=None, nullable=True, max_length=253)
+    transfer_attempts: int = SqlField(default=0, nullable=False, sa_column_kwargs={"server_default": "0"})
+    transfer_error: str | None = SqlField(default=None, nullable=True, max_length=500)
+    # When the old volume of a row moved into Garage was deleted.
+    pvc_released_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
     job_name: str | None = SqlField(default=None, nullable=True, max_length=253)
     archive_bytes: int | None = SqlField(default=None, sa_column=Column(sa.BigInteger(), nullable=True))
     file_count: int | None = SqlField(default=None, nullable=True)
@@ -2072,6 +2183,16 @@ class AgentCreatorRead(PydanticBaseModel):
     email: str
 
 
+RestartReason = Literal["model", "size", "browser", "listen_in_tools", "mcp_servers"]
+
+
+class RuntimeChangeRead(PydanticBaseModel):
+    id: str
+    summary: str
+    category: str
+    priority: Literal["required", "recommended"]
+
+
 class AgentRead(PydanticBaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -2106,6 +2227,23 @@ class AgentRead(PydanticBaseModel):
     pending_size: bool = False
     #: A Platform Administrator set the size; the Organization cannot change it.
     agent_size_set_by_platform: bool = False
+    #: The Organization turned Browser on for this Agent.
+    browser_enabled: bool = False
+    #: True only when a running Agent's pod started with or without the browser and a
+    #: restart would change that.
+    pending_browser: bool = False
+    #: Browser is on, but the Agent's size has less memory than a browser needs, so its next
+    #: start gives it no browser.
+    browser_size_too_small: bool = False
+    #: Browser is on, but the Agent's storage size has less room than a browser needs, so its
+    #: next start gives it no browser.
+    browser_storage_too_small: bool = False
+    #: The tools a listen-in turn may use: null means all of the Agent's tools, a list only
+    #: those, plus the tool the Agent posts with.
+    listen_in_allowed_tools: list[str] | None = None
+    #: True only when a running Agent's pod started with other listen-in tools, so a restart
+    #: would change them.
+    pending_listen_in_tools: bool = False
     #: The stored storage choice: null means the Agent follows the platform default.
     agent_storage_size_id: UUID | None = None
     #: The storage size it gets now: its chosen one, else the default.
@@ -2114,6 +2252,16 @@ class AgentRead(PydanticBaseModel):
     agent_storage_size_set_by_platform: bool = False
     #: What its volume asks for, as last read; null until it has started.
     provisioned_storage_bytes: int | None = None
+    #: How full its volume was when last measured, as `df` counts it; both null when it
+    #: could not be, with why in `volume_not_measured`, or before it was first measured.
+    volume_used_bytes: int | None = None
+    volume_available_bytes: int | None = None
+    #: When: for a stopped Agent, the last figure it reported before it stopped.
+    volume_measured_at: datetime | None = None
+    volume_not_measured: str | None = None
+    runtime_changes: list[RuntimeChangeRead] = Field(default_factory=list)
+    restart_required: bool = False
+    restart_reasons: list[RestartReason] = Field(default_factory=list)
     update_available: bool = False
     #: A managed update is running. Lifecycle and restore point actions are
     #: refused until it ends; a client polls until this goes back to false.
@@ -2185,6 +2333,18 @@ class AgentFilter(PydanticBaseModel):
     status: AgentStatus | None = None
     parent_agent_id: UUID | None = None
     include_bots: bool = False
+
+
+class AgentJobProfile(NamedTuple):
+    """What an Agent is set up to do, for background work that judges its activity: its
+    pinned template's name, description and instructions, the providers it is connected
+    to and its skills' names. No credentials."""
+
+    name: str | None
+    description: str | None
+    instructions: str | None
+    integrations: tuple[str, ...]
+    skills: tuple[str, ...]
 
 
 class PlatformAgentIdentity(NamedTuple):

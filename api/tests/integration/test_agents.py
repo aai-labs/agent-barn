@@ -9,6 +9,7 @@ from uuid import UUID, uuid7
 import httpx
 import httpx2
 import pytest
+import yaml
 from fastapi import HTTPException, status
 from hamcrest import (
     assert_that,
@@ -45,7 +46,7 @@ from api.domains.agents.models import (
 )
 from api.domains.agents.override_repository import AgentOverrideRepository
 from api.domains.agents.repository import AgentRepository
-from api.domains.agents.runtime_digest import agent_runtime_config_digest
+from api.domains.agents.runtime_versions import MANIFESTS, snapshot
 from api.domains.agents.service import AgentService
 from api.domains.communications.models import CommunicationConnection
 from api.domains.conversations.models import MessageDirection
@@ -84,6 +85,7 @@ from api.infrastructure.google.gmail_imap import MailSignInFailed
 from api.infrastructure.integration_validators.result import IntegrationValidationResult
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError
+from api.infrastructure.openrouter.client import OpenRouterClient, OpenRouterError
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import (
@@ -552,38 +554,18 @@ def test_create_agent_rejects_a_turn_limit_outside_its_bounds():
                 assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY))
 
 
-def test_create_openclaw_agent_with_approval_mode_off_returns_400():
+@pytest.mark.parametrize("mode", ["manual", "auto", "off"])
+def test_create_openclaw_agent_keeps_the_chosen_approval_mode(mode: str):
     with given(_GIVEN) as context:
         client: TestClient = context.client
 
-        with when("I create an OpenClaw agent with approval_mode off"):
-            response = client.post(
-                _BASE,
-                json={**_VALID_CREATE, "approval_mode": "off"},
-                headers=_auth(context),
-            )
+        with when(f"I create an OpenClaw agent with approval_mode {mode}"):
+            created = client.post(_BASE, json={**_VALID_CREATE, "approval_mode": mode}, headers=_auth(context))
 
-        with then("it returns 400 because OpenClaw does not support command approval"):
-            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(response.json()["detail"], contains_string("OpenClaw"))
-
-
-def test_create_openclaw_agent_with_approval_mode_manual_returns_400_and_does_not_persist_agent():
-    with given(_GIVEN) as context:
-        client: TestClient = context.client
-
-        with when("I create an OpenClaw agent with approval_mode manual"):
-            response = client.post(
-                _BASE,
-                json={**_VALID_CREATE, "approval_mode": "manual"},
-                headers=_auth(context),
-            )
-
-        with then("it returns 400 and no agent is persisted"):
-            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(response.json()["detail"], contains_string("OpenClaw"))
-            agents = client.get(_BASE, headers=_auth(context)).json()["items"]
-            assert_that(len(agents), equal_to(0))
+        with then("it is created and read back with that mode"):
+            assert_that(created.status_code, equal_to(status.HTTP_201_CREATED), created.text)
+            read = client.get(f"{_BASE}/{created.json()['id']}", headers=_auth(context)).json()
+            assert_that(read["approval_mode"], equal_to(mode))
 
 
 def test_create_hermes_agent_with_approval_mode_manual():
@@ -924,41 +906,18 @@ def test_patch_hermes_agent_approval_mode_to_off():
             assert_that(response.json()["approval_mode"], equal_to("off"))
 
 
-def test_patch_openclaw_agent_approval_mode_manual_returns_400_and_leaves_agent_unchanged():
+@pytest.mark.parametrize("mode", ["manual", "off"])
+def test_patch_openclaw_agent_approval_mode(mode: str):
     with given([*_GIVEN, there_is_an_agent()]) as context:
         client: TestClient = context.client
-        agent_id = str(context.agent.id)
-        original = client.get(f"{_BASE}/{agent_id}", headers=_auth(context)).json()
+        url = f"{_BASE}/{context.agent.id}"
 
-        with when("I update the OpenClaw agent's approval_mode to manual"):
-            response = client.patch(
-                f"{_BASE}/{agent_id}",
-                json={"approval_mode": "manual"},
-                headers=_auth(context),
-            )
+        with when(f"I update the OpenClaw agent's approval_mode to {mode}"):
+            response = client.patch(url, json={"approval_mode": mode}, headers=_auth(context))
 
-        with then("it returns 400 and the agent is unchanged"):
-            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(response.json()["detail"], contains_string("OpenClaw"))
-            current = client.get(f"{_BASE}/{agent_id}", headers=_auth(context)).json()
-            assert_that(current["approval_mode"], equal_to(original["approval_mode"]))
-
-
-def test_patch_openclaw_agent_approval_mode_off_returns_400():
-    with given([*_GIVEN, there_is_an_agent()]) as context:
-        client: TestClient = context.client
-        agent_id = str(context.agent.id)
-
-        with when("I update the OpenClaw agent's approval_mode to off"):
-            response = client.patch(
-                f"{_BASE}/{agent_id}",
-                json={"approval_mode": "off"},
-                headers=_auth(context),
-            )
-
-        with then("it returns 400"):
-            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(response.json()["detail"], contains_string("OpenClaw"))
+        with then("the agent reads back with that mode"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            assert_that(client.get(url, headers=_auth(context)).json()["approval_mode"], equal_to(mode))
 
 
 def test_patch_agent_approval_mode_null_returns_422_and_leaves_agent_unchanged():
@@ -1402,25 +1361,46 @@ def test_a_preflight_does_not_set_the_keys_models():
         context.injector.get(LiteLLMClient).set_key_models.assert_not_called()
 
 
-def test_start_agent_records_the_runtime_config_digest():
-    with given([*_GIVEN, there_is_an_agent()]) as context:
+@pytest.mark.parametrize("runtime", [AgentType.OPENCLAW, AgentType.HERMES])
+def test_start_agent_records_only_its_runtime_version(runtime):
+    with given([*_GIVEN_WITH_HERMES_IMAGE, there_is_an_agent(agent_type=runtime)]) as context:
         client: TestClient = context.client
         config: Config = context.injector.get(Config)
+        base = f"{_BASE}/{context.agent.id}"
+        image = f"{runtime.value}_image"
+        other = AgentType.HERMES if runtime == AgentType.OPENCLAW else AgentType.OPENCLAW
 
-        with when("I start the agent"):
-            response = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+        with when("the Agent starts"):
+            response = client.post(f"{base}/start", headers=_auth(context))
 
-        with then("the Agent records the digest of the code and images its pod was built from"):
+        with then("its actual image and its runtime's configuration version are recorded"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             persisted = context.injector.get(AgentRepository).get_by_id(context.agent.id)
             assert persisted is not None
-            assert_that(
-                persisted.running_config_digest,
-                equal_to(agent_runtime_config_digest(config.openclaw_image, config.hermes_image)),
-            )
+            assert persisted.running_runtime_image == getattr(config, image)
+            assert persisted.running_runtime_manifest == snapshot(runtime)
+
+        change = {"priority": "required", "category": "fix", "summary": "Fix startup."}
+        updated = {"fingerprint": "new", "entries": {**MANIFESTS[runtime]["entries"], "fix": change}}
+        with then("another runtime's image and configuration can move independently"):
+            with (
+                patch.object(config, f"{other.value}_image", "other:new"),
+                patch.dict(MANIFESTS, {other: updated}),
+            ):
+                assert client.get(base, headers=_auth(context)).json()["update_available"] is False
+
+        with then("either a new image or a configuration bump for this runtime offers an update"):
+            with patch.object(config, image, "runtime:new"):
+                assert client.get(base, headers=_auth(context)).json()["update_available"] is True
+            with patch.dict(MANIFESTS, {runtime: updated}):
+                result = client.get(base, headers=_auth(context)).json()
+                assert result["update_available"] is True
+                assert result["runtime_changes"] == [{"id": "fix", **change}]
+                change["priority"] = "passive"
+                assert client.get(base, headers=_auth(context)).json()["update_available"] is False
 
 
-def test_failed_start_records_no_runtime_config_digest():
+def test_failed_start_records_no_runtime_version():
     with given([*_GIVEN, there_is_an_agent()]) as context:
         client: TestClient = context.client
         k8s: MagicMock = context.injector.get(KubernetesClient)
@@ -1429,12 +1409,13 @@ def test_failed_start_records_no_runtime_config_digest():
         with when("provisioning fails before the runtime is created"):
             response = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
 
-        with then("no digest is recorded because no pod was built"):
+        with then("no version is recorded because no pod was built"):
             assert_that(response.status_code, equal_to(status.HTTP_500_INTERNAL_SERVER_ERROR))
             persisted = context.injector.get(AgentRepository).get_by_id(context.agent.id)
             assert persisted is not None
             assert_that(persisted.status, equal_to(AgentStatus.ERROR))
-            assert_that(persisted.running_config_digest, equal_to(""))
+            assert persisted.running_runtime_image is None
+            assert persisted.running_runtime_manifest is None
 
 
 def test_agent_read_reports_no_update_available_after_a_start():
@@ -1450,7 +1431,7 @@ def test_agent_read_reports_no_update_available_after_a_start():
             assert_that(response.json()["update_available"], equal_to(False))
 
 
-def test_agent_read_reports_update_available_when_the_recorded_digest_differs():
+def test_agent_read_reports_update_available_for_a_legacy_pod():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
         client: TestClient = context.client
         repository: AgentRepository = context.injector.get(AgentRepository)
@@ -1463,6 +1444,23 @@ def test_agent_read_reports_update_available_when_the_recorded_digest_differs():
         with then("it reports an available update"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             assert_that(response.json()["update_available"], equal_to(True))
+
+
+def test_agent_restart_reasons_and_platform_update_are_independent():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        agent = context.agent
+        agent.running_model = "old-model"
+        agent.running_listen_in_tools = {"allowed_tools": ["web_search"]}
+        context.injector.get(AgentRepository).save(agent)
+
+        with when("a pod predates version recording and two settings have changed"):
+            response = context.client.get(f"{_BASE}/{agent.id}", headers=_auth(context))
+
+        with then("the update and both pending changes are reported together"):
+            assert response.status_code == 200
+            assert response.json()["update_available"]
+            assert response.json()["restart_required"]
+            assert response.json()["restart_reasons"] == ["model", "listen_in_tools"]
 
 
 def test_stopped_agent_reports_no_update_available():
@@ -1487,7 +1485,7 @@ def test_errored_agent_reports_no_update_available():
         with when("I read an Agent whose last start failed"):
             response = client.get(f"{_BASE}/{context.agent.id}", headers=_auth(context))
 
-        with then("it reports no available update whatever digest is recorded"):
+        with then("it reports no available update whatever version is recorded"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             assert_that(response.json()["update_available"], equal_to(False))
 
@@ -1774,7 +1772,7 @@ def test_stop_agent_sets_status_stopped():
             k8s.delete_deployment.assert_called_once()
 
 
-def test_stop_agent_clears_the_runtime_config_digest():
+def test_stop_agent_clears_the_runtime_version():
     with given(
         [
             *_GIVEN,
@@ -1783,17 +1781,19 @@ def test_stop_agent_clears_the_runtime_config_digest():
     ) as context:
         client: TestClient = context.client
         repository: AgentRepository = context.injector.get(AgentRepository)
-        context.agent.running_config_digest = "a" * 64
+        context.agent.running_runtime_image = "runtime:old"
+        context.agent.running_runtime_manifest = snapshot(context.agent.agent_type)
         repository.save(context.agent)
 
         with when("I stop the agent"):
             response = client.post(f"{_BASE}/{context.agent.id}/stop", headers=_auth(context))
 
-        with then("the recorded digest is cleared because no pod is running"):
+        with then("the recorded version is cleared because no pod is running"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             persisted = repository.get_by_id(context.agent.id)
             assert persisted is not None
-            assert_that(persisted.running_config_digest, equal_to(""))
+            assert persisted.running_runtime_image is None
+            assert persisted.running_runtime_manifest is None
 
 
 def test_a_restart_under_a_members_name_is_not_a_requested_stop():
@@ -2397,6 +2397,35 @@ def test_start_agent_configmap_has_overlay():
                 overlay["models"]["providers"]["litellm"]["baseUrl"],
                 equal_to("http://localhost:8090"),
             )
+
+
+def _started_model_entry(context) -> dict:
+    response = context.client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+    assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+    config_map = context.injector.get(KubernetesClient).create_config_map.call_args.args[1]
+    overlay = json.loads(config_map.data["openclaw-config-overlay.json"])
+    [model] = overlay["models"]["providers"]["litellm"]["models"]
+    return model
+
+
+@pytest.mark.parametrize(
+    ("catalogue", "declared"),
+    [
+        ([{"id": "openai/gpt-4o", "input_modalities": ["text", "image"]}], ["text", "image"]),
+        ([{"id": "openai/gpt-4o", "input_modalities": ["text"]}], ["text"]),
+        (OpenRouterError("down"), ["text"]),
+    ],
+)
+def test_an_openclaw_agent_starts_with_image_input_only_when_its_model_is_known_to_accept_it(catalogue, declared):
+    with given([*_GIVEN, there_is_an_agent(model="litellm/openrouter/openai/gpt-4o")]) as context:
+        openrouter = context.injector.get(OpenRouterClient)
+        reply = {"side_effect": catalogue} if isinstance(catalogue, Exception) else {"return_value": catalogue}
+
+        with patch.object(openrouter, "list_models", **reply), when("I start the agent"):
+            model = _started_model_entry(context)
+
+        with then("the model entry declares what OpenRouter says the model takes"):
+            assert_that(model["input"], equal_to(declared))
 
 
 def test_start_agent_configmap_has_init_script():
@@ -3028,7 +3057,8 @@ def test_start_hermes_agent_configmap_has_hermes_config():
             assert_that(cfg["model"]["base_url"], equal_to("http://localhost:8090"))
             assert_that(cfg["display"]["platforms"], equal_to({}))
             assert_that(
-                cfg["plugins"]["enabled"], equal_to(["telemetry-push", "agentbarn-tasks", "agentbarn-workflows"])
+                cfg["plugins"]["enabled"],
+                equal_to(["telemetry-push", "agentbarn-tasks", "agentbarn-workflows", "agentbarn-notices"]),
             )
             assert_that(cfg, is_not(has_key("slack")))
 
@@ -3118,6 +3148,37 @@ def test_start_hermes_agent_listens_in_chosen_rooms() -> None:
             assert_that(cfg["slack"]["free_response_channels"], equal_to(["C1"]))
             assert_that(cfg["telegram"]["free_response_chats"], equal_to(["-1001"]))
             assert_that(cfg["plugins"]["enabled"], has_item("agentbarn-listen-in"))
+
+
+def test_start_hermes_agent_lets_allowed_slack_bots_mention_it() -> None:
+    def _connection(context) -> None:
+        credentials = {"bot_token": "xoxb-token", "app_token": "xapp-token"}
+        context.injector.get(PostgresRepositoryDelegate).save(
+            CommunicationConnection(
+                organization_id=context.agent.organization_id,
+                agent_id=context.agent.id,
+                platform_key="slack",
+                display_name="Native slack",
+                settings={"group_policy": "open", "bot_policy": "allowlist", "allowed_bot_ids": ["U0BOT1"]},
+                credentials_encrypted=encrypt_token(json.dumps(credentials), TEST_ENCRYPTION_KEY),
+            )
+        )
+
+    with given([*_GIVEN_WITH_HERMES_IMAGE, there_is_an_agent(agent_type=AgentType.HERMES), _connection]) as context:
+        client: TestClient = context.client
+        k8s: MagicMock = context.injector.get(KubernetesClient)
+
+        with when("I start a Hermes Agent whose Slack Connection allows a bot"):
+            response = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+
+        with then("Hermes accepts mentions from bots and the plugin gets the list"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            cfg = yaml.safe_load(k8s.create_config_map.call_args.args[1].data["hermes-config.yaml"])
+            assert_that(cfg["platforms"]["slack"]["extra"]["allow_bots"], equal_to("mentions"))
+            secrets = [call.args[1].string_data or {} for call in k8s.create_secret.call_args_list]
+            assert_that(
+                [s["AGENTBARN_SLACK_ALLOWED_BOTS"] for s in secrets if "SLACK_BOT_TOKEN" in s], equal_to(["U0BOT1"])
+            )
 
 
 def test_start_hermes_agent_with_require_mention_off_still_listens_in() -> None:
@@ -3291,7 +3352,13 @@ def _native_slack_connection(context) -> None:
             agent_id=context.agent.id,
             platform_key="slack",
             display_name="Native Slack",
-            settings={"channel_ids": ["C1"], "group_policy": "allowlist", "dm_policy": "off"},
+            settings={
+                "channel_ids": ["C1"],
+                "group_policy": "allowlist",
+                "dm_policy": "off",
+                "bot_policy": "allowlist",
+                "allowed_bot_ids": ["U0BOT1"],
+            },
             credentials_encrypted=encrypt_token(
                 json.dumps({"bot_token": "xoxb-token", "app_token": "xapp-token"}), TEST_ENCRYPTION_KEY
             ),
@@ -3322,6 +3389,11 @@ def test_start_openclaw_agent_runs_chat_platforms_in_the_native_gateway() -> Non
             overlay = json.loads(config_map.data["openclaw-config-overlay.json"])
             assert_that(overlay["channels"]["slack"]["channels"], equal_to({"C1": {"enabled": True}}))
             assert_that(overlay["channels"]["slack"]["dmPolicy"], equal_to("disabled"))
+            assert_that(overlay["channels"]["slack"]["allowBots"], equal_to("mentions"))
+            assert_that(
+                overlay["plugins"]["entries"]["agentbarn-slack-access"]["config"],
+                equal_to({"agents": {"main": {"policy": "allowlist", "allowed": ["U0BOT1"]}}}),
+            )
             assert_that(overlay["channels"]["discord"]["guilds"]["*"]["users"], equal_to(["user-1"]))
             assert_that(overlay["channels"]["telegram"]["groups"], equal_to({"-1001": {"requireMention": True}}))
             assert_that(overlay["channels"]["telegram"]["defaultTo"], equal_to("-1009"))
@@ -3506,6 +3578,19 @@ def test_start_hermes_agent_carries_the_chosen_approval_mode_to_the_runtime(appr
             assert_that(cfg["approvals"]["mode"], equal_to(runtime_mode))
             _, secret = k8s.create_secret.call_args.args
             assert_that(secret.string_data["APPROVAL_MODE"], equal_to(approval_mode.value))
+
+
+def test_start_openclaw_agent_gives_the_approvals_plugin_the_chosen_mode():
+    with given([*_GIVEN, there_is_an_agent(approval_mode=CommandApprovalMode.MANUAL)]) as context:
+        k8s: MagicMock = context.injector.get(KubernetesClient)
+
+        response = context.client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        overlay = json.loads(k8s.create_config_map.call_args.args[1].data["openclaw-config-overlay.json"])
+        assert_that(
+            overlay["plugins"]["entries"]["agentbarn-approvals"]["config"], equal_to({"modes": {"main": "manual"}})
+        )
 
 
 def test_start_hermes_agent_deployment_has_workspace_volume():

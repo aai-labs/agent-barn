@@ -22,6 +22,7 @@ from api.tests.helpers.abandoned_garage import remove_abandoned_garage_projects
 from api.tests.helpers.artifacts import SHARED_GARAGE_ADMIN_ENV, SHARED_GARAGE_S3_ENV, running_garage
 from api.tests.helpers.scratch_database import TEMPLATE_URL_ENV
 from api.tests.mocks.email import make_email_blocking_post
+from api.tests.mocks.openrouter import make_openrouter_blocking_get
 from api.tests.mocks.posthog import make_posthog_blocking_post
 
 logger = logging.getLogger(__name__)
@@ -104,7 +105,7 @@ def pytest_collection_modifyitems(config, items):
 
 
 def pytest_xdist_auto_num_workers(config):
-    """`-n auto` uses every core up to four, and half of them on a larger machine.
+    """Cap local `-n auto` at four workers to limit sustained CPU use.
 
     One worker per core starves the containers the suite runs beside the workers, and
     the developer's machine with them. PYTEST_XDIST_AUTO_NUM_WORKERS, which xdist reads
@@ -113,6 +114,8 @@ def pytest_xdist_auto_num_workers(config):
     if os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS"):
         return None
     cores = os.process_cpu_count() or 4
+    if not os.environ.get("CI"):
+        return min(cores, 4)
     return min(cores, max(4, cores // 2))
 
 
@@ -162,7 +165,7 @@ def _start_test_postgres(pytest_config) -> None:
     workers = getattr(pytest_config.option, "numprocesses", None) or 1
     logger.info("Starting test Postgres container using image %s", postgres_image)
     postgres = PostgresContainer(postgres_image, driver="psycopg2", dbname=TEMPLATE_DATABASE).with_command(
-        # The engine pools up to 60 connections, and a worker had a server with 100 to
+        # The engine pools up to 40 connections, and a worker had a server with 100 to
         # itself before. Nothing here has to survive a crash, so skip the fsyncs.
         f"postgres -c max_connections={100 * workers} -c fsync=off"
     )
@@ -235,6 +238,16 @@ def clear_openrouter_models_cache():
     """OpenRouter catalogue cache is process-global; reset it between tests."""
     clear_models_cache()
     yield
+
+
+@pytest.fixture(autouse=True)
+def block_outbound_openrouter():
+    """Keeps tests off OpenRouter's live catalogue; tests that need models patch this target or list_models."""
+    with patch(
+        "api.infrastructure.openrouter.client.httpx.get",
+        new=make_openrouter_blocking_get(httpx.get),
+    ):
+        yield
 
 
 @pytest.fixture(autouse=True)

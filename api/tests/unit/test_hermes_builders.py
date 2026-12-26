@@ -5,6 +5,7 @@ from typing import Any
 from unittest.mock import MagicMock
 from uuid import UUID
 
+import pytest
 import yaml
 from kubernetes import client
 
@@ -27,6 +28,7 @@ from api.domains.agents.builders import (
     native_telegram_env,
     native_whatsapp_env,
     runtime_teams_env,
+    slack_bot_policy,
 )
 from api.domains.agents.builders.artifacts import (
     ARTIFACT_INSTRUCTIONS,
@@ -43,7 +45,7 @@ from api.domains.agents.builders.hermes import (
     bot_passthrough_names,
     with_passthrough_placeholders,
 )
-from api.domains.agents.runtime_policy import build_scheduled_runs_policy_md
+from api.domains.agents.runtime_policy import build_precedence_policy_md, build_scheduled_runs_policy_md
 from api.domains.communications.models import ConversationLocation
 from api.domains.communications.plugins.agentbarn_telegram import AgentBarnTelegramRuntime
 from api.domains.file_sync.rules import rules_manifest
@@ -72,7 +74,12 @@ def test_gateway_config_is_headless_and_keeps_telemetry() -> None:
     config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000")
 
     assert config["display"]["platforms"] == {}
-    assert config["plugins"]["enabled"] == ["telemetry-push", "agentbarn-tasks", "agentbarn-workflows"]
+    assert config["plugins"]["enabled"] == [
+        "telemetry-push",
+        "agentbarn-tasks",
+        "agentbarn-workflows",
+        "agentbarn-notices",
+    ]
     assert "slack" not in config
     assert "telegram" not in config
     assert "discord" not in config
@@ -85,6 +92,7 @@ def test_native_slack_config_enables_the_observer_and_ignores_unknown_dms() -> N
         "telemetry-push",
         "agentbarn-tasks",
         "agentbarn-workflows",
+        "agentbarn-notices",
         "agentbarn-observer",
         "agentbarn-slack-access",
     ]
@@ -175,6 +183,7 @@ def test_native_discord_config_enables_observer_and_maps_verbose_mode() -> None:
         "telemetry-push",
         "agentbarn-tasks",
         "agentbarn-workflows",
+        "agentbarn-notices",
         "agentbarn-observer",
     ]
     assert config["discord"] == {"require_mention": True, "thread_require_mention": True}
@@ -243,6 +252,7 @@ def test_native_telegram_config_ignores_unknown_dms() -> None:
         "telemetry-push",
         "agentbarn-tasks",
         "agentbarn-workflows",
+        "agentbarn-notices",
         "agentbarn-observer",
     ]
     assert config["telegram"] == {"unauthorized_dm_behavior": "ignore"}
@@ -398,6 +408,7 @@ def test_runtime_teams_config_enables_observer_and_verbose_progress() -> None:
         "tool_progress": "all",
         "tool_progress_grouping": "accumulate",
         "interim_assistant_messages": True,
+        "long_running_notifications": False,
     }
 
 
@@ -434,6 +445,15 @@ def test_gateway_config_enables_persistent_memory_for_scheduled_runs() -> None:
 
     assert config["memory"]["memory_enabled"] is True
     assert config["memory"]["user_profile_enabled"] is True
+
+
+def test_gateway_config_raises_the_memory_file_limits() -> None:
+    """Hermes defaults (2,200 and 1,375 characters) fill up fast; once full, older
+    entries are dropped to make room. Roughly double them."""
+    config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000")
+
+    assert config["memory"]["memory_char_limit"] == 5000
+    assert config["memory"]["user_char_limit"] == 3000
 
 
 def test_hermes_startup_context_exposes_runtime_memory_paths() -> None:
@@ -564,7 +584,7 @@ def test_config_map_contains_runtime_adapter_and_scoped_slack_access_plugin() ->
     assert not any("allowlist" in name or "deny-dms" in name for name in config_map.data)
 
 
-def test_soul_md_carries_the_scheduled_runs_policy() -> None:
+def test_soul_md_carries_the_precedence_and_scheduled_runs_policies() -> None:
     """Pinned Hermes builds a cron run with `skip_context_files` unless the job has a
     workdir, so it loads SOUL.md but not /workspace/AGENTS.md. The scheduled-runs
     policy appended to AGENTS.md never reached those runs, and a Scrum Master's cron
@@ -584,7 +604,7 @@ def test_soul_md_carries_the_scheduled_runs_policy() -> None:
     )
 
     assert config_map.data["SOUL.md"].startswith("soul")
-    assert build_scheduled_runs_policy_md() in config_map.data["SOUL.md"]
+    assert config_map.data["SOUL.md"].endswith(build_precedence_policy_md() + build_scheduled_runs_policy_md())
 
 
 def test_runtime_secret_contains_only_runtime_and_llm_credentials() -> None:
@@ -711,6 +731,7 @@ def test_agentbarn_telegram_points_hermes_at_the_proxy_and_closes_groups() -> No
         "telemetry-push",
         "agentbarn-tasks",
         "agentbarn-workflows",
+        "agentbarn-notices",
         "agentbarn-observer",
     ]
     assert config["platforms"]["telegram"]["extra"] == {
@@ -1063,6 +1084,32 @@ def test_slack_listen_in_channels_enable_the_guard() -> None:
     _assert_guarded(config)
 
 
+def test_listen_in_turns_may_use_every_tool_unless_the_agent_lists_them() -> None:
+    every_tool = build_hermes_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", native_slack=True, slack_listen_in=["C1"]
+    )
+    limited = build_hermes_gateway_config(
+        "litellm/gpt-5",
+        "http://litellm:4000",
+        native_slack=True,
+        slack_listen_in=["C1"],
+        listen_in_allowed_tools=["web_search"],
+    )
+
+    assert "_agentbarn_listen_in" not in every_tool
+    assert limited["_agentbarn_listen_in"] == {"allowed_tools": ["web_search"]}
+    del limited["_agentbarn_listen_in"]
+    assert limited == every_tool
+
+
+def test_a_tool_list_without_listen_in_rooms_writes_nothing() -> None:
+    config = build_hermes_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", native_slack=True, listen_in_allowed_tools=["web_search"]
+    )
+
+    assert "_agentbarn_listen_in" not in config
+
+
 def test_discord_listen_in_channels_enable_the_guard() -> None:
     config = build_hermes_gateway_config(
         "litellm/gpt-5", "http://litellm:4000", native_discord=True, discord_listen_in=["channel-1"]
@@ -1112,6 +1159,22 @@ def test_no_listen_in_rooms_leave_the_config_unchanged() -> None:
     assert "free_response_channels" not in plain["slack"]
     assert "free_response_channels" not in plain["discord"]
     assert "free_response_chats" not in plain["telegram"]
+
+
+def test_hermes_own_working_line_is_off_in_every_connected_chat_app() -> None:
+    config = build_hermes_gateway_config(
+        "litellm/gpt-5",
+        "http://litellm:4000",
+        native_slack=True,
+        native_discord=True,
+        runtime_teams=True,
+        telegram_settings={},
+        whatsapp_settings={},
+    )
+
+    platforms = config["display"]["platforms"]
+    assert set(platforms) == {"slack", "discord", "teams", "telegram", "whatsapp"}
+    assert all(display["long_running_notifications"] is False for display in platforms.values())
 
 
 def test_verbose_mode_is_off_only_where_the_agent_listens() -> None:
@@ -1292,6 +1355,43 @@ def test_slack_itself_gets_no_compat_plugin() -> None:
 
     assert not [name for name in env if name.startswith("AGENTBARN_SLACK_COMPAT_")]
     assert "agentbarn-slack-compat" not in config["plugins"]["enabled"]
+
+
+def test_allowed_slack_bots_must_mention_the_agent() -> None:
+    credentials = {"bot_token": "xoxb-1", "app_token": "xapp-1"}
+
+    env = native_slack_env({"bot_policy": "allowlist", "allowed_bot_ids": ["U0BOT1", "U0BOT2"]}, credentials)
+    config = build_hermes_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", native_slack=True, slack_allowed_bots=True
+    )
+
+    assert env["AGENTBARN_SLACK_BOT_POLICY"] == "allowlist"
+    assert env["AGENTBARN_SLACK_ALLOWED_BOTS"] == "U0BOT1,U0BOT2"
+    assert "SLACK_ALLOW_BOTS" not in env
+    assert config["platforms"]["slack"]["extra"]["allow_bots"] == "mentions"
+
+
+@pytest.mark.parametrize(
+    ("settings", "policy"),
+    [
+        ({"bot_policy": "open", "allowed_bot_ids": ["U0BOT1"]}, "open"),
+        ({"bot_policy": "off", "allowed_bot_ids": ["U0BOT1"]}, "off"),
+        ({"allowed_bot_ids": ["U0BOT1"]}, "off"),
+        ({"bot_policy": "allowlist", "allowed_bot_ids": []}, "off"),
+    ],
+)
+def test_the_bot_list_reaches_hermes_only_under_allowlist(settings: dict, policy: str) -> None:
+    env = native_slack_env(settings, {"bot_token": "xoxb-1", "app_token": "xapp-1"})
+
+    assert slack_bot_policy(settings) == policy
+    assert env["AGENTBARN_SLACK_BOT_POLICY"] == policy
+    assert "AGENTBARN_SLACK_ALLOWED_BOTS" not in env
+
+
+def test_without_bot_access_hermes_ignores_every_bot() -> None:
+    config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000", native_slack=True)
+
+    assert "allow_bots" not in config["platforms"]["slack"]["extra"]
 
 
 def test_config_map_installs_the_slack_compat_plugin() -> None:

@@ -8,6 +8,7 @@ from sqlmodel import SQLModel
 
 import api.domains.agent_memory.models
 import api.domains.agent_memory.platform_models
+import api.domains.agent_schedules.models
 import api.domains.agent_settings.models
 import api.domains.agent_sizes.models
 import api.domains.agent_storage_sizes.models
@@ -27,6 +28,7 @@ import api.domains.conversations.models
 import api.domains.costs.models
 import api.domains.custom_api.models
 import api.domains.decisions.models
+import api.domains.environment_health.alert_models
 import api.domains.events.models
 import api.domains.events.security_audit
 import api.domains.file_sync.models
@@ -38,12 +40,14 @@ import api.domains.organizations.models
 import api.domains.playbooks.models
 import api.domains.playbooks.platform_models
 import api.domains.rbac.models
+import api.domains.restore_points.models
 import api.domains.shared_credentials.models
 import api.domains.shared_transcripts.models
 import api.domains.skills.models
 import api.domains.slack_links.models
 import api.domains.subscriptions.models
 import api.domains.sync_provider.models
+import api.domains.template_checks.models
 import api.domains.templates.models
 import api.domains.tiers.models
 import api.domains.tool_calls.models

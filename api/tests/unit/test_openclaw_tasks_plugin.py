@@ -106,10 +106,16 @@ def _finalize(run_id: str = "run-1", session: str = "s1") -> dict:
     }
 
 
-def _agent_end(run_id: str = "run-1", session: str = "s1", success: bool = True, trigger: str = "user") -> dict:
+def _agent_end(
+    run_id: str = "run-1",
+    session: str = "s1",
+    success: bool = True,
+    trigger: str = "user",
+    messages: list[dict] | None = None,
+) -> dict:
     return {
         "hook": "agent_end",
-        "event": {"runId": run_id, "success": success, "messages": []},
+        "event": {"runId": run_id, "success": success, "messages": messages or []},
         "ctx": {"sessionKey": session, "runId": run_id, "trigger": trigger},
     }
 
@@ -138,10 +144,10 @@ def test_the_task_tool_and_turn_hooks_are_registered(tmp_path: Path):
             [
                 "after_tool_call",
                 "agent_end",
+                "agent_tool_result",
                 "before_agent_finalize",
                 "before_prompt_build",
                 "cron_changed",
-                "tool_result_persist",
             ]
         ),
     )
@@ -162,7 +168,12 @@ def test_nothing_is_registered_without_the_ingest_credentials(tmp_path: Path):
 def test_the_manifest_declares_the_tool_it_registers():
     manifest = json.loads((_PLUGIN_DIR / "openclaw.plugin.json").read_text())
 
-    assert_that(manifest, has_entries(id="agentbarn-tasks", contracts={"tools": ["agentbarn_task"]}))
+    assert_that(
+        manifest,
+        has_entries(
+            id="agentbarn-tasks", contracts={"tools": ["agentbarn_task"], "agentToolResultMiddleware": ["openclaw"]}
+        ),
+    )
 
 
 # --- the tool ---
@@ -352,41 +363,70 @@ def test_a_run_that_writes_a_file_without_a_task_is_asked_to_revise(tmp_path: Pa
 # --- reminders in the tool result the model reads ---
 
 
-def _persist(call_id: str, tool: str = "write", session: str = "s1") -> dict:
+def _tool_result(
+    call_id: str, tool: str = "write", run_id: str = "run-1", session: str = "s1", is_error: bool = False, **args
+) -> dict:
     return {
-        "hook": "tool_result_persist",
+        "hook": "agent_tool_result",
         "event": {
             "toolName": tool,
             "toolCallId": call_id,
-            "message": {"role": "toolResult", "content": [{"type": "text", "text": "ok"}]},
+            "args": args,
+            "isError": is_error,
+            "result": {"content": [{"type": "text", "text": "ok"}], "details": {}},
         },
-        "ctx": {"sessionKey": session, "toolName": tool, "toolCallId": call_id},
+        "ctx": {"sessionKey": session, "runId": run_id, "runtime": "openclaw"},
     }
 
 
-def _persisted_text(result) -> str:
-    return " ".join(part.get("text", "") for part in ((result or {}).get("message") or {}).get("content", []))
+def _started(run_id: str = "run-1", session: str = "s1", trigger: str = "user") -> dict:
+    step = _prompt(session=session, trigger=trigger)
+    return {**step, "ctx": {**step["ctx"], "runId": run_id}}
+
+
+def _result_text(result) -> str:
+    return " ".join(part.get("text", "") for part in ((result or {}).get("result") or {}).get("content", []))
 
 
 def test_a_run_doing_real_work_without_a_task_gets_a_reminder_in_the_tool_result_once(tmp_path: Path):
     driven = _drive(
         tmp_path,
         [
+            _started(),
+            _tool_result("c1", path="states.csv"),
             _after_tool("c1", tool="write", params={"path": "states.csv"}),
-            _persist("c1"),
-            _after_tool("c2", tool="read", params={"path": "states.csv"}),
-            _persist("c2", tool="read"),
+            _tool_result("c2", tool="read", path="states.csv"),
         ],
     )
 
     first, second = driven["results"][1], driven["results"][3]
-    assert_that(_persisted_text(first), contains_string("ok"))
-    assert_that(_persisted_text(first), contains_string("agentbarn_task"))
+    assert_that(_result_text(first), contains_string("ok"))
+    assert_that(_result_text(first), contains_string("agentbarn_task"))
     assert_that(second, is_(None))
 
 
-def test_another_sessions_work_does_not_add_a_reminder(tmp_path: Path):
-    driven = _drive(tmp_path, [_after_tool("c1", tool="write", params={"path": "a.csv"}), _persist("c1", session="s2")])
+def test_the_third_tool_call_carries_the_reminder(tmp_path: Path):
+    calls = [
+        step for n in range(3) for step in (_tool_result(f"c{n}", tool="exec", command="ls"), _after_tool(f"c{n}"))
+    ]
+
+    driven = _drive(tmp_path, [_started(), *calls])
+
+    assert_that([bool(result) for result in driven["results"][1::2]], equal_to([False, False, True]))
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [_started(), _tool_result("c1", session="s2", run_id="run-2", path="a.csv")],
+        [_started(trigger="heartbeat"), _tool_result("c1", path="a.csv")],
+        [_started(), _tool_result("c1", is_error=True, path="a.csv")],
+        [_started(), _tool_result("c1", tool="agentbarn_task", action="create"), _tool_result("c2", path="a.csv")],
+    ],
+    ids=["another run", "heartbeat", "failed write", "task recorded"],
+)
+def test_no_reminder_is_added(tmp_path: Path, steps: list[dict]):
+    driven = _drive(tmp_path, steps)
 
     assert_that(driven["results"][-1], is_(None))
 
@@ -591,7 +631,15 @@ def test_nothing_about_attaching_is_said_within_the_run_or_after_an_automatic_at
     wrote, _ = _wrote(tmp_path)
 
     driven = _drive(
-        tmp_path, [wrote, _created(), _persist("c2", tool="agentbarn_task"), _finalize(), _agent_end(), _prompt()]
+        tmp_path,
+        [
+            wrote,
+            _created(),
+            _tool_result("c2", tool="agentbarn_task", action="create"),
+            _finalize(),
+            _agent_end(),
+            _prompt(),
+        ],
     )
 
     assert_that((driven["results"][2], driven["results"][3]), equal_to((None, None)))
@@ -705,6 +753,36 @@ def test_a_task_left_in_progress_is_reopened_when_the_run_failed(tmp_path: Path)
 
     assert_that(_statuses(tmp_path), equal_to([["status", _TASK_ID, "open"]]))
     assert_that(_attaches(tmp_path), equal_to([["attach", _TASK_ID, states, "--replace"]]))
+
+
+def _model_refused() -> list[dict]:
+    notice = {"role": "assistant", "content": [{"type": "text", "text": "A model spend limit has been reached."}]}
+    return [{"role": "user", "content": "go"}, {**notice, "responseId": "chatcmpl-agentbarn-notice-1797850150142"}]
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_a_task_is_reopened_when_the_run_ended_with_the_model_proxys_notice(tmp_path: Path, keep: bool):
+    left = _kept() if keep else _created()
+
+    _drive(tmp_path, [left, _agent_end(messages=_model_refused())], FAKE_TURN_END="in_progress")
+
+    assert_that(_statuses(tmp_path), equal_to([["status", _TASK_ID, "open"]]))
+
+
+def test_nothing_is_recorded_for_a_run_that_ended_with_the_model_proxys_notice(tmp_path: Path):
+    wrote, _ = _wrote(tmp_path)
+
+    _drive(tmp_path, [wrote, _agent_end(messages=_model_refused())])
+
+    assert_that(_calls(tmp_path), equal_to([]))
+
+
+def test_a_run_that_recovered_from_the_model_proxys_notice_closes_its_task(tmp_path: Path):
+    answered = [*_model_refused(), {"role": "assistant", "content": "Done.", "responseId": "chatcmpl-1"}]
+
+    _drive(tmp_path, [_created(), _agent_end(messages=answered)])
+
+    assert_that(_statuses(tmp_path), equal_to([["status", _TASK_ID, "done"]]))
 
 
 def test_every_task_left_in_progress_is_closed(tmp_path: Path):
@@ -1072,7 +1150,7 @@ def test_boot_and_subagent_runs_are_left_alone(tmp_path: Path, session: str):
             _prompt(session=session),
             {**wrote, "ctx": {**wrote["ctx"], "sessionKey": session}},
             *work,
-            _persist("c4", session=session),
+            _tool_result("c4", session=session),
             _finalize(session=session),
             _agent_end(session=session),
         ],
@@ -1641,3 +1719,134 @@ def test_a_schedule_linked_without_an_agent_finishes_its_task_as_the_parent(tmp_
     _drive(tmp_path, [_removed()], BOT_SECRET_ROOT=pod)
 
     assert_that([env["AGENT_ID"] for env in _env_of(tmp_path, "status")], equal_to([_PARENT_ID]))
+
+
+# --- Tasks in flight: what a restart finds when the run died ---
+
+_RESUME = (
+    "Your previous turn was interrupted by a gateway restart while OpenClaw was waiting on tool/model work. "
+    "Continue from the existing transcript and finish the interrupted response."
+)
+_SLACK_SESSION = "agent:main:slack:channel:c1"
+
+
+def _state(tmp_path: Path, name: str) -> dict:
+    path = tmp_path / ".openclaw" / f"agentbarn-tasks-{name}.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def _in_progress(keep: bool = False) -> dict:
+    return _task_recorded("in_progress", keep=keep)
+
+
+def test_a_task_is_in_flight_while_its_run_goes_on(tmp_path: Path):
+    _drive(tmp_path, [_in_progress()])
+
+    assert_that(_state(tmp_path, "in-flight"), equal_to({_TASK_ID: {"agent": "main", "conversation": "s1"}}))
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_a_task_is_not_in_flight_after_its_run(tmp_path: Path, keep: bool):
+    _drive(tmp_path, [_in_progress(keep), _agent_end()])
+
+    assert_that(_state(tmp_path, "in-flight"), equal_to({}))
+
+
+def test_an_interrupted_run_reopens_its_task_and_leaves_it_in_flight(tmp_path: Path):
+    _drive(tmp_path, [_in_progress(), _agent_end(success=False)])
+
+    assert_that(_statuses(tmp_path), equal_to([["status", _TASK_ID, "open"]]))
+    assert_that(_state(tmp_path, "in-flight")[_TASK_ID], has_entries(conversation="s1", interrupted_at=is_not(None)))
+
+
+def test_a_run_a_person_stopped_is_forgotten_once_the_runtime_lived_on(tmp_path: Path):
+    _drive(tmp_path, [_in_progress(), _agent_end(success=False), {"elapse": 60_000}])
+
+    assert_that(_state(tmp_path, "in-flight"), equal_to({}))
+
+
+@pytest.mark.parametrize("once", [False, True])
+def test_a_scheduled_runs_task_is_in_flight_from_the_start(tmp_path: Path, once: bool):
+    (tmp_path / ".openclaw").mkdir()
+    link = {"task_id": _TASK_ID, "agent": "main", **({"once": True} if once else {})}
+    (tmp_path / ".openclaw" / "agentbarn-task-schedules.json").write_text(json.dumps({_JOB_ID: link}))
+
+    _drive(tmp_path, [_cron_prompt()])
+
+    assert_that(
+        _state(tmp_path, "in-flight"),
+        equal_to({_TASK_ID: {"agent": "main", "conversation": _CRON_SESSION, "job_id": _JOB_ID, "once": once}}),
+    )
+
+
+def test_an_interrupted_one_off_run_does_not_finish_its_task(tmp_path: Path):
+    (tmp_path / ".openclaw").mkdir()
+    link = {"task_id": _TASK_ID, "agent": "main", "once": True}
+    (tmp_path / ".openclaw" / "agentbarn-task-schedules.json").write_text(json.dumps({_JOB_ID: link}))
+    ended = _cron_end()
+    ended["event"]["success"] = False
+
+    _drive(tmp_path, [_cron_prompt(), ended])
+
+    assert_that(_statuses(tmp_path), equal_to([["status", _TASK_ID, "open"]]))
+    assert_that(_links(tmp_path), equal_to({}))
+    assert_that(_state(tmp_path, "in-flight")[_TASK_ID], has_entries(once=True))
+
+
+def test_a_one_off_schedule_is_linked_as_having_one_run(tmp_path: Path):
+    _drive(tmp_path, [_schedule_added(kind="at"), _task_recorded(), _agent_end()], FAKE_SCHEDULE_INTENT="runs")
+
+    assert_that(_links(tmp_path)[_JOB_ID], has_entries(once=True))
+
+
+def _unfinished(tmp_path: Path, conversation: str) -> None:
+    (tmp_path / ".openclaw").mkdir()
+    (tmp_path / ".openclaw" / "agentbarn-tasks-unfinished.json").write_text(
+        json.dumps({_TASK_ID: {"agent": "main", "conversation": conversation, "reported": True}})
+    )
+
+
+def _turn(prompt: str) -> list[dict]:
+    step = _prompt(session=_SLACK_SESSION, prompt=prompt)
+    step["ctx"]["runId"] = "run-1"
+    return [step, _agent_end(session=_SLACK_SESSION)]
+
+
+def test_a_conversation_openclaw_resumes_takes_its_task_up_again_and_finishes_it(tmp_path: Path):
+    _unfinished(tmp_path, _SLACK_SESSION)
+
+    _drive(tmp_path, _turn(_RESUME))
+
+    assert_that(_statuses(tmp_path), equal_to([["status", _TASK_ID, "in_progress"], ["status", _TASK_ID, "done"]]))
+
+
+def test_a_task_finished_since_is_not_taken_up_again(tmp_path: Path):
+    _unfinished(tmp_path, _SLACK_SESSION)
+
+    _drive(tmp_path, _turn(_RESUME), FAKE_TASK_STATUS="done")
+
+    assert_that(_statuses(tmp_path), equal_to([]))
+
+
+@pytest.mark.parametrize(
+    ("conversation", "prompt"), [("agent:main:slack:channel:c2", _RESUME), (_SLACK_SESSION, "Any news on the report?")]
+)
+def test_only_the_resumed_conversation_takes_its_task_up_again(tmp_path: Path, conversation: str, prompt: str):
+    _unfinished(tmp_path, conversation)
+
+    _drive(tmp_path, _turn(prompt))
+
+    assert_that(_statuses(tmp_path), equal_to([]))
+
+
+def test_failed_tasks_are_shown_with_their_reason(tmp_path: Path):
+    failed = [
+        {"id": f"task-{n}", "title": "Report", "status": "failed", "latest_note": "The agent stopped."}
+        for n in range(4)
+    ]
+
+    context = _context(_drive(tmp_path, [_prompt()], open_tasks=failed)["results"][0])
+
+    assert_that(context, contains_string('task-0 [failed] Report (latest note: "The agent stopped.")'))
+    assert_that(context, contains_string("task-2 [failed]"))
+    assert_that("task-3 [failed]" in context, is_(False))

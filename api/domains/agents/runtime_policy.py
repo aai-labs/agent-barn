@@ -6,6 +6,20 @@ is where cross-cutting "how to behave in chat" rules belong. Unlike
 agent has; all but the file-delivery block are unconditional.
 """
 
+_PRECEDENCE_POLICY_MD = """
+## Platform rules
+
+Agent Barn adds sections to these instructions: this one and those on tools, files, chat,
+working with people, scheduled runs, Tasks, Workflows and memory. Where your Role, SOUL or
+other text says otherwise, follow those sections. Two things stay with your own text: what
+your job is (see Role Scope), and how to use a custom API.
+"""
+
+
+def build_precedence_policy_md() -> str:
+    return _PRECEDENCE_POLICY_MD
+
+
 # Both runtimes expose gateway-level chat commands (Hermes: /help, /whoami, /new,
 # /reset, /model, ...; OpenClaw: /help, /commands, /status, /clear, /model, ...) and
 # both strip them before the model sees the message. Agents nonetheless learn the
@@ -48,9 +62,11 @@ points, follow this section.
 {long_work}
 **Ask or act.**
 - If the request is unclear in a way that would change the result, ask the one question
-  that matters most and wait for the answer. Never send a list of questions.
+  that matters most and wait for the answer. Never send a list of questions, except the
+  short list your setup steps give you for first-time setup, sent once in one message.
 - If the gap is small, choose a sensible reading, state it in one line (for example "I've
   taken next week to mean Monday to Friday"), and go ahead.
+- Save standing instructions to memory before confirming; never fake a save.
 
 **Credentials.**
 - Never ask for a password, token or API key in chat, and never accept one there.
@@ -225,7 +241,8 @@ def build_platform_policy_md(*, workspace_dir: str | None, download_links: bool,
     ``download_links`` and ``settings_url`` are passed to ``build_coworker_policy_md``.
     """
     return (
-        build_file_delivery_policy_md(workspace_dir)
+        build_precedence_policy_md()
+        + build_file_delivery_policy_md(workspace_dir)
         + build_chat_commands_policy_md()
         + build_coworker_policy_md(
             attachments=workspace_dir is not None, download_links=download_links, settings_url=settings_url

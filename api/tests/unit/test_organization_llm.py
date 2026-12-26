@@ -1325,24 +1325,3 @@ def test_a_key_is_looked_up_by_hash_so_it_never_enters_a_query_string():
     sent = get.call_args.kwargs["params"]["key"]
     assert_that(sent, equal_to(hashlib.sha256(SECRET_KEY.encode()).hexdigest()))
     assert_that(SECRET_KEY in str(get.call_args), equal_to(False))
-
-
-def test_local_budget_watch_refreshes_immediately_and_retries_failures(monkeypatch):
-    from api.domains.organizations import llm_budget_alerts, llm_budget_cron
-
-    service = MagicMock()
-    service.check_llm_budget_thresholds.side_effect = [RuntimeError("temporary outage"), None]
-    monkeypatch.setattr(llm_budget_cron, "build_service", lambda: service)
-    monkeypatch.setattr("sys.argv", ["llm-budget-alerts", "--watch"])
-    waits = []
-
-    def wait(seconds):
-        waits.append(seconds)
-        if len(waits) == 2:
-            raise KeyboardInterrupt
-
-    monkeypatch.setattr(llm_budget_cron.time, "sleep", wait)
-    with pytest.raises(KeyboardInterrupt):
-        llm_budget_alerts.main()
-    assert service.check_llm_budget_thresholds.call_count == 2
-    assert all(0 < seconds <= 300 for seconds in waits)

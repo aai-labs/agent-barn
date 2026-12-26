@@ -6,6 +6,7 @@ from typing import Annotated
 import anyio.to_thread
 from fastapi import FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi_injector import Injected, attach_injector
 from injector import Injector
 from prometheus_client import REGISTRY
@@ -25,6 +26,7 @@ from api.core.utils import create_injector
 from api.domains.activity.routes import activity_router
 from api.domains.agent_memory.platform_routes import platform_memory_router
 from api.domains.agent_memory.routes import agent_memory_router, memory_grants_router, organization_memory_router
+from api.domains.agent_schedules.routes import agent_schedules_router
 from api.domains.agent_settings.platform_routes import platform_default_model_router, platform_idle_autostop_router
 from api.domains.agent_settings.routes import agent_settings_router
 from api.domains.agent_sizes.routes import (
@@ -99,6 +101,11 @@ from api.domains.subscriptions.routes import (
     platform_subscription_router,
 )
 from api.domains.sync_provider.routes import sync_provider_callback_router, sync_provider_router
+from api.domains.template_checks.routes import (
+    agent_template_checks_router,
+    platform_template_checks_router,
+    template_checks_router,
+)
 from api.domains.templates.routes import platform_templates_router, templates_router
 from api.domains.templates.service import TemplateService
 from api.domains.tiers.routes import organization_tier_holds_router, platform_tiers_router, public_tiers_router
@@ -188,6 +195,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(agents_router)
     subapi.include_router(custom_api_router)
     subapi.include_router(agent_webhooks_router)
+    subapi.include_router(agent_schedules_router)
     subapi.include_router(mcp_router)
     subapi.include_router(oauth_router)
     subapi.include_router(agent_artifacts_router)
@@ -268,6 +276,9 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(agent_file_sync_router)
     subapi.include_router(templates_router)
     subapi.include_router(platform_templates_router)
+    subapi.include_router(platform_template_checks_router)
+    subapi.include_router(template_checks_router)
+    subapi.include_router(agent_template_checks_router)
     subapi.include_router(tool_calls_router)
     subapi.include_router(activity_router)
     subapi.include_router(resource_usage_router)
@@ -319,5 +330,9 @@ def create_app(injector: Injector | None = None):
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["*"],
     )
+    # Event streams are left alone by the middleware itself, and a response that sets its own
+    # Content-Encoding (the artifact download) is too. Level 5 costs far less CPU than the
+    # default 9 for nearly the same size.
+    app_v1.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 
     return app_v1

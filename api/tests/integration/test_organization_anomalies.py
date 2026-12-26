@@ -18,7 +18,7 @@ from api.domains.agents.models import Agent
 from api.domains.anomalies.models import AgentAnomaly, AnomalySignal, ClassificationState
 from api.domains.rbac.catalog import OrganizationRole
 from api.tests.core.givenpy import given
-from api.tests.integration.test_anomaly_reads import _save, auth, signed_in
+from api.tests.integration.test_anomaly_reads import ANOMALIES, _save, auth, signed_in
 from api.tests.steps.agent import there_is_an_agent
 
 LIST = "/api/v1/organizations/{organization_id}/anomalies"
@@ -117,6 +117,18 @@ def test_the_list_narrows_by_review_status():
             contains_exactly("critical.example.com", "acked.example.com", "new.example.com"),
         )
         assert_that(_subjects(resolved), contains_exactly("resolved.example.com"))
+
+
+def test_one_agents_list_narrows_by_review_status_too():
+    with given([*signed_in(), two_agents_with_flagged_activity()]) as context:
+        url = ANOMALIES.format(organization_id=context.organization.id, agent_id=context.sally.id)
+
+        unresolved = context.client.get(url, params={"status": ["NEW", "ACKNOWLEDGED"]}, headers=auth(context))
+        every = context.client.get(url, headers=auth(context))
+
+        assert_that(_subjects(unresolved), contains_exactly("new.example.com"))
+        assert_that(unresolved.json()["total"], equal_to(1))
+        assert_that(_subjects(every), contains_exactly("resolved.example.com", "new.example.com"))
 
 
 def test_the_list_narrows_by_severity():

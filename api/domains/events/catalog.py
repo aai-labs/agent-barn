@@ -16,6 +16,8 @@ AGENT_GENERAL_ACCESS_CHANGED = "agent.general_access.changed"
 AGENT_CREATED = "agent.created"
 AGENT_STARTED = "agent.started"
 AGENT_STOPPED = "agent.stopped"
+AGENT_FAILED = "agent.failed"
+AGENT_CRASHED = "agent.crashed"
 AGENT_TEMPLATE_OVERRIDE_DRAFT_SAVED = "agent.template_override.draft_saved"
 AGENT_TEMPLATE_OVERRIDE_PUBLISHED = "agent.template_override.published"
 AGENT_TEMPLATE_OVERRIDE_SELECTED = "agent.template_override.selected"
@@ -28,6 +30,9 @@ AGENT_MANAGED_UPDATE_BACKUP_SKIPPED = "agent.managed_update.backup_skipped"
 AGENT_SECRET_ADDED = "agent.secret.added"
 AGENT_SECRET_UPDATED = "agent.secret.updated"
 AGENT_SECRET_REMOVED = "agent.secret.removed"
+AGENT_WEBHOOK_CREATED = "agent_webhook.created"
+AGENT_WEBHOOK_ROTATED = "agent_webhook.rotated"
+AGENT_WEBHOOK_RETIRED = "agent_webhook.retired"
 AGENT_MEMORY_ENABLED = "agent.memory.enabled"
 AGENT_MEMORY_DISABLED = "agent.memory.disabled"
 AGENT_MEMORY_GRANT_CREATED = "agent.memory_grant.created"
@@ -61,6 +66,8 @@ PLATFORM_DEFAULT_MODEL_CHANGED = "platform.default_model.changed"
 PLATFORM_DECISION_MODEL_CHANGED = "platform.decision_model.changed"
 PLATFORM_ANOMALY_DETECTION_CHANGED = "platform.anomaly_detection.changed"
 PLATFORM_IDLE_AUTOSTOP_CHANGED = "platform.idle_autostop.changed"
+# A platform volume, or a node's disk, reached a higher level than last alerted (AF-544).
+PLATFORM_VOLUME_NEARLY_FULL = "platform.volume.nearly_full"
 PLATFORM_LLM_PROVIDER_CREATED = "platform.llm_provider.created"
 PLATFORM_LLM_PROVIDER_CHANGED = "platform.llm_provider.changed"
 PLATFORM_LLM_PROVIDER_DELETED = "platform.llm_provider.deleted"
@@ -107,6 +114,8 @@ ORGANIZATION_AGENT_SIZES_CHANGED = "organization.agent_sizes.changed"
 AGENT_AGENT_SIZE_CHANGED = "agent.agent_size.changed"
 ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED = "organization.agent_storage_sizes.changed"
 AGENT_AGENT_STORAGE_SIZE_CHANGED = "agent.agent_storage_size.changed"
+AGENT_BROWSER_CHANGED = "agent.browser.changed"
+AGENT_LISTEN_IN_TOOLS_CHANGED = "agent.listen_in_tools.changed"
 ORGANIZATION_TRIAL_EXPIRED = "organization.trial.expired"
 ORGANIZATION_AGENT_LIMIT_CHANGED = "organization.agent_limit.changed"
 ORGANIZATION_BOT_LIMIT_CHANGED = "organization.bot_limit.changed"
@@ -124,6 +133,8 @@ AGENT_QUARANTINED = "agent.quarantined"
 AGENT_QUARANTINE_RELEASED = "agent.quarantine_released"
 AGENT_LLM_BUDGET_THRESHOLD_REACHED = "agent.llm_budget.threshold_reached"
 AGENT_LLM_BUDGET_EXHAUSTED = "agent.llm_budget.exhausted"
+# An Agent's volume reached a higher level than last alerted (AF-543).
+AGENT_VOLUME_NEARLY_FULL = "agent.volume.nearly_full"
 ORGANIZATION_MCP_SERVER_CREATED = "organization.mcp_server.created"
 ORGANIZATION_MCP_SERVER_UPDATED = "organization.mcp_server.updated"
 ORGANIZATION_MCP_SERVER_DELETED = "organization.mcp_server.deleted"
@@ -131,9 +142,12 @@ AGENT_ANOMALY_FLAGGED = "agent.anomaly.flagged"
 
 SECURITY_AUDIT_HANDLER = "security_audit.projection"
 AGENT_LIFECYCLE_EMAIL_HANDLER = "agent.lifecycle_email.notification"
+AGENT_FAILURE_EMAIL_HANDLER = "agent.failure_email.notification"
 ORGANIZATION_LLM_BUDGET_EMAIL_HANDLER = "organization.llm_budget_email.notification"
 ORGANIZATION_TRIAL_EXPIRY_HANDLER = "organization.trial_expiry.projection"
 AGENT_LLM_BUDGET_EMAIL_HANDLER = "agent.llm_budget_email.notification"
+AGENT_VOLUME_EMAIL_HANDLER = "agent.volume_email.notification"
+PLATFORM_VOLUME_EMAIL_HANDLER = "platform.volume_email.notification"
 AGENT_ANOMALY_ALERT_EMAIL_HANDLER = "agent.anomaly_alert_email.notification"
 AGENT_ANOMALY_QUARANTINE_HANDLER = "agent.anomaly_quarantine.action"
 PRODUCT_ANALYTICS_HANDLER = "product_analytics.posthog"
@@ -144,6 +158,7 @@ WORKFLOW_CHAT_NEWS_HANDLER = "workflow.chat_news"
 WORKFLOW_APPROVAL_NOTICE_HANDLER = "workflow.approval_notice"
 MAX_LISTED_MODEL_IDS = 20
 MAX_LISTED_ORGANIZATION_IDS = 20
+MAX_LISTED_DOMAINS = 20
 
 ModelId = Annotated[str, StringConstraints(max_length=MAX_MODEL_ID_LENGTH)]
 
@@ -258,6 +273,28 @@ class AgentLifecyclePayload(BaseModel):
     requested: bool | None = None
 
 
+class AgentFailedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    agent_name: str
+    runtime: str
+    failure_code: str
+    send_email: bool
+
+
+class AgentCrashedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    agent_name: str
+    runtime: str
+    crash_reason: str
+    send_email: bool
+
+
 class AgentTemplateOverrideDraftSavedPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -349,6 +386,24 @@ class AgentSecretChangedPayload(BaseModel):
     provider: str
     label: str
     shared_reference_id: UUID | None
+    actor_display: str
+    subject_display: str
+
+
+class AgentWebhookCredentialChangedPayload(BaseModel):
+    """An Agent Webhook's credential was issued, rotated or destroyed.
+
+    Like AgentSecretChangedPayload, the keys avoid "secret", "credential" and
+    "token" (the registry's sensitive-key filter), and the payload never
+    carries the signing secret or bearer token itself."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    webhook_id: UUID
+    display_name: str
+    auth_mode: str
     actor_display: str
     subject_display: str
 
@@ -591,6 +646,21 @@ class AgentAnomalyFlaggedPayload(BaseModel):
     check_id: UUID
 
 
+class AgentVolumeNearlyFullPayload(BaseModel):
+    """How full an Agent's volume was when it first reached a level: "warning" (75%) or
+    "critical" (90%), environment health's levels. Used and available as `df` counts them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    level: Literal["warning", "critical"]
+    used_bytes: int
+    available_bytes: int
+    used_ratio: float
+    subject_display: str
+
+
 class AgentLlmBudgetPayload(BaseModel):
     """Spend against one Agent's own limit when a threshold was first crossed. Same
     snapshot semantics as the Organization's: informational, never gating."""
@@ -723,6 +793,33 @@ class OrganizationAgentSizesChangedPayload(BaseModel):
     subject_display: str
 
 
+class AgentBrowserChangedPayload(BaseModel):
+    """An Agent's Browser setting before and after. It applies at the Agent's next start."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    browser_enabled: bool
+    previous_browser_enabled: bool
+    actor_display: str
+    subject_display: str
+
+
+class AgentListenInToolsChangedPayload(BaseModel):
+    """The tools an Agent's listen-in turns may use, before and after. None means all of the
+    Agent's tools. It applies at the Agent's next start."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    allowed_tools: list[str] | None
+    previous_allowed_tools: list[str] | None
+    actor_display: str
+    subject_display: str
+
+
 class AgentAgentSizeChangedPayload(BaseModel):
     """An Agent's chosen size before and after. A None id (and name) means the Agent
     follows the platform default. The change applies at the Agent's next start.
@@ -826,6 +923,22 @@ class PlatformAnomalyDetectionChangedPayload(BaseModel):
     enabled: bool
     previous_enabled: bool
     actor_display: str
+    subject_display: str
+
+
+class PlatformVolumeNearlyFullPayload(BaseModel):
+    """How full a platform volume, or the disk of a node whose volumes can't say, was when it
+    first reached a level: "warning" (75%) or "critical" (90%), environment health's levels."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["volume", "node"]
+    # The volume's claim, or the node.
+    name: str
+    level: Literal["warning", "critical"]
+    used_bytes: int
+    available_bytes: int
+    used_ratio: float
     subject_display: str
 
 
@@ -1064,6 +1177,21 @@ class PlatformTrialSettingsChangedPayload(BaseModel):
     setting: str
     previous: bool | float | None
     current: bool | float | None
+
+
+class TrialSettingChangedPayload(PlatformTrialSettingsChangedPayload):
+    """A trial setting's change: the billing and Organization settings Events keep the
+    shape above. The sign-up domain mode is a string. A domain list can hold up to 1,000
+    domains, too many for the payload, so it carries the diff instead: `previous` and
+    `current` are None, the counts say how many domains were added and removed, and
+    `added` and `removed` name at most MAX_LISTED_DOMAINS of each."""
+
+    previous: bool | float | str | None
+    current: bool | float | str | None
+    added: list[str] | None = Field(default=None, max_length=MAX_LISTED_DOMAINS)
+    removed: list[str] | None = Field(default=None, max_length=MAX_LISTED_DOMAINS)
+    added_count: int | None = None
+    removed_count: int | None = None
 
 
 class PlatformCreditPurchaseUnappliedPayload(BaseModel):
@@ -1418,6 +1546,8 @@ def build_default_event_registry() -> DomainEventRegistry:
         (AGENT_AGENT_SIZE_CHANGED, AgentAgentSizeChangedPayload),
         (ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED, OrganizationAgentStorageSizesChangedPayload),
         (AGENT_AGENT_STORAGE_SIZE_CHANGED, AgentAgentStorageSizeChangedPayload),
+        (AGENT_BROWSER_CHANGED, AgentBrowserChangedPayload),
+        (AGENT_LISTEN_IN_TOOLS_CHANGED, AgentListenInToolsChangedPayload),
         (ORGANIZATION_AGENT_LIMIT_CHANGED, OrganizationAgentLimitChangedPayload),
         (ORGANIZATION_BOT_LIMIT_CHANGED, OrganizationBotLimitChangedPayload),
         (ORGANIZATION_TIER_CHANGED, OrganizationTierChangedPayload),
@@ -1465,6 +1595,16 @@ def build_default_event_registry() -> DomainEventRegistry:
                 event_name=event_name,
                 schema_version=1,
                 payload_model=AgentSecretChangedPayload,
+                handler_names=(SECURITY_AUDIT_HANDLER,),
+                event_scope=EventScope.ORGANIZATION,
+            )
+        )
+    for event_name in (AGENT_WEBHOOK_CREATED, AGENT_WEBHOOK_ROTATED, AGENT_WEBHOOK_RETIRED):
+        registry.register(
+            DomainEventDefinition(
+                event_name=event_name,
+                schema_version=1,
+                payload_model=AgentWebhookCredentialChangedPayload,
                 handler_names=(SECURITY_AUDIT_HANDLER,),
                 event_scope=EventScope.ORGANIZATION,
             )
@@ -1559,6 +1699,24 @@ def build_default_event_registry() -> DomainEventRegistry:
             event_scope=EventScope.ORGANIZATION,
         )
     )
+    registry.register(
+        DomainEventDefinition(
+            event_name=PLATFORM_VOLUME_NEARLY_FULL,
+            schema_version=1,
+            payload_model=PlatformVolumeNearlyFullPayload,
+            handler_names=(PLATFORM_VOLUME_EMAIL_HANDLER,),
+            event_scope=EventScope.PLATFORM,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=AGENT_VOLUME_NEARLY_FULL,
+            schema_version=1,
+            payload_model=AgentVolumeNearlyFullPayload,
+            handler_names=(AGENT_VOLUME_EMAIL_HANDLER,),
+            event_scope=EventScope.ORGANIZATION,
+        )
+    )
     for event_name in (AGENT_LLM_BUDGET_THRESHOLD_REACHED, AGENT_LLM_BUDGET_EXHAUSTED):
         registry.register(
             DomainEventDefinition(
@@ -1594,6 +1752,24 @@ def build_default_event_registry() -> DomainEventRegistry:
             schema_version=1,
             payload_model=AgentManagedUpdateBackupSkippedPayload,
             handler_names=(SECURITY_AUDIT_HANDLER,),
+            event_scope=EventScope.ORGANIZATION,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=AGENT_FAILED,
+            schema_version=1,
+            payload_model=AgentFailedPayload,
+            handler_names=(AGENT_FAILURE_EMAIL_HANDLER,),
+            event_scope=EventScope.ORGANIZATION,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=AGENT_CRASHED,
+            schema_version=1,
+            payload_model=AgentCrashedPayload,
+            handler_names=(AGENT_FAILURE_EMAIL_HANDLER,),
             event_scope=EventScope.ORGANIZATION,
         )
     )
@@ -1822,7 +1998,7 @@ def build_default_event_registry() -> DomainEventRegistry:
         DomainEventDefinition(
             event_name=PLATFORM_TRIAL_SETTINGS_CHANGED,
             schema_version=1,
-            payload_model=PlatformTrialSettingsChangedPayload,
+            payload_model=TrialSettingChangedPayload,
             handler_names=(SECURITY_AUDIT_HANDLER,),
             event_scope=EventScope.PLATFORM,
         )

@@ -96,6 +96,15 @@ _REFRESHABLE_COLUMNS = (
 )
 
 
+# LiteLLM call types an Agent's key is billed for that are not the Agent at work: every
+# call to the platform's decision model (`DecisionService`, such as Listen-in screening,
+# bot-conversation checks, a Task's turn-end hold and schedule intent, the activity review
+# and classifying what the anomaly check flags) and model listings.
+# `test_decision_call_type_litellm_contract.py` checks the decision call type against the
+# pinned LiteLLM.
+_NOT_AGENT_WORK_CALL_TYPES = ("asystemone", "/v1/models", "/models")
+
+
 @inject
 @singleton
 @dataclass
@@ -116,8 +125,10 @@ class CostRepository:
         """An Agent's LLM calls and tokens per UTC hour of `occurred_at`, for hours with any,
         with failed calls counted apart from the ones that succeeded.
 
-        Memory processing is left out: the platform runs it on the Agent's behalf, so it
-        says nothing about what the Agent itself is doing. Unscoped: only the scheduled
+        Memory processing, decisions and model listings are left out
+        (`_NOT_AGENT_WORK_CALL_TYPES`): the platform runs them on the Agent's behalf, so they
+        say nothing about what the Agent itself is doing, and counting the decisions would
+        let the check's own classifying add to what it checks. Unscoped: only the scheduled
         anomaly check calls this, and no router reaches it.
         """
         hour = sa.func.date_trunc("hour", sa.func.timezone("UTC", col(CostRecord.occurred_at)))
@@ -134,6 +145,10 @@ class CostRepository:
                 col(CostRecord.occurred_at) >= since,
                 col(CostRecord.occurred_at) < until,
                 col(CostRecord.is_memory).is_(False),
+                sa.or_(
+                    col(CostRecord.call_type).is_(None),
+                    col(CostRecord.call_type).not_in(_NOT_AGENT_WORK_CALL_TYPES),
+                ),
             )
             .group_by(hour)
             .order_by(hour)
@@ -712,10 +727,13 @@ class CostRepository:
         self,
         window: StatsWindow,
         filters: CostFilter,
+        *,
+        name_spend_without_agent: bool = False,
     ) -> list[tuple[UUID | None, str | None, Decimal, int, int, int]]:
         """Agents ranked by spend, biggest first.
         Unlike `spend_by_agent_series` this is not capped.
         """
+        unassigned_name = sa.case((col(CostRecord.agent_id).is_(None), col(CostRecord.agent_name)))
         # sa.select: sqlmodel's typed overloads stop short of five columns.
         query = (
             sa.select(
@@ -727,7 +745,7 @@ class CostRepository:
                 sa.func.coalesce(sa.func.sum(col(CostRecord.completion_tokens)), 0),
             )
             .where(*self._predicates(window, filters))
-            .group_by(col(CostRecord.agent_id))
+            .group_by(col(CostRecord.agent_id), *([unassigned_name] if name_spend_without_agent else []))
             .order_by(sa.desc("spend"))
         )
         with self.delegate.engine.connect() as connection:

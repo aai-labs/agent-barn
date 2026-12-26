@@ -4,8 +4,8 @@ from typing import Annotated
 from uuid import UUID
 
 import sqlalchemy as sa
+from pydantic import AwareDatetime, ConfigDict, StringConstraints
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import ConfigDict, StringConstraints
 from sqlmodel import Column
 from sqlmodel import Field as SqlField
 
@@ -139,6 +139,13 @@ class AgentTaskStatusUpdate(PydanticBaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: AgentTaskStatus
+
+
+class AgentTaskInterrupted(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    restarted_at: AwareDatetime
+    runs_left: bool = False
 
 
 class AgentTaskNoteCreate(PydanticBaseModel):

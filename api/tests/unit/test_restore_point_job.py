@@ -52,6 +52,7 @@ _HERMES_START = _AGENTS_DIR / "scripts" / "hermes" / "start.sh"
 _OPENCLAW_START = _AGENTS_DIR / "scripts" / "openclaw" / "start.sh"
 _RETIRE_MESSAGING = _AGENTS_DIR / "scripts" / "retire-messaging.py"
 _OPENCLAW_INIT = _AGENTS_DIR / "scripts" / "openclaw" / "init-openclaw.js"
+_OPENCLAW_BROWSER_SETUP = _AGENTS_DIR / "scripts" / "openclaw" / "browser-setup.sh"
 _AAI_CLI_ARTIFACTS = _AGENTS_DIR / "aai_cli_artifacts.py"
 _AAI_CLI_LOCATIONS = _AGENTS_DIR.parent / "custom_api" / "runtime.py"
 _OPENCLAW_BOT_SETUP = _AGENTS_DIR / "scripts" / "openclaw" / "bot-setup.py"
@@ -78,6 +79,7 @@ _EXCLUSION_EVIDENCE = {
     _OPENCLAW: {
         "aai-cli": (_AAI_CLI_LOCATIONS, '"/home/node/.openclaw/aai-cli"'),
         "local-plugins": (_OPENCLAW_START, "/home/node/.openclaw/local-plugins/"),
+        "browser": (_OPENCLAW_BROWSER_SETUP, "/home/node/.openclaw/browser"),
         "agentbarn-messages.sqlite3": (_RETIRE_MESSAGING, "agentbarn-messages.sqlite3"),
         "openclaw.json": (_OPENCLAW_INIT, "'openclaw.json'"),
         "workspace/skills": (_OPENCLAW_INIT, "path.join(WORKSPACE_DIR, 'skills')"),
@@ -293,6 +295,14 @@ def test_openclaw_markdown_exclusions_match_what_the_config_map_regenerates():
 @pytest.mark.parametrize(("runtime", "path"), [(_HERMES, "memories/USER.md"), (_OPENCLAW, "workspace/USER.md")])
 def test_neither_runtime_excludes_its_agent_owned_user_profile(runtime, path):
     assert_that(is_excluded(path, runtime), equal_to(False))
+
+
+@pytest.mark.parametrize(
+    ("runtime", "folder"), [(_HERMES, ""), (_HERMES, "profiles/0000000b-0000-4000-8000-00000000000b/"), (_OPENCLAW, "")]
+)
+@pytest.mark.parametrize("name", ["agentbarn-tasks-in-flight.json", "agentbarn-tasks-unfinished.json"])
+def test_a_restore_point_never_brings_back_tasks_in_flight(runtime, folder, name):
+    assert_that(is_excluded(folder + name, runtime), equal_to(True))
 
 
 def test_openclaw_capture_excludes_regenerated_state_and_the_message_spool(tmp_path):

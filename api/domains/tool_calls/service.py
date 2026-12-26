@@ -70,9 +70,18 @@ class ToolCallService:
         `hourly_tool_activity`."""
         return self.repository.stored_for_review(agent_id, after=after, after_id=after_id, until=until, limit=limit)
 
+    def agents_with_tool_calls_stored(
+        self, agent_ids: Collection[UUID], *, after: datetime, until: datetime
+    ) -> set[UUID]:
+        """Those of `agent_ids` with a tool call stored in (`after`, `until`], for the
+        scheduled activity review to leave the others alone. Background work, like
+        `tool_calls_for_review`."""
+        return self.repository.agents_stored_for_review(agent_ids, after=after, until=until)
+
     def tool_calls_by_ids_for_review(self, agent_id: UUID, ids: Collection[UUID]) -> list[ReviewedToolCall]:
         """Those of an Agent's tool calls among `ids` that still exist, in full, for the
-        activity review to look at again once they have finished. Background work."""
+        activity review to look at again once they have finished, and for the anomaly read,
+        which authorizes first. No authorization scope."""
         return self.repository.by_ids_for_review(agent_id, ids)
 
     def platform_daily_active_agent_ids(

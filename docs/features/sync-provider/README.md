@@ -86,7 +86,7 @@ The UI holds no rule of its own; it renders `can_connect` and `blocked_reason`.
 
 ## Organization settings
 
-Settings → **Sync** (`?tab=sync`) is visible to every Organization Member. It reads the provider list and shows one row per offered provider (`ui/src/features/sync-provider/`). The UI has no provider-specific branches: every text it shows about a provider comes from the provider's entry.
+Settings → **Sync** (`?tab=sync`) is visible to every Organization Member. It reads the provider list and shows one row per offered provider (`web/src/features/sync-provider/`). The UI has no provider-specific branches: every text it shows about a provider comes from the provider's entry.
 
 - A provider not set up on this server (`available: false`) shows "{provider} is not configured for the platform." and no buttons, the same for every role.
 - No providers at all: "No sync providers are available on this server."
@@ -123,7 +123,7 @@ A new provider is a plugin, its provider client, and tests. No route, table, mig
 4. **Guards.** A check owned by another domain is declared as a `SyncLocationGuard` member and bound in `SyncProviderService._guard`. The plugin never imports that domain.
 5. **Register it.** Add it to `shipped_plugins` in `plugins/providers.py`. The contract sweep in `api/tests/unit/test_sync_provider_plugins.py` then covers it. Add unit tests for its provider requests and failure mapping.
 6. **Redirect URI.** Register `<WEB_APP_URL>/api/v1/integrations/sync-provider/<key>/callback` with the provider.
-7. **Optional brand mark.** Add ui/public/brand/<key>.svg and a case in syncProviderIcon (ui/src/components/brand-icons.tsx); until then the UI shows a letter tile.
+7. **Optional brand mark.** Add web/public/brand/<key>.svg and a case in syncProviderIcon (web/src/components/brand-icons.tsx); until then the UI shows a letter tile.
 
 ## Agent file sync
 
@@ -173,7 +173,11 @@ Paths are relative to the runtime's root: `/opt/data` for Hermes, whose `workspa
 Every Hermes and OpenClaw ConfigMap carries `file-sync.py` and `file-sync-rules.json`, which is `rules_manifest` for that runtime. After the Template files and skills are written, `start.sh` runs the helper once, bounded at 60 s and never failing the start, then keeps it running every 15 s while the runtime starts.
 - **Each round:** it scans the synced paths, reports them, uploads what the server asks for, and applies its download and re-upload jobs.
 - **Files being written:** in the background loop, a file changed within the last 5 s keeps its last reported version, or is left out and the report marked incomplete. The run before start skips this wait, because the runtime is not yet writing, so the files `start.sh` has just written are offered at once.
-- **When it stops:** a refused key (401) stops it. An Agent without an active folder gets 409 and keeps asking, so sync starts once a connection is made. An Agent whose File Sync switch is off gets 409 on every round, so its Logs show `[file-sync] ingest answered 409` every 15 s until the switch is turned on.
+- **When it stops:** a refused key (401) stops it. An Agent that can't sync yet gets 409 with `Retry-After` and keeps asking, no sooner than it says, so sync starts once the Agent is ready ([Ingest](../activity-and-ingest.md)):
+  - with no active connection, a provider without `file_sync`, or the File Sync switch off, every 5 minutes, so sync starts up to 5 minutes after a connection is made or the switch is turned on;
+  - while the Sync Engine is still setting the folder up, every 60 s.
+
+  Its Logs show `[file-sync] ingest answered 409` each time.
 - **Slow or failed answers:** it waits up to 120 s for Ingest. A confirmation or job that times out or is refused is logged and retried next round, and the rest of the round still runs.
 - **No provider credentials:** the pod only ever holds per-file upload and download links.
 
@@ -283,7 +287,7 @@ The state is the first of these that holds:
 | `turned_off` | The Agent's switch is off. |
 | `setting_up` | The engine hasn't made the folder yet, hasn't created it at the provider yet, or hasn't yet resumed it after the switch was turned on. |
 | `throttled` | The provider asked Agent Barn to wait; the Sync Engine resumes this connection at `retry_at`. |
-| `waiting_for_restart` | The pod has never got through. A pod started before AF-384 has no helper, so this lasts until the Agent's next restart or managed update; a pod with the helper gets through within one round (15 s). |
+| `waiting_for_restart` | The pod has never got through. A pod started before AF-384 has no helper, so this lasts until the Agent's next restart or managed update; a pod with the helper gets through on its next ask: within 5 minutes of connecting or of the switch being turned on (see [The Agent's pod](#the-agents-pod)). |
 | `not_syncing` | The Agent is running, or in error, and its pod last got through more than 10 minutes ago. |
 | `synced` | Otherwise. A stopped Agent whose pod has got through before reads as synced. |
 
@@ -291,7 +295,7 @@ The 10 minutes outlast an Agent's start and a managed update's readiness wait (6
 
 ### Agent page
 
-An Agent's **File sync** tab (`?tab=file-sync`, in the panel's Work group) shows [the status](#status) to anyone with `activity.read` on the Agent; without it the tab isn't offered (`ui/src/features/file-sync/`).
+An Agent's **File sync** tab (`?tab=file-sync`, in the panel's Work group) shows [the status](#status) to anyone with `activity.read` on the Agent; without it the tab isn't offered (`web/src/features/file-sync/`).
 - **The card** names the state in plain words, with the provider's name from the status:
   - "Synced", with the last check time; for a stopped Agent, also that edits made at the provider are applied when it starts;
   - "Starts syncing after the next restart";
@@ -338,7 +342,7 @@ Everything File Sync does that a person should be able to see is stored in `sync
 - **Stopped Agents:** undos, restores and people's edits wait for the Agent's next start, with no time limit. The Agent then gets each file's latest version.
 - **Conflicts keep the Agent's version.** The person's edit survives only in the provider's version history.
 - **Running Agents** start syncing after their next restart or managed update.
-- **Pods ask Ingest every 15 s** even when their Organization has no connection, so that sync starts as soon as one is made.
+- **Pods ask Ingest every 5 minutes** even when their Organization has no connection or their switch is off, so that sync starts within 5 minutes of a connection being made or the switch being turned on.
 - **Turning sync on re-lists the whole connection,** every Agent's folder, not only the one turned on: one provider call per page of the whole "Agent Barn" folder, and one database read per item. Nothing limits how often a user with `agent.update` can turn sync off and on; each turn-on that a pass sees costs one re-list, and frequent toggling across many Agents could lead the provider to throttle the Organization's connection.
 
 ## OneDrive provider
@@ -402,12 +406,12 @@ When either setting is blank, OneDrive is listed as "OneDrive is not configured 
 | Routes | `../../../api/domains/sync_provider/routes.py` |
 | Folder location for other domains | `../../../api/domains/sync_provider/lookup.py`, used by `../../../api/domains/agents/sharepoint_service.py` |
 | Microsoft identity and Graph calls | `../../../api/domains/agents/microsoft_identity.py`, `microsoft_graph_sites.py` |
-| UI | `../../../ui/src/features/sync-provider/`, registered as `sync` in `../../../ui/src/features/organizations/components/organization-settings-utils.ts` and `../../../ui/src/app/dashboard/[orgId]/settings/page.tsx` |
+| UI | `../../../web/src/features/sync-provider/`, registered as `sync` in `../../../web/src/features/organizations/components/organization-settings-utils.ts` and `../../../web/src/routes/_app/dashboard/$orgId/settings/index.tsx` |
 | Agent file sync: rules, models, engine pass, Ingest service and routes, folder removal on disconnect, the per-Agent switch | `../../../api/domains/file_sync/` (`rules.py`, `models.py`, `engine.py`, `repository.py`; `ingest_service.py` and `ingest_routes.py` for the pod, registered in `../../../api/ingest_app.py`; `service.py` and `routes.py` for folder removal and the switch, registered in `../../../api/api_app.py`) |
 | Pod helper and its start | `../../../api/domains/agents/scripts/file-sync.py`, shipped by `../../../api/domains/agents/builders/hermes.py` and `openclaw.py`, started by both runtimes' `start.sh` |
 | Sync Engine process and deployment | `../../../api/sync_engine_main.py`, `../../../helm/agentbarn-api/templates/sync-engine-deployment.yaml` |
 | Microsoft file calls and app-only tokens | `../../../api/domains/agents/microsoft_graph_files.py`, `MicrosoftAppTokens` in `microsoft_identity.py` |
-| Tests | `../../../api/tests/unit/test_sync_provider_plugins.py`, `../../../api/tests/integration/test_sync_provider_connection.py`, `test_sync_provider_repository.py`, `../../../api/tests/steps/sync_provider.py` (test-only second provider), `../../../ui/tests/e2e/sync-provider.spec.ts`; file sync: `../../../api/tests/integration/test_file_sync_*.py`, `../../../api/tests/unit/test_file_sync_rules.py`, `test_file_sync_helper.py`, `test_microsoft_graph_files.py`, `test_test_drive_file_sync.py`, `test_sync_engine_main.py`, `../../../api/tests/steps/file_sync_provider.py` (test-only `file_sync` provider), `../../../api/runtime_tests/test_hermes_file_sync.py` and `test_openclaw_file_sync.py` (pinned images) |
+| Tests | `../../../api/tests/unit/test_sync_provider_plugins.py`, `../../../api/tests/integration/test_sync_provider_connection.py`, `test_sync_provider_repository.py`, `../../../api/tests/steps/sync_provider.py` (test-only second provider), `../../../web/tests/e2e/sync-provider.spec.ts`; file sync: `../../../api/tests/integration/test_file_sync_*.py`, `../../../api/tests/unit/test_file_sync_rules.py`, `test_file_sync_helper.py`, `test_microsoft_graph_files.py`, `test_test_drive_file_sync.py`, `test_sync_engine_main.py`, `../../../api/tests/steps/file_sync_provider.py` (test-only `file_sync` provider), `../../../api/runtime_tests/test_hermes_file_sync.py` and `test_openclaw_file_sync.py` (pinned images) |
 
 ## Change impact
 

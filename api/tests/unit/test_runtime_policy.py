@@ -3,10 +3,33 @@ from api.domains.agents.runtime_policy import (
     build_coworker_policy_md,
     build_file_delivery_policy_md,
     build_platform_policy_md,
+    build_precedence_policy_md,
     build_role_scope_policy_md,
     build_scheduled_runs_policy_md,
 )
 from api.domains.custom_api.runtime import connect_policy_md
+
+# --- build_precedence_policy_md -----------------------------------------------
+
+
+def test_precedence_policy_md_puts_platform_sections_above_the_agents_own_text():
+    md = build_precedence_policy_md()
+    assert "## Platform rules" in md
+    assert "Where your Role, SOUL or\nother text says otherwise, follow those sections." in md
+
+
+def test_precedence_policy_md_leaves_the_job_and_custom_apis_to_the_agents_own_text():
+    md = build_precedence_policy_md()
+    assert "Two things stay with your own text" in md
+    assert "what\nyour job is (see Role Scope)" in md
+    assert "how to use a custom API" in md
+
+
+def test_precedence_policy_md_is_runtime_neutral():
+    md = build_precedence_policy_md()
+    assert "Hermes" not in md
+    assert "OpenClaw" not in md
+
 
 # --- build_chat_commands_policy_md --------------------------------------------
 
@@ -194,8 +217,16 @@ def test_coworker_policy_md_keeps_internals_out_of_chat():
 def test_coworker_policy_md_asks_one_question_or_states_the_assumption():
     md = build_coworker_policy_md(attachments=False, download_links=False, settings_url=_SETTINGS_URL)
     assert "ask the one question\n  that matters most" in md
-    assert "Never send a list of questions." in md
+    assert "Never send a list of questions, except the\n" in md
     assert "state it in one line" in md
+
+
+def test_coworker_policy_md_allows_the_short_setup_list_once_in_one_message():
+    md = build_coworker_policy_md(attachments=False, download_links=False, settings_url=_SETTINGS_URL)
+    assert (
+        "Never send a list of questions, except the\n"
+        "  short list your setup steps give you for first-time setup, sent once in one message."
+    ) in md
 
 
 def test_coworker_policy_md_sends_people_to_the_settings_link_for_credentials():
@@ -250,6 +281,12 @@ def test_platform_policy_md_takes_attachments_from_the_workspace():
     assert "Sending Files" not in without_chat
 
 
+def test_coworker_policy_md_saves_standing_instructions_before_confirming():
+    """One line: the platform sections have no room for more (see test_agents_md_budget)."""
+    md = build_coworker_policy_md(attachments=False, download_links=False, settings_url=_SETTINGS_URL)
+    assert "- Save standing instructions to memory before confirming; never fake a save.\n" in md
+
+
 def test_coworker_policy_md_is_runtime_neutral():
     md = build_coworker_policy_md(attachments=True, download_links=True, settings_url=_SETTINGS_URL)
     assert "Hermes" not in md
@@ -261,7 +298,8 @@ def test_coworker_policy_md_is_runtime_neutral():
 
 def test_platform_policy_md_joins_the_blocks_in_a_fixed_order():
     assert build_platform_policy_md(workspace_dir="/workspace", download_links=True, settings_url=_SETTINGS_URL) == (
-        build_file_delivery_policy_md("/workspace")
+        build_precedence_policy_md()
+        + build_file_delivery_policy_md("/workspace")
         + build_chat_commands_policy_md()
         + build_coworker_policy_md(attachments=True, download_links=True, settings_url=_SETTINGS_URL)
         + build_role_scope_policy_md()
@@ -272,7 +310,7 @@ def test_platform_policy_md_joins_the_blocks_in_a_fixed_order():
 def test_platform_policy_md_leaves_out_file_delivery_without_a_workspace():
     md = build_platform_policy_md(workspace_dir=None, download_links=False, settings_url=_SETTINGS_URL)
     assert "## Sending Files" not in md
-    assert md.startswith(build_chat_commands_policy_md())
+    assert md.startswith(build_precedence_policy_md() + build_chat_commands_policy_md())
 
 
 def test_platform_policy_md_avoids_text_the_hermes_context_scanner_blocks():

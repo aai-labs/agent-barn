@@ -1,10 +1,19 @@
 import ast
+import hashlib
 import importlib.util
+import json
 import runpy
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import yaml
 
+_NOTICE = "A model spend limit has been reached, so this agent cannot reply right now."
 _SCRIPT = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "agent-trigger-server.py"
 
 
@@ -258,6 +267,90 @@ def test_openclaw_maps_teams_to_its_native_channel_and_schedules_the_job(monkeyp
     assert len(calls) == 1
 
 
+def test_hermes_keeps_a_no_post_job_local(monkeypatch, trigger_server) -> None:
+    calls = []
+    monkeypatch.setattr(
+        trigger_server, "_request_json", lambda method, path, body=None: calls.append(body) or {"job": {"id": "j1"}}
+    )
+
+    trigger_server._hermes_create("agentbarn-hook-1", "Reply on PROJ-1", None)
+
+    assert calls[0]["deliver"] == "local"
+    assert calls[0]["repeat"] == 1
+
+
+def test_openclaw_creates_a_no_post_job_with_delivery_switched_off(monkeypatch, trigger_server) -> None:
+    calls = []
+    monkeypatch.setattr(trigger_server, "_openclaw_json", lambda arguments: calls.append(arguments) or {"id": "j1"})
+
+    trigger_server._openclaw_create("agentbarn-hook-1", "Reply on PROJ-1", None)
+
+    assert "--no-deliver" in calls[0]
+    assert "--announce" not in calls[0]
+    assert "--channel" not in calls[0]
+    assert calls[0][calls[0].index("--session") + 1] == "isolated"
+
+
+def test_a_no_post_dispatch_is_idempotent(monkeypatch, tmp_path, trigger_server) -> None:
+    trigger_server.RUNTIME_KIND = "hermes"
+    calls = []
+    monkeypatch.setattr(trigger_server, "_hermes_find", lambda name: None)
+    monkeypatch.setattr(
+        trigger_server, "_hermes_create", lambda name, prompt, platform: calls.append(platform) or "hermes-job-1"
+    )
+    payload = {**_payload(), "delivery_platform": None}
+    key = f"{payload['invocation_id']}:1"
+
+    assert trigger_server.dispatch(key, payload) == trigger_server.dispatch(key, payload) == "hermes-job-1"
+    assert calls == [None]
+    with pytest.raises(trigger_server.ConflictError):
+        trigger_server.dispatch(key, _payload())
+
+
+def _post_trigger(trigger_server, body: dict) -> tuple[int, dict]:
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+
+    trigger_server.TRIGGER_KEY = "listener-key"
+    server = trigger_server.ThreadingHTTPServer(("127.0.0.1", 0), trigger_server.TriggerHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{server.server_port}/agent-triggers/v1/invocations",
+            data=json.dumps(body).encode(),
+            method="POST",
+            headers={
+                "Authorization": "Bearer listener-key",
+                "Content-Type": "application/json",
+                "Idempotency-Key": f"{body['invocation_id']}:{body['dispatch_generation']}",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read())
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_the_listener_accepts_a_null_platform_and_refuses_a_missing_or_unknown_one(monkeypatch, trigger_server) -> None:
+    monkeypatch.setattr(trigger_server, "dispatch", lambda key, payload: f"job-for-{payload['delivery_platform']}")
+    without = {key: value for key, value in _payload().items() if key != "delivery_platform"}
+
+    assert _post_trigger(trigger_server, {**_payload(), "delivery_platform": None}) == (
+        202,
+        {"native_job_id": "job-for-None"},
+    )
+    assert _post_trigger(trigger_server, without)[0] == 400
+    assert _post_trigger(trigger_server, {**_payload(), "delivery_platform": "email"})[0] == 400
+
+
 # Workflow steps --------------------------------------------------------------
 
 
@@ -274,7 +367,7 @@ def _step_reports(monkeypatch, trigger_server, reply=None, error=None, runtime="
     def run(*args, **kwargs):
         if error:
             raise error
-        return reply
+        return next(reply) if isinstance(reply, Iterator) else reply
 
     monkeypatch.setattr(trigger_server, "_post_json", post)
     monkeypatch.setattr(trigger_server, "_hermes_step", run)
@@ -290,6 +383,43 @@ def test_a_completed_step_reports_the_agents_summary(monkeypatch, trigger_server
     reports = _step_reports(monkeypatch, trigger_server, reply=reply, runtime=runtime)
     assert reports == [("result", {"summary": "Found 3 leads", "criteria_met": True})]
     assert "a" not in trigger_server._STEPS
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+@pytest.mark.parametrize(
+    ("reply", "refused_ago", "refused"),
+    [
+        (_NOTICE, 0, True),
+        (f"Looking at the leads.\n\n{_NOTICE}", 0, True),
+        ("Found 3 leads.", 0, False),
+        (_NOTICE, 3600, False),
+    ],
+)
+def test_a_step_that_ends_with_the_relays_sentence_fails_with_it_as_the_reason(
+    monkeypatch, trigger_server, tmp_path, runtime, reply, refused_ago, refused
+) -> None:
+    marker = tmp_path / "marker.json"
+    given = {"code": "SPEND_LIMIT_REACHED", "text": _NOTICE, "at": time.time() + 1 - refused_ago}
+    marker.write_text(json.dumps({**given, "replies": [given]}))
+    monkeypatch.setattr(trigger_server, "_LLM_ERROR_MARKER", str(marker))
+
+    reports = _step_reports(monkeypatch, trigger_server, reply=reply, runtime=runtime)
+
+    if refused:
+        assert reports == [("failure", {"reason": _NOTICE, "needs_attention": False})]
+    else:
+        assert reports == [("result", {"summary": reply, "criteria_met": True})]
+
+
+@pytest.mark.parametrize("env", [{"GATEWAY_MULTIPLEX_PROFILES": "1"}, {"RUNTIME_SESSION_PREFIX": "agent:main:"}])
+def test_a_bots_trigger_server_reads_the_record_of_its_own_key(monkeypatch, env) -> None:
+    keys = {"OPENAI_API_KEY": "sk-bot", "LITELLM_API_KEY": "sk-bot"}
+    for name, value in {**keys, **env, "AGENTBARN_LLM_ERROR_MARKER": "/tmp/marker.json"}.items():
+        monkeypatch.setenv(name, value)
+
+    module = runpy.run_path(str(_SCRIPT))
+
+    assert module["_LLM_ERROR_MARKER"] == f"/tmp/marker.json.{hashlib.sha256(b'sk-bot').hexdigest()[:16]}"
 
 
 def test_plain_prose_still_counts_as_the_step_summary(monkeypatch, trigger_server) -> None:
@@ -320,6 +450,19 @@ def test_malformed_result_is_corrected_without_repeating_work(monkeypatch, trigg
     trigger_server._run_workflow_step("a", "token", "http://api/attempts/a")
     assert len(prompts) == 2 and "Do not use tools or repeat any work" in prompts[1]
     assert reports == [("failure", {"reason": "Not done", "retryable": False})]
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_a_correction_the_model_refuses_fails_with_that_reason(monkeypatch, trigger_server, tmp_path, runtime) -> None:
+    marker = tmp_path / "marker.json"
+    given = {"code": "SPEND_LIMIT_REACHED", "text": _NOTICE, "at": time.time() + 1}
+    marker.write_text(json.dumps({**given, "replies": [given]}))
+    monkeypatch.setattr(trigger_server, "_LLM_ERROR_MARKER", str(marker))
+    replies = iter(['{"summary": "Done", "criteria_met": false', _NOTICE])
+
+    reports = _step_reports(monkeypatch, trigger_server, reply=replies, runtime=runtime)
+
+    assert reports == [("failure", {"reason": _NOTICE, "needs_attention": False})]
 
 
 def test_uncorrectable_result_fails_without_another_attempt(monkeypatch, trigger_server) -> None:
@@ -815,3 +958,104 @@ def test_a_decision_that_wins_the_park_race_is_still_honoured(monkeypatch, trigg
     result, hermes, _ = _approval_step(monkeypatch, trigger_server, {"state": "APPROVED"}, live_seconds=0)
     assert result == "Deployed"
     assert ("/v1/runs/run-1/approval", {"choice": "once"}) in hermes
+
+
+# --- always-allowed commands ---------------------------------------------------
+
+
+def _hermes_home(trigger_server, tmp_path, monkeypatch):
+    home = tmp_path / "hermes"
+    (home / "profiles" / "bot-a").mkdir(parents=True)
+    monkeypatch.setattr(trigger_server, "HERMES_HOME", home)
+    return home
+
+
+def _write_config(home, allowlist=None, **other):
+    config = {"model": {"default": "m"}, **other}
+    if allowlist is not None:
+        config["command_allowlist"] = allowlist
+    (home / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+
+
+def test_command_approvals_join_the_agent_and_its_bots(trigger_server, tmp_path, monkeypatch) -> None:
+    home = _hermes_home(trigger_server, tmp_path, monkeypatch)
+    _write_config(home, ["git push *", "rm -rf ./build"])
+    bot = home / "profiles" / "bot-a"
+    _write_config(bot)
+    (bot / "agentbarn-command-allowlist.json").write_text(json.dumps(["git push *", "npm publish"]))
+
+    assert trigger_server.command_approvals() == ["git push *", "npm publish", "rm -rf ./build"]
+
+
+def test_revoking_removes_the_pattern_from_every_home(trigger_server, tmp_path, monkeypatch) -> None:
+    home = _hermes_home(trigger_server, tmp_path, monkeypatch)
+    _write_config(home, ["git push *", "rm -rf ./build"], approvals={"mode": "smart"})
+    (home / "agentbarn-command-allowlist.json").write_text(json.dumps(["git push *"]))
+    bot = home / "profiles" / "bot-a"
+    _write_config(bot, ["git push *"])
+
+    assert trigger_server.revoke_command_approval("git push *") is True
+
+    assert trigger_server.command_approvals() == ["rm -rf ./build"]
+    kept = yaml.safe_load((home / "config.yaml").read_text())
+    assert kept["approvals"] == {"mode": "smart"}
+    assert json.loads((home / "agentbarn-command-allowlist.json").read_text()) == []
+    assert yaml.safe_load((bot / "config.yaml").read_text())["command_allowlist"] == []
+
+
+def test_revoking_a_pattern_nobody_holds_changes_nothing(trigger_server, tmp_path, monkeypatch) -> None:
+    home = _hermes_home(trigger_server, tmp_path, monkeypatch)
+    _write_config(home, ["git push *"])
+    before = (home / "config.yaml").read_text()
+
+    assert trigger_server.revoke_command_approval("never granted") is False
+    assert (home / "config.yaml").read_text() == before
+
+
+def test_only_hermes_serves_command_approvals(trigger_server, monkeypatch) -> None:
+    monkeypatch.setattr(trigger_server, "RUNTIME_KIND", "openclaw")
+    assert trigger_server._keeps_command_approvals() is False
+    monkeypatch.setattr(trigger_server, "RUNTIME_KIND", "hermes")
+    assert trigger_server._keeps_command_approvals() is True
+
+
+def _serve(trigger_server, monkeypatch):
+    monkeypatch.setattr(trigger_server, "TRIGGER_KEY", "trigger-key")
+    monkeypatch.setattr(trigger_server, "RUNTIME_KIND", "hermes")
+    server = trigger_server.ThreadingHTTPServer(("127.0.0.1", 0), trigger_server.TriggerHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def _request(server, method, path, body=None, key="trigger-key"):
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{server.server_address[1]}{path}",
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def test_the_trigger_server_lists_and_revokes_with_the_trigger_key(trigger_server, tmp_path, monkeypatch) -> None:
+    home = _hermes_home(trigger_server, tmp_path, monkeypatch)
+    _write_config(home, ["git push *"])
+    server = _serve(trigger_server, monkeypatch)
+    try:
+        assert _request(server, "GET", "/agent-triggers/v1/command-approvals", key="wrong")[0] == 401
+        assert _request(server, "GET", "/agent-triggers/v1/command-approvals") == (
+            200,
+            b'{"patterns":["git push *"]}',
+        )
+        revoke = "/agent-triggers/v1/command-approvals/revoke"
+        assert _request(server, "POST", revoke, {"pattern": "git push *"}, key="wrong")[0] == 401
+        assert _request(server, "POST", revoke, {"pattern": ""})[0] == 400
+        assert _request(server, "POST", revoke, {"pattern": "x" * 2_001})[0] == 400
+        assert _request(server, "POST", revoke, {"pattern": "git push *"})[0] == 204
+        assert _request(server, "POST", revoke, {"pattern": "git push *"})[0] == 404
+    finally:
+        server.shutdown()

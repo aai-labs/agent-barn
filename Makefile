@@ -9,7 +9,7 @@ RUNTIME ?= hermes
 	reconcile-workflows \
 	setup run stop stop-clean test-api-runtime test-integration-isolation \
 	restart-ui \
-	dev-api dev-ingest dev-communications dev-gateway dev-memory dev-ui dev-worker dev-sync-engine dev-monitoring reconcile reconcile-restore-points snapshot-restore-points reconcile-llm-budgets run-llm-budget-alerts run-tier-sweep run-agent-autostop run-anomaly-checks run-activity-review stripe-setup-tiers report-message-counts backfill-business-actions forward-teams forward-triggers forward-telegram forward-prometheus seed-event-deliveries seed-costs seed-agent-overrides seed-anomaly-history migrate merge-heads rollback makemigrations test-api test-ui lint-ui check-ui coverage check-api check-migrations check-monitoring check-memory fix-api test check fix \
+	dev-api dev-ingest dev-communications dev-gateway dev-memory dev-ui dev-worker dev-sync-engine jobs-up dev-monitoring reconcile reconcile-restore-points snapshot-restore-points reconcile-llm-budgets run-llm-budget-alerts run-volume-alerts run-tier-sweep run-agent-autostop run-anomaly-checks run-activity-review stripe-setup-tiers report-message-counts backfill-business-actions forward-teams forward-triggers forward-telegram forward-prometheus seed-event-deliveries seed-costs seed-agent-overrides seed-anomaly-history migrate merge-heads rollback makemigrations test-api test-ui lint-ui check-ui check-ui-image coverage check-api check-migrations check-monitoring check-memory fix-api test check fix \
 	db-up db-down db-logs db-restart redis-up redis-down redis-logs purge-agent-memory
 
 # One-command local dev: validates .env, brings up k3d + LiteLLM, loads agent
@@ -27,9 +27,8 @@ stop:
 stop-clean:
 	@./stop.sh --clean
 
-# Next's Docker bind-mount watcher reliably refreshes changed files but may
-# miss a newly created App Router directory. This refreshes its route manifest
-# without rebuilding the UI image or restarting the rest of the local stack.
+# Restarts the UI dev server without rebuilding its image or restarting the
+# rest of the local stack.
 restart-ui:
 	$(COMPOSE) restart ui
 
@@ -37,7 +36,7 @@ restart-ui:
 # .env from the tracked template if one doesn't already exist.
 setup:
 	cd api && uv sync
-	cd ui && pnpm install
+	cd web && bun install
 	@test -f .env || cp .env.spec .env
 	@echo "Setup complete. Fill in .env, then run: ./run.sh"
 
@@ -106,6 +105,9 @@ check-restore-points:
 check-agent-models:
 	cd api && uv run --frozen python scripts/check_agent_model_charts.py
 
+check-hatchet:
+	cd api && uv run --frozen python scripts/check_hatchet_chart.py
+
 # Local runtime-owned Teams: the API (Docker or host) cannot reach Agent Services
 # in k3d, so expose one Agent's webhook port on the host. Re-run after the pod
 # restarts. Usage: make forward-teams AGENT=<agent-uuid>
@@ -142,13 +144,18 @@ dev-gateway:
 	cd api && uv run python -m fastapi dev gateway_main.py --host 0.0.0.0 --port $(GATEWAY_PORT)
 
 dev-ui:
-	cd ui && pnpm dev
+	cd web && bun run dev
 
 dev-worker:
 	cd api && uv run dramatiq api.worker_app --path .. --processes 1 --threads 4 --watch .
 
 dev-sync-engine:
 	cd api && uv run python -c "from api.sync_engine_main import main; main()"
+
+# Start the job engine (Hatchet) and the jobs worker, which run every periodic job. ./run.sh
+# runs this too. See docs/guidelines/operations.md#job-engine.
+jobs-up:
+	@bash docker/hatchet/jobs-up.sh
 
 # One-shot reconciliation pass; production runs this on a CronJob schedule.
 reconcile:
@@ -168,6 +175,11 @@ snapshot-restore-points:
 resume-storage-moves:
 	cd api && uv run python -c "from api.domains.agents.storage_move_resume import main; main()"
 
+# Records how full each Agent's volume is and emails its Organization once it reaches a new level,
+# as the volume-alerts CronJob does.
+run-volume-alerts:
+	cd api && uv run python -c "from api.domains.agents.volume_alerts import main; main()"
+
 # Same bounded controller/retention pass as the deployment's workflow CronJob.
 reconcile-workflows:
 	cd api && uv run python -c "from api.domains.workflows.maintenance import main; main()"
@@ -186,22 +198,22 @@ run-llm-budget-alerts:
 
 # One pass of the Tier sweep: ends demo subscription periods that have run out, ends
 # subscriptions past their payment grace period, and applies Tier Holds whose choosing time is
-# up. ./run.sh runs it every five minutes as tier-sweep.
+# up. The jobs worker runs it every five minutes as tier-sweep.
 run-tier-sweep:
 	cd api && uv run python -c "from api.domains.subscriptions.sweep import main; main()"
 
 # One idle autostop pass: stops running Agents nobody has used for their Organization's
-# idle window. Not run by ./run.sh; the compose service agent-autostop repeats it.
+# idle window. The jobs worker runs it daily as agent-autostop.
 run-agent-autostop:
 	cd api && uv run python -c "from api.domains.agents.idle_autostop import main; main()"
 
-# One anomaly check of every Agent in Organizations that turned detection on. ./run.sh
-# runs it every 15 minutes as anomaly-checks.
+# One anomaly check of every Agent in Organizations that turned detection on. The jobs
+# worker runs it every 15 minutes as anomaly-checks.
 run-anomaly-checks:
 	api/.venv/bin/python -c "from api.domains.anomalies.checks import main; main()"
 
-# One activity review of every Agent in Organizations that turned detection on. ./run.sh
-# runs it every minute as activity-review.
+# One activity review of every Agent in Organizations that turned detection on. The jobs
+# worker (make jobs-up) runs it every 15 minutes as activity-review.
 run-activity-review:
 	api/.venv/bin/python -c "from api.domains.anomalies.reviews import main; main()"
 
@@ -272,7 +284,7 @@ makemigrations:
 	uv run python -m alembic revision --autogenerate -m "$$message"
 
 # SHARD=K/N runs one slice of the suite (CI splits it across runners).
-# WORKERS=N sets the pytest-xdist workers; the default is every core up to four, and half of them above that.
+# WORKERS=N overrides the pytest-xdist defaults in api/tests/conftest.py.
 WORKERS ?= auto
 test-api:
 	cd api && uv run python -m pytest tests --ignore=tests/integration/test_kubernetes_client.py -n $(WORKERS) --dist loadgroup -v $(if $(SHARD),--shard=$(SHARD))
@@ -290,13 +302,23 @@ test-integration-isolation:
 	cd api && ISOLATION_TEST_RUNTIME=$(RUNTIME) uv run python -m pytest k8s_runtime_tests -v --junitxml=../.scratch/isolation-junit.xml
 
 test-ui:
-	cd ui && pnpm test
+	cd web && bun run test
 
 lint-ui:
-	cd ui && pnpm lint $(ESLINT_ARGS)
+	cd web && bun lint
+
+fmt-ui:
+	cd web && bun fmt
+
+fmt-check-ui:
+	cd web && bun fmt --check
 
 check-ui:
-	cd ui && pnpm exec tsc --noEmit $(TSC_ARGS)
+	cd web && bun check
+
+check-ui-image:
+	docker build -t agentbarn-ui:smoke web
+	web/nginx/smoke-test.sh agentbarn-ui:smoke
 
 coverage:
 	cd api && uv run python -m pytest tests -v --cov=api --cov-report=term-missing --cov-report=xml

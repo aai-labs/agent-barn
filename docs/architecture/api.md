@@ -20,6 +20,8 @@ routes.py → service.py → repository.py → PostgresRepositoryDelegate
 - Repositories own SQLModel/SQLAlchemy queries and persistence behavior.
 - Infrastructure adapters own PostgreSQL, Kubernetes, email, provider HTTP clients, LiteLLM, OpenRouter, Prometheus, crypto, and related external concerns. Shipped communication-platform behavior belongs in `domains/communications/plugins/`, above those clients.
 
+The product API gzips responses of 1,000 bytes or more for clients that accept it (`GZipMiddleware` in `../../api/api_app.py`). Event streams are never compressed. A response that must keep its `Content-Length`, such as an artifact download, sets `Content-Encoding: identity` to stay out of it.
+
 Sync routes and dependencies share one request thread pool, so a call that blocks on an outside system holds a thread that every other sync request needs. The product API sizes it at startup to `API_THREAD_LIMIT` (default 100; AnyIO's own default is 40, which the ingest and memory runtime processes keep). Database sessions are opened per repository call, not per request, so a thread waiting on the cluster or Prometheus holds no connection and the limit can exceed the connection pool (50 plus 10 overflow per process). Outside calls therefore carry timeouts: every Kubernetes API call made through `../../api/infrastructure/kubernetes/client.py` that does not set `_request_timeout` gets a default (connect 5s, read 15s). Long-lived streams do not draw on the shared pool: the Agent log stream reads on its own limiter (`../../api/domains/agents/log_stream.py`), and its follow read returns to the caller after 15s without a line, sending a keepalive comment, so a closed tab releases its thread on the next write instead of waiting for the pod to log again. List pages read their Agents' health with one `GET /organizations/{organization_id}/agents/health` per poll rather than one `/healthz` per Agent: one cluster read for every pod's readiness, then the ready pods' healthz in parallel on a pool of their own, with a deadline after which a pod that has not answered reads as unreachable.
 
 Nearby domains are the implementation template. Costs and Ingest intentionally differ from CRUD-shaped domains, while Agents has additional route, builder, artifact, and runtime files.
@@ -44,7 +46,7 @@ Database records generally inherit UUID and timestamp fields from `../../api/inf
 
 The application lifespan ensures a bootstrap Platform Administrator, seeds built-in aai-cli skills, and seeds the global predefined template catalogue into the `platform_template` table. The system has no default Organization. Platform-owned resources are global resources, not Organization-owned rows: built-in skills use `organization_id = NULL` in the `skill` table, and predefined templates live in a dedicated `platform_template` table with no `organization_id` column. Agents pin a template via one of two mutually-exclusive FKs (`platform_template_id` or `agent_template_id`), enforced by a CHECK constraint. Platform-admin behavior must use the platform-admin seam rather than adding dependencies on an Organization. Changes to bootstrap entities can affect startup, tests, and predefined catalog behavior simultaneously.
 
-Product API startup deliberately does **not** reconcile [Organization LiteLLM budgets](../features/costs.md#organization-llm-budgets). That runs as its own CronJob alongside cost sync and event-delivery reconciliation, so the API's readiness never depends on the proxy being reachable.
+Product API startup deliberately does **not** reconcile [Organization LiteLLM budgets](../features/costs.md#organization-llm-budgets). That runs as its own periodic job alongside cost sync and event-delivery reconciliation, so the API's readiness never depends on the proxy being reachable.
 
 The artifact domain owns its three HTTP surfaces through the composed APIRouter
 in `domains/artifacts/routing.py`. App composition includes only
@@ -83,7 +85,7 @@ owns request lifecycle and credential boundaries.
 | Concern | Source |
 |---|---|
 | Product API composition, public provider-webhook adapters, and Teams runtime webhook relay | `../../api/api_app.py`, `../../api/domains/communications/runtime_webhook_routes.py`, `../../api/domains/communications/teams_runtime_webhook.py` |
-| Agent Webhook management and signed ingress | `../../api/domains/agent_webhooks/`, `../features/agent-webhooks.md` |
+| Agent Webhook management and signed or token-authenticated ingress | `../../api/domains/agent_webhooks/`, `../features/agent-webhooks.md` |
 | Immediate Agent Webhook dispatch and native scheduler admission | `../../api/domains/agent_webhooks/dispatch.py`, `../../api/domains/agents/scripts/agent-trigger-server.py` |
 | Ingest API composition and process entry | `../../api/ingest_app.py`, `../../api/ingest_main.py`, `../../api/start.sh` |
 | Communications composition and process entry | `../../api/communications_app.py`, `../../api/communications_main.py` |

@@ -90,28 +90,32 @@ deployment limits cannot change their expected budget contracts.
 | `make fix-api` | Ruff autofix and formatting; modifies files | None |
 | `make check-migrations` | Exactly one Alembic head | None |
 | `make check-memory` | Rendered gateway/backend isolation and authentication contracts | Helm 3.19.0 |
-| `make test-api` | API unit and integration tests, excluding the Kubernetes client test; runs pytest-xdist workers (one per core up to four, half the cores on a larger machine) against a single PostgreSQL container, migrated once into a template database that each worker clones into a database of its own; the workers also share one Garage, and the pinned LiteLLM contracts keep LiteLLM's tables in a scratch database on that PostgreSQL server; the Prometheus contract file is its own `xdist_group`, so one worker starts its Prometheus once; tests marked `xdist_group("heavy_containers")` (pinned LiteLLM/Hindsight contracts) share one worker so those containers never start concurrently; `SHARD=K/N` runs only every Nth test (CI runs four shards in parallel); `WORKERS=N` or `PYTEST_XDIST_AUTO_NUM_WORKERS=N` sets the worker count | Docker for Testcontainers PostgreSQL and the pinned Prometheus image, plus Node.js for the OpenClaw plugin and healthz metrics tests |
+| `make test-api` | API unit and integration tests, excluding the Kubernetes client test; uses up to four pytest-xdist workers locally, limited by available cores. CI uses the same count or half the available cores rounded down, whichever is higher. Workers run against a single PostgreSQL container, migrated once into a template database that each worker clones into a database of its own; the workers also share one Garage, and the pinned LiteLLM contracts keep LiteLLM's tables in a scratch database on that PostgreSQL server; the Prometheus contract file is its own `xdist_group`, so one worker starts its Prometheus once; the PgBouncer pooler contract file is its own `xdist_group` too, so one PgBouncer starts per run; tests marked `xdist_group("heavy_containers")` (pinned LiteLLM/Hindsight contracts) share one worker so those containers never start concurrently; `SHARD=K/N` runs only every Nth test (CI runs four shards in parallel); `WORKERS=N` or `PYTEST_XDIST_AUTO_NUM_WORKERS=N` sets the worker count | Docker for Testcontainers PostgreSQL and the pinned Prometheus and PgBouncer images (the [pooler contract](../architecture/connection-pooling.md) runs the locks through a real PgBouncer), plus Node.js for the OpenClaw plugin and healthz metrics tests |
 | `make test-api-k8s` | Kubernetes client integration test | Docker plus a configured, disposable Kubernetes cluster whose target namespace already exists |
 | `make test-integration-isolation RUNTIME=both` | Opt-in Secrets/PVC transition contracts in a new disposable k3d cluster | Docker, k3d, kubectl, locally built `HERMES_TEST_IMAGE` and `OPENCLAW_TEST_IMAGE`; no provider accounts |
 | `make test-api-runtime` | Runtime contract tests against an explicitly selected built image | Docker and the image variable required by the selected test, such as `HERMES_TEST_IMAGE` |
 | `make check-api-probes` | Render the API Deployment and check its startup, liveness and readiness probes: a slow start gets time, a hung API is still restarted | Helm 3.19.0 |
 | `make check-workflows` | Render API, event worker and workflow maintenance cluster-access wiring with default and custom kubeconfig Secrets | Helm 3.19.0 |
+| `make check-restore-points` | Render the API chart and check the restore point deploy wiring, that the jobs worker runs every switched-on job with the restore point settings, and that the event worker, whose handlers restart Agents, takes the API Deployment's environment and Secrets without the memory settings key and the Garage management token | Helm 3.19.0 |
+| `make check-hatchet` | Render the job engine chart with and without `ingress.host`: without one, no Ingress and the engine on localhost; with one, the engine's URL, secure cookie, Ingress, extra annotations and no password changes from the dashboard; and Helmfile builds the API's dashboard link as the engine's own URL | Helm 3.19.0 |
 | `make check-agent-models` | Render the chart with and without `agentDefaultModel` and check that `AGENT_DEFAULT_MODEL` is set only in the shared Secret, which the API, the event worker and the LLM budget reconciler load, so they list the same default on Agent keys | Helm 3.19.0 |
 | `make coverage` | All API tests with terminal and XML coverage, including the Kubernetes client test | Docker, Node.js, and the Kubernetes prerequisites above |
-| `make lint-ui` | ESLint | None |
-| `make check-ui` | TypeScript type check | None |
-| `make test-ui` | Playwright end-to-end suite (CI splits it into four `--shard` jobs) | Installed Chromium browser |
-| `(cd workers/email-inbound && pnpm test)` | Email inbound Worker: the payload `buildPayload` makes of the contract message, that every part outside the body is forwarded as a file, the bounce-or-retry answer for each API response, and an 8 MiB attachment inside a 128 MB heap. Plain `node --test`; the Worker workflow runs it before bundling. `UPDATE_CONTRACT=1 pnpm test` regenerates `contract/inbound-payload.json` | Node.js 24 and `pnpm install` in `workers/email-inbound` |
+| `make lint-ui` | `bun lint` with the rules in `web/bunfig.toml`, TanStack Router's and Query's included | Bun |
+| `make fmt-check-ui` | `bun fmt --check`; `make fmt-ui` rewrites the files | Bun |
+| `make check-ui` | `bun check`, the TypeScript type check | Bun |
+| `make check-ui-image` | Builds the web image and smoke-tests its nginx (`web/nginx/smoke-test.sh`) against a stand-in API: `/login` and a deep link get the app shell, `/login` and `/login/` refuse framing, and the `Server` header gives no version. A Share Link (`/s/<token>`) is asked of the API as a GET of its page, without the reader's Cookie, Authorization or body, and the API's Set-Cookie isn't passed back. A POST is refused with 403 before it reaches the API, and an API failure becomes a 503 with `share/unavailable.html`. The UI workflow's Build job runs the same script on the image it builds. Set `SMOKE_API_IMAGE` to another Bun image when the Dockerfile's base can't be pulled | Docker, curl and jq |
+| `make test-ui` | Playwright end-to-end suite with two workers per run. CI splits it into eight shards. To override locally, run `bunx playwright test --workers=N` from `web/`. Tracing is off locally. To keep traces for failures as CI does, run `bunx playwright test --trace=retain-on-failure` from `web/` | Installed Chromium browser |
+| `(cd workers/email-inbound && bun run test)` | Email inbound Worker: the payload `buildPayload` makes of the contract message, that every part outside the body is forwarded as a file, the bounce-or-retry answer for each API response, and an 8 MiB attachment inside a 128 MB heap. Plain `node --test`, which Bun only starts (`bun test` would run Bun's own test runner instead); the Worker workflow runs it before bundling. `UPDATE_CONTRACT=1 bun run test` regenerates `contract/inbound-payload.json` | Node.js 24, Bun and `bun install` in `workers/email-inbound` |
 | `make check-monitoring` | Prometheus rule tests and dashboard PromQL parsing | uv, Helm, Docker, and built chart dependencies |
 
 Install the Playwright browser once after dependency setup:
 
 ```bash
-(cd ui && pnpm exec playwright install chromium)
+(cd web && bunx playwright install chromium)
 ```
 
 On Linux, use
-`(cd ui && pnpm exec playwright install --with-deps chromium)` when the host
+`(cd web && bunx playwright install --with-deps chromium)` when the host
 also needs Playwright's system packages.
 
 Before `make check-monitoring`, prepare the pinned chart dependencies:
@@ -124,11 +128,11 @@ The Kubernetes test creates and deletes resources in `K8S_NAMESPACE`, which
 defaults to `agent-farm`. Confirm `kubectl config current-context` and use a
 disposable local cluster and namespace; never point this test at production.
 
-From `../../ui/` when debugging Playwright:
+From `../../web/` when debugging Playwright:
 
 ```bash
-pnpm test:watch
-pnpm test:debug
+bun run test:watch
+bun run test:debug
 ```
 
 Choose commands for the touched area. Full Kubernetes or browser suites are required when the changed contract depends on those environments, not for unrelated documentation-only changes.
@@ -137,7 +141,9 @@ Choose commands for the touched area. Full Kubernetes or browser suites are requ
 
 The Hermes path filter explicitly includes `hermes_slack_access_driver.py`.
 Changes to that fixture alone select the Hermes image workflow and run the
-real-adapter admission, thread-context, and group-DM button contracts.
+real-adapter admission, thread-context, and group-DM button contracts. Get the
+Slack adapter through Hermes' platform registry in these drivers, as the gateway
+does; importing it by path gives a copy Hermes never runs.
 
 `hermes_slack_compat_driver.py` is in the same filter. It proves that the
 `agentbarn-slack-compat` plugin sends the Connection's Slack SDK, Socket Mode and
@@ -182,7 +188,7 @@ unknown agent's command is refused, and a message is pinned to the agent's own a
 and refused on another platform or account. `../../api/tests/unit/test_openclaw_bot_env_plugin.py`
 covers the plugin's rules under Node. The contract also proves that a Bot's own listen-in rooms, with per-agent room events and
 the guard's per-Bot Slack rooms, keep the config valid. Its check scripts install every Agent Barn
-plugin the config loads, including `agentbarn-tasks` and `agentbarn-listen-in`.
+plugin the config loads, including `agentbarn-tasks`, `agentbarn-listen-in` and `agentbarn-slack-access`.
 
 `../../.github/workflows/ci.yml` runs once per pull request, on the
 `pull_request` event, against the merge result. It does not listen to `push`:
@@ -191,6 +197,7 @@ is not checked automatically; open a draft pull request, or start **CI** from th
 Actions tab with `workflow_dispatch`, which checks every component.
 
 CI selects components by changed path and finishes with a single `ci-gate` job.
+The [runtime change check](../../api/check_runtime_changes.py) compares the proposed merge with its base. Edits under runtime-specific scripts or builders need a new [change entry](../architecture/runtime-and-deployment.md#runtime-versions) covering that runtime. Shared startup paths need both runtimes covered. The gate rejects modifications and deletions of existing entries. For a behavior-preserving change with no entries, put a justified `Runtime-Unchanged: <reason>` trailer on the PR head commit. When the combined diff fails, the gate judges each commit on the head's first-parent line on its own. A merge counts as its PR did, by the trailer on that PR's head. Any other commit, such as a squash merge, counts by a `Runtime-Unchanged:` line in its own message. Each must be covered by entries or exempt, and an exemption only counts for a commit that adds no entries. A promotion therefore passes when every PR it carries passed on its own, and no PR's exemption covers another's change. Reviewers check exemptions and dependencies outside the path list. Run `python3 -m api.check_runtime_changes BASE HEAD` on a committed tree with BASE set to its base revision.
 `ci-gate` passes when every selected component passed or was skipped, and fails
 on any failure or cancellation. It is the check to require on `staging` and
 `main`; the per-component jobs are skipped when their paths are untouched, so
@@ -310,6 +317,8 @@ SharePoint contracts run the pinned patched aai-cli in both real images with ext
 
 Organization MCP Server contracts (`../../api/runtime_tests/test_{hermes,openclaw}_mcp_servers.py`) run each image's real `start.sh` from the generated ConfigMap on a private Docker network. A stub of the gateway's MCP route (`runtime_tests/fixtures/mcp_gateway_stub.py`) runs in its own container, and the runtime's own MCP client (`hermes mcp test`, `openclaw mcp probe`) must reach it with the token from the pod Secret. The OpenClaw contracts also check that a server removed from a saved `openclaw.json` is dropped. Rerun them with `make test-api-runtime` for both runtimes after changing the MCP blocks or `init-openclaw.js`, and after a runtime upgrade.
 
+Agent Webhook delivery contracts (`../../api/runtime_tests/test_{hermes,openclaw}_webhook_delivery.py`, sharing `webhook_delivery_contract.py`) mount the real trigger listener into each image with networking disabled and create a "No channel post" job through it. Hermes must keep `deliver: "local"` and resolve no delivery targets (a Slack job is the control); OpenClaw's gateway must store the job with delivery mode `none`. Rerun them after changing the listener's job flags or upgrading either runtime.
+
 Stop-during-boot contracts (`../../api/runtime_tests/test_{hermes,openclaw}_stop_during_boot.py`) boot each image with the generated Deployment command, hold `start.sh` in setup on an unreachable memory gateway, and require `docker stop` to end the container on SIGTERM instead of waiting out the grace period. A builder unit test only shows the command; this proves the image's init forwards the signal.
 
 File sync contracts (`../../api/runtime_tests/test_{hermes,openclaw}_file_sync.py`) run each image's real `start.sh` from the generated ConfigMap with external networking disabled. A loopback ingest stub (`runtime_tests/fixtures/file_sync_ingest_stub.py`) logs every request, and a probe replaces the runtime command. They check:
@@ -408,7 +417,10 @@ hooks directly. Shared setup lives in
 - `../../openclaw-base/test-startup.sh` proves OpenClaw startup behavior in the
   pinned image: a legacy workspace PVC migrates with `doctor --fix` and a clean
   one never runs doctor, and a stale PVC heartbeat is replaced and stays
-  disabled through validation and doctor.
+  disabled through validation and doctor. It checks the Slack bot gate patch only
+  on a stand-in file, because the image has no `@openclaw/slack` and runs offline:
+  after every OpenClaw upgrade, start an Agent with Slack and check its log has no
+  "Slack bot gate was not found" line.
 - `../../hermes-base/test-image.sh` is the single entrypoint for Hermes image
   verification. It runs the image smoke test, builds the real Deployment spec
   and exercises its init container against a fresh root-owned Docker volume,
@@ -450,10 +462,10 @@ Changed UI behavior SHOULD include Playwright coverage when regression risk is n
 
 Use this ownership split:
 
-- Specs and assertions: `../../ui/tests/e2e/`
-- Selectors and user interactions: `../../ui/tests/pages/`
-- Request interception and reusable mocks: `../../ui/tests/pages/data-support/`
-- Static response data: `../../ui/tests/fixtures/`
+- Specs and assertions: `../../web/tests/e2e/`
+- Selectors and user interactions: `../../web/tests/pages/`
+- Request interception and reusable mocks: `../../web/tests/pages/data-support/`
+- Static response data: `../../web/tests/fixtures/`
 
 Page objects expose user-level actions and stable locators; specs describe behavior and outcomes. Keep mock setup out of specs when a shared domain support helper can own it.
 
@@ -534,7 +546,7 @@ the chart-owned common Secret. It creates no Kubernetes resources.
 Persistent storage checks add two explicit opt-in contracts:
 
 - `make test-artifact-deployment` requires Docker, both runtime image variables,
-  pnpm/Node and installed Chromium. Both native CLIs publish through the real API
+  Bun, Node.js and installed Chromium. Both native CLIs publish through the real API
   to the shipped persistent Compose Garage. After container replacement, Chromium
   signs into the real local API, opens Agent Artifacts and verifies actual downloads;
   there is no API-route or download interception. PostgreSQL/identity are disposable
@@ -566,8 +578,8 @@ status excludes it for missing and stopped Garage containers. A real pre-bootstr
 Garage start must fail on absent bind sources without creating real store volumes;
 the same test then bootstraps successfully and removes its sentinel volumes.
 It deletes only its own generated Compose project/volumes; developer storage is
-untouched. The local cleanup process supports one bounded pass or `--interval 600`
-with graceful shutdown. `make check-artifacts` also checks the single-node default and the explicit three-node Garage
+untouched. The cleanup entry point runs one bounded pass; the `artifact-purge` job repeats it.
+`make check-artifacts` also checks the single-node default and the explicit three-node Garage
 chart's persistent storage, non-root pods, private Secret reference, distinct-node
 scheduling, network policy and TLS ingress render.
 
@@ -581,7 +593,7 @@ cover read-only keys, tenant scope, authentication, disabled storage and recover
 without discovery. Compose/chart contracts exclude the retired provisioner and
 restrict management authority to API/maintenance. Persistent Garage checks call
 the generated loopback management endpoint with its private credential and verify
-settings-file permissions. `ui/tests/e2e/artifacts.spec.ts` covers missing storage,
+settings-file permissions. `web/tests/e2e/artifacts.spec.ts` covers missing storage,
 progress to READY, failure/retry and permission denial; these use synthetic API
 responses. The explicit runtime/deployment contracts above retain real byte evidence.
 

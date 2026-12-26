@@ -27,7 +27,7 @@ An Agent Setting is resolved, never snapshotted. That single decision is what th
 - Reading and writing Agent Settings requires the Organization Permission `organization.update` — fixed Owner and Admin roles. An Organization Member is refused with 403.
 - Changing a default emits `organization.agent_settings.changed` through the Domain Events outbox to the security-audit projection. Saving an unchanged value emits nothing.
 - Changing a default never restarts an Agent. A running Agent keeps serving the model baked into its ConfigMap at start and picks the new default up on its next start, consistent with the rest of the Agent configuration surface where restarts stay explicit. The one exception is a platform default the Agent's Organization can't use: a running Agent inheriting it is stopped, not restarted ([LLM providers](llm-providers.md#provider-access)).
-- Because of that, an Agent has two distinct model facts and a surface must not confuse them: `effective_model` is what it *would* start on now, while `running_model` records what its pod actually started on. `start_agent` writes the latter and `stop_agent` clears it; `pending_model` is set only when the two disagree, which is what lets a running Agent be shown as still serving the old model. The Agent detail page shows that state as a banner naming both models, with a Restart action for lifecycle managers; team cards do not show it. Nothing recomputes this from Kubernetes — the runtime merges its config once at container start and never re-reads it.
+- Because of that, an Agent has two distinct model facts and a surface must not confuse them: `effective_model` is what it *would* start on now, while `running_model` records what its pod actually started on. `start_agent` writes the latter and `stop_agent` clears it; `pending_model` is set only when the two disagree, which is what lets a running Agent be shown as still serving the old model. The Agent detail page shows that state as a banner naming both models, alongside any other [pending restart reasons](agents.md). Team cards do not show it. Nothing recomputes this from Kubernetes — the runtime merges its config once at container start and never re-reads it.
 - Agent counts exposed alongside the setting cover every non-deleted Agent in the Organization, not only those visible to the caller. They state how far a change reaches; they do not name Agents.
 
 The Organization settings **Models** tab presents the default and allowed models. Enabled models appear in a searchable card grid; owners and admins add models through a searchable catalog dialog and save the resulting draft. The catalog includes context length and input/output prices when available; prices are displayed per million tokens. The catalog dialog and the default picker group models by LLM Provider Connection, OpenRouter first and the rest by name, and an enabled model of another connection shows that connection's slug as its provider with its stored prices. Provider logos are from [Simple Icons](https://simpleicons.org/) (CC0) and [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT); unknown providers use initials.
@@ -77,18 +77,18 @@ The platform default model is the third fallback behind `resolve_default_model`,
 | Transaction boundary and outbox staging   | `../../api/domains/agent_settings/repository.py`             |
 | Cross-domain resolution seam              | `../../api/domains/agent_settings/lookup.py`                 |
 | HTTP routes                               | `../../api/domains/agent_settings/routes.py`                 |
-| Platform default model                    | `../../api/domains/agent_settings/platform_routes.py`, `platform_service.py`, `platform_repository.py`, `platform_models.py`; `../../ui/src/features/agent-settings/components/platform-default-model-settings.tsx` |
+| Platform default model                    | `../../api/domains/agent_settings/platform_routes.py`, `platform_service.py`, `platform_repository.py`, `platform_models.py`; `../../web/src/features/agent-settings/components/platform-default-model-settings.tsx` |
 | Model resolution at Agent start           | `../../api/domains/agents/service.py`                       |
-| Running vs pending model on the read model | `../../api/domains/agents/service.py`, `../../ui/src/features/agents/components/pending-model-note.tsx` (note and detail-page banner) |
+| Running vs pending model on the read model | `../../api/domains/agents/service.py`, `../../web/src/features/agents/components/pending-model-note.tsx` (note and detail-page banner) |
 | Inherit/override on the Agent read model  | `../../api/domains/agents/models.py`                        |
 | Inherit/override Agent counts             | `../../api/domains/agents/repository.py`                    |
 | Allowlist side of the invariant           | `../../api/domains/organizations/service.py`                |
 | Event name, payload, and audit support    | `../../api/domains/events/catalog.py`, `../../api/domains/events/security_audit.py` |
-| UI contracts and hooks                    | `../../ui/src/features/agent-settings/schemas.ts`, `../../ui/src/features/agent-settings/hooks/` |
-| Owner-facing surface                      | `../../ui/src/features/agent-settings/components/`, `../../ui/src/app/dashboard/[orgId]/settings/page.tsx` |
-| Shared settings shell                     | `../../ui/src/components/settings/`                          |
-| Agent-side inherit/override controls      | `../../ui/src/features/agents/components/model-choice.tsx`, `../../ui/src/features/agents/components/model-source-badge.tsx` |
-| Integration coverage                      | `../../api/tests/integration/test_agent_settings.py`, `../../ui/tests/e2e/settings-agent-defaults.spec.ts` |
+| UI contracts and hooks                    | `../../web/src/features/agent-settings/schemas.ts`, `../../web/src/features/agent-settings/hooks/` |
+| Owner-facing surface                      | `../../web/src/features/agent-settings/components/`, `../../web/src/routes/_app/dashboard/$orgId/settings/index.tsx` |
+| Shared settings shell                     | `../../web/src/components/settings/`                          |
+| Agent-side inherit/override controls      | `../../web/src/features/agents/components/model-choice.tsx`, `../../web/src/features/agents/components/model-source-badge.tsx` |
+| Integration coverage                      | `../../api/tests/integration/test_agent_settings.py`, `../../web/tests/e2e/settings-agent-defaults.spec.ts` |
 
 ## Related decisions
 

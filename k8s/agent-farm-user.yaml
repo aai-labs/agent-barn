@@ -36,7 +36,9 @@ rules:
   # Hook Jobs read these Secrets by name. The monitoring chart's
   # litellm-metrics-key Job keeps a still-valid key instead of rotating it
   # on every upgrade. The Hindsight chart's litellm-key Job reads
-  # hindsight-litellm-hashes so retired key hashes survive a rotation.
+  # hindsight-litellm-hashes so retired key hashes survive a rotation. The
+  # Hatchet chart's worker-token Job reads hatchet-jobs-token to keep a token
+  # the engine still accepts.
   # On the shared cluster the tenant chart already grants get; this is what
   # reaches the public cluster, where this file is the only grant.
   - apiGroups: [""]
@@ -44,6 +46,7 @@ rules:
     resourceNames:
       - litellm-metrics-key
       - hindsight-litellm-hashes
+      - hatchet-jobs-token
     verbs: ["get"]
   # The hindsight chart's litellm-key hook Job reads the retained key hashes
   # so rotating the platform key keeps attributing late calls to old keys.
@@ -58,7 +61,7 @@ rules:
   # already grants this — the rule below matters for local/dev clusters
   # where this file is the only grant.
   - apiGroups: [""]
-    resources: ["pods", "services", "endpoints"]
+    resources: ["pods", "services", "endpoints", "persistentvolumeclaims"]
     verbs: ["get", "list", "watch"]
   # Agent Restore Points run capture/restore as batch Jobs, and read the Job
   # pod's logs to recover the archive manifest and any failure reason. On the

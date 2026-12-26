@@ -4,10 +4,10 @@ Related context: [`../agent-webhooks.md`](../agent-webhooks.md), [`../../archite
 
 ## Current state
 
-- Delivered: independent Agent Webhook configuration and signed ingress, idempotent Webhook Invocations, direct native Agent Trigger Job submission for Hermes/OpenClaw, bounded submission retries, explicit failed-submission retry, and the webhook-specific UI.
+- Delivered: independent Agent Webhook configuration and signed or bearer-token ingress, idempotent Webhook Invocations, direct native Agent Trigger Job submission for Hermes/OpenClaw with a native channel post or none, bounded submission retries, explicit failed-submission retry, and the webhook-specific UI.
 - Removed: the unreleased Communications-backed webhook Platform, event-specific Communication Delivery behavior, and their tests and UI filtering. See the [Communications change log](../communications/CHANGELOG.md).
 - Preserved: Web Chat/Email gateway behavior and the shared runtime protocol remain supported. The adapter uses version 2; version 1 and staging-only version 3 remain accepted for existing consumers. Native chat follows the [fixed transport contract](../../architecture/runtime-and-deployment.md#platform-plugin-boundary).
-- Next: nothing outstanding; per-webhook channel selection stays deferred.
+- Next: per-webhook channel selection stays deferred.
 - Blockers: none.
 
 ## Slice history
@@ -45,3 +45,21 @@ Related context: [`../agent-webhooks.md`](../agent-webhooks.md), [`../../archite
 ### 2026-09-23 — Public ingress route
 
 - The API ingress now routes `/agent-hooks/v1` to the API. It previously exposed only `/api` and `/communications/v1/webhooks`, so external callers got Traefik's `404 page not found`.
+
+### 2026-12-09 — No channel post
+
+- `delivery_platform` is now nullable: `null` is "No channel post", for an Agent that acts and replies through its own tools (for example a Jira comment). Create still requires an explicit choice; an explicit `null` on update switches to it. The Connection eligibility check runs only when a platform is selected.
+- Dispatch sends `delivery_platform: null`. The listener creates the Hermes job with `deliver: "local"` and the OpenClaw job with `--no-deliver` instead of `--announce --channel`; runtime contract tests pin both against the runtime images. The listener change marks Agents "update available"; an Agent on the old listener refuses the dispatch with `AGENT_REJECTED_TRIGGER` until it is updated.
+- The Hermes startup audit no longer reports `agentbarn-hook-*` one-shots with `local` delivery, which is intended, as needing repair. Webhook one-shots that post to a channel are still audited.
+- The UI offers "None: the Agent replies through its own tools" on create and edit, selects it when no eligible Connection exists instead of blocking creation, and says the Agent must be up to date first.
+- Added migration `674049c8fbbd`. Existing webhooks keep their platform. Its downgrade refuses while No channel post webhooks exist, active or retired; retire and delete them first.
+
+### 2026-12-09 — Bearer-token authentication
+
+- Added a per-webhook authentication mode, `signed` (default, unchanged) or `token`, fixed at creation. Token mode accepts `Authorization: Bearer <token>`, compared in constant time, so callers that cannot compute an HMAC, such as Jira Automation's "Send web request", can trigger an Agent. Token-mode requests must carry `event_id`. See the [ADR](../../adr/2026-12-09-agent-webhooks-accept-a-per-webhook-bearer-token.md).
+- Tokens are `abwh_` plus 256 random bits, stored encrypted in the existing credential column, and issued, shown once, rotated and destroyed like the signing secret under the same permissions.
+- Ingress now refuses more than 30 new invocations per webhook per minute with `429` and `Retry-After: 60`, in both modes. A repeated `event_id` still returns its duplicate.
+- Webhook credential issue, rotation and retirement are recorded in the Security Audit as `agent_webhook.created`, `.rotated` and `.retired`, in both modes.
+- The UI offers the authentication choice on create, reveals the token once with a bearer `curl` example, and words rotation per mode.
+- A missing or unsupported `X-AgentBarn-Webhook-Version` is now rejected with a 400 that names the header, instead of `Unsupported webhook contract version ''`. A real Jira Automation rule hit this when the header was left out.
+- Added migration `95f22af4c8b3`. Existing webhooks become `signed`. Its downgrade refuses while token-mode webhooks exist, active or retired; retire and delete them first.

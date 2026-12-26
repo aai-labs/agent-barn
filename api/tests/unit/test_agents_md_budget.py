@@ -28,10 +28,10 @@ from api.domains.mcp_servers import runtime as mcp_runtime
 from api.domains.mcp_servers.models import OrganizationMcpServer
 from api.infrastructure.crypto import encrypt_token
 
-# Everything enabled, "Connecting an API" included, measures about 22,500 characters.
-PLATFORM_SECTIONS_BUDGET = 23_000
+# Everything enabled, a browser and "Connecting an API" included, measures 23,408 characters.
+PLATFORM_SECTIONS_BUDGET = 23_500
 # A production Template's own AGENTS.md has reached about 12,000 characters.
-TEMPLATE_ROOM = 17_000
+TEMPLATE_ROOM = 16_500
 
 _AGENT_ID = UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 _ORG_ID = UUID("11111111-2222-3333-4444-555555555555")
@@ -102,6 +102,7 @@ def test_platform_sections_of_agents_md_stay_within_their_budget() -> None:
         memory_enabled=True,
         artifacts_enabled=True,
         chat_attachments=True,
+        browser_enabled=True,
     )
     platform_sections = config_map.data["AGENTS.md"] + _connection_sections()
 

@@ -1,0 +1,16 @@
+{
+  "id": "agentbarn-approvals",
+  "name": "Agent Barn approvals",
+  "description": "Decide whether an agent's commands may run",
+  "activation": { "onStartup": true },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "modes": {
+        "type": "object",
+        "additionalProperties": { "enum": ["auto", "manual", "off"] }
+      }
+    }
+  }
+}

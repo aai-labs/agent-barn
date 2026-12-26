@@ -2,7 +2,12 @@ from injector import Module, provider, singleton
 
 from api.core.config import Config, get_config
 from api.domains.agent_memory.key_repository import MemoryKeyRepository
-from api.domains.agents.event_handlers import AgentBudgetEmailHandler, AgentLifecycleEmailHandler
+from api.domains.agents.event_handlers import (
+    AgentBudgetEmailHandler,
+    AgentFailureEmailHandler,
+    AgentLifecycleEmailHandler,
+    AgentVolumeEmailHandler,
+)
 from api.domains.agents.microsoft_graph_files import MicrosoftGraphFiles
 from api.domains.agents.microsoft_graph_sites import MicrosoftGraphSites
 from api.domains.agents.microsoft_identity import MicrosoftAppTokens, MicrosoftIdentityClient
@@ -23,6 +28,7 @@ from api.domains.communications.plugins.web import WebPlatformPlugin
 from api.domains.communications.plugins.whatsapp import WhatsAppPlatformPlugin
 from api.domains.costs.repository import CostRepository
 from api.domains.costs.sync import CostSynchronizer
+from api.domains.environment_health.event_handlers import PlatformVolumeEmailHandler
 from api.domains.events.constants import EVENT_DELIVERY_PROCESSING_STALE_SECONDS
 from api.domains.events.handlers import EventHandlerRegistry
 from api.domains.events.processor import EventDeliveryProcessor
@@ -33,12 +39,14 @@ from api.domains.events.transport import EventDeliveryTransport
 from api.domains.llm_providers.lookup import OpenRouterKeyLookup
 from api.domains.organizations.event_handlers import OrganizationBudgetEmailHandler, OrganizationTrialExpiryHandler
 from api.domains.organizations.llm_budget_service import OrganizationLlmBudgetService
+from api.domains.restore_points.garage_maintenance import RestorePointGarageMaintenance
 from api.domains.restore_points.reconciliation import RestorePointReconciler
 from api.domains.restore_points.repository import RestorePointRepository
 from api.domains.restore_points.service import RestorePointService
 from api.domains.subscriptions.plans import TierPlans
 from api.domains.sync_provider.plugins.providers import shipped_plugins
 from api.domains.sync_provider.plugins.registry import SyncProviderPluginRegistry
+from api.domains.template_checks.keys import TemplateCheckKeys
 from api.domains.tiers.trial_terms import FreeTierTrialTerms
 from api.domains.tiers.usage_policy import TierUsagePolicy
 from api.domains.usage.guard import UsageGuard
@@ -142,9 +150,12 @@ class AppModule(Module):
     def provide_event_handler_registry(
         self,
         agent_lifecycle_email_handler: AgentLifecycleEmailHandler,
+        agent_failure_email_handler: AgentFailureEmailHandler,
         organization_budget_email_handler: OrganizationBudgetEmailHandler,
         organization_trial_expiry_handler: OrganizationTrialExpiryHandler,
         agent_budget_email_handler: AgentBudgetEmailHandler,
+        agent_volume_email_handler: AgentVolumeEmailHandler,
+        platform_volume_email_handler: PlatformVolumeEmailHandler,
         anomaly_alert_email_handler: AnomalyAlertEmailHandler,
         anomaly_quarantine_handler: AnomalyQuarantineHandler,
         security_audit_projection: SecurityAuditProjection,
@@ -156,9 +167,12 @@ class AppModule(Module):
         return EventHandlerRegistry(
             [
                 agent_lifecycle_email_handler,
+                agent_failure_email_handler,
                 organization_budget_email_handler,
                 organization_trial_expiry_handler,
                 agent_budget_email_handler,
+                agent_volume_email_handler,
+                platform_volume_email_handler,
                 anomaly_alert_email_handler,
                 anomaly_quarantine_handler,
                 security_audit_projection,
@@ -189,12 +203,14 @@ class AppModule(Module):
         repository: RestorePointRepository,
         service: RestorePointService,
         k8s: KubernetesClient,
+        garage: RestorePointGarageMaintenance,
     ) -> RestorePointReconciler:
         return RestorePointReconciler(
             repository=repository,
             service=service,
             k8s=k8s,
             namespace=config.k8s_namespace,
+            garage=garage,
         )
 
     @provider
@@ -206,6 +222,7 @@ class AppModule(Module):
         litellm: LiteLLMClient,
         openrouter: OpenRouterClient,
         memory_keys: MemoryKeyRepository,
+        template_check_keys: TemplateCheckKeys,
         llm_budgets: OrganizationLlmBudgetService,
         openrouter_keys: OpenRouterKeyLookup,
     ) -> CostSynchronizer:
@@ -217,6 +234,7 @@ class AppModule(Module):
             encryption_key=config.agent_token_encryption_key,
             memory_key_hashes=config.memory_cost_key_hashes,
             memory_key_source=memory_keys.hashes,
+            template_check_key_source=template_check_keys.organizations_by_key_hash,
             on_healed=llm_budgets.apply_healed_spend,
             openrouter_api_key=openrouter_keys.api_key,
         )

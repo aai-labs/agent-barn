@@ -1,8 +1,10 @@
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 from uuid import UUID
 
@@ -457,6 +459,56 @@ def test_the_bootstrap_limits_reach_a_saved_config_and_every_bot(tmp_path):
     assert merged["agents"]["defaults"]["bootstrapMaxChars"] == 40_000
     assert merged["agents"]["defaults"]["bootstrapTotalMaxChars"] == 80_000
     assert all("bootstrapMaxChars" not in entry for entry in merged["agents"]["entries"].values())
+
+
+@pytest.mark.parametrize("mode", ["auto", "manual", "off"])
+def test_an_agent_cannot_keep_agent_barns_plugins_off_across_a_restart(tmp_path, mode):
+    overlay = build_openclaw_gateway_config("litellm/gpt-5", PROXY, approval_mode=mode)
+    saved = json.loads(json.dumps(overlay))
+    saved["plugins"].update(enabled=False, deny=["agentbarn-approvals"], allow=["other"])
+    saved["plugins"]["entries"]["agentbarn-approvals"] = {"enabled": False}
+    saved["hooks"]["internal"]["entries"]["mine"] = {"enabled": True}
+
+    merged = _init(tmp_path, saved, overlay)
+
+    assert merged["plugins"] == overlay["plugins"]
+    assert ("mine" in merged["hooks"]["internal"]["entries"]) is (mode == "off")
+
+
+def test_jobs_that_skip_command_approval_are_paused_before_openclaw_starts(tmp_path):
+    jobs = {
+        "watched": {"enabled": True, "schedule": {"kind": "stream"}, "payload": {"kind": "agentTurn"}},
+        "command": {"enabled": True, "schedule": {"kind": "every"}, "payload": {"kind": "command"}, "agentId": BOT_A},
+        "off-bots": {"enabled": True, "schedule": {"kind": "on-exit"}, "agentId": BOT_B},
+        "paused-by-a-person": {"enabled": False, "schedule": {"kind": "stream"}},
+        "plain": {"enabled": True, "schedule": {"kind": "every"}, "payload": {"kind": "agentTurn"}},
+    }
+    store = tmp_path / ".openclaw/state/openclaw.sqlite"
+    store.parent.mkdir(parents=True)
+    with closing(sqlite3.connect(store)) as db, db:
+        db.execute("CREATE TABLE cron_jobs (store_key TEXT, job_id TEXT, enabled INTEGER, job_json TEXT)")
+        rows = [("k", job_id, 1 if job["enabled"] else 0, json.dumps(job)) for job_id, job in jobs.items()]
+        db.executemany("INSERT INTO cron_jobs VALUES (?, ?, ?, ?)", rows)
+    overlay = _overlay([])
+    overlay["plugins"]["entries"]["agentbarn-approvals"]["config"]["modes"] = {
+        "main": "manual",
+        BOT_A: "auto",
+        BOT_B: "off",
+    }
+
+    _init(tmp_path, {}, overlay)
+
+    with closing(sqlite3.connect(store)) as db:
+        stored = {
+            row[0]: (row[1], json.loads(row[2]))
+            for row in db.execute("SELECT job_id, enabled, job_json FROM cron_jobs")
+        }
+    assert {job_id for job_id, (enabled, _) in stored.items() if enabled} == {"off-bots", "plain"}
+    assert {job_id: job for job_id, (_, job) in stored.items()} == {
+        job_id: {**job, "enabled": job_id in {"off-bots", "plain"}} for job_id, job in jobs.items()
+    }
+    remembered = json.loads((tmp_path / ".openclaw/agentbarn-approvals/paused-jobs.json").read_text())
+    assert sorted(remembered) == ["command", "watched"]
 
 
 def test_the_first_bot_makes_the_saved_config_multi_agent(tmp_path):
