@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   CalendarClock,
   Activity,
   BookOpen,
@@ -80,6 +81,8 @@ type PlatformPage = {
   label: string;
   to: PlatformPath;
   icon: LucideIcon;
+  /** Open to a Platform Viewer, who sees only these pages. */
+  viewer?: boolean;
 };
 
 export type PlatformArea = {
@@ -151,22 +154,21 @@ export const PLATFORM_AREAS: PlatformArea[] = [
     ],
   },
   {
-    key: "spend",
-    label: "Spend",
-    icon: Wallet,
+    key: "usage",
+    label: "Usage",
+    icon: BarChart3,
     pages: [
+      { key: "usage", label: "Overview", to: "/dashboard/platform/usage", icon: BarChart3, viewer: true },
       {
-        key: "costs",
-        label: "Costs",
-        to: "/dashboard/platform/costs",
-        icon: Receipt,
+        key: "usage-organizations",
+        label: "Organizations",
+        to: "/dashboard/platform/usage/organizations",
+        icon: Building2,
+        viewer: true,
       },
-      {
-        key: "billing",
-        label: "Billing",
-        to: "/dashboard/platform/billing",
-        icon: CreditCard,
-      },
+      { key: "usage-users", label: "Users", to: "/dashboard/platform/usage/users", icon: Users, viewer: true },
+      { key: "costs", label: "Costs", to: "/dashboard/platform/costs", icon: Receipt },
+      { key: "billing", label: "Billing", to: "/dashboard/platform/billing", icon: CreditCard },
     ],
   },
   {
@@ -196,9 +198,17 @@ export const PLATFORM_AREAS: PlatformArea[] = [
   },
 ];
 
-/** Overview is the prefix of every other Platform page, so it matches exactly. */
+/** The areas and pages a reader sees: all of them, or a Platform Viewer's alone. */
+export function platformAreasFor(viewerOnly: boolean): PlatformArea[] {
+  if (!viewerOnly) return PLATFORM_AREAS;
+  return PLATFORM_AREAS.map((area) => ({ ...area, pages: area.pages.filter((page) => page.viewer) })).filter(
+    (area) => area.pages.length > 0,
+  );
+}
+
+/** An area's first page is the prefix of its others, so it matches exactly. */
 export function isPlatformPageActive(pathname: string, to: PlatformPath) {
-  if (to === PLATFORM_BASE || to === "/dashboard/platform/agents") {
+  if (to === PLATFORM_BASE || to === "/dashboard/platform/agents" || to === "/dashboard/platform/usage") {
     return pathname === to;
   }
   return pathname === to || pathname.startsWith(`${to}/`);

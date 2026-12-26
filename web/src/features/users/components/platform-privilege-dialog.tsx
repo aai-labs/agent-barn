@@ -10,24 +10,41 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-import { usePlatformPrivilege } from "../hooks/use-platform-privilege";
+import { type PlatformAccess, usePlatformAccess } from "../hooks/use-platform-privilege";
 
 type PlatformPrivilegeUser = {
   id: string;
   email: string;
   isPlatformAdmin: boolean;
+  isPlatformViewer?: boolean;
 };
 
 interface PlatformPrivilegeDialogProps {
   user: PlatformPrivilegeUser | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Which access the dialog grants or revokes; Platform Privilege unless told otherwise. */
+  access?: PlatformAccess;
 }
 
-export function PlatformPrivilegeDialog({ user, open, onOpenChange }: PlatformPrivilegeDialogProps) {
+const NAME: Record<PlatformAccess, string> = { admin: "Platform Privilege", viewer: "Platform Viewer" };
+
+function describe(access: PlatformAccess, granting: boolean, email: string) {
+  if (access === "viewer") {
+    return granting
+      ? `${email} will be able to read the platform Usage page: spend, credit and balances per organization and per owner. Nothing else on the platform, and no changes.`
+      : `${email} will lose the platform Usage page on their next request.`;
+  }
+  return granting
+    ? `${email} will be able to view platform-level user and organization lists and manage Platform Privilege.`
+    : `${email} will lose platform-level authority on their next request.`;
+}
+
+export function PlatformPrivilegeDialog({ user, open, onOpenChange, access = "admin" }: PlatformPrivilegeDialogProps) {
   const [reason, setReason] = useState("");
-  const privilege = usePlatformPrivilege();
-  const granting = !user?.isPlatformAdmin;
+  const privilege = usePlatformAccess();
+  const granting = !(access === "admin" ? user?.isPlatformAdmin : user?.isPlatformViewer);
+  const name = NAME[access];
 
   const setOpen = (nextOpen: boolean) => {
     // Pin the dialog open while the mutation is in flight — otherwise Escape,
@@ -43,20 +60,17 @@ export function PlatformPrivilegeDialog({ user, open, onOpenChange }: PlatformPr
     privilege.mutate(
       {
         userId: user.id,
-        isPlatformAdmin: granting,
+        access,
+        grant: granting,
         reason: reason.trim(),
       },
       {
         onSuccess: () => {
-          toast.success(
-            granting
-              ? `Platform Privilege granted to ${user.email}.`
-              : `Platform Privilege revoked from ${user.email}.`,
-          );
+          toast.success(granting ? `${name} granted to ${user.email}.` : `${name} revoked from ${user.email}.`);
           setOpen(false);
         },
         onError: (error) => {
-          toast.error(error.message || "Unable to change Platform Privilege.");
+          toast.error(error.message || `Unable to change ${name}.`);
         },
       },
     );
@@ -66,12 +80,8 @@ export function PlatformPrivilegeDialog({ user, open, onOpenChange }: PlatformPr
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{granting ? "Grant Platform Privilege" : "Revoke Platform Privilege"}</DialogTitle>
-          <DialogDescription>
-            {granting
-              ? `${user?.email ?? "This user"} will be able to view platform-level user and organization lists and manage Platform Privilege.`
-              : `${user?.email ?? "This user"} will lose platform-level authority on their next request.`}
-          </DialogDescription>
+          <DialogTitle>{granting ? `Grant ${name}` : `Revoke ${name}`}</DialogTitle>
+          <DialogDescription>{describe(access, granting, user?.email ?? "This user")}</DialogDescription>
         </DialogHeader>
 
         <div>
@@ -106,7 +116,15 @@ export function PlatformPrivilegeDialog({ user, open, onOpenChange }: PlatformPr
             disabled={reason.trim().length === 0 || privilege.isPending}
             onClick={submit}
           >
-            {privilege.isPending ? "Saving…" : granting ? "Grant privilege" : "Revoke privilege"}
+            {privilege.isPending
+              ? "Saving…"
+              : access === "viewer"
+                ? granting
+                  ? "Grant viewer"
+                  : "Revoke viewer"
+                : granting
+                  ? "Grant privilege"
+                  : "Revoke privilege"}
           </button>
         </DialogFooter>
       </DialogContent>

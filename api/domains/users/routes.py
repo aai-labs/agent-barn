@@ -12,6 +12,7 @@ from api.domains.users.models import (
     PlatformUserCreateResult,
     PlatformUserInviteResult,
     PlatformUserRead,
+    PlatformViewerUpdate,
     UserFilter,
     get_user_filter,
 )
@@ -61,6 +62,21 @@ def change_platform_privilege(
         actor=context,
         user_id=user_id,
         is_platform_admin=data.is_platform_admin,
+        reason=data.reason,
+    )
+
+
+@users_router.patch("/{user_id}/platform-viewer", response_model=PlatformUserRead)
+def change_platform_viewer(
+    user_id: UUID,
+    data: PlatformViewerUpdate,
+    context: Annotated[CurrentUserContext, Depends(require_platform_admin())],
+    user_service: UserService = Injected(UserService),
+):
+    return user_service.change_platform_viewer(
+        actor=context,
+        user_id=user_id,
+        is_platform_viewer=data.is_platform_viewer,
         reason=data.reason,
     )
 

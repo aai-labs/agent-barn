@@ -20,6 +20,7 @@ import { OrgTemplateDataSupport } from "./org-template-data-support.po";
 import { PlatformMemoryDataSupport } from "./platform-memory-data-support.po";
 import { PlatformStatsDataSupport } from "./platform-stats-data-support.po";
 import { PlatformTemplateDataSupport } from "./platform-template-data-support.po";
+import { PlatformUsageDataSupport } from "./platform-usage-data-support.po";
 import { PlaybookDataSupport } from "./playbook-data-support.po";
 import { ResourceUsageDataSupport } from "./resource-usage-data-support.po";
 import { RouteCodeSupport } from "./route-code-support.po";
@@ -53,6 +54,7 @@ export class DataSupport {
   public platformTemplates: PlatformTemplateDataSupport;
   public platformMemory: PlatformMemoryDataSupport;
   public platformStats: PlatformStatsDataSupport;
+  public platformUsage: PlatformUsageDataSupport;
   public playbooks: PlaybookDataSupport;
   public anomalies: AnomalyDataSupport;
   public resourceUsage: ResourceUsageDataSupport;
@@ -83,6 +85,7 @@ export class DataSupport {
     this.platformTemplates = new PlatformTemplateDataSupport(page);
     this.platformMemory = new PlatformMemoryDataSupport(page);
     this.platformStats = new PlatformStatsDataSupport(page);
+    this.platformUsage = new PlatformUsageDataSupport(page);
     this.playbooks = new PlaybookDataSupport(page);
     this.anomalies = new AnomalyDataSupport(page);
     this.resourceUsage = new ResourceUsageDataSupport(page);

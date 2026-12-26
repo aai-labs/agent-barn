@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  BarChart3,
   Building2,
   CalendarDays,
   ChevronLeft,
@@ -39,6 +40,7 @@ export function UserDetail({ userId }: { userId: string }) {
   const resendInvite = useResendUserInvite();
 
   const [privilegeOpen, setPrivilegeOpen] = useState(false);
+  const [viewerOpen, setViewerOpen] = useState(false);
   const [resentInvite, setResentInvite] = useState<{
     email: string;
     inviteLink: string;
@@ -138,6 +140,13 @@ export function UserDetail({ userId }: { userId: string }) {
                 Resend invitation
               </Button>
             )}
+            {/* A Platform Administrator already reads Usage; a viewer flag left on one can still be revoked. */}
+            {(!user.isPlatformAdmin || user.isPlatformViewer) && (
+              <Button type="button" variant="outline" onClick={() => setViewerOpen(true)}>
+                <BarChart3 data-icon="inline-start" />
+                {user.isPlatformViewer ? "Revoke Platform Viewer" : "Grant Platform Viewer"}
+              </Button>
+            )}
             <Button
               type="button"
               variant={user.isPlatformAdmin ? "outline" : "default"}
@@ -155,7 +164,7 @@ export function UserDetail({ userId }: { userId: string }) {
           icon={user.isPlatformAdmin ? <ShieldCheck width={14} height={14} /> : <ShieldOff width={14} height={14} />}
           label="Platform privilege"
         >
-          {user.isPlatformAdmin ? "Platform admin" : "Standard user"}
+          {user.isPlatformAdmin ? "Platform admin" : user.isPlatformViewer ? "Platform viewer" : "Standard user"}
         </DetailStatTile>
         <DetailStatTile icon={<MailPlusIcon width={14} height={14} />} label="Email verified">
           {formatDateTime(user.emailVerifiedAt) ?? "Not verified"}
@@ -215,6 +224,7 @@ export function UserDetail({ userId }: { userId: string }) {
       </div>
 
       <PlatformPrivilegeDialog user={user} open={privilegeOpen} onOpenChange={setPrivilegeOpen} />
+      <PlatformPrivilegeDialog user={user} access="viewer" open={viewerOpen} onOpenChange={setViewerOpen} />
       <UserInviteLinkDialog
         email={resentInvite?.email ?? ""}
         inviteLink={resentInvite?.inviteLink ?? ""}

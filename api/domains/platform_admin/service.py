@@ -18,6 +18,10 @@ class PlatformAdminService:
     def is_platform_admin(self, user: User) -> bool:
         return user.is_platform_admin
 
+    def is_platform_viewer(self, user: User) -> bool:
+        """May read the Platform Usage page: a Platform Viewer, or any Platform Administrator."""
+        return user.is_platform_admin or user.is_platform_viewer
+
     def require_platform_admin(
         self,
         user: User,

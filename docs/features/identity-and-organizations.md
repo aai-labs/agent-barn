@@ -18,8 +18,9 @@ Authentication establishes a user and membership context; Organization is the te
 - Org-scoped routes require real membership in the selected organization, including for Platform Administrators. Platform Administrator authority is reserved for platform routes.
 - Cross-organization resource access is intentionally hidden with 404 for tenant-owned entities; known but unauthorized organization administration uses 403.
 - Agent Barn has no default Organization. Platform-owned resources are global Platform Resources, not Organization-owned rows. Any organization with active agents must remove them before deletion.
-- Platform routes accept authority from an authenticated user session or a Personal API Key belonging to a current Platform Administrator. Service and runtime credentials remain excluded.
+- Platform routes accept authority from an authenticated user session or a Personal API Key belonging to a current Platform Administrator; the Platform Usage reads (`GET /platform/usage…`) also accept a current Platform Viewer's. Service and runtime credentials remain excluded.
 - Platform Administrators can list users and organizations, provision pending users with an initial Organization, resend pending-user invitations, and grant or revoke Platform Privilege. Platform password reset, account deletion, and platform-level Organization creation/deletion are not supported.
+- A Platform Administrator may grant or revoke **Platform Viewer**, which reads the Platform Usage page and nothing else on the platform, with the same 1–1000 character reason, audited as `platform.user_viewer.granted` / `.revoked`; see [Platform Usage](platform-usage.md).
 - Platform Privilege changes require a 1–1000 character reason, reject no-op changes, prohibit self-revocation, and cannot remove the final Platform Administrator. The user-state change and Platform-scoped Domain Event commit atomically.
 
 ## Authentication flows

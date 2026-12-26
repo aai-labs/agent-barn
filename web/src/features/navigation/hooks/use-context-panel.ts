@@ -23,6 +23,8 @@ import {
   visibleOrganizationSettingsSections,
 } from "@/features/organizations/components/organization-settings-utils";
 import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-role";
+import { useCurrentUser } from "@/auth/providers/user-context-provider";
+import { isPlatformViewerOnly } from "@/features/platform-usage/access";
 import {
   PLATFORM_SETTINGS_SECTIONS,
   type PlatformSettingsSectionKey,
@@ -34,6 +36,7 @@ import {
   AGENT_TAB_ICONS,
   PLATFORM_AREAS,
   PLATFORM_BASE,
+  platformAreasFor,
   isPlatformPageActive,
   parseAgentRoute,
   type NavGroup,
@@ -72,9 +75,10 @@ export function useContextPanel(): ContextPanelModel | null {
   const queryClient = useQueryClient();
   const awaiting = useAwaitingApprovals(agentRoute?.agentId, Boolean(agent));
   const anomalies = useAnomalyAvailability();
+  const { user } = useCurrentUser();
 
   if (pathname.startsWith(PLATFORM_BASE)) {
-    return platformPanel(pathname, search.section ?? null);
+    return platformPanel(pathname, search.section ?? null, isPlatformViewerOnly(user));
   }
 
   if (agentRoute) {
@@ -240,7 +244,11 @@ function podNavGroup(
   };
 }
 
-function platformPanel(pathname: string, requestedSection: string | null): ContextPanelModel | null {
+function platformPanel(
+  pathname: string,
+  requestedSection: string | null,
+  viewerOnly: boolean,
+): ContextPanelModel | null {
   const settingsSection: PlatformSettingsSectionKey =
     requestedSection && Object.hasOwn(PLATFORM_SETTINGS_SECTIONS, requestedSection)
       ? (requestedSection as PlatformSettingsSectionKey)
@@ -298,7 +306,7 @@ function platformPanel(pathname: string, requestedSection: string | null): Conte
 
   // The rail picks the area, the panel lists that area's pages, styled like every other
   // panel. An area of one page needs no panel, as with the Organization's pages.
-  const area = PLATFORM_AREAS.find((candidate) =>
+  const area = platformAreasFor(viewerOnly).find((candidate) =>
     candidate.pages.some((page) => isPlatformPageActive(pathname, page.to)),
   );
   if (!area || area.pages.length < 2) return null;
