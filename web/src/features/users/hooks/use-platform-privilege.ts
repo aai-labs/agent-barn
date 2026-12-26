@@ -6,22 +6,31 @@ import { api } from "@/shared/api";
 import { type PaginatedUsers, type PlatformUserRead, PlatformUserReadSchema } from "../schemas";
 import { usersKey } from "../utils";
 
-type PlatformPrivilegeChange = {
+/** Platform Privilege (`admin`) administers the platform; Platform Viewer (`viewer`) only reads its Usage page. */
+export type PlatformAccess = "admin" | "viewer";
+
+type PlatformAccessChange = {
   userId: string;
-  isPlatformAdmin: boolean;
+  access: PlatformAccess;
+  grant: boolean;
   reason: string;
 };
 
-export function usePlatformPrivilege() {
+function accessRequest(access: PlatformAccess, grant: boolean, reason: string) {
+  return access === "admin"
+    ? { path: "platform-privilege", body: { isPlatformAdmin: grant, reason } }
+    : { path: "platform-viewer", body: { isPlatformViewer: grant, reason } };
+}
+
+export function usePlatformAccess() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ userId, isPlatformAdmin, reason }: PlatformPrivilegeChange) => {
-      const response = await api.patch(
-        `/api/v1/platform/users/${userId}/platform-privilege`,
-        { isPlatformAdmin, reason },
-        { schema: PlatformUserReadSchema },
-      );
+    mutationFn: async ({ userId, access, grant, reason }: PlatformAccessChange) => {
+      const { path, body } = accessRequest(access, grant, reason);
+      const response = await api.patch(`/api/v1/platform/users/${userId}/${path}`, body, {
+        schema: PlatformUserReadSchema,
+      });
       return response.data;
     },
     onSuccess: (data, variables) => {

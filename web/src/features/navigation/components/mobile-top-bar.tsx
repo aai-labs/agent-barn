@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "@/shared/link";
 import { ChevronDown, ChevronLeft } from "lucide-react";
 
+import { useCurrentUser } from "@/auth/providers/user-context-provider";
 import { LogoMark } from "@/components/logo-mark";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { ChatThreadList } from "@/features/agents/components/chat-tab";
@@ -20,6 +21,7 @@ export function MobileTopBar() {
   const panel = useContextPanel();
   const { selectedOrganization } = useOrganizationContext();
   const isPlatformView = usePlatformView();
+  const { user } = useCurrentUser();
   const [open, setOpen] = useState(false);
 
   const barClass = "sticky top-0 z-30 flex h-14 flex-shrink-0 items-center gap-1 px-2 lg:hidden";
@@ -30,7 +32,11 @@ export function MobileTopBar() {
       <header className={`${barClass} px-4`} style={barStyle}>
         <LogoMark size={26} />
         <span className="ml-2 truncate text-[15px] font-semibold" style={{ color: "var(--ink)" }}>
-          {isPlatformView ? "Platform admin" : (selectedOrganization?.name ?? "Agent Barn")}
+          {isPlatformView
+            ? user.isPlatformAdmin
+              ? "Platform admin"
+              : "Platform usage"
+            : (selectedOrganization?.name ?? "Agent Barn")}
         </span>
       </header>
     );

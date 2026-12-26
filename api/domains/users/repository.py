@@ -11,6 +11,8 @@ from api.domains.events.catalog import (
     EVENT_REGISTRY,
     PLATFORM_USER_PRIVILEGE_GRANTED,
     PLATFORM_USER_PRIVILEGE_REVOKED,
+    PLATFORM_USER_VIEWER_GRANTED,
+    PLATFORM_USER_VIEWER_REVOKED,
     USER_ONBOARDING_COMPLETED,
     USER_SIGNED_UP,
 )
@@ -27,6 +29,7 @@ from api.domains.users.exceptions import (
     EmailTakenHTTPException,
     LastPlatformAdministrator,
     PlatformPrivilegeAlreadySet,
+    PlatformViewerAlreadySet,
 )
 from api.domains.users.models import User, UserFilter
 from api.domains.users.organization_users.models import (
@@ -236,6 +239,49 @@ class UserRepository:
                 user=subject,
                 delivery_ids=delivery_ids,
             )
+
+    def change_platform_viewer(
+        self,
+        *,
+        actor_id: UUID,
+        subject_id: UUID,
+        is_platform_viewer: bool,
+        reason: str,
+    ) -> PlatformPrivilegeChangeResult | None:
+        """Grant or revoke Platform Viewer and stage its audit event in one transaction."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            subject = session.exec(select(User).where(col(User.id) == subject_id).with_for_update()).one_or_none()
+            actor = session.get(User, actor_id)
+            if subject is None or actor is None:
+                return None
+            if subject.is_platform_viewer == is_platform_viewer:
+                raise PlatformViewerAlreadySet()
+
+            subject.is_platform_viewer = is_platform_viewer
+            session.add(subject)
+            session.flush()
+
+            event = EVENT_REGISTRY.build_event(
+                event_name=PLATFORM_USER_VIEWER_GRANTED if is_platform_viewer else PLATFORM_USER_VIEWER_REVOKED,
+                schema_version=1,
+                occurred_at=datetime.now(UTC),
+                event_scope=EventScope.PLATFORM,
+                organization_id=None,
+                actor=ActorIdentity(type=ActorIdentityType.USER, id=actor_id),
+                subject=SubjectIdentity(type=SubjectIdentityType.USER, id=subject_id),
+                correlation_id=uuid4(),
+                payload={
+                    "actor_user_id": actor_id,
+                    "actor_display": actor.email,
+                    "subject_user_id": subject_id,
+                    "subject_display": subject.email,
+                    "reason": reason,
+                },
+            )
+            self.outbox_repository.stage(session=session, event=event, registry=EVENT_REGISTRY)
+            delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
+            session.commit()
+            return PlatformPrivilegeChangeResult(user=subject, delivery_ids=delivery_ids)
 
     def stage_user_signed_up(self, session: Session, user_id: UUID, method: str) -> list[UUID]:
         event = EVENT_REGISTRY.build_event(

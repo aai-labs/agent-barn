@@ -53,6 +53,8 @@ export const CurrentUserSchema = z.object({
   email: z.string().email(),
   fullName: z.string().nullable(),
   isPlatformAdmin: z.boolean(),
+  // Reads the platform Usage page and nothing else on the platform.
+  isPlatformViewer: z.boolean().default(false),
   emailVerifiedAt: z.string().nullable().optional(),
   // Set for people who signed themselves up; they run one trial organization.
   signedUpAt: z.string().nullable().optional(),

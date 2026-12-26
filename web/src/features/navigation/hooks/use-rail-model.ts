@@ -15,6 +15,8 @@ import {
 
 import { useOrganizationBilling } from "@/features/billing/hooks/use-organization-billing";
 import { usePlatformView } from "@/features/organizations/hooks/use-platform-view";
+import { useCurrentUser } from "@/auth/providers/user-context-provider";
+import { isPlatformViewerOnly } from "@/features/platform-usage/access";
 import { useAnomalyAvailability } from "@/features/anomalies/hooks/use-anomaly-availability";
 import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-role";
 import { useAwaitingApprovals } from "@/features/workflows/hooks/use-workflow-runs";
@@ -22,7 +24,7 @@ import { waitsOnViewer } from "@/features/workflows/run-schemas";
 
 import type { LinkTarget } from "@/shared/link";
 
-import { PLATFORM_AREAS, isPlatformPageActive, type NavItem } from "../nav-model";
+import { isPlatformPageActive, platformAreasFor, type NavItem } from "../nav-model";
 
 /** The Organization's pages the rail lists: each takes the Organization and nothing else. */
 type OrganizationPage =
@@ -58,6 +60,9 @@ export function useRailModel(): RailModel {
   const anomalies = useAnomalyAvailability();
   // From the view you are in, which a page outside both (your Account) keeps.
   const isPlatformView = usePlatformView();
+  const { user } = useCurrentUser();
+  // A Platform Viewer's rail lists Usage alone; the route sends them nowhere else.
+  const viewerOnly = isPlatformViewerOnly(user);
   // Only the owner buys credit, and only where this organization can.
   const { billing } = useOrganizationBilling(selectedOrganization?.id, {
     enabled: role === "OWNER" && !isPlatformView,
@@ -76,20 +81,25 @@ export function useRailModel(): RailModel {
   if (isPlatformView) {
     return {
       tone: "platform",
-      items: PLATFORM_AREAS.map((area) => ({
+      items: platformAreasFor(viewerOnly).map((area) => ({
         key: area.key,
         label: area.label,
         link: linkOptions({ to: area.pages.find((page) => page.key === area.key)?.to ?? area.pages[0].to }),
         icon: area.icon,
         active: area.pages.some((page) => isPlatformPageActive(pathname, page.to)),
       })),
-      exit: {
-        key: "exit",
-        label: selectedOrganization?.name ?? "Organizations",
-        link: home,
-        icon: ArrowLeft,
-        active: false,
-      },
+      // A Platform Viewer without an Organization has nowhere to go back to: the
+      // dashboard would only send them to Usage again.
+      exit:
+        viewerOnly && !selectedOrganization
+          ? undefined
+          : {
+              key: "exit",
+              label: selectedOrganization?.name ?? "Organizations",
+              link: home,
+              icon: ArrowLeft,
+              active: false,
+            },
     };
   }
 

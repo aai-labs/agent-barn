@@ -204,3 +204,42 @@ def require_platform_admin(
         return context
 
     return wrapper
+
+
+def require_platform_viewer() -> Callable[..., CurrentUserContext]:
+    """Read access to the Platform Usage page, for a Platform Viewer or Administrator.
+
+    Viewers only read: a route guarded by this must be a GET, and anything else is
+    refused here even for a Platform Administrator, so a write can never be put behind
+    the viewer's guard by mistake. See
+    docs/adr/2026-12-26-platform-viewers-read-usage-without-administering.md.
+    """
+
+    @inject
+    def wrapper(
+        request: Request,
+        token: Annotated[str, Depends(oauth2_scheme)],
+        user_repository: UserRepository = Injected(UserRepository),
+        organization_user_repository: OrganizationUserRepository = Injected(OrganizationUserRepository),
+        platform_admin_service: PlatformAdminService = Injected(PlatformAdminService),
+        config: Config = Injected(Config),
+        api_key_service: ApiKeyService = Injected(ApiKeyService),
+    ) -> CurrentUserContext:
+        context = get_authenticated_user(
+            token=token,
+            config=config,
+            user_repository=user_repository,
+            organization_user_repository=organization_user_repository,
+            organization_id=None,
+            verified_required=False,
+            api_key_service=api_key_service,
+        )
+        if context.credential_class not in {CredentialClass.USER_SESSION, CredentialClass.API_KEY}:
+            raise ForbiddenException(detail="Platform authority requires a user credential")
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            raise ForbiddenException(detail="Platform Viewer access is read-only.")
+        if not platform_admin_service.is_platform_viewer(context.user):
+            raise ForbiddenException(detail="This page requires platform viewer access.")
+        return context
+
+    return wrapper

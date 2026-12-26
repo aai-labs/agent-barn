@@ -23,7 +23,8 @@ export function ContextSwitcher() {
     organizations,
     selectedOrganization,
     isPlatformView,
-    isPlatformAdmin,
+    canEnterPlatform,
+    platformLabel,
     canCreateOrganization,
     selectOrganization,
     selectPlatform,
@@ -36,7 +37,7 @@ export function ContextSwitcher() {
   useEffect(() => {
     prefetchSwitchTargets();
   }, [prefetchSwitchTargets]);
-  const label = isPlatformView ? "Platform admin" : (selectedOrganization?.name ?? "Organizations");
+  const label = isPlatformView ? platformLabel : (selectedOrganization?.name ?? "Organizations");
 
   return (
     <>
@@ -78,12 +79,12 @@ export function ContextSwitcher() {
               </DropdownMenuItem>
             );
           })}
-          {isPlatformAdmin && (
+          {canEnterPlatform && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={selectPlatform}>
                 <Shield aria-hidden className="text-[#4338ca]" />
-                <span className="flex-1">Platform admin</span>
+                <span className="flex-1">{platformLabel}</span>
                 {isPlatformView && <Check aria-label="Current" />}
               </DropdownMenuItem>
             </>
