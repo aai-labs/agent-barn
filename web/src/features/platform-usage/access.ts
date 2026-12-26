@@ -3,7 +3,7 @@ import type { CurrentUserContext } from "@/auth/schemas";
 /** Where a Platform Viewer lands; they open this page and the Usage pages beneath it. */
 export const PLATFORM_USAGE_PATH = "/dashboard/platform/usage";
 
-/** A page a Platform Viewer may open: Usage's Overview, Organizations or Users. */
+/** A page a Platform Viewer may open: Usage's Overview, Organizations or an Organization's page. */
 export function isPlatformUsagePath(pathname: string): boolean {
   return pathname === PLATFORM_USAGE_PATH || pathname.startsWith(`${PLATFORM_USAGE_PATH}/`);
 }

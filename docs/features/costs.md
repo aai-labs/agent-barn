@@ -341,7 +341,6 @@ Agents own LiteLLM key creation, encryption, deletion blocking, and lifecycle st
 | Agent Costs tab               | `../../web/src/features/costs/components/agent-costs-panel.tsx`, composed by `../../web/src/features/agents/components/agent-detail-page.tsx` |
 | Spend on the Agents overview  | `spend_for_agents` in `../../api/domains/costs/service.py` and `../../api/domains/costs/repository.py`, assembled by `../../api/domains/resource_usage/service.py` |
 | Local fixtures                | `../../api/scripts/seed_cost_fixtures.py` (`make seed-costs`) |
-| Investigation and evidence    | `../plans/AF-281-cost-tracking-findings.md` |
 | Tests                         | `../../api/tests/unit/test_cost_sync.py`, `../../api/tests/unit/test_monthly_costs.py`, `../../api/tests/integration/test_costs.py`, `../../api/tests/integration/test_platform_costs.py`, `../../web/tests/e2e/costs.spec.ts`, `../../web/tests/e2e/platform-costs.spec.ts`, `../../web/tests/e2e/agent-detail-page.spec.ts` (Costs tab), `../../api/tests/unit/test_organization_llm.py`, `../../api/tests/integration/test_organization_llm.py`, `../../api/tests/unit/test_spend_limits.py`, `../../api/tests/integration/test_spend_limits.py`, `../../api/tests/integration/test_spend_limits_migration.py`, `../../web/tests/e2e/organization-llm-budget.spec.ts`, `../../web/tests/e2e/spend-limits.spec.ts` |
 
 ## Change impact

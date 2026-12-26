@@ -14,3 +14,7 @@ default-route | alertname=AgentVolumeNearlyFull severity=critical org_name=org1 
 default-route | alertname=AgentsInErrorState severity=warning
 default-route | alertname=PlatformVolumeNearlyFull severity=warning
 default-route | alertname=LiteLLMDown severity=critical
+default-route | alertname=JobEngineDown severity=critical
+default-route | alertname=JobsWorkerDown severity=critical
+default-route | alertname=NoJobSucceeding severity=critical
+default-route | alertname=JobFailing severity=warning workflow_name=cost-sync

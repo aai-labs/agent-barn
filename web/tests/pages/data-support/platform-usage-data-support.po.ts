@@ -72,26 +72,6 @@ export const mockPlatformUsage = {
       balance_usd: null,
     },
   ],
-  owners: [
-    {
-      user_id: "11111111-aaaa-4aaa-8aaa-111111111111",
-      email: "ada@acme.test",
-      full_name: "Ada Lovelace",
-      organizations: [{ organization_id: USAGE_ORG_A_ID, organization_name: "Acme Robotics" }],
-      period_spend: 120,
-      previous_period_spend: 90,
-      total_spend: 340.5,
-    },
-    {
-      user_id: "22222222-bbbb-4bbb-8bbb-222222222222",
-      email: "bo@bright.test",
-      full_name: null,
-      organizations: [{ organization_id: USAGE_ORG_B_ID, organization_name: "Bright, Ltd" }],
-      period_spend: 30,
-      previous_period_spend: 0,
-      total_spend: 30,
-    },
-  ],
   unattributed: { period_spend: 2.5, period_calls: 40, total_spend: 7 },
 };
 

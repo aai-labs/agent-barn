@@ -125,24 +125,6 @@ class PlatformUsageOrganizationRead(BaseModel):
     balance_usd: float | None
 
 
-class OwnedOrganizationRead(BaseModel):
-    organization_id: UUID
-    organization_name: str
-
-
-class PlatformUsageOwnerRead(BaseModel):
-    """A user, and the spend of the Organizations they own. Not their own spend: calls
-    are not attributed to people."""
-
-    user_id: UUID
-    email: str
-    full_name: str | None
-    organizations: list[OwnedOrganizationRead]
-    period_spend: float
-    previous_period_spend: float
-    total_spend: float
-
-
 class PlatformUsageUnattributedRead(BaseModel):
     """Calls no Organization could be named for, kept apart so the platform total still
     adds up."""
@@ -175,7 +157,6 @@ class PlatformUsageRead(BaseModel):
     period: StatsPeriod | None
     totals: PlatformUsageTotalsRead
     organizations: list[PlatformUsageOrganizationRead]
-    owners: list[PlatformUsageOwnerRead]
     unattributed: PlatformUsageUnattributedRead
 
 

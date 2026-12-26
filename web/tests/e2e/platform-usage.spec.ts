@@ -94,17 +94,18 @@ test.describe("Platform usage", () => {
       await expect(page.getByText("We couldn't load usage")).toBeVisible();
     });
 
-    test("lists Overview, Organizations, Users, Costs and Billing under Usage", async () => {
+    test("lists Overview, Organizations, Costs and Billing under Usage, and no Users page", async ({ page }) => {
       await data.platformUsage.interceptUsagePages();
       await usage.goto();
 
       await expect(usage.panelLink("Organizations")).toBeVisible();
+      await expect(page.locator('a[href^="/dashboard/platform/usage/users"]')).toHaveCount(0);
       await expect(usage.panelLink("Costs")).toBeVisible();
       await expect(usage.panelLink("Billing")).toBeVisible();
     });
   });
 
-  test.describe("Organizations and Users, as a Platform admin", () => {
+  test.describe("Organizations, as a Platform admin", () => {
     test.beforeEach(async () => {
       await data.users.interceptGetUserContextRequest();
       await data.platformUsage.interceptUsagePages();
@@ -182,18 +183,6 @@ test.describe("Platform usage", () => {
       expect(csv.split("\r\n")[0]).toContain("Spend in period (USD)");
       expect(csv).toContain('"Bright, Ltd"');
       expect(csv).toContain("Acme Robotics,aaaa1111-1111-4111-8111-111111111111,ada@acme.test,Ada Lovelace,120.00");
-    });
-
-    test("searches users by an organization they own", async () => {
-      await usage.gotoUsers();
-      await expect(usage.heading("Users")).toBeVisible();
-      await expect(usage.ownerRows()).toHaveCount(2);
-
-      await usage.searchUsers("bright");
-
-      await expect(usage.ownerRows()).toHaveCount(1);
-      await expect(usage.ownerRows().first()).toContainText("bo@bright.test");
-      await expect(usage.ownersFooter()).toContainText("$30.00");
     });
   });
 
@@ -332,12 +321,9 @@ test.describe("Platform usage", () => {
       await expect(usage.panelLink("Billing")).toHaveCount(0);
     });
 
-    test("opens the Organizations and Users pages", async () => {
+    test("opens the Organizations page", async () => {
       await usage.gotoOrganizations();
       await expect(usage.organizationRows()).toHaveCount(3);
-
-      await usage.gotoUsers();
-      await expect(usage.ownerRows()).toHaveCount(2);
     });
 
     test("is sent to Usage from any other Platform page", async ({ page }) => {
