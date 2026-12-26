@@ -29,17 +29,6 @@ export const UsageOrganizationSchema = z.object({
 });
 export type UsageOrganization = z.infer<typeof UsageOrganizationSchema>;
 
-export const UsageOwnerRowSchema = z.object({
-  userId: z.string().uuid(),
-  email: z.string(),
-  fullName: z.string().nullable(),
-  organizations: z.array(z.object({ organizationId: z.string().uuid(), organizationName: z.string() })),
-  periodSpend: z.number(),
-  previousPeriodSpend: z.number(),
-  totalSpend: z.number(),
-});
-export type UsageOwnerRow = z.infer<typeof UsageOwnerRowSchema>;
-
 const PeriodTotalsSchema = z.object({
   periodSpend: z.number(),
   periodCalls: z.number(),
@@ -58,7 +47,6 @@ export const PlatformUsageSchema = z.object({
     previousFromDate: z.string(),
   }),
   organizations: z.array(UsageOrganizationSchema),
-  owners: z.array(UsageOwnerRowSchema),
   unattributed: z.object({
     periodSpend: z.number(),
     periodCalls: z.number(),

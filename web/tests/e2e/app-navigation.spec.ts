@@ -302,7 +302,7 @@ test.describe("App navigation", () => {
 
       await navigation.gotoPlatform("/costs");
       await expect(navigation.mainLink("Usage")).toHaveAttribute("aria-current", "page");
-      await expect(navigation.panelSections()).toHaveText(["Overview", "Organizations", "Users", "Costs", "Billing"]);
+      await expect(navigation.panelSections()).toHaveText(["Overview", "Organizations", "Costs", "Billing"]);
       await expect(navigation.panelLink("Costs")).toHaveAttribute("aria-current", "page");
       await expect(navigation.panelLink("Resource Usage")).toHaveCount(0);
 

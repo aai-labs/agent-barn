@@ -20,11 +20,9 @@ from api.domains.platform_usage.models import (
     MonthlySpendSeries,
     OrganizationOwnerRead,
     OrganizationSpendTotals,
-    OwnedOrganizationRead,
     PlatformUsageMonthlyRead,
     PlatformUsageOrganizationDetailRead,
     PlatformUsageOrganizationRead,
-    PlatformUsageOwnerRead,
     PlatformUsagePeriodTotals,
     PlatformUsageRead,
     PlatformUsageTotalsRead,
@@ -180,7 +178,6 @@ class PlatformUsageService:
                 previous_from_date=previous_start(window),
             ),
             organizations=rows,
-            owners=self._owners(rows),
             unattributed=PlatformUsageUnattributedRead(
                 period_spend=float(unattributed.period_spend),
                 period_calls=unattributed.period_calls,
@@ -383,29 +380,3 @@ class PlatformUsageService:
             amount_paid_usd=0.0,
             balance_usd=None,
         )
-
-    @staticmethod
-    def _owners(rows: list[PlatformUsageOrganizationRead]) -> list[PlatformUsageOwnerRead]:
-        owners: dict[UUID, PlatformUsageOwnerRead] = {}
-        for row in rows:
-            if row.owner is None:
-                continue
-            entry = owners.setdefault(
-                row.owner.user_id,
-                PlatformUsageOwnerRead(
-                    user_id=row.owner.user_id,
-                    email=row.owner.email,
-                    full_name=row.owner.full_name,
-                    organizations=[],
-                    period_spend=0.0,
-                    previous_period_spend=0.0,
-                    total_spend=0.0,
-                ),
-            )
-            entry.organizations.append(
-                OwnedOrganizationRead(organization_id=row.organization_id, organization_name=row.organization_name)
-            )
-            entry.period_spend += row.period_spend
-            entry.previous_period_spend += row.previous_period_spend
-            entry.total_spend += row.total_spend
-        return sorted(owners.values(), key=lambda owner: (-owner.period_spend, -owner.total_spend, owner.email))

@@ -28,10 +28,6 @@ export class PlatformUsagePage {
     return this.page.getByTestId("usage-organization-credit").locator("tbody tr");
   }
 
-  async gotoUsers(query = "") {
-    await this.page.goto(`/dashboard/platform/usage/users${query}`);
-  }
-
   heading(name = "Usage"): Locator {
     return this.page.getByRole("heading", { name, level: 1 });
   }
@@ -73,10 +69,6 @@ export class PlatformUsagePage {
     return this.page.getByTestId("usage-organizations-cards").locator("li:not([data-testid])");
   }
 
-  ownerRows(): Locator {
-    return this.page.getByTestId("usage-owners-table").locator("tbody tr");
-  }
-
   unattributed(): Locator {
     return this.page.getByTestId("usage-unattributed");
   }
@@ -100,10 +92,6 @@ export class PlatformUsagePage {
     await this.page.getByRole("textbox", { name: "Search organizations or owners" }).fill(text);
   }
 
-  async searchUsers(text: string) {
-    await this.page.getByRole("textbox", { name: "Search users or organizations" }).fill(text);
-  }
-
   async chooseBilling(label: string) {
     await this.page.getByRole("combobox", { name: "Billing" }).click();
     await this.page.getByRole("option", { name: label }).click();
@@ -115,10 +103,6 @@ export class PlatformUsagePage {
 
   organizationsFooter(): Locator {
     return this.page.getByTestId("usage-organizations-table").locator("tfoot");
-  }
-
-  ownersFooter(): Locator {
-    return this.page.getByTestId("usage-owners-table").locator("tfoot");
   }
 
   railLink(name: string): Locator {

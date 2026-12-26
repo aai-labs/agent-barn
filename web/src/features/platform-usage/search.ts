@@ -20,9 +20,3 @@ export const usageOrganizationSearch = {
   billing: oneOf(BILLING_FILTERS),
   spent: flag,
 };
-
-/** The Users page's search and filter. */
-export const usageUserSearch = {
-  user: textOrEmpty,
-  spent: flag,
-};
