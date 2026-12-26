@@ -3,7 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/shared/api";
 import { createQueryKeyStructure } from "@/shared/query-keys";
 
-import { PlatformUsageSchema, type PlatformUsage, type UsagePeriod } from "../schemas";
+import {
+  OrganizationDetailSchema,
+  type OrganizationDetail,
+  PlatformUsageSchema,
+  type PlatformUsage,
+  type UsagePeriod,
+} from "../schemas";
 import { usageWindowParams } from "../utils";
 
 export const platformUsageKey = createQueryKeyStructure("platform-usage");
@@ -19,6 +25,33 @@ export function usePlatformUsage(period: UsagePeriod, from: string | undefined, 
   });
   return {
     usage: query.data,
+    isLoading: query.isPending,
+    isFetching: query.isFetching,
+    error: query.error,
+    refetch: query.refetch,
+  };
+}
+
+/** One Organization's usage: its figures, spend per month by Agent, per Agent and model, and credit history. */
+export function useOrganizationUsage(
+  organizationId: string,
+  period: UsagePeriod,
+  from: string | undefined,
+  to: string | undefined,
+) {
+  const query = useQuery({
+    queryKey: [...platformUsageKey.detail(organizationId), { period, from: from ?? null, to: to ?? null }],
+    queryFn: async () => {
+      const params = usageWindowParams(period, from, to, new Date());
+      return (
+        await api.get<OrganizationDetail>(`/api/v1/platform/usage/organizations/${organizationId}?${params}`, {
+          schema: OrganizationDetailSchema,
+        })
+      ).data;
+    },
+  });
+  return {
+    detail: query.data,
     isLoading: query.isPending,
     isFetching: query.isFetching,
     error: query.error,

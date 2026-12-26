@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
 import { DataSupport } from "../pages/data-support/data-support.po";
-import { viewerUserContext } from "../pages/data-support/platform-usage-data-support.po";
+import { USAGE_ORG_A_ID, viewerUserContext } from "../pages/data-support/platform-usage-data-support.po";
 import { PlatformUsagePage } from "../pages/platform-usage-page.po";
 import UserContext from "../fixtures/user-context.json";
 
@@ -75,14 +75,15 @@ test.describe("Platform usage", () => {
       await expect(usage.lowCredit().first()).toContainText("of $400.00");
     });
 
-    test("opens an organization from the Overview on the Organizations page", async ({ page }) => {
+    test("opens an organization's detail from the Overview", async ({ page }) => {
       await data.platformUsage.interceptUsagePages();
+      await data.platformUsage.interceptGetOrganizationUsage();
       await usage.goto();
 
       await usage.topOrganizations().first().getByRole("link", { name: "Acme Robotics" }).click();
 
-      await expect(page).toHaveURL(/\/usage\/organizations\?org=Acme/);
-      await expect(usage.organizationRows()).toHaveCount(1);
+      await expect(page).toHaveURL(/\/usage\/organizations\/aaaa1111-1111-4111-8111-111111111111/);
+      await expect(usage.heading("Acme Robotics")).toBeVisible();
     });
 
     test("an error offers a retry", async ({ page }) => {
@@ -193,6 +194,50 @@ test.describe("Platform usage", () => {
       await expect(usage.ownerRows()).toHaveCount(1);
       await expect(usage.ownerRows().first()).toContainText("bo@bright.test");
       await expect(usage.ownersFooter()).toContainText("$30.00");
+    });
+  });
+
+  test.describe("Organization detail", () => {
+    test.beforeEach(async () => {
+      await data.users.interceptGetUserContextRequest({ userContext: viewerUserContext });
+      await data.platformUsage.interceptUsagePages();
+    });
+
+    test("shows the organization's figures, agents, models and credit", async () => {
+      await data.platformUsage.interceptGetOrganizationUsage();
+
+      await usage.gotoOrganization(USAGE_ORG_A_ID);
+
+      await expect(usage.heading("Acme Robotics")).toBeVisible();
+      await expect(usage.page.getByText("Team tier")).toBeVisible();
+      await expect(usage.total("usage-organization-spend")).toContainText("$120.00");
+      await expect(usage.total("usage-organization-spend")).toContainText("33%");
+      await expect(usage.total("usage-organization-balance")).toContainText("Low");
+      await expect(usage.monthlyChart()).toContainText("Sales Agent");
+      await expect(usage.organizationAgents()).toHaveCount(2);
+      await expect(usage.organizationAgents().first()).toContainText("Sales Agent");
+      await expect(usage.organizationAgents().first()).toContainText("50%");
+      await expect(usage.organizationModels().first()).toContainText("83%");
+      await expect(usage.organizationCredit()).toHaveCount(2);
+      await expect(usage.organizationCredit().first()).toContainText("Purchase");
+    });
+
+    test("opens from an organization's name on the Organizations page", async ({ page }) => {
+      await data.platformUsage.interceptGetOrganizationUsage();
+      await usage.gotoOrganizations();
+
+      await usage.organizationRows().first().getByRole("link", { name: "Acme Robotics" }).click();
+
+      await expect(page).toHaveURL(/\/usage\/organizations\/aaaa1111/);
+      await expect(usage.organizationAgents()).toHaveCount(2);
+    });
+
+    test("says so when the organization can't be found", async ({ page }) => {
+      await data.platformUsage.interceptGetOrganizationUsage({ status: 404 });
+
+      await usage.gotoOrganization(USAGE_ORG_A_ID);
+
+      await expect(page.getByText("We couldn't load this organization")).toBeVisible();
     });
   });
 

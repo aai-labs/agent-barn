@@ -3,8 +3,10 @@
 ## Read when
 
 Read before changing the Platform Usage pages (`/dashboard/platform/usage` and its
-`/organizations` and `/users` pages), their reads (`GET /platform/usage`,
-`GET /platform/usage/monthly`), their figures, or the Platform Viewer who may read them.
+`/organizations`, `/organizations/{id}` and `/users` pages), their reads
+(`GET /platform/usage`, `GET /platform/usage/monthly`,
+`GET /platform/usage/organizations/{id}`), their figures, or the Platform Viewer who may
+read them.
 
 ## Role in the system
 
@@ -79,6 +81,15 @@ only: on the hosted cloud, cloud tenants; a self-hosted installation's spend is 
   Users searches name, email and owned Organizations (`user`) and filters by spend
   (`spent`). Filtering is done in the browser over the one read. Each table's footer
   totals the rows its filters show, and CSV export takes those rows.
+- **Organization detail** (`GET /platform/usage/organizations/{id}`, the same viewer
+  guard): the Organization's row as the Organizations page shows it; its Tier, creation
+  date, live Agents and Members; its spend per month for 12 months stacked by its five
+  Agents that spent most (calls without an Agent, such as Agent Memory, by the name their
+  records captured); per Agent in the period with the change from the window before; per
+  model in the period; and its credit history, newest first. The credit history leaves out
+  the payment reference and who made each change. An Organization deleted since it spent
+  is read from its cost records alone; one with neither a row nor records is `404`. The
+  Organizations table, the Overview's lists and the Users page's Organization chips open it.
 - **Each Organization and owner carries its spend in the window before**
   (`previous_period_spend`, from the same pass over the cost records), shown as a change
   beside its spend in the period ("new" when nothing was spent before; none for a deleted
