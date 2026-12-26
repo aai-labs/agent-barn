@@ -311,6 +311,7 @@ test.describe("Platform usage", () => {
     await page.getByRole("button", { name: "More", exact: true }).click();
 
     await expect(page.getByRole("dialog").getByRole("link", { name: "Organizations" })).toHaveCount(0);
+    await expect(page.getByRole("dialog").getByRole("link", { name: "Platform usage" })).toHaveCount(0);
   });
 
   test.describe("as a Platform Viewer", () => {

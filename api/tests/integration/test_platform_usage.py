@@ -743,8 +743,12 @@ def test_the_viewer_guard_refuses_a_write_even_to_a_platform_administrator():
             lambda _=Depends(require_platform_viewer()): {"written": True},
             methods=["POST"],
         )
-        viewer = context.client.post("/api/v1/platform/usage/test-write", headers=_auth(context.viewer_token))
-        admin = context.client.post("/api/v1/platform/usage/test-write", headers=_auth(context.admin_token))
+        try:
+            viewer = context.client.post("/api/v1/platform/usage/test-write", headers=_auth(context.viewer_token))
+            admin = context.client.post("/api/v1/platform/usage/test-write", headers=_auth(context.admin_token))
+        finally:
+            # The app is built per scenario, but leave it as it was all the same.
+            subapi.router.routes.pop()
 
     assert_that([viewer.status_code, admin.status_code], equal_to([403, 403]))
 

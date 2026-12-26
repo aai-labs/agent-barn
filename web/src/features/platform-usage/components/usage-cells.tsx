@@ -87,7 +87,16 @@ export function BalanceBadge({ row }: { row: UsageOrganization }) {
 
 /** The balance, with a meter of what is left of the credit granted, the amount granted,
  *  and a status when low or out. */
-export function BalanceCell({ row, align = "end" }: { row: UsageOrganization; align?: "start" | "end" }) {
+export function BalanceCell({
+  row,
+  align = "end",
+  showGranted = true,
+}: {
+  row: UsageOrganization;
+  align?: "start" | "end";
+  /** Leave "of $X" out where the caller says how much was granted itself. */
+  showGranted?: boolean;
+}) {
   if (!row.exists) return <span style={{ color: "var(--ink-5)" }}>—</span>;
   if (!row.onCredit) return <span style={{ color: "var(--ink-3)" }}>Renewing limit</span>;
   if (row.balanceUsd === null) return <span style={{ color: "var(--ink-3)" }}>Not observed yet</span>;
@@ -105,7 +114,7 @@ export function BalanceCell({ row, align = "end" }: { row: UsageOrganization; al
       <div className="h-[3px] w-full overflow-hidden rounded-full" style={{ background: "var(--line)" }} aria-hidden>
         <div className="h-full rounded-full" style={{ width: `${left * 100}%`, background: tone }} />
       </div>
-      {row.creditGrantedUsd !== null && (
+      {showGranted && row.creditGrantedUsd !== null && (
         <span className="text-[11.5px] tabular-nums" style={{ color: "var(--ink-3)" }}>
           of {formatSpend(row.creditGrantedUsd)}
         </span>
