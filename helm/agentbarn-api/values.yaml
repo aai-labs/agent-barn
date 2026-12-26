@@ -169,9 +169,10 @@ restorePoints:
   size: "1Gi"
   maxPerAgent: 5
   # A large Agent (about 110k files, 4 GB) takes 10 to 15 minutes to capture, so
-  # 900 seconds cut its scheduled snapshots off.
+  # 900 seconds cut its scheduled snapshots off. A restore captures a safety net
+  # first and then extracts, so it gets longer.
   captureTimeoutSeconds: 1800
-  restoreTimeoutSeconds: 1800
+  restoreTimeoutSeconds: 2700
   reconciliation:
     # Every 10 minutes. A row's status is otherwise only resolved when someone reads
     # it, so a capture nobody watches holds its volume indefinitely. A row idle for
