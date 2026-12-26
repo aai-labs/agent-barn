@@ -22,6 +22,13 @@ its content and the frame does the rest. A page that needs a different frame on 
 (`../../web/src/features/navigation/hooks/use-page-frame.ts`), which is the one place frames
 are chosen.
 
+On desktop the page column scrolls, not the window. A dashboard page MUST NOT scroll or
+measure the window directly: it uses `scrollPageToTop`
+(`../../web/src/features/navigation/page-scroll.ts`) instead of `window.scrollTo`, and
+`usePageVirtualizer` (`../../web/src/features/navigation/hooks/use-page-virtualizer.ts`)
+instead of `useWindowVirtualizer`. A sticky element inside a page is offset from the top of
+the column, not the window.
+
 ## Accessibility
 
 `bun lint` checks JSX against the `jsx-a11y` rules enabled in `../../web/bunfig.toml`, as

@@ -2,6 +2,8 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
+import { scrollPageToTop } from "@/features/navigation/page-scroll";
+
 import { useEventDeliveryEventTypes } from "../hooks/use-event-delivery-event-types";
 import { useEventDeliverySummary } from "../hooks/use-event-delivery-summary";
 import { useEventDeliveries } from "../hooks/use-event-deliveries";
@@ -116,7 +118,7 @@ export function EventDeliveryMonitorPage() {
     setExpandedId(null);
     void summary.refetch();
     void refetch();
-    window.scrollTo({ top: 0 });
+    scrollPageToTop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [summary.refetch, refetch]);
 

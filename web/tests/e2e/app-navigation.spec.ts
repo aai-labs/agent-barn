@@ -100,6 +100,33 @@ test.describe("App navigation", () => {
       await expect(page).toHaveTitle("Usage | Agent Barn");
     });
 
+    test("scrolls the page under the rail, path bar and panel, which stay put", async ({ page }) => {
+      await navigation.gotoAgent(MOCK_AGENT_ID);
+      await navigation.panelLink("Tool calls").click();
+      await expect(navigation.breadcrumbCurrent()).toHaveText("Tool calls");
+      // Whatever the page holds, make it taller than the window.
+      await navigation.pageContent().evaluate((main) => {
+        const filler = document.createElement("div");
+        filler.style.height = "3000px";
+        main.append(filler);
+      });
+      const fixed = [navigation.mainNavigation(), navigation.breadcrumb(), navigation.panel()];
+      const before = await Promise.all(fixed.map((part) => part.boundingBox()));
+
+      await navigation.pageContent().hover();
+      await page.mouse.wheel(0, 1500);
+
+      const column = page.locator('[data-scroll-restoration-id="page"]');
+      await expect.poll(() => column.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      expect(await Promise.all(fixed.map((part) => part.boundingBox()))).toEqual(before);
+
+      // A new page starts at its top.
+      await navigation.mainLink("Usage").click();
+      await expect(page).toHaveTitle("Usage | Agent Barn");
+      await expect.poll(() => column.evaluate((element) => element.scrollTop)).toBe(0);
+    });
+
     test("announces the page it opens and moves focus to it", async ({ page }) => {
       await navigation.gotoHome();
       await expect(navigation.mainLink("Team")).toHaveAttribute("aria-current", "page");

@@ -6,6 +6,7 @@ import { usePlatformView } from "@/features/organizations/hooks/use-platform-vie
 import { cn } from "@/lib/utils";
 
 import { PAGE_FRAME_CLASS, usePageFrame, type PageFrame } from "../hooks/use-page-frame";
+import { PAGE_SCROLL_ID } from "../page-scroll";
 import { ContextPanel } from "./context-panel";
 import { MobileBottomBar } from "./mobile-bottom-bar";
 import { MobileTopBar } from "./mobile-top-bar";
@@ -16,10 +17,14 @@ import { PathBar } from "./path-bar";
  * The dashboard frame. On desktop: the rail down the left edge, the path bar along the
  * top, and below it the navigation panel beside the page. On phones the rail becomes a
  * bottom bar and the panel a section sheet opened from the top bar.
+ *
+ * On desktop the frame is held to the window and only the page column scrolls, so the
+ * rail, path bar and panel stay put; scrolling the window instead let macOS's overscroll
+ * bounce carry them along. On phones the window scrolls.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-screen lg:flex" style={{ background: "var(--bg)" }}>
+    <div className="min-h-screen lg:flex lg:h-screen lg:overflow-hidden" style={{ background: "var(--bg)" }}>
       <NavRail />
       <div className="flex min-w-0 flex-1 flex-col">
         {/* The path bar, the panel and the phone bar read the URL's query, which needs a
@@ -27,7 +32,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Suspense fallback={null}>
           <PathBar />
         </Suspense>
-        <div className="flex-1 lg:flex">
+        <div className="flex-1 lg:flex lg:min-h-0">
           <Suspense fallback={null}>
             <ContextPanel />
           </Suspense>
@@ -49,14 +54,16 @@ function FramedPageColumn({ children }: { children: ReactNode }) {
 /**
  * The page beside the navigation, in its frame (`usePageFrame`): every page's width and
  * margins come from here, never from the page. A frame that grows to the window's height
- * holds this column to it on desktop, so the page inside can fill it.
+ * holds this column to it on desktop, so the page inside can fill it. On desktop this
+ * column is the page's scroll container (`page-scroll`).
  */
 function PageColumn({ frame, children }: { frame: PageFrame; children: ReactNode }) {
   const isPlatformView = usePlatformView();
   return (
     <div
+      data-scroll-restoration-id={PAGE_SCROLL_ID}
       className={cn(
-        "flex min-w-0 flex-1 flex-col pb-[calc(60px+env(safe-area-inset-bottom))] lg:pb-0",
+        "flex min-w-0 flex-1 flex-col pb-[calc(60px+env(safe-area-inset-bottom))] lg:min-h-0 lg:overflow-y-auto lg:pb-0",
         (frame === "fill" || frame === "tall") && "lg:h-[calc(100vh-3.5rem)]",
       )}
     >

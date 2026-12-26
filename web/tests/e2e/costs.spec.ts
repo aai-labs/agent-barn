@@ -269,6 +269,8 @@ test.describe("Organization costs", () => {
     await page.goto(COSTS_URL);
     await expect(page.getByTestId("cost-list")).toBeVisible();
 
+    // The wheel scrolls what is under the pointer; on desktop that is the page column.
+    await page.getByTestId("cost-list").hover();
     await page.mouse.wheel(0, 40000);
 
     await expect(page.getByText("model-50")).toBeVisible();

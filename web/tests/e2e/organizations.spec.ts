@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { OrganizationDetailPage } from "../pages/organization-detail-page.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { ORG_A_ID, ORG_B_ID } from "../pages/data-support/organization-data-support.po";
+import { scrollPage } from "../support/page-scroll";
 
 const ORGS_URL = "/dashboard/platform/organizations";
 const DETAIL_URL = `/dashboard/${ORG_A_ID}/members`;
@@ -104,7 +105,7 @@ test.describe("Organizations — list", () => {
     await page.goto(ORGS_URL);
     await expect(page.getByText("Organization 0")).toBeVisible();
 
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await scrollPage(page, "bottom");
 
     await expect(page.getByText("Organization 20")).toBeVisible();
   });

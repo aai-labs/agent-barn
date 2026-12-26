@@ -22,6 +22,7 @@ import {
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { mockTemplateCheck, mockTemplateConflict } from "../pages/data-support/platform-template-data-support.po";
 import { activeOneDriveConnection, oneDriveEntry } from "../pages/data-support/sync-provider-data-support.po";
+import { scrollPage } from "../support/page-scroll";
 
 const filesAreSent = "It sends the Template's files to the model provider.";
 
@@ -742,7 +743,7 @@ test.describe("Agent configuration page", () => {
     await configurationPage.sectionLink("Skills").click();
     await expect(page.getByText("paged-skill-0", { exact: true })).toBeVisible();
 
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await scrollPage(page, "bottom");
     await expect(page.getByText("paged-skill-15", { exact: true })).toBeVisible();
   });
 

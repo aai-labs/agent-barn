@@ -3569,6 +3569,7 @@ test.describe("Agent Detail Page — Costs tab", () => {
     await expect(page.getByTestId("agent-calls-range")).toHaveText("Showing 1–10 of 23 calls");
 
     // Reaching the bottom of the page must not fetch another page.
+    await calls.hover();
     await page.mouse.wheel(0, 10_000);
     await calls.getByRole("button", { name: "Next" }).scrollIntoViewIfNeeded();
     await expect(calls.getByTestId("cost-row")).toHaveCount(10);

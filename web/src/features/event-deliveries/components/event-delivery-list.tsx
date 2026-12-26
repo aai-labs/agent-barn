@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
-import { useWindowVirtualizer } from "@tanstack/react-virtual";
+import { useEffect } from "react";
 import { Loader2, SearchX, Waypoints } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { usePageVirtualizer } from "@/features/navigation/hooks/use-page-virtualizer";
 
 import type { EventDelivery } from "../schemas";
 import { EventDeliveryRow } from "./event-delivery-row";
@@ -37,13 +37,11 @@ export function EventDeliveryList({
   isFetchingNextPage,
   isFetchingNextPageError,
 }: EventDeliveryListProps) {
-  const [scrollMargin, setScrollMargin] = useState(0);
   const virtualRowCount = hasNextPage ? deliveries.length + 1 : deliveries.length;
-  const rowVirtualizer = useWindowVirtualizer({
+  const { virtualizer: rowVirtualizer, listRef } = usePageVirtualizer({
     count: virtualRowCount,
     estimateSize: () => 44,
     overscan: 8,
-    scrollMargin,
   });
   const virtualRows = rowVirtualizer.getVirtualItems();
 
@@ -125,7 +123,7 @@ export function EventDeliveryList({
         ))}
       </div>
       <div
-        ref={(node) => setScrollMargin(node?.offsetTop ?? 0)}
+        ref={listRef}
         style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}
       >
         {virtualRows.map((virtualRow) => {

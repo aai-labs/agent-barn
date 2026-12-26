@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
-import { useWindowVirtualizer } from "@tanstack/react-virtual";
+import { useEffect } from "react";
 import { Loader2, Receipt, SearchX } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { usePageVirtualizer } from "@/features/navigation/hooks/use-page-virtualizer";
 
 import type { CostRecord, PlatformCostRecord } from "../schemas";
 import { CostRow } from "./cost-row";
@@ -40,15 +40,13 @@ export function CostList({
   isFetchingNextPageError,
   showOrganization = false,
 }: CostListProps) {
-  const [scrollMargin, setScrollMargin] = useState(0);
   const grid = showOrganization ? PLATFORM_GRID : ORG_GRID;
 
   const virtualRowCount = hasNextPage ? records.length + 1 : records.length;
-  const rowVirtualizer = useWindowVirtualizer({
+  const { virtualizer: rowVirtualizer, listRef } = usePageVirtualizer({
     count: virtualRowCount,
     estimateSize: () => 40,
     overscan: 8,
-    scrollMargin,
   });
   const virtualRows = rowVirtualizer.getVirtualItems();
 
@@ -119,9 +117,7 @@ export function CostList({
   return (
     <div
       className="af-card overflow-hidden"
-      ref={(node) => {
-        if (node) setScrollMargin(node.offsetTop);
-      }}
+      ref={listRef}
       data-testid="cost-list"
     >
       <ListHeader grid={grid} showOrganization={showOrganization} />

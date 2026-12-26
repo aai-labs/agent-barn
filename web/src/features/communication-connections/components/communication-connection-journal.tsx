@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -21,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { admissionName } from "@/features/communication-connections/admission";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { usePageVirtualizer } from "@/features/navigation/hooks/use-page-virtualizer";
 import {
   useCommunicationConnectionJournal,
   useCommunicationDeliveryLifecycle,
@@ -100,16 +100,14 @@ export function CommunicationConnectionJournal({
   onRetryDelivery: (deliveryId: string) => void;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [scrollMargin, setScrollMargin] = useState(0);
   const [filters, setFilters] = useState<JournalFilters>({});
   const journal = useCommunicationConnectionJournal(agentId, connectionId, kind, { ...filters, ...timeRange });
   const { entries, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchingNextPageError } = journal;
   const virtualRowCount = hasNextPage ? entries.length + 1 : entries.length;
-  const rowVirtualizer = useWindowVirtualizer({
+  const { virtualizer: rowVirtualizer, listRef } = usePageVirtualizer({
     count: virtualRowCount,
     estimateSize: () => 44,
     overscan: 8,
-    scrollMargin,
   });
   const virtualRows = rowVirtualizer.getVirtualItems();
 
@@ -216,7 +214,7 @@ export function CommunicationConnectionJournal({
           ))}
         </div>
         <div
-          ref={(node) => setScrollMargin(node?.offsetTop ?? 0)}
+          ref={listRef}
           style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}
         >
           {virtualRows.map((virtualRow) => {

@@ -15,6 +15,7 @@ import {
   mockPlatformUsageUnavailable,
 } from "../pages/data-support/resource-usage-data-support.po";
 import { PlatformResourceUsagePage } from "../pages/platform-resource-usage-page.po";
+import { scrollPage } from "../support/page-scroll";
 
 const GIB = 1024 ** 3;
 
@@ -876,7 +877,7 @@ test.describe("Platform opened agent rows (platform_admin)", () => {
     await expect(usagePage.agentDetails()).toBeVisible();
     expect(asked).toHaveLength(1);
 
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await scrollPage(page, "top");
     const belowTheFold = await usagePage
       .agentDetails()
       .evaluate((el) => el.getBoundingClientRect().top - window.innerHeight);
