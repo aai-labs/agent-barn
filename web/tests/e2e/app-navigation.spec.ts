@@ -295,14 +295,15 @@ test.describe("App navigation", () => {
       await expect(page.locator('main a[href^="/dashboard/platform"]')).toHaveCount(0);
     });
 
-    test("shows each Platform area panel and keeps Resource Usage out of Spend", async () => {
+    test("shows each Platform area panel and keeps Resource Usage out of Usage", async () => {
       await navigation.gotoPlatform("/users");
       await expect(navigation.breadcrumbCurrent()).toHaveText("Users");
       await expect(navigation.panels()).toHaveCount(0);
 
       await navigation.gotoPlatform("/costs");
+      await expect(navigation.mainLink("Usage")).toHaveAttribute("aria-current", "page");
+      await expect(navigation.panelSections()).toHaveText(["Overview", "Costs", "Billing"]);
       await expect(navigation.panelLink("Costs")).toHaveAttribute("aria-current", "page");
-      await expect(navigation.panelLink("Billing")).toBeVisible();
       await expect(navigation.panelLink("Resource Usage")).toHaveCount(0);
 
       await navigation.gotoPlatform();

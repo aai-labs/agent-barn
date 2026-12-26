@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { getRouteApi } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 
@@ -9,6 +10,7 @@ import { formatSpend } from "@/features/costs/format";
 
 import { usePlatformUsage } from "../hooks/use-platform-usage";
 import { USAGE_PERIODS, type UsagePeriod } from "../schemas";
+import type { OrganizationFilters, OwnerFilters } from "../utils";
 import { UsageOrganizationsTable } from "./usage-organizations-table";
 import { UsageOwnersTable } from "./usage-owners-table";
 
@@ -26,12 +28,39 @@ const PERIOD_LABEL: Record<UsagePeriod, string> = {
  * Administrators; it reads only aggregates, never conversations or chat identities.
  */
 export function PlatformUsagePage() {
-  const { period, from, to } = route.useSearch();
+  const { period, from, to, org, billing, spent, user, userSpent } = route.useSearch();
   const navigate = route.useNavigate();
   const { usage, isLoading, isFetching, error, refetch } = usePlatformUsage(period, from, to);
 
   const setPeriod = (next: UsagePeriod) =>
     void navigate({ search: (prev) => ({ ...prev, period: next, from: undefined, to: undefined }) });
+  // Filters live in the address, so a filtered view can be shared; replace, so typing
+  // a search doesn't fill the history.
+  const setOrganizationFilters = useCallback(
+    (change: Partial<OrganizationFilters>) =>
+      void navigate({
+        replace: true,
+        search: (prev) => ({
+          ...prev,
+          ...("query" in change ? { org: change.query } : {}),
+          ...("billing" in change ? { billing: change.billing } : {}),
+          ...("spentOnly" in change ? { spent: change.spentOnly } : {}),
+        }),
+      }),
+    [navigate],
+  );
+  const setOwnerFilters = useCallback(
+    (change: Partial<OwnerFilters>) =>
+      void navigate({
+        replace: true,
+        search: (prev) => ({
+          ...prev,
+          ...("query" in change ? { user: change.query } : {}),
+          ...("spentOnly" in change ? { userSpent: change.spentOnly } : {}),
+        }),
+      }),
+    [navigate],
+  );
   const setRange = (nextFrom: string, nextTo: string) =>
     void navigate({
       search: (prev) => ({ ...prev, period: "custom", from: nextFrom || undefined, to: nextTo || undefined }),
@@ -44,7 +73,8 @@ export function PlatformUsagePage() {
           Usage
         </h1>
         <p className="mb-0 mt-1 text-[0.9rem]" style={{ color: "var(--ink-3)" }}>
-          Cloud model spend in US dollars, with credit bought and left, per organization and per owner.
+          Model spend in US dollars, with credit bought and left, per organization and per owner. Totals cover the whole
+          platform; the tables' footers total what their filters show.
         </p>
       </div>
 
@@ -84,7 +114,7 @@ export function PlatformUsagePage() {
         <AppErrorState error={error} title="We couldn't load usage" onRetry={() => void refetch()} />
       ) : usage ? (
         <>
-          <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="usage-totals">
+          <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="usage-totals">
             <StatCard
               label="Spend in period"
               value={formatSpend(usage.totals.periodSpend)}
@@ -100,7 +130,7 @@ export function PlatformUsagePage() {
             <StatCard
               label="Amount paid in period"
               value={formatSpend(usage.totals.amountPaidUsd)}
-              hint="Less refunds; no subscriptions"
+              hint="Credit purchases, less refunds"
               testId="usage-amount-paid"
             />
             <StatCard
@@ -111,8 +141,16 @@ export function PlatformUsagePage() {
             />
           </div>
 
-          <UsageOrganizationsTable organizations={usage.organizations} />
-          <UsageOwnersTable owners={usage.owners} />
+          <UsageOrganizationsTable
+            organizations={usage.organizations}
+            filters={{ query: org, billing, spentOnly: spent }}
+            onFiltersChange={setOrganizationFilters}
+          />
+          <UsageOwnersTable
+            owners={usage.owners}
+            filters={{ query: user, spentOnly: userSpent }}
+            onFiltersChange={setOwnerFilters}
+          />
 
           <section className="af-card mb-6 p-4" aria-labelledby="usage-unattributed-heading">
             <h2

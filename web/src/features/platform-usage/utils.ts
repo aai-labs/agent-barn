@@ -105,3 +105,47 @@ export function sortRows<T>(rows: T[], value: (row: T) => string | number | null
     return direction === "asc" ? order : -order;
   });
 }
+
+/** How an Organization pays for model spend, as the Organizations filter offers it. */
+export const BILLING_FILTERS = ["credit", "renewing", "trial"] as const;
+export type BillingFilter = (typeof BILLING_FILTERS)[number];
+
+export type OrganizationFilters = { query: string; billing: BillingFilter | undefined; spentOnly: boolean };
+export type OwnerFilters = { query: string; spentOnly: boolean };
+
+const matches = (query: string, ...values: (string | null | undefined)[]) => {
+  const needle = query.trim().toLowerCase();
+  return !needle || values.some((value) => value?.toLowerCase().includes(needle));
+};
+
+/** Organizations matching a search (name, owner name or email, id), a billing kind and,
+ *  optionally, only those that spent in the period. */
+export function filterOrganizations(rows: UsageOrganization[], filters: OrganizationFilters): UsageOrganization[] {
+  return rows.filter(
+    (row) =>
+      matches(filters.query, row.organizationName, row.organizationId, row.owner?.email, row.owner?.fullName) &&
+      (filters.billing === undefined ||
+        (filters.billing === "credit" && row.onCredit) ||
+        (filters.billing === "renewing" && row.exists && !row.onCredit) ||
+        (filters.billing === "trial" && row.isTrial)) &&
+      (!filters.spentOnly || row.periodSpend > 0),
+  );
+}
+
+/** Owners matching a search (name, email, an owned Organization's name) and, optionally,
+ *  only those whose Organizations spent in the period. */
+export function filterOwners(rows: UsageOwnerRow[], filters: OwnerFilters): UsageOwnerRow[] {
+  return rows.filter(
+    (row) =>
+      matches(
+        filters.query,
+        row.email,
+        row.fullName,
+        ...row.organizations.map((organization) => organization.organizationName),
+      ) &&
+      (!filters.spentOnly || row.periodSpend > 0),
+  );
+}
+
+export const sum = <T>(rows: T[], value: (row: T) => number | null) =>
+  rows.reduce((total, row) => total + (value(row) ?? 0), 0);

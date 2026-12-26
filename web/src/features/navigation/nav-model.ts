@@ -81,6 +81,8 @@ type PlatformPage = {
   label: string;
   to: PlatformPath;
   icon: LucideIcon;
+  /** Open to a Platform Viewer, who sees only these pages. */
+  viewer?: boolean;
 };
 
 export type PlatformArea = {
@@ -88,8 +90,6 @@ export type PlatformArea = {
   label: string;
   icon: LucideIcon;
   pages: PlatformPage[];
-  /** Open to a Platform Viewer, who sees only these areas. */
-  viewer?: boolean;
 };
 
 /**
@@ -157,26 +157,10 @@ export const PLATFORM_AREAS: PlatformArea[] = [
     key: "usage",
     label: "Usage",
     icon: BarChart3,
-    viewer: true,
-    pages: [{ key: "usage", label: "Usage", to: "/dashboard/platform/usage", icon: BarChart3 }],
-  },
-  {
-    key: "spend",
-    label: "Spend",
-    icon: Wallet,
     pages: [
-      {
-        key: "costs",
-        label: "Costs",
-        to: "/dashboard/platform/costs",
-        icon: Receipt,
-      },
-      {
-        key: "billing",
-        label: "Billing",
-        to: "/dashboard/platform/billing",
-        icon: CreditCard,
-      },
+      { key: "usage", label: "Overview", to: "/dashboard/platform/usage", icon: BarChart3, viewer: true },
+      { key: "costs", label: "Costs", to: "/dashboard/platform/costs", icon: Receipt },
+      { key: "billing", label: "Billing", to: "/dashboard/platform/billing", icon: CreditCard },
     ],
   },
   {
@@ -205,6 +189,14 @@ export const PLATFORM_AREAS: PlatformArea[] = [
     pages: [{ key: "settings", label: "Settings", to: "/dashboard/platform/settings", icon: Settings2 }],
   },
 ];
+
+/** The areas and pages a reader sees: all of them, or a Platform Viewer's alone. */
+export function platformAreasFor(viewerOnly: boolean): PlatformArea[] {
+  if (!viewerOnly) return PLATFORM_AREAS;
+  return PLATFORM_AREAS.map((area) => ({ ...area, pages: area.pages.filter((page) => page.viewer) })).filter(
+    (area) => area.pages.length > 0,
+  );
+}
 
 /** Overview is the prefix of every other Platform page, so it matches exactly. */
 export function isPlatformPageActive(pathname: string, to: PlatformPath) {
