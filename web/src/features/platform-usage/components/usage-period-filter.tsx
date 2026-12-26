@@ -1,0 +1,65 @@
+import { Loader2 } from "lucide-react";
+
+import { DateRangePicker } from "@/components/date-range-picker";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+import { USAGE_PERIODS, type UsagePeriod } from "../schemas";
+
+const PERIOD_LABEL: Record<UsagePeriod, string> = {
+  month: "This month",
+  "30d": "Last 30 days",
+  custom: "Custom dates",
+};
+
+/** The period a Usage page reads: this month, the last 30 days, or picked dates. */
+export function UsagePeriodFilter({
+  period,
+  from,
+  to,
+  onPeriodChange,
+  onRangeChange,
+  isRefreshing,
+}: {
+  period: UsagePeriod;
+  from: string | undefined;
+  to: string | undefined;
+  onPeriodChange: (period: UsagePeriod) => void;
+  onRangeChange: (from: string, to: string) => void;
+  isRefreshing: boolean;
+}) {
+  return (
+    <div className="mb-5 flex flex-wrap items-center gap-2.5">
+      <Select value={period} onValueChange={(value) => onPeriodChange(value as UsagePeriod)}>
+        <SelectTrigger className="af-input !h-auto" style={{ width: "10rem" }} aria-label="Period">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            {USAGE_PERIODS.map((option) => (
+              <SelectItem key={option} value={option}>
+                {PERIOD_LABEL[option]}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      {period === "custom" && (
+        <DateRangePicker
+          from={from ?? ""}
+          to={to ?? ""}
+          onChange={onRangeChange}
+          placeholder="Pick dates"
+          width="16rem"
+          ariaLabel="Date range"
+        />
+      )}
+      {isRefreshing && <Loader2 size={15} className="animate-spin" aria-label="Refreshing" />}
+    </div>
+  );
+}
+
+/** Names the window a figure is compared against, e.g. "the 26 days before". */
+export function previousWindowLabel(fromDate: string, toDate: string): string {
+  const days = Math.max(1, Math.round((new Date(toDate).getTime() - new Date(fromDate).getTime()) / 86_400_000));
+  return `the ${days} ${days === 1 ? "day" : "days"} before`;
+}

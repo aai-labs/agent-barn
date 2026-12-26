@@ -2,8 +2,9 @@
 
 ## Read when
 
-Read before changing the Platform Usage page (`/dashboard/platform/usage`), its read
-(`GET /platform/usage`), its figures, or the Platform Viewer who may read it.
+Read before changing the Platform Usage pages (`/dashboard/platform/usage` and its
+`/organizations` and `/users` pages), their reads (`GET /platform/usage`,
+`GET /platform/usage/monthly`), their figures, or the Platform Viewer who may read them.
 
 ## Role in the system
 
@@ -59,14 +60,26 @@ only: on the hosted cloud, cloud tenants; a self-hosted installation's spend is 
   alone and redirects them there from any other Platform page; their Platform rail and
   panel list Usage's Overview only, and the dashboard sends a viewer without an
   Organization to it.
-- **One Usage area.** On the Platform rail, Usage holds Overview (this page), Costs and
-  Billing; there is no separate Spend area.
-- **Search and filters are the reader's, kept in the address.** The Organizations table
-  searches name, id and owner (`org`), filters by billing (`billing`: on credit, renewing
-  limit, trial) and by spend in the period (`spent`); the Users table searches name,
-  email and owned Organizations (`user`) and filters by spend (`userSpent`). Filtering is
-  done in the browser over the one read. Each table's footer totals the rows its filters
-  show, and CSV export takes those rows; the totals cards stay platform-wide.
+- **One Usage area.** On the Platform rail, Usage holds Overview, Organizations, Users,
+  Costs and Billing; there is no separate Spend area. A Platform Viewer's panel lists the
+  first three.
+- **Overview.** The period's spend, credit sold and amount paid, each with its change
+  against the window of the same length just before (`totals.previous`), and today's
+  combined balance; spend per UTC calendar month for the last 12 months, stacked by the
+  five Organizations that spent most in those months, the rest as "Other organizations"
+  and the unattributed bucket last (`GET /platform/usage/monthly`; the month in progress
+  is to date); the ten Organizations that spent most in the period; and Organizations on
+  credit with 20% or less of their credit granted (`credit_granted_usd`) left, or none.
+  The chart's colours are the dataviz skill's validated categorical slots, which pass for
+  stacked segments; four sit below 3:1 on white, so the chart has a legend, a tooltip per
+  month and a table view.
+- **Organizations and Users pages: search and filters are the reader's, kept in the
+  address.** Organizations searches name, id and owner (`org`), filters by billing
+  (`billing`: on credit, renewing limit, trial) and by spend in the period (`spent`);
+  Users searches name, email and owned Organizations (`user`) and filters by spend
+  (`spent`). Filtering is done in the browser over the one read. Each table's footer
+  totals the rows its filters show, and CSV export takes those rows. The Organizations
+  page also states the unattributed spend.
 
 ## Source map
 

@@ -1,7 +1,12 @@
 import type { CurrentUserContext } from "@/auth/schemas";
 
-/** The one Platform page a Platform Viewer opens. */
+/** Where a Platform Viewer lands; they open this page and the Usage pages beneath it. */
 export const PLATFORM_USAGE_PATH = "/dashboard/platform/usage";
+
+/** A page a Platform Viewer may open: Usage's Overview, Organizations or Users. */
+export function isPlatformUsagePath(pathname: string): boolean {
+  return pathname === PLATFORM_USAGE_PATH || pathname.startsWith(`${PLATFORM_USAGE_PATH}/`);
+}
 
 /** May open Platform View at all: a Platform Administrator, or a Platform Viewer for Usage alone. */
 export function entersPlatform(user: Pick<CurrentUserContext, "isPlatformAdmin" | "isPlatformViewer">): boolean {

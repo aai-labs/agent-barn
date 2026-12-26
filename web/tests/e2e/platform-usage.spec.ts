@@ -18,35 +18,29 @@ test.describe("Platform usage", () => {
     await data.auth.interceptRefreshRequest();
   });
 
-  test.describe("as a Platform admin", () => {
+  test.describe("Overview, as a Platform admin", () => {
     test.beforeEach(async () => {
       await data.users.interceptGetUserContextRequest();
     });
 
-    test("shows totals, organizations, owners and the unattributed bucket", async () => {
-      await data.platformUsage.interceptGetUsage();
+    test("shows the period's totals against the window before", async () => {
+      await data.platformUsage.interceptUsagePages();
 
       await usage.goto();
 
       await expect(usage.heading()).toBeVisible();
       await expect(usage.total("usage-period-spend")).toContainText("$152.50");
+      await expect(usage.total("usage-period-spend")).toContainText("↑ 25% vs the 25 days before");
       await expect(usage.total("usage-credit-sold")).toContainText("$200.00");
-      await expect(usage.total("usage-amount-paid")).toContainText("$210.00");
       await expect(usage.total("usage-balance")).toContainText("$61.25");
-      await expect(usage.organizationRows()).toHaveCount(3);
-      await expect(usage.organizationRows().first()).toContainText("Acme Robotics");
-      await expect(usage.organizationRows().first()).toContainText("ada@acme.test");
-      await expect(usage.organizationRows().nth(2)).toContainText("deleted");
-      await expect(usage.ownersHeading()).toBeVisible();
-      await expect(usage.ownerRows()).toHaveCount(2);
-      await expect(usage.unattributed()).toContainText("$2.50 in period (40 calls)");
     });
 
     test("reads this calendar month by default and the last 30 days on request", async () => {
+      await data.platformUsage.interceptGetMonthlyUsage();
       const requests = await data.platformUsage.interceptGetUsage();
 
       await usage.goto();
-      await expect(usage.organizationRows()).toHaveCount(3);
+      await expect(usage.total("usage-period-spend")).toContainText("$152.50");
       const now = new Date();
       const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
       expect(requests.at(-1)?.get("from_date")).toBe(monthStart);
@@ -55,51 +49,101 @@ test.describe("Platform usage", () => {
       await expect.poll(() => requests.at(-1)?.get("period")).toBe("THIRTY_DAYS");
     });
 
-    test("sorts organizations by a column", async () => {
-      await data.platformUsage.interceptGetUsage();
+    test("charts spend per month and offers the figures as a table", async () => {
+      await data.platformUsage.interceptUsagePages();
       await usage.goto();
 
-      await usage.sortOrganizationsBy("Organization");
+      await expect(usage.monthlyChart()).toBeVisible();
+      await expect(usage.monthlyChart()).toContainText("Acme Robotics");
 
+      await usage.showMonthlyTable();
+
+      await expect(usage.monthlyTableRows()).toHaveCount(12);
+      await expect(usage.monthlyTableRows().last()).toContainText("(to date)");
+      await expect(usage.monthlyTableRows().last()).toContainText("$152.50");
+    });
+
+    test("lists the top spenders and who is running low on credit", async () => {
+      await data.platformUsage.interceptUsagePages();
+      await usage.goto();
+
+      await expect(usage.topOrganizations()).toHaveCount(2);
+      await expect(usage.topOrganizations().first()).toContainText("Acme Robotics");
+      await expect(usage.topOrganizations().first()).toContainText("79%");
+      await expect(usage.lowCredit()).toHaveCount(1);
+      await expect(usage.lowCredit().first()).toContainText("$61.25");
+      await expect(usage.lowCredit().first()).toContainText("of $400.00");
+    });
+
+    test("opens an organization from the Overview on the Organizations page", async ({ page }) => {
+      await data.platformUsage.interceptUsagePages();
+      await usage.goto();
+
+      await usage.topOrganizations().first().getByRole("link", { name: "Acme Robotics" }).click();
+
+      await expect(page).toHaveURL(/\/usage\/organizations\?org=Acme/);
+      await expect(usage.organizationRows()).toHaveCount(1);
+    });
+
+    test("an error offers a retry", async ({ page }) => {
+      await data.platformUsage.interceptGetMonthlyUsage();
+      await data.platformUsage.interceptGetUsage({ status: 500 });
+      await usage.goto();
+
+      await expect(page.getByText("We couldn't load usage")).toBeVisible();
+    });
+
+    test("lists Overview, Organizations, Users, Costs and Billing under Usage", async () => {
+      await data.platformUsage.interceptUsagePages();
+      await usage.goto();
+
+      await expect(usage.panelLink("Organizations")).toBeVisible();
+      await expect(usage.panelLink("Costs")).toBeVisible();
+      await expect(usage.panelLink("Billing")).toBeVisible();
+    });
+  });
+
+  test.describe("Organizations and Users, as a Platform admin", () => {
+    test.beforeEach(async () => {
+      await data.users.interceptGetUserContextRequest();
+      await data.platformUsage.interceptUsagePages();
+    });
+
+    test("shows every organization, deleted ones marked, and the unattributed spend", async () => {
+      await usage.gotoOrganizations();
+
+      await expect(usage.heading("Organizations")).toBeVisible();
+      await expect(usage.organizationRows()).toHaveCount(3);
+      await expect(usage.organizationRows().first()).toContainText("ada@acme.test");
+      await expect(usage.organizationRows().nth(2)).toContainText("deleted");
+      await expect(usage.unattributed()).toContainText("$2.50 in the period (40 calls)");
+    });
+
+    test("sorts organizations by a column", async () => {
+      await usage.gotoOrganizations();
+
+      await usage.sortOrganizationsBy("Organization");
       await expect(usage.organizationRows().first()).toContainText("Acme Robotics");
-      await expect(usage.organizationRows().nth(1)).toContainText("Bright, Ltd");
       await expect(usage.organizationRows().nth(2)).toContainText("Old Org");
 
       await usage.sortOrganizationsBy("Organization");
       await expect(usage.organizationRows().first()).toContainText("Old Org");
     });
 
-    test("exports the organizations table as CSV", async () => {
-      await data.platformUsage.interceptGetUsage();
-      await usage.goto();
-
-      const download = await usage.exportOrganizations();
-      const csv = await readFile((await download.path()) ?? "", "utf8");
-
-      expect(download.suggestedFilename()).toBe("platform-usage-organizations.csv");
-      expect(csv.split("\r\n")[0]).toContain("Spend in period (USD)");
-      expect(csv).toContain('"Bright, Ltd"');
-      expect(csv).toContain("Acme Robotics,aaaa1111-1111-4111-8111-111111111111,ada@acme.test,Ada Lovelace,120.00");
-    });
-
     test("searches organizations by name or owner, and totals what it shows", async ({ page }) => {
-      await data.platformUsage.interceptGetUsage();
-      await usage.goto();
+      await usage.gotoOrganizations();
       await expect(usage.organizationRows()).toHaveCount(3);
 
       await usage.searchOrganizations("ada@acme");
 
       await expect(usage.organizationRows()).toHaveCount(1);
-      await expect(usage.organizationRows().first()).toContainText("Acme Robotics");
       await expect(usage.organizationsFooter()).toContainText("Total, 1 organization");
       await expect(usage.organizationsFooter()).toContainText("$120.00");
       await expect(page).toHaveURL(/org=ada%40acme|org=ada@acme/);
-      await expect(usage.total("usage-period-spend")).toContainText("$152.50");
     });
 
     test("filters organizations by billing and by spend in the period", async () => {
-      await data.platformUsage.interceptGetUsage();
-      await usage.goto();
+      await usage.gotoOrganizations();
 
       await usage.chooseBilling("Trials");
       await expect(usage.organizationRows()).toHaveCount(1);
@@ -112,17 +156,28 @@ test.describe("Platform usage", () => {
     });
 
     test("opens with the filters a shared link carries", async () => {
-      await data.platformUsage.interceptGetUsage();
-
-      await usage.goto("?billing=credit");
+      await usage.gotoOrganizations("?billing=credit");
 
       await expect(usage.organizationRows()).toHaveCount(1);
       await expect(usage.organizationRows().first()).toContainText("Acme Robotics");
     });
 
+    test("exports the organizations it shows as CSV", async () => {
+      await usage.gotoOrganizations();
+
+      const download = await usage.exportOrganizations();
+      const csv = await readFile((await download.path()) ?? "", "utf8");
+
+      expect(download.suggestedFilename()).toBe("platform-usage-organizations.csv");
+      expect(csv.split("\r\n")[0]).toContain("Spend in period (USD)");
+      expect(csv).toContain('"Bright, Ltd"');
+      expect(csv).toContain("Acme Robotics,aaaa1111-1111-4111-8111-111111111111,ada@acme.test,Ada Lovelace,120.00");
+    });
+
     test("searches users by an organization they own", async () => {
-      await data.platformUsage.interceptGetUsage();
-      await usage.goto();
+      await usage.gotoUsers();
+      await expect(usage.heading("Users")).toBeVisible();
+      await expect(usage.ownerRows()).toHaveCount(2);
 
       await usage.searchUsers("bright");
 
@@ -130,45 +185,42 @@ test.describe("Platform usage", () => {
       await expect(usage.ownerRows().first()).toContainText("bo@bright.test");
       await expect(usage.ownersFooter()).toContainText("$30.00");
     });
-
-    test("an error offers a retry", async ({ page }) => {
-      await data.platformUsage.interceptGetUsage({ status: 500 });
-      await usage.goto();
-
-      await expect(page.getByText("We couldn't load usage")).toBeVisible();
-    });
   });
 
   test.describe("as a Platform Viewer", () => {
     test.beforeEach(async () => {
       await data.users.interceptGetUserContextRequest({ userContext: viewerUserContext });
+      await data.platformUsage.interceptUsagePages();
     });
 
-    test("reads the Usage page with only Usage on the rail", async ({ page }) => {
-      await data.platformUsage.interceptGetUsage();
-
+    test("reads the Usage pages with only Usage on the rail and no Costs or Billing", async () => {
       await usage.goto();
 
       await expect(usage.heading()).toBeVisible();
       await expect(usage.railLink("Usage")).toBeVisible();
-      await expect(usage.railLink("Spend")).toHaveCount(0);
-      await expect(page.getByRole("link", { name: "Costs" })).toHaveCount(0);
       await expect(usage.railLink("Users")).toHaveCount(0);
       await expect(usage.railLink("Settings")).toHaveCount(0);
+      await expect(usage.panelLink("Organizations")).toBeVisible();
+      await expect(usage.panelLink("Costs")).toHaveCount(0);
+      await expect(usage.panelLink("Billing")).toHaveCount(0);
+    });
+
+    test("opens the Organizations and Users pages", async () => {
+      await usage.gotoOrganizations();
+      await expect(usage.organizationRows()).toHaveCount(3);
+
+      await usage.gotoUsers();
+      await expect(usage.ownerRows()).toHaveCount(2);
     });
 
     test("is sent to Usage from any other Platform page", async ({ page }) => {
-      await data.platformUsage.interceptGetUsage();
-
       await page.goto("/dashboard/platform/costs");
 
-      await expect(page).toHaveURL(/\/dashboard\/platform\/usage/);
+      await expect(page).toHaveURL(/\/dashboard\/platform\/usage$/);
       await expect(usage.heading()).toBeVisible();
     });
 
     test("lands on Usage from the dashboard when they have no organization", async ({ page }) => {
-      await data.platformUsage.interceptGetUsage();
-
       await page.goto("/dashboard");
 
       await expect(page).toHaveURL(/\/dashboard\/platform\/usage/);
