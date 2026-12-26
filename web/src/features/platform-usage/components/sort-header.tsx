@@ -11,6 +11,7 @@ export function SortHeader({
   direction,
   onSort,
   style,
+  rowSpan,
 }: {
   label: string;
   numeric: boolean;
@@ -18,11 +19,13 @@ export function SortHeader({
   direction: SortDirection;
   onSort: () => void;
   style?: CSSProperties;
+  rowSpan?: number;
 }) {
   return (
     <th
       scope="col"
-      className={`whitespace-nowrap px-2 pb-1.5 font-medium ${numeric ? "text-right" : "text-left"}`}
+      rowSpan={rowSpan}
+      className={`whitespace-nowrap px-2 pb-1.5 font-medium ${numeric ? "text-right" : "text-left"} ${rowSpan ? "pt-2.5 align-bottom" : ""}`}
       style={{ borderBottom: "1px solid var(--line)", ...style }}
       aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : "none"}
     >

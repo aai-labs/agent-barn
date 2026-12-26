@@ -38,6 +38,11 @@ export function UsagePeriodControls({ period, from, to, onPeriodChange, onRangeC
           </SelectGroup>
         </SelectContent>
       </Select>
+      {period === "custom" && !from && (
+        <span className="text-[12.5px]" style={{ color: "var(--ink-3)" }}>
+          Showing the last 30 days until dates are picked.
+        </span>
+      )}
       {period === "custom" && (
         <DateRangePicker
           from={from ?? ""}
@@ -84,6 +89,11 @@ export function UsagePeriodFilter({
 
 /** Names the window a figure is compared against, e.g. "the 26 days before". */
 export function previousWindowLabel(fromDate: string, toDate: string): string {
-  const days = Math.max(1, Math.round((new Date(toDate).getTime() - new Date(fromDate).getTime()) / 86_400_000));
+  const span = new Date(toDate).getTime() - new Date(fromDate).getTime();
+  if (span < 86_400_000) {
+    const hours = Math.max(1, Math.round(span / 3_600_000));
+    return `the ${hours} ${hours === 1 ? "hour" : "hours"} before`;
+  }
+  const days = Math.round(span / 86_400_000);
   return `the ${days} ${days === 1 ? "day" : "days"} before`;
 }

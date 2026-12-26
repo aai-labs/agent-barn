@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
 import { createQueryKeyStructure } from "@/shared/query-keys";
@@ -22,6 +22,8 @@ export function usePlatformUsage(period: UsagePeriod, from: string | undefined, 
       const params = usageWindowParams(period, from, to, new Date());
       return (await api.get<PlatformUsage>(`/api/v1/platform/usage?${params}`, { schema: PlatformUsageSchema })).data;
     },
+    // A new period keeps the figures on screen, and the controls with them, until it lands.
+    placeholderData: keepPreviousData,
   });
   return {
     usage: query.data,
@@ -40,7 +42,10 @@ export function useOrganizationUsage(
   to: string | undefined,
 ) {
   const query = useQuery({
-    queryKey: [...platformUsageKey.detail(organizationId), { period, from: from ?? null, to: to ?? null }],
+    queryKey: platformUsageKey.list({
+      scope: { organizationId },
+      filters: { period, from: from ?? null, to: to ?? null },
+    }),
     queryFn: async () => {
       const params = usageWindowParams(period, from, to, new Date());
       return (
@@ -49,6 +54,7 @@ export function useOrganizationUsage(
         })
       ).data;
     },
+    placeholderData: keepPreviousData,
   });
   return {
     detail: query.data,

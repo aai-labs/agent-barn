@@ -10,21 +10,17 @@ import { LOW_CREDIT_SHARE } from "../utils-overview";
 /** Change from the window before: an arrow and a percentage, "new" when nothing was spent before. */
 export function ChangeLabel({ current, previous }: { current: number; previous: number }) {
   if (previous === 0) {
-    return current > 0 ? <span style={{ color: "var(--ink-4)" }}>new</span> : null;
+    return current > 0 ? <span style={{ color: "var(--ink-3)" }}>new</span> : null;
   }
   const change = (current - previous) / previous;
   const percent = Math.round(Math.abs(change) * 100);
-  if (percent === 0) return <span style={{ color: "var(--ink-4)" }}>no change</span>;
+  if (percent === 0) return <span style={{ color: "var(--ink-3)" }}>no change</span>;
   const Icon = change > 0 ? ArrowUpRight : ArrowDownRight;
   return (
-    <span
-      className="inline-flex items-center gap-0.5"
-      style={{ color: "var(--ink-3)" }}
-      title={`${formatSpend(previous)} in the window before`}
-    >
+    <span className="inline-flex items-center gap-0.5" style={{ color: "var(--ink-3)" }}>
       <Icon size={12} aria-hidden />
       <span className="sr-only">{change > 0 ? "up" : "down"}</span>
-      {percent}%
+      {percent}%<span className="sr-only"> from {formatSpend(previous)} in the window before</span>
     </span>
   );
 }
@@ -44,7 +40,7 @@ export function SpendCell({
 }) {
   const share = largest > 0 ? Math.min(1, spend / largest) : 0;
   return (
-    <div className={`flex min-w-[8.5rem] flex-col gap-1 ${align === "end" ? "items-end" : "items-start"}`}>
+    <div className={`flex flex-col gap-1 lg:min-w-[8.5rem] ${align === "end" ? "items-end" : "items-start"}`}>
       <div className={`flex items-baseline gap-2 ${align === "start" ? "flex-row-reverse" : ""}`}>
         <span className="text-[12px] tabular-nums">
           {previous !== null && <ChangeLabel current={spend} previous={previous} />}
@@ -69,38 +65,51 @@ export function balanceState(row: UsageOrganization): BalanceState | null {
   return "ok";
 }
 
-/** The balance, with a meter of what is left of the credit granted, and a status when low or out. */
-export function BalanceCell({ row }: { row: UsageOrganization }) {
+/** Low or Out, with an icon and a word as well as a colour. Nothing when there is credit left. */
+export function BalanceBadge({ row }: { row: UsageOrganization }) {
+  const state = balanceState(row);
+  if (state === "out") {
+    return (
+      <Badge variant="danger">
+        <CircleSlash size={11} aria-hidden /> Out
+      </Badge>
+    );
+  }
+  if (state === "low") {
+    return (
+      <Badge variant="warn">
+        <AlertTriangle size={11} aria-hidden /> Low
+      </Badge>
+    );
+  }
+  return null;
+}
+
+/** The balance, with a meter of what is left of the credit granted, the amount granted,
+ *  and a status when low or out. */
+export function BalanceCell({ row, align = "end" }: { row: UsageOrganization; align?: "start" | "end" }) {
   if (!row.exists) return <span style={{ color: "var(--ink-5)" }}>—</span>;
-  if (!row.onCredit) return <span style={{ color: "var(--ink-4)" }}>Renewing limit</span>;
-  if (row.balanceUsd === null) return <span style={{ color: "var(--ink-4)" }}>Not observed yet</span>;
+  if (!row.onCredit) return <span style={{ color: "var(--ink-3)" }}>Renewing limit</span>;
+  if (row.balanceUsd === null) return <span style={{ color: "var(--ink-3)" }}>Not observed yet</span>;
   const state = balanceState(row);
   const left = row.creditGrantedUsd ? Math.max(0, Math.min(1, row.balanceUsd / row.creditGrantedUsd)) : 0;
-  const tone = state === "out" ? "var(--err)" : state === "low" ? "var(--warn)" : "var(--ink-4)";
+  const tone = state === "out" ? "var(--err)" : state === "low" ? "var(--warn)" : "var(--ink-3)";
   return (
-    <div className="flex min-w-[7.5rem] flex-col items-end gap-1">
+    <div className={`flex flex-col gap-1 lg:min-w-[7.5rem] ${align === "end" ? "items-end" : "items-start"}`}>
       <div className="flex items-center gap-1.5">
-        {state === "out" && (
-          <Badge variant="danger">
-            <CircleSlash size={11} aria-hidden /> Out
-          </Badge>
-        )}
-        {state === "low" && (
-          <Badge variant="warn">
-            <AlertTriangle size={11} aria-hidden /> Low
-          </Badge>
-        )}
-        <span
-          className="font-medium tabular-nums"
-          style={{ color: state === "out" ? "var(--err)" : "var(--ink)" }}
-          title={row.creditGrantedUsd !== null ? `${formatSpend(row.creditGrantedUsd)} granted` : undefined}
-        >
+        <BalanceBadge row={row} />
+        <span className="font-medium tabular-nums" style={{ color: state === "out" ? "var(--err)" : "var(--ink)" }}>
           {formatSpend(row.balanceUsd)}
         </span>
       </div>
       <div className="h-[3px] w-full overflow-hidden rounded-full" style={{ background: "var(--line)" }} aria-hidden>
         <div className="h-full rounded-full" style={{ width: `${left * 100}%`, background: tone }} />
       </div>
+      {row.creditGrantedUsd !== null && (
+        <span className="text-[11.5px] tabular-nums" style={{ color: "var(--ink-3)" }}>
+          of {formatSpend(row.creditGrantedUsd)}
+        </span>
+      )}
     </div>
   );
 }
@@ -117,7 +126,7 @@ export function OrganizationBadges({ row }: { row: UsageOrganization }) {
 }
 
 export function LastActivity({ at }: { at: string | null }) {
-  if (!at) return <span style={{ color: "var(--ink-5)" }}>Never</span>;
+  if (!at) return <span style={{ color: "var(--ink-3)" }}>Never</span>;
   return (
     <time dateTime={at} title={new Date(at).toLocaleString()} style={{ color: "var(--ink-3)" }}>
       {formatRelativeTime(at)}

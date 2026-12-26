@@ -69,7 +69,7 @@ export function UsageTableToolbar({
       </label>
       <div className="ml-auto flex items-center gap-3">
         {isRefreshing && <Loader2 size={15} className="animate-spin" aria-label="Refreshing" />}
-        <span className="text-[12.5px]" style={{ color: "var(--ink-4)" }}>
+        <span className="text-[12.5px]" style={{ color: "var(--ink-3)" }} role="status">
           {shown === total ? `${total} ${noun}` : `${shown} of ${total} ${noun}`}
         </span>
         <button type="button" className="af-btn" disabled={shown === 0} onClick={onExport}>

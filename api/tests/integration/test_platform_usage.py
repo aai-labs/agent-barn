@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import cast
 from uuid import uuid7
 
-from fastapi import status
+from fastapi import Depends, status
 from hamcrest import (
     assert_that,
     close_to,
@@ -21,16 +21,17 @@ from hamcrest import (
     has_length,
     none,
 )
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from api.core.config import Config
+from api.domains.auth.utils import require_platform_viewer
 from api.domains.costs.memory_budget import MemoryBudgetAccounting
 from api.domains.costs.models import CostRecord
 from api.domains.costs.repository import CostRepository
 from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.events.catalog import PLATFORM_USER_VIEWER_GRANTED, PLATFORM_USER_VIEWER_REVOKED
 from api.domains.organizations.llm_budget_service import OrganizationLlmBudgetService
-from api.domains.organizations.models import CreditGrantCreate, CreditGrantKind
+from api.domains.organizations.models import CreditGrantCreate, CreditGrantKind, OrganizationCreditGrant
 from api.domains.organizations.repository import OrganizationRepository
 from api.domains.rbac.catalog import OrganizationRole
 from api.domains.users.models import User
@@ -728,3 +729,113 @@ def test_an_organization_deleted_since_it_spent_has_a_detail_from_its_records():
 
     assert_that(body["organization"], has_entries(organization_name="Gone Organization", exists=False))
     assert_that(body, has_entries(live_agents=0, credit_history=[]))
+
+
+# --- guards and money rules the first review found untested ----------------------------
+
+
+def test_the_viewer_guard_refuses_a_write_even_to_a_platform_administrator():
+    """No write route uses `require_platform_viewer`; one put behind it by mistake is refused."""
+    with given(_given(a_platform_viewer(), a_platform_administrator())) as context:
+        subapi = next(route.app for route in context.app.routes if getattr(route, "path", None) == "/api/v1")
+        subapi.add_api_route(
+            "/platform/usage/test-write",
+            lambda _=Depends(require_platform_viewer()): {"written": True},
+            methods=["POST"],
+        )
+        viewer = context.client.post("/api/v1/platform/usage/test-write", headers=_auth(context.viewer_token))
+        admin = context.client.post("/api/v1/platform/usage/test-write", headers=_auth(context.admin_token))
+
+    assert_that([viewer.status_code, admin.status_code], equal_to([403, 403]))
+
+
+def _backdate_grant(context, external_ref: str, days: int) -> None:
+    delegate = context.injector.get(PostgresRepositoryDelegate)
+    with Session(delegate.engine) as session:
+        grant_row = session.exec(
+            select(OrganizationCreditGrant).where(OrganizationCreditGrant.external_ref == external_ref)
+        ).one()
+        grant_row.created_at = datetime.now(UTC) - timedelta(days=days)
+        session.add(grant_row)
+        session.commit()
+
+
+def test_a_platform_administrators_adjustment_is_not_money_paid():
+    with given(_given(an_owner_on_credit(), a_platform_viewer())) as context:
+        grant(context, CreditGrantKind.PURCHASE, "20", amount_paid_usd=Decimal("21.00"), external_ref="pi_1")
+        grant(context, CreditGrantKind.ADJUSTMENT, "5")
+        body = context.client.get(USAGE, headers=_auth(context.viewer_token)).json()
+
+    assert_that(row_for(body, context.organization.id), has_entries(amount_paid_usd=21.0))
+
+
+def test_a_give_back_outside_the_period_does_not_move_the_periods_amount_paid():
+    with given(_given(an_owner_on_credit(), a_platform_viewer())) as context:
+        grant(context, CreditGrantKind.PURCHASE, "20", amount_paid_usd=Decimal("20.00"), external_ref="pi_1")
+        grant(context, CreditGrantKind.REFUND, "-5", external_ref="re_1")
+        grant(context, CreditGrantKind.ADJUSTMENT, "5", external_ref="re_1:failed")
+        _backdate_grant(context, "re_1:failed", 60)
+        body = context.client.get(USAGE, params={"period": "THIRTY_DAYS"}, headers=_auth(context.viewer_token)).json()
+
+    assert_that(body["totals"], has_entries(amount_paid_usd=close_to(15.0, 1e-9)))
+    assert_that(row_for(body, context.organization.id), has_entries(amount_paid_usd=close_to(20.0, 1e-9)))
+
+
+def test_a_refund_in_the_period_is_priced_at_the_organizations_average_not_the_periods():
+    with given(_given(an_owner_on_credit(), a_platform_viewer())) as context:
+        grant(context, CreditGrantKind.PURCHASE, "20", amount_paid_usd=Decimal("21.00"), external_ref="pi_1")
+        _backdate_grant(context, "pi_1", 60)
+        grant(context, CreditGrantKind.PURCHASE, "10", amount_paid_usd=Decimal("12.00"), external_ref="pi_2")
+        grant(context, CreditGrantKind.REFUND, "-5", external_ref="re_1")
+        body = context.client.get(USAGE, params={"period": "THIRTY_DAYS"}, headers=_auth(context.viewer_token)).json()
+
+    with then("the refund's money is 5 credit at the lifetime 33/30, taken from the period's 12 paid"):
+        assert_that(body["totals"], has_entries(credit_sold_usd=10.0, amount_paid_usd=close_to(6.5, 1e-9)))
+        assert_that(row_for(body, context.organization.id), has_entries(amount_paid_usd=close_to(27.5, 1e-9)))
+
+
+def test_healed_spend_from_before_the_organization_began_is_not_counted_in_bulk_or_alone():
+    with given(_given(an_owner_on_credit())) as context:
+        before = datetime.now(UTC) - timedelta(days=1)
+        there_are_cost_records(spend="0.75", without_agent=True, occurred_at=before, healed_at=datetime.now(UTC))(
+            context
+        )
+        accounting = context.injector.get(MemoryBudgetAccounting)
+        organization = context.injector.get(OrganizationRepository).get(context.organization.id)
+        one = accounting.spend_outside_team(organization)
+        bulk = accounting.spend_outside_team_on_credit([organization])
+
+    assert_that([one, bulk[context.organization.id]], equal_to([0.0, 0.0]))
+
+
+def test_a_renamed_agent_keeps_its_spend_from_the_window_before():
+    with given(
+        _given(
+            an_owner_on_credit(),
+            there_is_a_template(),
+            there_is_an_agent(name="Beta"),
+            there_are_cost_records(spend="1.0"),
+            a_platform_viewer(),
+        )
+    ) as context:
+        there_are_cost_records(spend="2.0", agent_name="Alpha", occurred_at=datetime.now(UTC) - timedelta(days=35))(
+            context
+        )
+        body = context.client.get(
+            DETAIL.format(organization_id=context.organization.id),
+            params={"period": "THIRTY_DAYS"},
+            headers=_auth(context.viewer_token),
+        ).json()
+
+    assert_that(body["agents"], contains_exactly(has_entries(agent_name="Beta", previous_period_spend=2.0)))
+
+
+def test_a_range_reaching_the_earliest_dates_is_answered():
+    with given(_given(a_platform_viewer())) as context:
+        response = context.client.get(
+            USAGE,
+            params={"from_date": "0001-06-01T00:00:00+00:00", "to_date": "0050-01-01T00:00:00+00:00"},
+            headers=_auth(context.viewer_token),
+        )
+
+    assert_that(response.status_code, equal_to(status.HTTP_200_OK))

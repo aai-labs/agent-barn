@@ -11,6 +11,7 @@ import { usePlatformUsage } from "../hooks/use-platform-usage";
 import type { PlatformUsage, UsageOrganization, UsagePeriod } from "../schemas";
 import { LOW_CREDIT_SHARE, lowCreditOrganizations, topSpenders } from "../utils-overview";
 import { MonthlySpendChart } from "./monthly-spend-chart";
+import { BalanceBadge } from "./usage-cells";
 import { UsagePageHeader } from "./usage-page-header";
 import { previousWindowLabel, UsagePeriodFilter } from "./usage-period-filter";
 
@@ -123,7 +124,7 @@ function OrganizationLink({ row }: { row: UsageOrganization }) {
     <Link
       to="/dashboard/platform/usage/organizations/$organizationId"
       params={{ organizationId: row.organizationId }}
-      className="truncate font-medium hover:underline"
+      className="block truncate font-medium hover:underline"
       style={{ color: "var(--ink)" }}
     >
       {row.organizationName}
@@ -160,14 +161,14 @@ function TopSpenders({ usage }: { usage: PlatformUsage }) {
               >
                 <div className="min-w-0">
                   <OrganizationLink row={row} />
-                  <div className="truncate text-[12px]" style={{ color: "var(--ink-4)" }}>
+                  <div className="truncate text-[12px]" style={{ color: "var(--ink-3)" }}>
                     {row.owner?.email ?? "No owner"}
                   </div>
                 </div>
                 <span className="tabular-nums" style={{ color: "var(--ink)" }}>
                   {formatSpend(row.periodSpend)}
                 </span>
-                <span className="text-right tabular-nums" style={{ color: "var(--ink-4)" }}>
+                <span className="text-right tabular-nums" style={{ color: "var(--ink-3)" }}>
                   {share < 0.01 ? "<1%" : `${Math.round(share * 100)}%`}
                 </span>
               </li>
@@ -186,7 +187,7 @@ function LowCredit({ usage }: { usage: PlatformUsage }) {
       <h2 id="usage-low-credit-heading" className="m-0 text-[14px] font-semibold" style={{ color: "var(--ink)" }}>
         Running low on credit
       </h2>
-      <p className="m-0 mb-3 mt-0.5 text-[12px]" style={{ color: "var(--ink-4)" }}>
+      <p className="m-0 mb-3 mt-0.5 text-[12px]" style={{ color: "var(--ink-3)" }}>
         Organizations on credit with {Math.round(LOW_CREDIT_SHARE * 100)}% or less of their credit left, lowest first.
       </p>
       {rows.length === 0 ? (
@@ -203,16 +204,16 @@ function LowCredit({ usage }: { usage: PlatformUsage }) {
             >
               <div className="min-w-0">
                 <OrganizationLink row={row} />
-                <div className="truncate text-[12px]" style={{ color: "var(--ink-4)" }}>
+                <div className="truncate text-[12px]" style={{ color: "var(--ink-3)" }}>
                   {row.owner?.email ?? "No owner"}
                 </div>
               </div>
-              <span
-                className="text-right tabular-nums"
-                style={{ color: (row.balanceUsd ?? 0) <= 0 ? "var(--err)" : "var(--ink)" }}
-              >
-                {formatSpend(row.balanceUsd ?? 0)}
-                <span className="ml-1 text-[12px]" style={{ color: "var(--ink-4)" }}>
+              <span className="flex items-center justify-end gap-1.5 text-right tabular-nums">
+                <BalanceBadge row={row} />
+                <span style={{ color: (row.balanceUsd ?? 0) <= 0 ? "var(--err)" : "var(--ink)" }}>
+                  {formatSpend(row.balanceUsd ?? 0)}
+                </span>
+                <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>
                   of {formatSpend(row.creditGrantedUsd ?? 0)}
                 </span>
               </span>

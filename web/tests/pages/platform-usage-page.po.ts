@@ -70,7 +70,7 @@ export class PlatformUsagePage {
   }
 
   organizationCards(): Locator {
-    return this.page.getByTestId("usage-organizations-cards").getByRole("listitem");
+    return this.page.getByTestId("usage-organizations-cards").locator("li:not([data-testid])");
   }
 
   ownerRows(): Locator {

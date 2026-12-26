@@ -46,11 +46,13 @@ only: on the hosted cloud, cloud tenants; a self-hosted installation's spend is 
   observed spend and what the team doesn't count (legacy memory and healed spend,
   `MemoryBudgetAccounting.spend_outside_team`, read for every Organization at once by
   `spend_outside_team_on_credit`). It is shown only for Organizations on credit whose
-  spend has been observed; the combined balance sums those.
+  spend has been observed; the combined balance sums those, an overdrawn Organization's
+  negative balance included.
 - **Per-user figures are owned Organizations' spend.** A user's row is every
   Organization they own (the `OWNER` Membership) and what those spent. Spend is not
   recorded per person ([Costs](costs.md#known-gaps)), and the page says so.
-- **Who may read it.** `GET /platform/usage` uses `require_platform_viewer`: a Platform
+- **Who may read it.** `GET /platform/usage`, `GET /platform/usage/monthly` and
+  `GET /platform/usage/organizations/{id}` use `require_platform_viewer`: a Platform
   Viewer or a Platform Administrator, with a user session or Personal API Key, and a
   read only. Every other platform route keeps `require_platform_admin`, so a Platform
   Viewer is refused there (`403`).
@@ -108,7 +110,7 @@ only: on the hosted cloud, cloud tenants; a self-hosted installation's spend is 
 | Viewer guard | `../../api/domains/auth/utils.py` (`require_platform_viewer`), `../../api/domains/platform_admin/service.py` |
 | Granting Platform Viewer | `../../api/domains/users/` (`change_platform_viewer`) |
 | Migration | `../../api/migrations/versions/a7d3c9e2f150_platform_viewer.py` |
-| UI | `../../web/src/features/platform-usage/`, `../../web/src/routes/_app/dashboard/platform/usage.tsx`, `../../web/src/routes/_app/dashboard/platform/route.tsx`, `../../web/src/features/users/components/user-detail.tsx` |
+| UI | `../../web/src/features/platform-usage/`, `../../web/src/routes/_app/dashboard/platform/usage/` (`index.tsx`, `users.tsx`, `organizations/index.tsx`, `organizations/$organizationId.tsx`), `../../web/src/routes/_app/dashboard/platform/route.tsx`, `../../web/src/features/users/components/user-detail.tsx` |
 | Tests | `../../api/tests/integration/test_platform_usage.py`, `../../web/tests/e2e/platform-usage.spec.ts` |
 
 ## Change impact

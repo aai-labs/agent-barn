@@ -29,6 +29,7 @@ from api.domains.platform_usage.models import (
     PlatformUsageRead,
     PlatformUsageTotalsRead,
     PlatformUsageUnattributedRead,
+    previous_start,
 )
 from api.domains.platform_usage.repository import PlatformUsageRepository
 
@@ -74,6 +75,7 @@ def stack_by_month(
     for _, key, label, spend in rows:
         if key is not None:
             by_key[key] = by_key.get(key, Decimal(0)) + spend
+            # Rows come oldest first, so the newest name a key was recorded under wins.
             names[key] = label or names.get(key, fallback_label)
     top = sorted(by_key, key=lambda key: (-by_key[key], names[key].lower()))
     top = [key for key in top[:TOP_ORGANIZATIONS_SHOWN] if by_key[key] > 0]
@@ -172,7 +174,7 @@ class PlatformUsageService:
                 period_calls=sum(row.period_calls for row in spend_rows),
                 balance_usd=sum(row.balance_usd for row in rows if row.balance_usd is not None),
                 previous=self._previous_totals(window, credit),
-                previous_from_date=window.start - (window.end - window.start),
+                previous_from_date=previous_start(window),
             ),
             organizations=rows,
             owners=self._owners(rows),
@@ -205,8 +207,9 @@ class PlatformUsageService:
 
     def _previous_totals(self, window: StatsWindow, credit: dict[UUID, CreditTotals]) -> PlatformUsagePeriodTotals:
         """The window of the same length just before this one."""
-        start = window.start - (window.end - window.start)
-        previous = StatsWindow(start=start, end=window.start, period=None, granularity=window.granularity)
+        previous = StatsWindow(
+            start=previous_start(window), end=window.start, period=None, granularity=window.granularity
+        )
         spend, calls = self.repository.spend_totals(previous.start, previous.end)
         totals = self._credit_totals(credit, self.repository.credit_by_organization(previous))
         return totals.model_copy(update={"period_spend": float(spend), "period_calls": calls})
@@ -273,13 +276,12 @@ class PlatformUsageService:
 
         filters = CostFilter(organization_id=organization_id)
         previous = StatsWindow(
-            start=window.start - (window.end - window.start),
-            end=window.start,
-            period=None,
-            granularity=window.granularity,
+            start=previous_start(window), end=window.start, period=None, granularity=window.granularity
         )
+        # An Agent is matched by its id, since its name is captured per call and can change
+        # between windows; calls without an Agent are matched by the name they carry.
         before = {
-            (agent_id, name): spent
+            agent_id if agent_id is not None else name: spent
             for agent_id, name, spent, *_ in self.costs.spend_by_agent(previous, filters, name_spend_without_agent=True)
         }
         agents = [
@@ -287,7 +289,7 @@ class PlatformUsageService:
                 agent_id=agent_id,
                 agent_name=name or "Unattributed",
                 period_spend=float(spent),
-                previous_period_spend=float(before.get((agent_id, name), Decimal(0))),
+                previous_period_spend=float(before.get(agent_id if agent_id is not None else name, Decimal(0))),
                 calls=calls,
             )
             for agent_id, name, spent, calls, *_ in self.costs.spend_by_agent(
