@@ -311,7 +311,7 @@ session history like any other assistant message.
 
 ## Boundaries
 
-Agents own LiteLLM key creation, encryption, deletion blocking, and lifecycle status. The LiteLLM and OpenRouter infrastructure clients own remote API behavior. Costs owns the persisted record, attribution, healing, and aggregation. Conversation and Tool Call data do not feed cost calculation. Agent Activity reads `cost_record` for its own per-Agent surface and annotates it with message timing; it owns no table and changes no figure here (see [`agent-activity.md`](agent-activity.md)). Business Value reads `cost_record` through `CostRepository` (`totals`, `spend_series`, and `spend_by_agent`, under an Organization-only `CostFilter`) to set an Organization's value against its spend. It writes nothing here, and its spend total matches this page's (see [`business-value.md`](business-value.md#organization-value)).
+Agents own LiteLLM key creation, encryption, deletion blocking, and lifecycle status. The LiteLLM and OpenRouter infrastructure clients own remote API behavior. Costs owns the persisted record, attribution, healing, and aggregation. Conversation and Tool Call data do not feed cost calculation. Agent Activity reads `cost_record` for its own per-Agent surface and annotates it with message timing; it owns no table and changes no figure here (see [`agent-activity.md`](agent-activity.md)). [Platform Usage](platform-usage.md) reads `cost_record` and the credit ledger for its per-Organization totals and balances, and asks `MemoryBudgetAccounting.spend_outside_team_on_credit` for the healed and legacy memory spend of every Organization on credit at once; it writes nothing here. Business Value reads `cost_record` through `CostRepository` (`totals`, `spend_series`, and `spend_by_agent`, under an Organization-only `CostFilter`) to set an Organization's value against its spend. It writes nothing here, and its spend total matches this page's (see [`business-value.md`](business-value.md#organization-value)).
 
 ## Source map
 
@@ -320,6 +320,7 @@ Agents own LiteLLM key creation, encryption, deletion blocking, and lifecycle st
 | Table and response contracts  | `../../api/domains/costs/models.py`         |
 | Persistence and aggregation   | `../../api/domains/costs/repository.py`     |
 | Sync and healing job          | `../../api/domains/costs/sync.py`           |
+| Bulk spend outside the team   | `../../api/domains/costs/memory_budget.py` (`spend_outside_team_on_credit`), `healed_spend_since_creation` and `memory_spend_since_creation` in `../../api/domains/costs/repository.py` |
 | Memory spend gate             | `../../api/domains/agent_memory/spend_policy.py`, `../../api/tests/integration/test_memory_spend_gate.py` |
 | Tunables                      | `../../api/domains/costs/constants.py`      |
 | Org reads                     | `../../api/domains/costs/service.py`        |

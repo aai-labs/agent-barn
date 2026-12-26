@@ -8,6 +8,7 @@ import { useLogout } from "@/auth/hooks/use-logout";
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { CreateOrganizationDialog } from "@/features/organizations/components/create-organization-dialog";
+import { entersPlatform } from "@/features/platform-usage/access";
 import { useOrganizationSwitch } from "@/features/organizations/hooks/use-organization-switch";
 
 import { useRailModel } from "../hooks/use-rail-model";
@@ -169,14 +170,15 @@ function MoreSheetBody({
         >
           <User size={16} aria-hidden style={{ color: "var(--ink-3)" }} /> Account
         </Link>
-        {user.isPlatformAdmin && !overflow.some((item) => item.key === "exit") && (
+        {entersPlatform(user) && !overflow.some((item) => item.key === "exit") && (
           <Link
-            to="/dashboard/platform"
+            to={user.isPlatformAdmin ? "/dashboard/platform" : "/dashboard/platform/usage"}
             onClick={onNavigate}
             className="af-hover-bg flex items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] font-medium"
             style={{ color: "var(--ink-2)" }}
           >
-            <Shield size={16} aria-hidden style={{ color: "var(--ink-3)" }} /> Platform admin
+            <Shield size={16} aria-hidden style={{ color: "var(--ink-3)" }} />{" "}
+            {user.isPlatformAdmin ? "Platform admin" : "Platform usage"}
           </Link>
         )}
         <button

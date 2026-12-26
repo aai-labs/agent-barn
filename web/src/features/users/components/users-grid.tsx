@@ -109,7 +109,7 @@ export function UsersGrid() {
                 </div>
                 <div className="flex items-center gap-1.5 text-[12.5px] mb-1.5" style={{ color: "var(--ink-3)" }}>
                   <Shield width={12} height={12} style={{ flexShrink: 0 }} />
-                  {user.isPlatformAdmin ? "Platform admin" : "User"}
+                  {user.isPlatformAdmin ? "Platform admin" : user.isPlatformViewer ? "Platform viewer" : "User"}
                 </div>
                 <div className="text-[12.5px]" style={{ color: "var(--ink-3)" }}>
                   Created: {formatDate(user.createdAt)}

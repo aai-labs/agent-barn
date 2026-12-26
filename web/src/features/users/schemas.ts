@@ -23,6 +23,8 @@ export const UserReadSchema = z.object({
   fullName: z.string().nullable().optional(),
   email: z.string().email(),
   isPlatformAdmin: z.boolean(),
+  // Reads the platform Usage page only.
+  isPlatformViewer: z.boolean().default(false),
   emailVerifiedAt: z.string().nullable().optional(),
   // Only populated by the single-user detail endpoint — the list endpoint omits it.
   organizationUsers: z.array(UserOrganizationMembershipSchema).nullable().optional(),

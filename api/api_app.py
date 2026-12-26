@@ -78,6 +78,7 @@ from api.domains.mcp_servers.routes import agent_mcp_servers_router, mcp_oauth_c
 from api.domains.onboarding.routes import onboarding_router, platform_trial_settings_router
 from api.domains.organizations.routes import org_router, platform_org_router, platform_organization_settings_router
 from api.domains.platform_admin.routes import platform_stats_router
+from api.domains.platform_usage.routes import platform_usage_router
 from api.domains.playbooks.platform_routes import platform_playbooks_router
 from api.domains.playbooks.routes import agent_playbook_extractions_router, playbook_extractions_router
 from api.domains.rbac.seeder import RbacSeeder
@@ -246,6 +247,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(platform_shared_transcripts_router)
     subapi.include_router(costs_router)
     subapi.include_router(platform_costs_router)
+    subapi.include_router(platform_usage_router)
     subapi.include_router(discovery_router)
     subapi.include_router(event_delivery_monitor_router)
     subapi.include_router(platform_stats_router)

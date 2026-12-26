@@ -42,6 +42,7 @@ import { Route as AppDashboardPlatformCostsRouteImport } from './routes/_app/das
 import { Route as AppDashboardPlatformEventDeliveriesRouteImport } from './routes/_app/dashboard/platform/event-deliveries'
 import { Route as AppDashboardPlatformResourceUsageRouteImport } from './routes/_app/dashboard/platform/resource-usage'
 import { Route as AppDashboardPlatformSettingsRouteImport } from './routes/_app/dashboard/platform/settings'
+import { Route as AppDashboardPlatformUsageRouteImport } from './routes/_app/dashboard/platform/usage'
 import { Route as AppDashboardOrgIdAgentsIndexRouteImport } from './routes/_app/dashboard/$orgId/agents/index'
 import { Route as AppDashboardOrgIdAgentsIdRouteRouteImport } from './routes/_app/dashboard/$orgId/agents/$id/route'
 import { Route as AppDashboardOrgIdSettingsIndexRouteImport } from './routes/_app/dashboard/$orgId/settings/index'
@@ -246,6 +247,12 @@ const AppDashboardPlatformSettingsRoute =
   AppDashboardPlatformSettingsRouteImport.update({
     id: '/settings',
     path: '/settings',
+    getParentRoute: () => AppDashboardPlatformRouteRoute,
+  } as any)
+const AppDashboardPlatformUsageRoute =
+  AppDashboardPlatformUsageRouteImport.update({
+    id: '/usage',
+    path: '/usage',
     getParentRoute: () => AppDashboardPlatformRouteRoute,
   } as any)
 const AppDashboardOrgIdAgentsIndexRoute =
@@ -453,6 +460,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/platform/event-deliveries': typeof AppDashboardPlatformEventDeliveriesRoute
   '/dashboard/platform/resource-usage': typeof AppDashboardPlatformResourceUsageRoute
   '/dashboard/platform/settings': typeof AppDashboardPlatformSettingsRoute
+  '/dashboard/platform/usage': typeof AppDashboardPlatformUsageRoute
   '/dashboard/$orgId/': typeof AppDashboardOrgIdIndexRoute
   '/dashboard/platform/': typeof AppDashboardPlatformIndexRoute
   '/dashboard/$orgId/agents/$id': typeof AppDashboardOrgIdAgentsIdRouteRouteWithChildren
@@ -512,6 +520,7 @@ export interface FileRoutesByTo {
   '/dashboard/platform/event-deliveries': typeof AppDashboardPlatformEventDeliveriesRoute
   '/dashboard/platform/resource-usage': typeof AppDashboardPlatformResourceUsageRoute
   '/dashboard/platform/settings': typeof AppDashboardPlatformSettingsRoute
+  '/dashboard/platform/usage': typeof AppDashboardPlatformUsageRoute
   '/dashboard/$orgId': typeof AppDashboardOrgIdIndexRoute
   '/dashboard/platform': typeof AppDashboardPlatformIndexRoute
   '/dashboard/platform/agents/resource-usage': typeof AppDashboardPlatformAgentsResourceUsageRoute
@@ -576,6 +585,7 @@ export interface FileRoutesById {
   '/_app/dashboard/platform/event-deliveries': typeof AppDashboardPlatformEventDeliveriesRoute
   '/_app/dashboard/platform/resource-usage': typeof AppDashboardPlatformResourceUsageRoute
   '/_app/dashboard/platform/settings': typeof AppDashboardPlatformSettingsRoute
+  '/_app/dashboard/platform/usage': typeof AppDashboardPlatformUsageRoute
   '/_app/dashboard/$orgId/': typeof AppDashboardOrgIdIndexRoute
   '/_app/dashboard/platform/': typeof AppDashboardPlatformIndexRoute
   '/_app/dashboard/$orgId/agents/$id': typeof AppDashboardOrgIdAgentsIdRouteRouteWithChildren
@@ -640,6 +650,7 @@ export interface FileRouteTypes {
     | '/dashboard/platform/event-deliveries'
     | '/dashboard/platform/resource-usage'
     | '/dashboard/platform/settings'
+    | '/dashboard/platform/usage'
     | '/dashboard/$orgId/'
     | '/dashboard/platform/'
     | '/dashboard/$orgId/agents/$id'
@@ -699,6 +710,7 @@ export interface FileRouteTypes {
     | '/dashboard/platform/event-deliveries'
     | '/dashboard/platform/resource-usage'
     | '/dashboard/platform/settings'
+    | '/dashboard/platform/usage'
     | '/dashboard/$orgId'
     | '/dashboard/platform'
     | '/dashboard/platform/agents/resource-usage'
@@ -762,6 +774,7 @@ export interface FileRouteTypes {
     | '/_app/dashboard/platform/event-deliveries'
     | '/_app/dashboard/platform/resource-usage'
     | '/_app/dashboard/platform/settings'
+    | '/_app/dashboard/platform/usage'
     | '/_app/dashboard/$orgId/'
     | '/_app/dashboard/platform/'
     | '/_app/dashboard/$orgId/agents/$id'
@@ -1033,6 +1046,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/dashboard/platform/settings'
       preLoaderRoute: typeof AppDashboardPlatformSettingsRouteImport
+      parentRoute: typeof AppDashboardPlatformRouteRoute
+    }
+    '/_app/dashboard/platform/usage': {
+      id: '/_app/dashboard/platform/usage'
+      path: '/usage'
+      fullPath: '/dashboard/platform/usage'
+      preLoaderRoute: typeof AppDashboardPlatformUsageRouteImport
       parentRoute: typeof AppDashboardPlatformRouteRoute
     }
     '/_app/dashboard/$orgId/agents/': {
@@ -1328,6 +1348,7 @@ interface AppDashboardPlatformRouteRouteChildren {
   AppDashboardPlatformEventDeliveriesRoute: typeof AppDashboardPlatformEventDeliveriesRoute
   AppDashboardPlatformResourceUsageRoute: typeof AppDashboardPlatformResourceUsageRoute
   AppDashboardPlatformSettingsRoute: typeof AppDashboardPlatformSettingsRoute
+  AppDashboardPlatformUsageRoute: typeof AppDashboardPlatformUsageRoute
   AppDashboardPlatformIndexRoute: typeof AppDashboardPlatformIndexRoute
   AppDashboardPlatformAgentsResourceUsageRoute: typeof AppDashboardPlatformAgentsResourceUsageRoute
   AppDashboardPlatformEnvironmentHealthAgentsRoute: typeof AppDashboardPlatformEnvironmentHealthAgentsRoute
@@ -1356,6 +1377,7 @@ const AppDashboardPlatformRouteRouteChildren: AppDashboardPlatformRouteRouteChil
     AppDashboardPlatformResourceUsageRoute:
       AppDashboardPlatformResourceUsageRoute,
     AppDashboardPlatformSettingsRoute: AppDashboardPlatformSettingsRoute,
+    AppDashboardPlatformUsageRoute: AppDashboardPlatformUsageRoute,
     AppDashboardPlatformIndexRoute: AppDashboardPlatformIndexRoute,
     AppDashboardPlatformAgentsResourceUsageRoute:
       AppDashboardPlatformAgentsResourceUsageRoute,

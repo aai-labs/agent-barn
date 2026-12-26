@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   CalendarClock,
   Activity,
   BookOpen,
@@ -87,6 +88,8 @@ export type PlatformArea = {
   label: string;
   icon: LucideIcon;
   pages: PlatformPage[];
+  /** Open to a Platform Viewer, who sees only these areas. */
+  viewer?: boolean;
 };
 
 /**
@@ -149,6 +152,13 @@ export const PLATFORM_AREAS: PlatformArea[] = [
         icon: Bot,
       },
     ],
+  },
+  {
+    key: "usage",
+    label: "Usage",
+    icon: BarChart3,
+    viewer: true,
+    pages: [{ key: "usage", label: "Usage", to: "/dashboard/platform/usage", icon: BarChart3 }],
   },
   {
     key: "spend",

@@ -1301,6 +1301,11 @@
   ],
   [
     "GET",
+    "/platform/usage",
+    "get_platform_usage_platform_usage_get"
+  ],
+  [
+    "GET",
     "/platform/users",
     "list_users_platform_users_get"
   ],
@@ -1448,6 +1453,11 @@
     "PATCH",
     "/platform/users/{user_id}/platform-privilege",
     "change_platform_privilege_platform_users__user_id__platform_privilege_patch"
+  ],
+  [
+    "PATCH",
+    "/platform/users/{user_id}/platform-viewer",
+    "change_platform_viewer_platform_users__user_id__platform_viewer_patch"
   ],
   [
     "POST",
