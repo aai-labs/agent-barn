@@ -833,6 +833,24 @@ run.
   were removed on 2026-12-16. If the engine or the worker is down, no periodic job runs
   until it is back; a single pass can still be run by hand with its `make` target or
   `python -c "from <module> import main; main()"` in an API pod.
+- **Alerts when jobs stop:** the engine serves its own Prometheus metrics on the pod's
+  `metrics` port (9090, `SERVER_PROMETHEUS_ENABLED`), which the monitoring chart scrapes
+  as the `hatchet` job. Three critical alerts in its `agent-barn.jobs` group read them,
+  each after five minutes: `JobEngineDown` (the engine cannot be scraped or has no
+  target), `JobsWorkerDown` (the engine is up and no worker named `jobs` holds slots on
+  it: the worker pod is down or its token is refused) and `NoJobSucceeding` (a worker is
+  connected and no run has succeeded in 15 minutes: every pass failing or hanging). A
+  deploy's restart of either pod stays under the five minutes. A fourth, `JobFailing`,
+  is a warning per job: its last finished run failed with its retries spent and it has
+  not succeeded in the ten minutes since. A job that runs every minute or five gets
+  those ten minutes to recover; an hourly or daily one alerts ten minutes after one
+  failed run. It resolves at the job's next success, or 26 hours after its last
+  failure, which is how a job removed from the registry stops alerting. A run a retry
+  rescued is not a failure, and a tick dropped because the last run was still going is
+  not counted. The metrics need no sign-in, so the port is on
+  neither the Service nor the Ingress; anything in the namespace network, Agent pods
+  included, can read the run counts, the worker's name and the tenant ID.
+  `make check-hatchet` holds the port, the scrape job and the worker's name together.
 - **Dashboard:** sign in as `admin@agent-barn.com` with the password above.
   - **With a host** (`HATCHET_HOST`, optional per environment): open `https://<host>`.
     `deploy.yml` sets it in its `resolve-env` job, beside each environment's namespace:
