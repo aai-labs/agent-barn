@@ -159,6 +159,9 @@ lands first; without that, against its first read.
 Stripe can email receipts itself; the Billing page shows the credit history without
 receipt links. Credit is in US dollars only.
 
+Platform Administrators and Platform Viewers also read each Organization's credit bought,
+amount paid and balance on the [Platform Usage](platform-usage.md) page.
+
 ## Accepted risks
 
 - **A purchase later disputed still converts the trial.** Someone can buy the minimum,

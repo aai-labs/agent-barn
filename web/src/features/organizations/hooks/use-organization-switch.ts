@@ -4,6 +4,8 @@ import { useLocation, useRouter } from "@tanstack/react-router";
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
+import { PLATFORM_USAGE_PATH, entersPlatform } from "@/features/platform-usage/access";
+
 import type { Organization } from "../schemas";
 import { usePlatformView } from "./use-platform-view";
 
@@ -59,6 +61,9 @@ export function useOrganizationSwitch() {
   const [isSwitching, startTransition] = useTransition();
   const currentOrgId = isPlatformView ? null : (selectedOrganization?.id ?? null);
   const inPlatform = pathname.startsWith(PLATFORM_HOME);
+  // A Platform Viewer enters Platform View on its Usage page, the only one they open.
+  const platformHome = user.isPlatformAdmin ? PLATFORM_HOME : PLATFORM_USAGE_PATH;
+  const canEnterPlatform = entersPlatform(user);
 
   const prefetchSwitchTargets = useCallback(() => {
     // Code only. A link's hover also starts the page's reads; these are pages the person
@@ -70,8 +75,8 @@ export function useOrganizationSwitch() {
     for (const org of organizations) {
       if (org.id !== currentOrgId) loadCode(organizationSwitchTarget(pathname, org.id));
     }
-    if (user.isPlatformAdmin && !inPlatform) loadCode(PLATFORM_HOME);
-  }, [organizations, currentOrgId, pathname, inPlatform, user.isPlatformAdmin, router]);
+    if (canEnterPlatform && !inPlatform) loadCode(platformHome);
+  }, [organizations, currentOrgId, pathname, inPlatform, canEnterPlatform, platformHome, router]);
 
   const selectOrganization = (org: Organization) => {
     if (org.id === currentOrgId) return;
@@ -79,7 +84,7 @@ export function useOrganizationSwitch() {
   };
 
   const selectPlatform = () => {
-    if (!inPlatform) startTransition(() => void router.navigate({ to: PLATFORM_HOME }));
+    if (!inPlatform) startTransition(() => void router.navigate({ to: platformHome }));
   };
 
   return {
@@ -87,6 +92,8 @@ export function useOrganizationSwitch() {
     selectedOrganization,
     isPlatformView,
     isPlatformAdmin: user.isPlatformAdmin,
+    canEnterPlatform,
+    platformLabel: user.isPlatformAdmin ? "Platform admin" : "Platform usage",
     canCreateOrganization: !onTrial,
     selectOrganization,
     selectPlatform,

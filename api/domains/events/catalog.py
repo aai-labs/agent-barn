@@ -76,6 +76,8 @@ PLATFORM_LLM_PROVIDER_ORGANIZATIONS_CHANGED = "platform.llm_provider.organizatio
 PLATFORM_LLM_PROVIDER_PLATFORM_FEATURES_CHANGED = "platform.llm_provider.platform_features_changed"
 PLATFORM_USER_PRIVILEGE_GRANTED = "platform.user_privilege.granted"
 PLATFORM_USER_PRIVILEGE_REVOKED = "platform.user_privilege.revoked"
+PLATFORM_USER_VIEWER_GRANTED = "platform.user_viewer.granted"
+PLATFORM_USER_VIEWER_REVOKED = "platform.user_viewer.revoked"
 PLATFORM_RESOURCE_LIMITS_CHANGED = "platform.resource_limits.changed"
 PLATFORM_AGENT_SIZE_CREATED = "platform.agent_size.created"
 PLATFORM_AGENT_SIZE_CHANGED = "platform.agent_size.changed"
@@ -1899,6 +1901,8 @@ def build_default_event_registry() -> DomainEventRegistry:
     for event_name in (
         PLATFORM_USER_PRIVILEGE_GRANTED,
         PLATFORM_USER_PRIVILEGE_REVOKED,
+        PLATFORM_USER_VIEWER_GRANTED,
+        PLATFORM_USER_VIEWER_REVOKED,
     ):
         registry.register(
             DomainEventDefinition(

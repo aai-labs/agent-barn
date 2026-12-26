@@ -1,0 +1,23 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+from fastapi_injector import Injected
+
+from api.domains.auth.models import CurrentUserContext
+from api.domains.auth.utils import require_platform_viewer
+from api.domains.platform_admin.models import StatsWindow, get_stats_window
+from api.domains.platform_usage.models import PlatformUsageRead
+from api.domains.platform_usage.service import PlatformUsageService
+
+# Platform Oversight surface readable by Platform Viewers as well as Platform
+# Administrators. Read-only: `require_platform_viewer` refuses anything but a read.
+platform_usage_router = APIRouter(prefix="/platform/usage", tags=["platform-usage"])
+
+
+@platform_usage_router.get("", response_model=PlatformUsageRead)
+def get_platform_usage(
+    _: Annotated[CurrentUserContext, Depends(require_platform_viewer())],
+    service: Annotated[PlatformUsageService, Injected(PlatformUsageService)],
+    window: Annotated[StatsWindow, Depends(get_stats_window)],
+):
+    return service.get_usage(window)

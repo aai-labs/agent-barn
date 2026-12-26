@@ -100,6 +100,10 @@ _Avoid_: superuser, super admin, global role
 The platform-level grant that makes a user a Platform Administrator.
 _Avoid_: global Membership, Organization Role, default Organization ownership
 
+**Platform Viewer**:
+A user granted read access to the Platform Usage page and nothing else on the platform: no settings, limits, Tiers, users or privileges. A Platform Administrator grants it; it creates no Membership. See [Platform Usage](docs/features/platform-usage.md).
+_Avoid_: read-only admin, sales role, Platform Privilege
+
 **Platform Resource**:
 A global resource owned by Agent Barn itself rather than by an Organization.
 _Avoid_: default Organization resource, shared tenant data

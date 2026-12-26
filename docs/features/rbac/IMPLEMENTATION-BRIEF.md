@@ -20,7 +20,7 @@ Related context:
 
 Authorization combines three independent sources:
 
-1. **Platform authority** — a Platform Administrator may act through platform routes only.
+1. **Platform authority** — a Platform Administrator may act through platform routes only. A Platform Viewer may only read the Platform Usage page (`require_platform_viewer`); see [Platform Usage](../platform-usage.md).
 2. **Organization authority** — each Membership has exactly one fixed Organization Role: Owner, Admin, or Member.
 3. **Agent authority** — Organization Owner/Admin have implicit Agent Owner authority; an accepted Organization Member may receive additive authority from explicit Agent Access, Agent General Access, or both.
 

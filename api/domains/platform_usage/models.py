@@ -1,0 +1,129 @@
+"""Read models for the Platform Usage page: what each Organization spent, bought and
+has left, and what the Organizations each user owns spent.
+
+Everything here is Platform Oversight Data (Organization and user details, cost and
+credit aggregates); no conversation content or chat-platform identity is read. See
+docs/features/platform-usage.md.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from api.domains.platform_admin.models import StatsPeriod
+
+# --- repository results -----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class OrganizationSpendTotals:
+    """One Organization's calls, from cost records. `organization_id` None is the
+    unattributed bucket."""
+
+    organization_id: UUID | None
+    organization_name: str | None
+    period_spend: Decimal
+    period_calls: int
+    total_spend: Decimal
+    last_call_at: datetime | None
+
+
+@dataclass(frozen=True)
+class CreditTotals:
+    """One Organization's credit ledger, summed. Each figure is non-negative."""
+
+    purchased_credit: Decimal = Decimal(0)
+    gross_paid: Decimal = Decimal(0)
+    # Credit refunds and chargebacks took back, less what the payment provider gave back.
+    returned_credit: Decimal = Decimal(0)
+    period_purchased_credit: Decimal = Decimal(0)
+    period_gross_paid: Decimal = Decimal(0)
+    period_returned_credit: Decimal = Decimal(0)
+
+
+@dataclass(frozen=True)
+class OrganizationOwner:
+    user_id: UUID
+    email: str
+    full_name: str | None
+
+
+# --- responses ----------------------------------------------------------------
+
+
+class OrganizationOwnerRead(BaseModel):
+    user_id: UUID
+    email: str
+    full_name: str | None
+
+
+class PlatformUsageOrganizationRead(BaseModel):
+    organization_id: UUID
+    organization_name: str
+    # False for an Organization deleted since it spent: its name is the one its cost
+    # records captured, and it has no owner, credit or balance any more.
+    exists: bool
+    is_trial: bool
+    on_credit: bool
+    owner: OrganizationOwnerRead | None
+    period_spend: float
+    period_calls: int
+    total_spend: float
+    last_activity_at: datetime | None
+    # Purchases only: trial credit, a Tier's credit and adjustments are not bought.
+    credit_purchased_usd: float
+    # What purchases were paid, less refunds and chargebacks; subscription payments are
+    # not in the ledger and not included.
+    amount_paid_usd: float
+    # Credit less spend, as the Organization's Billing page shows it. None when it isn't
+    # on credit, or its spend hasn't been observed yet.
+    balance_usd: float | None
+
+
+class OwnedOrganizationRead(BaseModel):
+    organization_id: UUID
+    organization_name: str
+
+
+class PlatformUsageOwnerRead(BaseModel):
+    """A user, and the spend of the Organizations they own. Not their own spend: calls
+    are not attributed to people."""
+
+    user_id: UUID
+    email: str
+    full_name: str | None
+    organizations: list[OwnedOrganizationRead]
+    period_spend: float
+    total_spend: float
+
+
+class PlatformUsageUnattributedRead(BaseModel):
+    """Calls no Organization could be named for, kept apart so the platform total still
+    adds up."""
+
+    period_spend: float
+    period_calls: int
+    total_spend: float
+
+
+class PlatformUsageTotalsRead(BaseModel):
+    # Every call in the period, the unattributed ones included.
+    period_spend: float
+    period_calls: int
+    credit_sold_usd: float
+    amount_paid_usd: float
+    # Today's combined balance of Organizations on credit whose spend is known.
+    balance_usd: float
+
+
+class PlatformUsageRead(BaseModel):
+    from_date: datetime
+    to_date: datetime
+    period: StatsPeriod | None
+    totals: PlatformUsageTotalsRead
+    organizations: list[PlatformUsageOrganizationRead]
+    owners: list[PlatformUsageOwnerRead]
+    unattributed: PlatformUsageUnattributedRead

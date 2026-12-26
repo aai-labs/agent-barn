@@ -1,0 +1,123 @@
+from dataclasses import dataclass
+from decimal import Decimal
+from uuid import UUID
+
+import sqlalchemy as sa
+from injector import inject, singleton
+from sqlmodel import Session, col, select
+
+from api.domains.costs.models import CostRecord
+from api.domains.organizations.models import CreditGrantKind, Organization, OrganizationCreditGrant
+from api.domains.platform_admin.models import StatsWindow
+from api.domains.platform_usage.models import CreditTotals, OrganizationOwner, OrganizationSpendTotals
+from api.domains.rbac.catalog import OrganizationRole
+from api.domains.users.models import User
+from api.domains.users.organization_users.models import OrganizationUser
+from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
+
+
+def _decimal(value: object) -> Decimal:
+    return Decimal(str(value)) if value is not None else Decimal(0)
+
+
+@inject
+@singleton
+@dataclass
+class PlatformUsageRepository:
+    """Cross-Organization reads for the Platform Usage page. Unscoped by design: the
+    route's `require_platform_viewer` is the authorization, and a Platform Viewer has
+    no Membership to scope by."""
+
+    delegate: PostgresRepositoryDelegate
+
+    def spend_by_organization(self, window: StatsWindow) -> list[OrganizationSpendTotals]:
+        """Every Organization that ever spent, the unattributed bucket included, in one
+        pass over the cost records: the period's figures are filtered aggregates of the
+        same scan as the lifetime ones."""
+        in_window = sa.and_(col(CostRecord.occurred_at) >= window.start, col(CostRecord.occurred_at) < window.end)
+        query = sa.select(
+            col(CostRecord.organization_id),
+            sa.func.max(col(CostRecord.organization_name)),
+            sa.func.coalesce(sa.func.sum(col(CostRecord.spend)).filter(in_window), 0),
+            sa.func.count().filter(in_window),
+            sa.func.coalesce(sa.func.sum(col(CostRecord.spend)), 0),
+            sa.func.max(col(CostRecord.occurred_at)),
+        ).group_by(col(CostRecord.organization_id))
+        with self.delegate.engine.connect() as connection:
+            rows = connection.execute(query).all()
+        return [
+            OrganizationSpendTotals(
+                organization_id=row[0],
+                organization_name=row[1],
+                period_spend=_decimal(row[2]),
+                period_calls=int(row[3]),
+                total_spend=_decimal(row[4]),
+                last_call_at=row[5],
+            )
+            for row in rows
+        ]
+
+    def credit_by_organization(self, window: StatsWindow) -> dict[UUID, CreditTotals]:
+        """The credit ledger summed per Organization, over its life and within the window."""
+        grant = OrganizationCreditGrant
+        purchase = col(grant.kind) == CreditGrantKind.PURCHASE
+        taken_back = col(grant.kind).in_([CreditGrantKind.REFUND, CreditGrantKind.CHARGEBACK])
+        # A failed refund or reinstated dispute is given back as an adjustment keyed by the
+        # payment provider's reference; a Platform Administrator's adjustment has none.
+        given_back = sa.and_(col(grant.kind) == CreditGrantKind.ADJUSTMENT, col(grant.external_ref).is_not(None))
+        in_window = sa.and_(col(grant.created_at) >= window.start, col(grant.created_at) < window.end)
+
+        def total(column, condition):
+            return sa.func.coalesce(sa.func.sum(column).filter(condition), 0)
+
+        returned = sa.func.coalesce(sa.func.sum(-col(grant.credit_usd)).filter(taken_back), 0) - total(
+            col(grant.credit_usd), given_back
+        )
+        period_returned = sa.func.coalesce(
+            sa.func.sum(-col(grant.credit_usd)).filter(sa.and_(taken_back, in_window)), 0
+        ) - total(col(grant.credit_usd), sa.and_(given_back, in_window))
+        query = sa.select(
+            col(grant.organization_id),
+            total(col(grant.credit_usd), purchase),
+            total(col(grant.amount_paid_usd), purchase),
+            returned,
+            total(col(grant.credit_usd), sa.and_(purchase, in_window)),
+            total(col(grant.amount_paid_usd), sa.and_(purchase, in_window)),
+            period_returned,
+        ).group_by(col(grant.organization_id))
+        with self.delegate.engine.connect() as connection:
+            rows = connection.execute(query).all()
+        return {
+            row[0]: CreditTotals(
+                purchased_credit=_decimal(row[1]),
+                gross_paid=_decimal(row[2]),
+                returned_credit=_decimal(row[3]),
+                period_purchased_credit=_decimal(row[4]),
+                period_gross_paid=_decimal(row[5]),
+                period_returned_credit=_decimal(row[6]),
+            )
+            for row in rows
+        }
+
+    def organizations_with_owners(self) -> list[tuple[Organization, OrganizationOwner | None]]:
+        """Every Organization with its Owner, when it has one (deleting a user can leave
+        an Organization without)."""
+        owner_membership = sa.and_(
+            col(OrganizationUser.organization_id) == col(Organization.id),
+            col(OrganizationUser.role) == OrganizationRole.OWNER,
+        )
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            rows = session.exec(
+                select(Organization, User.id, User.email, User.full_name)
+                .outerjoin(OrganizationUser, owner_membership)
+                .outerjoin(User, col(User.id) == col(OrganizationUser.user_id))
+                .order_by(col(Organization.id))
+            ).all()
+            session.expunge_all()
+        return [
+            (
+                organization,
+                OrganizationOwner(user_id=user_id, email=email, full_name=full_name) if user_id is not None else None,
+            )
+            for organization, user_id, email, full_name in rows
+        ]
