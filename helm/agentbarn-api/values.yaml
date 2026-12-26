@@ -168,14 +168,15 @@ storageEnforcesSize: false
 restorePoints:
   size: "1Gi"
   maxPerAgent: 5
-  captureTimeoutSeconds: 900
+  # A large Agent (about 110k files, 4 GB) takes 10 to 15 minutes to capture, so
+  # 900 seconds cut its scheduled snapshots off.
+  captureTimeoutSeconds: 1800
   restoreTimeoutSeconds: 1800
   reconciliation:
     # Every 10 minutes. A row's status is otherwise only resolved when someone reads
-    # it, so a capture nobody watches holds its volume indefinitely. The staleness
-    # threshold (RESTORE_POINT_RECONCILIATION_STALE_SECONDS) is longer than the
-    # capture timeout above, so a row is only swept once its Job has genuinely had
-    # time to finish.
+    # it, so a capture nobody watches holds its volume indefinitely. A row idle for
+    # RESTORE_POINT_RECONCILIATION_STALE_SECONDS is swept even while its Job runs;
+    # sweeping leaves a running Job's row as it is, so the Job keeps its full deadline.
     enabled: true
   # Scheduled snapshots of running Agents. The job checks often; each Agent gets a
   # snapshot once its newest is older than intervalMinutes (0 turns the schedule off).
