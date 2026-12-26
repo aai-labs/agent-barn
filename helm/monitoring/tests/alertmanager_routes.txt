@@ -17,3 +17,4 @@ default-route | alertname=LiteLLMDown severity=critical
 default-route | alertname=JobEngineDown severity=critical
 default-route | alertname=JobsWorkerDown severity=critical
 default-route | alertname=NoJobSucceeding severity=critical
+default-route | alertname=JobFailing severity=warning workflow_name=cost-sync

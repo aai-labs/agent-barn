@@ -840,8 +840,14 @@ run.
   target), `JobsWorkerDown` (the engine is up and no worker named `jobs` holds slots on
   it: the worker pod is down or its token is refused) and `NoJobSucceeding` (a worker is
   connected and no run has succeeded in 15 minutes: every pass failing or hanging). A
-  deploy's restart of either pod stays under the five minutes. Nothing alerts on one
-  job failing while others succeed. The metrics need no sign-in, so the port is on
+  deploy's restart of either pod stays under the five minutes. A fourth, `JobFailing`,
+  is a warning per job: its last finished run failed with its retries spent and it has
+  not succeeded in the ten minutes since. A job that runs every minute or five gets
+  those ten minutes to recover; an hourly or daily one alerts ten minutes after one
+  failed run. It resolves at the job's next success, or 26 hours after its last
+  failure, which is how a job removed from the registry stops alerting. A run a retry
+  rescued is not a failure, and a tick dropped because the last run was still going is
+  not counted. The metrics need no sign-in, so the port is on
   neither the Service nor the Ingress; anything in the namespace network, Agent pods
   included, can read the run counts, the worker's name and the tenant ID.
   `make check-hatchet` holds the port, the scrape job and the worker's name together.

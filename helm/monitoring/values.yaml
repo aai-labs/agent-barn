@@ -565,9 +565,43 @@ prometheus:
         # --- periodic jobs (AF-573) ---
         # Every periodic job runs on the job engine (the `hatchet` release) in one
         # worker (`agentbarn-api-jobs`), and nothing else runs them, so these are the
-        # only word that they stopped. All three read the engine's own metrics.
+        # only word that they stopped. All of them read the engine's own metrics.
         - name: agent-barn.jobs
           rules:
+            # When each job last finished a run each way, by job name. The engine
+            # counts a run once, by how it ended: a run a retry rescued counts as
+            # completed only, and a tick dropped because the last run was still going
+            # is not counted. A count that moved in the last 3m, or one that has just
+            # appeared (the engine makes a job's series at its first run and loses them
+            # all when it restarts), sets the time to now; otherwise the rule carries
+            # its own last value forward, so the time outlives the engine's restarts.
+            - record: job:last_failure:timestamp
+              expr: >-
+                (
+                  max by (workflow_name) (
+                    (increase(hatchet_tenant_workflow_duration_milliseconds_count{status="FAILED"}[3m]) > 0)
+                    or
+                    (
+                      hatchet_tenant_workflow_duration_milliseconds_count{status="FAILED"}
+                      unless hatchet_tenant_workflow_duration_milliseconds_count{status="FAILED"} offset 3m
+                    )
+                  ) * 0 + time()
+                )
+                or job:last_failure:timestamp
+            - record: job:last_success:timestamp
+              expr: >-
+                (
+                  max by (workflow_name) (
+                    (increase(hatchet_tenant_workflow_duration_milliseconds_count{status="COMPLETED"}[3m]) > 0)
+                    or
+                    (
+                      hatchet_tenant_workflow_duration_milliseconds_count{status="COMPLETED"}
+                      unless hatchet_tenant_workflow_duration_milliseconds_count{status="COMPLETED"} offset 3m
+                    )
+                  ) * 0 + time()
+                )
+                or job:last_success:timestamp
+
             - alert: JobEngineDown
               expr: up{job="hatchet"} == 0 or absent(up{job="hatchet"})
               for: 5m
@@ -606,6 +640,28 @@ prometheus:
               annotations:
                 summary: No periodic job has succeeded in 15 minutes.
                 description: The jobs worker is connected but no run has finished successfully — see the job engine dashboard for failing or stuck runs.
+
+            # One job failing while the others run: its last finished run failed, with
+            # its retries spent, and nothing has succeeded since. The 10m lets a job
+            # that runs every minute or five recover by itself; a job that runs hourly
+            # or daily alerts ten minutes after one failed run. It resolves at the
+            # job's next success, or 26 hours after its last failure, so a job taken
+            # out of the registry does not alert for ever while a daily one that keeps
+            # failing does.
+            - alert: JobFailing
+              expr: >-
+                (
+                  job:last_failure:timestamp > job:last_success:timestamp
+                  or
+                  (job:last_failure:timestamp unless job:last_success:timestamp)
+                )
+                and job:last_failure:timestamp > time() - 93600
+              for: 10m
+              labels:
+                severity: warning
+              annotations:
+                summary: "The periodic job {{ $labels.workflow_name }} is failing."
+                description: "Its last run failed after its retries and it has not succeeded since — see the job engine dashboard for the run's error."
 
         # --- volumes (AF-544) ---
         # Recording rules first: a group evaluates in order, so the alerts read

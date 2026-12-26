@@ -721,6 +721,152 @@ tests:
         alertname: NoJobSucceeding
         exp_alerts: []
 
+  # --- JobFailing: one job fails every run while another succeeds ---
+  # cost-sync succeeds until 10m, then only fails; its failed series appears at
+  # its first failure, as the engine makes it.
+  - interval: 1m
+    input_series:
+      - series: 'hatchet_tenant_workflow_duration_milliseconds_count{tenant_id="t", workflow_name="workflow-maintenance", status="COMPLETED"}'
+        values: "1+1x60"
+      - series: 'hatchet_tenant_workflow_duration_milliseconds_count{tenant_id="t", workflow_name="cost-sync", status="COMPLETED"}'
+        values: "1+1x10 11x50"
+      - series: 'hatchet_tenant_workflow_duration_milliseconds_count{tenant_id="t", workflow_name="cost-sync", status="FAILED"}'
+        values: "_x11 1+1x48"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: JobFailing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: JobFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              workflow_name: cost-sync
+            exp_annotations:
+              summary: The periodic job cost-sync is failing.
+              description: Its last run failed after its retries and it has not succeeded since — see the job engine dashboard for the run's error.
+
+  # --- JobFailing: a failure the job recovers from within 10m is not an alert ---
+  - interval: 1m
+    input_series:
+      - series: 'hatchet_tenant_workflow_duration_milliseconds_count{tenant_id="t", workflow_name="cost-sync", status="COMPLETED"}'
+        values: "1+1x10 11x5 12+1x44"
+      - series: 'hatchet_tenant_workflow_duration_milliseconds_count{tenant_id="t", workflow_name="cost-sync", status="FAILED"}'
+        values: "_x11 1+1x4 5x44"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: JobFailing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: JobFailing
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: JobFailing
+        exp_alerts: []
+
+  # --- JobFailing: an hourly job's one failed run alerts, and its next success resolves it ---
+  # Succeeds at 0m, fails at 60m (a new series), succeeds at 120m.
+  - interval: 1m
+    input_series:
+      - series: 'hatchet_tenant_workflow_duration_milliseconds_count{tenant_id="t", workflow_name="oauth-purge", status="COMPLETED"}'
+        values: "1x119 2x40"
+      - series: 'hatchet_tenant_workflow_duration_milliseconds_count{tenant_id="t", workflow_name="oauth-purge", status="FAILED"}'
+        values: "_x60 1x100"
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: JobFailing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: JobFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              workflow_name: oauth-purge
+            exp_annotations:
+              summary: The periodic job oauth-purge is failing.
+              description: Its last run failed after its retries and it has not succeeded since — see the job engine dashboard for the run's error.
+      - eval_time: 119m
+        alertname: JobFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              workflow_name: oauth-purge
+            exp_annotations:
+              summary: The periodic job oauth-purge is failing.
+              description: Its last run failed after its retries and it has not succeeded since — see the job engine dashboard for the run's error.
+      - eval_time: 125m
+        alertname: JobFailing
+        exp_alerts: []
+
+  # --- JobFailing: a job that has never succeeded, and an engine restart in between ---
+  # Fails at 0m. The engine restarts at 20m and loses its series; the failure stands.
+  - interval: 1m
+    input_series:
+      - series: 'hatchet_tenant_workflow_duration_milliseconds_count{tenant_id="t", workflow_name="agent-autostop", status="FAILED"}'
+        values: "1x19 stale"
+      - series: 'hatchet_tenant_workflow_duration_milliseconds_count{tenant_id="t", workflow_name="workflow-maintenance", status="COMPLETED"}'
+        values: "1+1x19 stale _x2 1+1x60"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: JobFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              workflow_name: agent-autostop
+            exp_annotations:
+              summary: The periodic job agent-autostop is failing.
+              description: Its last run failed after its retries and it has not succeeded since — see the job engine dashboard for the run's error.
+      - eval_time: 60m
+        alertname: JobFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              workflow_name: agent-autostop
+            exp_annotations:
+              summary: The periodic job agent-autostop is failing.
+              description: Its last run failed after its retries and it has not succeeded since — see the job engine dashboard for the run's error.
+
+  # --- JobFailing: after a restart, a job's first run counts whichever way it ends ---
+  # cost-sync was failing; the engine restarts at 20m and its next run, at 30m, succeeds.
+  - interval: 1m
+    input_series:
+      - series: 'hatchet_tenant_workflow_duration_milliseconds_count{tenant_id="t", workflow_name="cost-sync", status="FAILED"}'
+        values: "1x19 stale"
+      - series: 'hatchet_tenant_workflow_duration_milliseconds_count{tenant_id="t", workflow_name="cost-sync", status="COMPLETED"}'
+        values: "_x30 1x30"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: JobFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              workflow_name: cost-sync
+            exp_annotations:
+              summary: The periodic job cost-sync is failing.
+              description: Its last run failed after its retries and it has not succeeded since — see the job engine dashboard for the run's error.
+      - eval_time: 35m
+        alertname: JobFailing
+        exp_alerts: []
+
+  # --- JobFailing: a job that fails once and never runs again stops alerting after 26h ---
+  - interval: 1m
+    input_series:
+      - series: 'hatchet_tenant_workflow_duration_milliseconds_count{tenant_id="t", workflow_name="retired-job", status="FAILED"}'
+        values: "1x1700"
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: JobFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              workflow_name: retired-job
+            exp_annotations:
+              summary: The periodic job retired-job is failing.
+              description: Its last run failed after its retries and it has not succeeded since — see the job engine dashboard for the run's error.
+      - eval_time: 27h
+        alertname: JobFailing
+        exp_alerts: []
+
   # --- OpenRouterCreditsLow: below $5 with a healthy probe fires ---
   - interval: 1m
     input_series:

@@ -83,7 +83,7 @@ spec:
               value: "false"
             # The engine's own counts of finished runs and connected workers, on the
             # metrics port below. The monitoring chart's Prometheus scrapes the pod and
-            # alerts on them (JobEngineDown, JobsWorkerDown, NoJobSucceeding). The engine
+            # alerts on them (JobEngineDown, JobsWorkerDown, NoJobSucceeding, JobFailing). The engine
             # serves them without a sign-in, so the port is on neither the Service nor
             # the Ingress.
             - name: SERVER_PROMETHEUS_ENABLED
