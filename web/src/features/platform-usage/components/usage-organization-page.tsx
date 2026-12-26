@@ -1,4 +1,4 @@
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useCanGoBack, useRouter } from "@tanstack/react-router";
 import { ChevronLeft, Loader2 } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -22,47 +22,60 @@ export function UsageOrganizationPage() {
   const { period, from, to } = route.useSearch();
   const navigate = route.useNavigate();
   const { detail, isLoading, isFetching, error, refetch } = useOrganizationUsage(organizationId, period, from, to);
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+
+  const controls = (
+    <div className="mb-5 flex flex-wrap items-center gap-2.5">
+      <UsagePeriodControls
+        period={period}
+        from={from}
+        to={to}
+        onPeriodChange={(next: UsagePeriod) =>
+          void navigate({ search: (prev) => ({ ...prev, period: next, from: undefined, to: undefined }) })
+        }
+        onRangeChange={(nextFrom, nextTo) =>
+          void navigate({
+            search: (prev) => ({
+              ...prev,
+              period: "custom",
+              from: nextFrom || undefined,
+              to: nextTo || undefined,
+            }),
+          })
+        }
+      />
+      {isFetching && !isLoading && <Loader2 size={15} className="animate-spin" aria-label="Refreshing" />}
+    </div>
+  );
 
   return (
     <div>
+      {/* Back returns to the list as it was left, its period and filters included; opened
+          directly, it goes to the Organizations list. */}
       <Link
         to="/dashboard/platform/usage/organizations"
+        onClick={(event) => {
+          if (!canGoBack) return;
+          event.preventDefault();
+          router.history.back();
+        }}
         className="mb-5 inline-flex items-center gap-1 text-[13px] hover:underline"
         style={{ color: "var(--ink-3)" }}
       >
-        <ChevronLeft size={14} aria-hidden /> Organizations
+        <ChevronLeft size={14} aria-hidden /> {canGoBack ? "Back" : "Organizations"}
       </Link>
 
+      {detail ? <Header detail={detail} /> : null}
+      {controls}
       {isLoading ? (
         <div className="flex items-center gap-2 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
           <Loader2 size={15} className="animate-spin" aria-hidden /> Loading organization…
         </div>
-      ) : error ? (
+      ) : error && !detail ? (
         <AppErrorState error={error} title="We couldn't load this organization" onRetry={() => void refetch()} />
       ) : detail ? (
         <>
-          <Header detail={detail} />
-          <div className="mb-5 flex flex-wrap items-center gap-2.5">
-            <UsagePeriodControls
-              period={period}
-              from={from}
-              to={to}
-              onPeriodChange={(next: UsagePeriod) =>
-                void navigate({ search: (prev) => ({ ...prev, period: next, from: undefined, to: undefined }) })
-              }
-              onRangeChange={(nextFrom, nextTo) =>
-                void navigate({
-                  search: (prev) => ({
-                    ...prev,
-                    period: "custom",
-                    from: nextFrom || undefined,
-                    to: nextTo || undefined,
-                  }),
-                })
-              }
-            />
-            {isFetching && <Loader2 size={15} className="animate-spin" aria-label="Refreshing" />}
-          </div>
           <Figures detail={detail} />
           <MonthlySpendChart
             monthly={detail.monthly}
@@ -109,7 +122,7 @@ function Figures({ detail }: { detail: OrganizationDetail }) {
   return (
     <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="usage-organization-figures">
       <StatCard label="Spend in period" value={formatSpend(row.periodSpend)} testId="usage-organization-spend">
-        <p className="m-0 mt-0.5 text-[12px]" style={{ color: "var(--ink-4)" }}>
+        <p className="m-0 mt-0.5 text-[12px]" style={{ color: "var(--ink-3)" }}>
           {row.previousPeriodSpend === 0 ? (
             `None in ${against.slice(3)}`
           ) : (
@@ -126,15 +139,15 @@ function Figures({ detail }: { detail: OrganizationDetail }) {
         hint={row.lastActivityAt ? `Last call ${formatDate(row.lastActivityAt)}` : "No calls yet"}
       />
       <div className="af-card px-4 py-3.5" data-testid="usage-organization-balance">
-        <p className="m-0 mb-1 text-[12px]" style={{ color: "var(--ink-4)" }}>
+        <p className="m-0 mb-1 text-[12px]" style={{ color: "var(--ink-3)" }}>
           Balance
         </p>
-        <div className="flex justify-start text-[20px]">
-          <BalanceCell row={row} />
+        <div className="text-[20px]">
+          <BalanceCell row={row} align="start" />
         </div>
         {row.creditGrantedUsd !== null && (
-          <p className="m-0 mt-1 text-[12px]" style={{ color: "var(--ink-4)" }}>
-            of {formatSpend(row.creditGrantedUsd)} granted · {formatSpend(row.creditPurchasedUsd)} bought
+          <p className="m-0 mt-1 text-[12px]" style={{ color: "var(--ink-3)" }}>
+            granted · {formatSpend(row.creditPurchasedUsd)} bought
           </p>
         )}
       </div>
@@ -156,7 +169,7 @@ function Agents({ detail }: { detail: OrganizationDetail }) {
       ) : (
         <table className="w-full border-collapse text-[13px]" data-testid="usage-organization-agents">
           <thead>
-            <tr className="text-[12px]" style={{ color: "var(--ink-4)" }}>
+            <tr className="text-[12px]" style={{ color: "var(--ink-3)" }}>
               <th scope="col" className="pb-2 text-left font-medium">
                 Agent
               </th>
@@ -203,7 +216,7 @@ function Models({ detail }: { detail: OrganizationDetail }) {
       ) : (
         <table className="w-full border-collapse text-[13px]" data-testid="usage-organization-models">
           <thead>
-            <tr className="text-[12px]" style={{ color: "var(--ink-4)" }}>
+            <tr className="text-[12px]" style={{ color: "var(--ink-3)" }}>
               <th scope="col" className="pb-2 text-left font-medium">
                 Model
               </th>
@@ -227,7 +240,7 @@ function Models({ detail }: { detail: OrganizationDetail }) {
                     {formatModelLabel(model.model)}
                   </td>
                   <td className="py-2.5 text-right font-medium tabular-nums">{formatSpend(model.periodSpend)}</td>
-                  <td className="py-2.5 pl-4 text-right tabular-nums" style={{ color: "var(--ink-4)" }}>
+                  <td className="py-2.5 pl-4 text-right tabular-nums" style={{ color: "var(--ink-3)" }}>
                     {share < 0.01 ? "<1%" : `${Math.round(share * 100)}%`}
                   </td>
                   <td className="py-2.5 pl-4 text-right tabular-nums" style={{ color: "var(--ink-3)" }}>
@@ -253,7 +266,7 @@ function CreditHistory({ detail }: { detail: OrganizationDetail }) {
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-[13px]" data-testid="usage-organization-credit">
           <thead>
-            <tr className="text-[12px]" style={{ color: "var(--ink-4)" }}>
+            <tr className="text-[12px]" style={{ color: "var(--ink-3)" }}>
               <th scope="col" className="pb-2 text-left font-medium">
                 Date
               </th>

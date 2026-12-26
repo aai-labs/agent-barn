@@ -241,6 +241,53 @@ test.describe("Platform usage", () => {
     });
   });
 
+  test.describe("moving between Usage pages", () => {
+    test.beforeEach(async () => {
+      await data.users.interceptGetUserContextRequest();
+      await data.platformUsage.interceptGetOrganizationUsage();
+    });
+
+    test("carries the chosen period to the next page", async ({ page }) => {
+      await data.platformUsage.interceptUsagePages();
+      await usage.goto("?period=30d");
+
+      await page.getByRole("link", { name: "All organizations" }).click();
+      await expect(page).toHaveURL(/\/usage\/organizations\?period=30d/);
+
+      await usage.organizationRows().first().getByRole("link", { name: "Acme Robotics" }).click();
+      await expect(page).toHaveURL(/\/usage\/organizations\/aaaa1111-1111-4111-8111-111111111111\?period=30d/);
+    });
+
+    test("goes back to the list as it was left", async ({ page }) => {
+      await data.platformUsage.interceptUsagePages();
+      await usage.gotoOrganizations("?period=30d&billing=credit");
+      await usage.organizationRows().first().getByRole("link", { name: "Acme Robotics" }).click();
+      await expect(usage.heading("Acme Robotics")).toBeVisible();
+
+      await page.getByRole("link", { name: "Back" }).click();
+
+      await expect(page).toHaveURL(/period=30d/);
+      await expect(page).toHaveURL(/billing=credit/);
+    });
+
+    test("keeps the page and the period control while a new period loads", async ({ page }) => {
+      await data.platformUsage.interceptGetMonthlyUsage();
+      const requests = await data.platformUsage.interceptGetUsage();
+      await usage.gotoOrganizations();
+      await expect(usage.organizationRows()).toHaveCount(3);
+      await page.route("**/api/v1/platform/usage?*period=THIRTY_DAYS*", async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await route.fallback();
+      });
+
+      await usage.choosePeriod("Last 30 days");
+
+      await expect(page.getByRole("combobox", { name: "Period" })).toBeVisible();
+      await expect(usage.organizationRows()).toHaveCount(3);
+      await expect.poll(() => requests.at(-1)?.get("period")).toBe("THIRTY_DAYS");
+    });
+  });
+
   test("shows organizations as cards on a phone", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await data.users.interceptGetUserContextRequest();
@@ -251,6 +298,19 @@ test.describe("Platform usage", () => {
     await expect(usage.organizationCards()).toHaveCount(3);
     await expect(usage.organizationCards().first()).toContainText("Acme Robotics");
     await expect(usage.organizationCards().first()).toContainText("$120.00");
+    await expect(page.getByTestId("usage-unattributed-card")).toContainText("$2.50");
+    await expect(page.getByTestId("usage-organizations-total-card")).toContainText("$152.50");
+  });
+
+  test("gives a viewer with no organization no way out of Usage on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await data.users.interceptGetUserContextRequest({ userContext: viewerUserContext });
+    await data.platformUsage.interceptUsagePages();
+
+    await usage.goto();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+
+    await expect(page.getByRole("dialog").getByRole("link", { name: "Organizations" })).toHaveCount(0);
   });
 
   test.describe("as a Platform Viewer", () => {

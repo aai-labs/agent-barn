@@ -82,14 +82,14 @@ function OrganizationName({ row }: { row: UsageOrganization }) {
         <Link
           to="/dashboard/platform/usage/organizations/$organizationId"
           params={{ organizationId: row.organizationId }}
-          className="font-medium whitespace-nowrap hover:underline"
+          className="font-medium break-words hover:underline lg:whitespace-nowrap"
           style={{ color: row.exists ? "var(--ink)" : "var(--ink-3)" }}
         >
           {row.organizationName}
         </Link>
         <OrganizationBadges row={row} />
       </div>
-      <div className="mt-0.5 truncate text-[12px]" style={{ color: "var(--ink-4)" }}>
+      <div className="mt-0.5 truncate text-[12px]" style={{ color: "var(--ink-3)" }}>
         {row.owner ? (row.owner.fullName ? `${row.owner.fullName} · ${row.owner.email}` : row.owner.email) : "No owner"}
       </div>
     </div>
@@ -180,54 +180,40 @@ export function UsageOrganizationsTable({
         </div>
       ) : (
         <>
-          <div className="af-card hidden overflow-x-auto md:block">
+          <div className="af-card hidden overflow-x-auto lg:block">
             <table className="w-full border-collapse text-[13px]" data-testid="usage-organizations-table">
               <thead style={{ background: "var(--bg-soft)" }}>
-                <tr className="text-[11px] font-medium tracking-wide uppercase" style={{ color: "var(--ink-4)" }}>
-                  <th
-                    scope="col"
+                <tr>
+                  <SortHeader
+                    label="Organization"
+                    numeric={false}
                     rowSpan={2}
-                    className="px-2 pt-2.5 pb-1.5 text-left align-bottom"
-                    style={{ borderBottom: "1px solid var(--line)" }}
-                    aria-sort={sortKey === "organization" ? (direction === "asc" ? "ascending" : "descending") : "none"}
-                  >
-                    <SortButton
-                      active={sortKey === "organization"}
-                      direction={direction}
-                      onSort={() => toggle("organization")}
-                    >
-                      Organization
-                    </SortButton>
-                  </th>
+                    active={sortKey === "organization"}
+                    direction={direction}
+                    onSort={() => toggle("organization")}
+                  />
                   {GROUPS.map((group) => (
                     <th
                       key={group.label}
                       scope="colgroup"
                       colSpan={group.columns.length}
-                      className="px-3 pt-2.5 text-center"
-                      style={groupStart}
+                      className="px-3 pt-2.5 text-center text-[11px] font-medium tracking-wide uppercase"
+                      style={{ ...groupStart, color: "var(--ink-3)" }}
                     >
                       <span className="block pb-1" style={{ borderBottom: "1px solid var(--line)" }}>
                         {group.label}
                       </span>
                     </th>
                   ))}
-                  <th
-                    scope="col"
+                  <SortHeader
+                    label="Last activity"
+                    numeric
                     rowSpan={2}
-                    className="px-2 pt-2.5 pb-1.5 text-right align-bottom"
-                    style={{ ...groupStart, borderBottom: "1px solid var(--line)" }}
-                    aria-sort={sortKey === "lastActivity" ? (direction === "asc" ? "ascending" : "descending") : "none"}
-                  >
-                    <SortButton
-                      active={sortKey === "lastActivity"}
-                      direction={direction}
-                      onSort={() => toggle("lastActivity")}
-                      numeric
-                    >
-                      Last activity
-                    </SortButton>
-                  </th>
+                    active={sortKey === "lastActivity"}
+                    direction={direction}
+                    onSort={() => toggle("lastActivity")}
+                    style={groupStart}
+                  />
                 </tr>
                 <tr>
                   {GROUPS.flatMap((group) =>
@@ -273,7 +259,7 @@ export function UsageOrganizationsTable({
                   >
                     <td className="px-3 py-2.5">
                       <div className="font-medium">Unattributed</div>
-                      <div className="text-[12px]" style={{ color: "var(--ink-4)" }}>
+                      <div className="text-[12px]" style={{ color: "var(--ink-3)" }}>
                         Spend no organization could be named for
                       </div>
                     </td>
@@ -317,13 +303,13 @@ export function UsageOrganizationsTable({
             </table>
           </div>
 
-          <ol className="m-0 flex list-none flex-col gap-2.5 p-0 md:hidden" data-testid="usage-organizations-cards">
+          <ol className="m-0 flex list-none flex-col gap-2.5 p-0 lg:hidden" data-testid="usage-organizations-cards">
             {shown.map((row) => (
               <li key={row.organizationId} className="af-card p-4">
                 <OrganizationName row={row} />
                 <div className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
                   <div>
-                    <div className="text-[11px] uppercase" style={{ color: "var(--ink-4)" }}>
+                    <div className="text-[11px] uppercase" style={{ color: "var(--ink-3)" }}>
                       Spend in period
                     </div>
                     <SpendCell
@@ -334,7 +320,7 @@ export function UsageOrganizationsTable({
                     />
                   </div>
                   <div>
-                    <div className="text-right text-[11px] uppercase" style={{ color: "var(--ink-4)" }}>
+                    <div className="text-right text-[11px] uppercase" style={{ color: "var(--ink-3)" }}>
                       Balance
                     </div>
                     <div className="flex justify-end">
@@ -342,12 +328,39 @@ export function UsageOrganizationsTable({
                     </div>
                   </div>
                 </div>
-                <div className="mt-2 flex justify-between text-[12px]" style={{ color: "var(--ink-4)" }}>
+                <div className="mt-2 flex justify-between text-[12px]" style={{ color: "var(--ink-3)" }}>
                   <span>{formatSpend(row.totalSpend)} to date</span>
                   <LastActivity at={row.lastActivityAt} />
                 </div>
               </li>
             ))}
+            {showUnattributed && (
+              <li className="af-card p-4" style={{ color: "var(--ink-3)" }} data-testid="usage-unattributed-card">
+                <div className="font-medium">Unattributed</div>
+                <div className="text-[12px]">Spend no organization could be named for</div>
+                <div className="mt-2 flex justify-between text-[13px] tabular-nums">
+                  <span>{formatSpend(unattributed.periodSpend)} in period</span>
+                  <span>{formatSpend(unattributed.totalSpend)} to date</span>
+                </div>
+              </li>
+            )}
+            <li className="af-card p-4" data-testid="usage-organizations-total-card">
+              <div className="font-semibold" style={{ color: "var(--ink)" }}>
+                Total{filtered ? ` of ${shown.length} shown` : ""}
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-y-1 text-[13px] tabular-nums" style={{ color: "var(--ink-2)" }}>
+                <span>In period</span>
+                <span className="text-right font-semibold" style={{ color: "var(--ink)" }}>
+                  {formatSpend(total((row) => row.periodSpend) + (showUnattributed ? unattributed.periodSpend : 0))}
+                </span>
+                <span>To date</span>
+                <span className="text-right">
+                  {formatSpend(total((row) => row.totalSpend) + (showUnattributed ? unattributed.totalSpend : 0))}
+                </span>
+                <span>Balance</span>
+                <span className="text-right">{formatSpend(total((row) => row.balanceUsd))}</span>
+              </div>
+            </li>
           </ol>
         </>
       )}
@@ -357,30 +370,4 @@ export function UsageOrganizationsTable({
 
 function Muted() {
   return <span style={{ color: "var(--ink-5)" }}>—</span>;
-}
-
-function SortButton({
-  active,
-  direction,
-  onSort,
-  numeric = false,
-  children,
-}: {
-  active: boolean;
-  direction: SortDirection;
-  onSort: () => void;
-  numeric?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      className={`af-hover-bg inline-flex items-center gap-1 rounded px-1.5 py-1 text-[12.5px] font-medium tracking-normal normal-case ${numeric ? "flex-row-reverse" : ""}`}
-      style={{ color: active ? "var(--ink)" : "var(--ink-3)" }}
-      onClick={onSort}
-    >
-      {children}
-      {active && <span aria-hidden>{direction === "asc" ? "↑" : "↓"}</span>}
-    </button>
-  );
 }

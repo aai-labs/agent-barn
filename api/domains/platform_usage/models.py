@@ -7,13 +7,23 @@ docs/features/platform-usage.md.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel
 
-from api.domains.platform_admin.models import StatsPeriod
+from api.domains.platform_admin.models import StatsPeriod, StatsWindow
+
+
+def previous_start(window: StatsWindow) -> datetime:
+    """The start of the window of the same length just before `window`, or the earliest
+    instant there is when that would fall before it."""
+    try:
+        return window.start - (window.end - window.start)
+    except OverflowError:
+        return datetime.min.replace(tzinfo=UTC)
+
 
 # --- repository results -----------------------------------------------------
 

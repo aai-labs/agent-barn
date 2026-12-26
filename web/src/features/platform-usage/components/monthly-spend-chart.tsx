@@ -10,7 +10,7 @@ import {
   ChartTooltipContent,
 } from "@/components/ui/chart";
 import { EmptyChart } from "@/features/costs/components/spend-over-time-chart";
-import { formatMonth, formatMonthShort, formatSpend, formatSpendCompact } from "@/features/costs/format";
+import { formatMonth, formatMonthShort, formatSpend } from "@/features/costs/format";
 
 import type { MonthlyUsage } from "../schemas";
 
@@ -19,9 +19,19 @@ import type { MonthlyUsage } from "../schemas";
 // sit below 3:1 against white, so the chart carries a legend, a tooltip and a table.
 // Colour follows rank in the response, which the server orders by spend.
 const ORGANIZATION_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
-// Neutral, so the named Organizations stay the ones the eye goes to.
-const OTHER_COLOR = "#a8a29e";
-const UNATTRIBUTED_COLOR = "#d6d3d1";
+// Neutral, so the named series stay the ones the eye goes to. Validated in stack order
+// with the slots above: Other is dark enough to part from the pink beneath it for every
+// colour vision, and from Unattributed above it.
+const OTHER_COLOR = "#78716c";
+const UNATTRIBUTED_COLOR = "#a8a29e";
+
+// Whole dollars, three significant digits: "$1.35K", never "$1.4k" for 1,350 or cents.
+const axisMoney = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  notation: "compact",
+  maximumSignificantDigits: 3,
+});
 
 function colorFor(key: string, index: number) {
   if (key === "other") return OTHER_COLOR;
@@ -65,7 +75,7 @@ export function MonthlySpendChart({
           <h2 id="usage-monthly-heading" className="m-0 text-[14px] font-semibold" style={{ color: "var(--ink)" }}>
             {title}
           </h2>
-          <p className="m-0 mt-0.5 text-[12px]" style={{ color: "var(--ink-4)" }}>
+          <p className="m-0 mt-0.5 text-[12px]" style={{ color: "var(--ink-3)" }}>
             {description}
           </p>
         </div>
@@ -73,7 +83,7 @@ export function MonthlySpendChart({
           <button
             type="button"
             className="af-btn flex-shrink-0"
-            aria-expanded={showTable}
+            aria-pressed={showTable}
             onClick={() => setShowTable((shown) => !shown)}
           >
             {showTable ? "Show chart" : "Show table"}
@@ -122,8 +132,15 @@ export function MonthlySpendChart({
           </table>
         </div>
       ) : (
-        <ChartContainer config={config} className="h-[280px] w-full" data-testid="usage-monthly-chart">
-          <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+        <ChartContainer
+          config={config}
+          className="h-[280px] w-full"
+          data-testid="usage-monthly-chart"
+          role="img"
+          aria-label={`${title}, the last 12 months, stacked by ${monthly.series.map((series) => series.label).join(", ")}. Use Show table for the figures.`}
+        >
+          {/* The table is the accessible view; the chart is not a keyboard stop of its own. */}
+          <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} accessibilityLayer={false}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} />
             <XAxis
               dataKey="month"
@@ -139,11 +156,13 @@ export function MonthlySpendChart({
               tickLine={false}
               axisLine={false}
               width={64}
-              tickFormatter={formatSpendCompact}
+              tickFormatter={(value: number) => axisMoney.format(value)}
               tick={{ fontSize: 11 }}
             />
             <ChartTooltip
               cursor={{ fill: "var(--line)", opacity: 0.4 }}
+              // Top of the stack first, the way the bar reads.
+              itemSorter={(item) => -keys.indexOf(String(item.dataKey))}
               content={
                 <ChartTooltipContent
                   labelFormatter={(_, payload) => {
@@ -174,7 +193,7 @@ export function MonthlySpendChart({
                 fill={`var(--color-${key})`}
                 // A thin card-coloured edge keeps neighbouring segments apart.
                 stroke="var(--card)"
-                strokeWidth={1}
+                strokeWidth={2}
                 radius={index === keys.length - 1 ? [4, 4, 0, 0] : 0}
                 isAnimationActive={false}
                 maxBarSize={44}

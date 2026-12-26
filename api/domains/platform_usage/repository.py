@@ -18,6 +18,7 @@ from api.domains.platform_usage.models import (
     OrganizationFacts,
     OrganizationOwner,
     OrganizationSpendTotals,
+    previous_start,
 )
 from api.domains.rbac.catalog import OrganizationRole
 from api.domains.tiers.models import Tier
@@ -48,8 +49,9 @@ class PlatformUsageRepository:
         length just before it, are filtered aggregates of the same scan as the lifetime
         ones."""
         in_window = sa.and_(col(CostRecord.occurred_at) >= window.start, col(CostRecord.occurred_at) < window.end)
-        previous_start = window.start - (window.end - window.start)
-        in_previous = sa.and_(col(CostRecord.occurred_at) >= previous_start, col(CostRecord.occurred_at) < window.start)
+        in_previous = sa.and_(
+            col(CostRecord.occurred_at) >= previous_start(window), col(CostRecord.occurred_at) < window.start
+        )
         query = sa.select(
             col(CostRecord.organization_id),
             sa.func.max(col(CostRecord.organization_name)),
@@ -99,6 +101,8 @@ class PlatformUsageRepository:
             )
             .where(col(CostRecord.occurred_at) >= since)
             .group_by(month, col(CostRecord.organization_id))
+            # Oldest first, so the name a later month captured is the one a label keeps.
+            .order_by(month)
         )
         with self.delegate.engine.connect() as connection:
             rows = connection.execute(query).all()
@@ -198,6 +202,7 @@ class PlatformUsageRepository:
             )
             .where(col(CostRecord.organization_id) == organization_id, col(CostRecord.occurred_at) >= since)
             .group_by(month, col(CostRecord.agent_id), unassigned_name)
+            .order_by(month)
         )
         with self.delegate.engine.connect() as connection:
             rows = connection.execute(query).all()

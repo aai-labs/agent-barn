@@ -4,7 +4,7 @@ Status: Accepted
 Date: 2026-12-26
 Origin: owner request to give a sales teammate an internal page of cloud usage in dollars per user and per Organization
 
-A sales teammate needs to read what each Organization spent, bought and has left, but Platform Privilege is the only platform authority, and it also changes settings, limits, Tiers, users and privileges. We add a second, read-only platform grant, **Platform Viewer** (`user.is_platform_viewer`), that reads the Platform Usage page and nothing else. It exposes only existing [Platform Oversight Data](2026-07-30-platform-oversight-without-organization-access.md): Organization and user details and cost and credit aggregates.
+A sales teammate needs to read what each Organization spent, bought and has left, but Platform Privilege is the only platform authority, and it also changes settings, limits, Tiers, users and privileges. We add a second, read-only platform grant, **Platform Viewer** (`user.is_platform_viewer`), that reads the Platform Usage pages and nothing else. It exposes only [Platform Oversight Data](2026-07-30-platform-oversight-without-organization-access.md): Organization and user details, cost and credit aggregates, per-Agent and per-model spend, and each Organization's credit history without its payment references or who made each change.
 
 ## Considered alternatives
 

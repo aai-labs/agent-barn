@@ -35,7 +35,7 @@ function UserName({ row }: { row: UsageOwnerRow }) {
         {row.fullName || row.email}
       </div>
       {row.fullName && (
-        <div className="truncate text-[12px]" style={{ color: "var(--ink-4)" }}>
+        <div className="truncate text-[12px]" style={{ color: "var(--ink-3)" }}>
           {row.email}
         </div>
       )}
@@ -44,10 +44,11 @@ function UserName({ row }: { row: UsageOwnerRow }) {
 }
 
 function OwnedOrganizations({ row }: { row: UsageOwnerRow }) {
-  const named = row.organizations.slice(0, ORGANIZATIONS_NAMED);
+  const [expanded, setExpanded] = useState(false);
+  const named = expanded ? row.organizations : row.organizations.slice(0, ORGANIZATIONS_NAMED);
   const rest = row.organizations.length - named.length;
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex flex-wrap items-center gap-1">
       {named.map((organization) => (
         <Link
           key={organization.organizationId}
@@ -59,14 +60,15 @@ function OwnedOrganizations({ row }: { row: UsageOwnerRow }) {
         </Link>
       ))}
       {rest > 0 && (
-        <Badge
-          title={row.organizations
-            .slice(ORGANIZATIONS_NAMED)
-            .map((o) => o.organizationName)
-            .join(", ")}
+        <button
+          type="button"
+          className="rounded-full text-[11.5px] font-medium hover:underline"
+          style={{ color: "var(--ink-2)" }}
+          aria-expanded={false}
+          onClick={() => setExpanded(true)}
         >
           +{rest} more
-        </Badge>
+        </button>
       )}
     </div>
   );
@@ -123,7 +125,7 @@ export function UsageOwnersTable({
         </div>
       ) : (
         <>
-          <div className="af-card hidden overflow-x-auto md:block">
+          <div className="af-card hidden overflow-x-auto lg:block">
             <table className="w-full border-collapse text-[13px]" data-testid="usage-owners-table">
               <thead style={{ background: "var(--bg-soft)" }}>
                 <tr>
@@ -177,7 +179,7 @@ export function UsageOwnersTable({
             </table>
           </div>
 
-          <ol className="m-0 flex list-none flex-col gap-2.5 p-0 md:hidden" data-testid="usage-owners-cards">
+          <ol className="m-0 flex list-none flex-col gap-2.5 p-0 lg:hidden" data-testid="usage-owners-cards">
             {shown.map((row) => (
               <li key={row.userId} className="af-card p-4">
                 <UserName row={row} />
@@ -193,12 +195,26 @@ export function UsageOwnersTable({
                       align="start"
                     />
                   </div>
-                  <span className="text-[12px] whitespace-nowrap" style={{ color: "var(--ink-4)" }}>
+                  <span className="text-[12px] whitespace-nowrap" style={{ color: "var(--ink-3)" }}>
                     {formatSpend(row.totalSpend)} to date
                   </span>
                 </div>
               </li>
             ))}
+            <li
+              className="af-card flex justify-between p-4 text-[13px] tabular-nums"
+              data-testid="usage-owners-total-card"
+            >
+              <span className="font-semibold" style={{ color: "var(--ink)" }}>
+                Total{filtered ? ` of ${shown.length} shown` : ""}
+              </span>
+              <span>
+                <span className="font-semibold" style={{ color: "var(--ink)" }}>
+                  {formatSpend(sum(shown, (row) => row.periodSpend))}
+                </span>{" "}
+                <span style={{ color: "var(--ink-3)" }}>in period</span>
+              </span>
+            </li>
           </ol>
         </>
       )}

@@ -88,13 +88,18 @@ export function useRailModel(): RailModel {
         icon: area.icon,
         active: area.pages.some((page) => isPlatformPageActive(pathname, page.to)),
       })),
-      exit: {
-        key: "exit",
-        label: selectedOrganization?.name ?? "Organizations",
-        link: home,
-        icon: ArrowLeft,
-        active: false,
-      },
+      // A Platform Viewer without an Organization has nowhere to go back to: the
+      // dashboard would only send them to Usage again.
+      exit:
+        viewerOnly && !selectedOrganization
+          ? undefined
+          : {
+              key: "exit",
+              label: selectedOrganization?.name ?? "Organizations",
+              link: home,
+              icon: ArrowLeft,
+              active: false,
+            },
     };
   }
 

@@ -55,12 +55,17 @@ export function UsageOrganizationsPage() {
       <UsagePageHeader title="Organizations">
         What each organization spent, how that is changing, and the credit it has bought and has left.
       </UsagePageHeader>
-      {isLoading ? (
-        <div className="flex items-center gap-2 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
-          <Loader2 size={15} className="animate-spin" aria-hidden /> Loading organizations…
-        </div>
-      ) : error ? (
-        <AppErrorState error={error} title="We couldn't load usage" onRetry={() => void refetch()} />
+      {isLoading || (error && !usage) ? (
+        <>
+          <div className="mb-4 flex flex-wrap items-center gap-2.5">{periodControls}</div>
+          {isLoading ? (
+            <div className="flex items-center gap-2 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
+              <Loader2 size={15} className="animate-spin" aria-hidden /> Loading organizations…
+            </div>
+          ) : (
+            <AppErrorState error={error} title="We couldn't load usage" onRetry={() => void refetch()} />
+          )}
+        </>
       ) : usage ? (
         <UsageOrganizationsTable
           usage={usage}
