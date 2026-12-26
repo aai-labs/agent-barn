@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -9,7 +10,12 @@ from sqlmodel import Session, col, select
 from api.domains.costs.models import CostRecord
 from api.domains.organizations.models import CreditGrantKind, Organization, OrganizationCreditGrant
 from api.domains.platform_admin.models import StatsWindow
-from api.domains.platform_usage.models import CreditTotals, OrganizationOwner, OrganizationSpendTotals
+from api.domains.platform_usage.models import (
+    CreditTotals,
+    MonthlyOrganizationSpend,
+    OrganizationOwner,
+    OrganizationSpendTotals,
+)
 from api.domains.rbac.catalog import OrganizationRole
 from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
@@ -53,6 +59,39 @@ class PlatformUsageRepository:
                 period_calls=int(row[3]),
                 total_spend=_decimal(row[4]),
                 last_call_at=row[5],
+            )
+            for row in rows
+        ]
+
+    def spend_totals(self, start: datetime, end: datetime) -> tuple[Decimal, int]:
+        """Every call's spend and the number of calls in [start, end)."""
+        query = sa.select(sa.func.coalesce(sa.func.sum(col(CostRecord.spend)), 0), sa.func.count()).where(
+            col(CostRecord.occurred_at) >= start, col(CostRecord.occurred_at) < end
+        )
+        with self.delegate.engine.connect() as connection:
+            row = connection.execute(query).one()
+        return _decimal(row[0]), int(row[1])
+
+    def monthly_spend_by_organization(self, since: datetime) -> list[MonthlyOrganizationSpend]:
+        """Spend per UTC calendar month and Organization from `since`; months and
+        Organizations without calls are absent."""
+        month = sa.func.date_trunc("month", sa.func.timezone("UTC", col(CostRecord.occurred_at)))
+        query = (
+            sa.select(
+                # Back to an instant: date_trunc on the UTC wall clock gives a naive time.
+                sa.func.timezone("UTC", month).label("month"),
+                col(CostRecord.organization_id),
+                sa.func.max(col(CostRecord.organization_name)),
+                sa.func.coalesce(sa.func.sum(col(CostRecord.spend)), 0),
+            )
+            .where(col(CostRecord.occurred_at) >= since)
+            .group_by(month, col(CostRecord.organization_id))
+        )
+        with self.delegate.engine.connect() as connection:
+            rows = connection.execute(query).all()
+        return [
+            MonthlyOrganizationSpend(
+                month=row[0], organization_id=row[1], organization_name=row[2], spend=_decimal(row[3])
             )
             for row in rows
         ]

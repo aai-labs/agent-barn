@@ -45,6 +45,17 @@ class CreditTotals:
 
 
 @dataclass(frozen=True)
+class MonthlyOrganizationSpend:
+    """One Organization's spend in one UTC calendar month; `organization_id` None is the
+    unattributed bucket."""
+
+    month: datetime
+    organization_id: UUID | None
+    organization_name: str | None
+    spend: Decimal
+
+
+@dataclass(frozen=True)
 class OrganizationOwner:
     user_id: UUID
     email: str
@@ -73,6 +84,9 @@ class PlatformUsageOrganizationRead(BaseModel):
     period_calls: int
     total_spend: float
     last_activity_at: datetime | None
+    # Everything granted: the ledger's sum, the ceiling the balance is counted against.
+    # None when the Organization isn't on credit.
+    credit_granted_usd: float | None
     # Purchases only: trial credit, a Tier's credit and adjustments are not bought.
     credit_purchased_usd: float
     # What purchases were paid, less refunds and chargebacks; subscription payments are
@@ -109,14 +123,21 @@ class PlatformUsageUnattributedRead(BaseModel):
     total_spend: float
 
 
-class PlatformUsageTotalsRead(BaseModel):
+class PlatformUsagePeriodTotals(BaseModel):
     # Every call in the period, the unattributed ones included.
     period_spend: float
     period_calls: int
     credit_sold_usd: float
     amount_paid_usd: float
+
+
+class PlatformUsageTotalsRead(PlatformUsagePeriodTotals):
     # Today's combined balance of Organizations on credit whose spend is known.
     balance_usd: float
+    # The same figures for the window of the same length just before this one, so a
+    # change can be read against them.
+    previous: PlatformUsagePeriodTotals
+    previous_from_date: datetime
 
 
 class PlatformUsageRead(BaseModel):
@@ -127,3 +148,22 @@ class PlatformUsageRead(BaseModel):
     organizations: list[PlatformUsageOrganizationRead]
     owners: list[PlatformUsageOwnerRead]
     unattributed: PlatformUsageUnattributedRead
+
+
+class MonthlySpendSeries(BaseModel):
+    """One stacked series: a top Organization, everything else (`other`), or spend no
+    Organization could be named for (`unattributed`)."""
+
+    key: str
+    label: str
+    organization_id: UUID | None = None
+    # One figure per month, in the order of `PlatformUsageMonthlyRead.months`.
+    spend: list[float]
+
+
+class PlatformUsageMonthlyRead(BaseModel):
+    # The first instant of each UTC calendar month, oldest first, ending with the month
+    # in progress.
+    months: list[datetime]
+    totals: list[float]
+    series: list[MonthlySpendSeries]

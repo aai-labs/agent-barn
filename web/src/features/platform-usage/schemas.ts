@@ -18,6 +18,8 @@ export const UsageOrganizationSchema = z.object({
   periodCalls: z.number(),
   totalSpend: z.number(),
   lastActivityAt: z.string().nullable(),
+  /** Everything granted (the ledger's sum); null when not on credit. */
+  creditGrantedUsd: z.number().nullable(),
   creditPurchasedUsd: z.number(),
   amountPaidUsd: z.number(),
   /** Null when not on credit, or its spend hasn't been observed yet. */
@@ -35,16 +37,22 @@ export const UsageOwnerRowSchema = z.object({
 });
 export type UsageOwnerRow = z.infer<typeof UsageOwnerRowSchema>;
 
+const PeriodTotalsSchema = z.object({
+  periodSpend: z.number(),
+  periodCalls: z.number(),
+  creditSoldUsd: z.number(),
+  amountPaidUsd: z.number(),
+});
+
 export const PlatformUsageSchema = z.object({
   fromDate: z.string(),
   toDate: z.string(),
   period: z.string().nullable(),
-  totals: z.object({
-    periodSpend: z.number(),
-    periodCalls: z.number(),
-    creditSoldUsd: z.number(),
-    amountPaidUsd: z.number(),
+  totals: PeriodTotalsSchema.extend({
     balanceUsd: z.number(),
+    /** The window of the same length just before this one. */
+    previous: PeriodTotalsSchema,
+    previousFromDate: z.string(),
   }),
   organizations: z.array(UsageOrganizationSchema),
   owners: z.array(UsageOwnerRowSchema),
@@ -59,3 +67,19 @@ export type PlatformUsage = z.infer<typeof PlatformUsageSchema>;
 /** The period the page reads; kept in the address. */
 export const USAGE_PERIODS = ["month", "30d", "custom"] as const;
 export type UsagePeriod = (typeof USAGE_PERIODS)[number];
+
+export const MonthlyUsageSchema = z.object({
+  /** First instant of each UTC month, oldest first, ending with the month in progress. */
+  months: z.array(z.string()),
+  totals: z.array(z.number()),
+  series: z.array(
+    z.object({
+      /** An Organization's id, `other` or `unattributed`. */
+      key: z.string(),
+      label: z.string(),
+      organizationId: z.string().uuid().nullable().optional(),
+      spend: z.array(z.number()),
+    }),
+  ),
+});
+export type MonthlyUsage = z.infer<typeof MonthlyUsageSchema>;

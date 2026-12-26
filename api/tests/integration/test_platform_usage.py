@@ -542,3 +542,88 @@ def test_bulk_spend_outside_the_team_matches_each_organizations_own():
 
     assert_that(one, close_to(0.75, 1e-9))
     assert_that(bulk[context.organization.id], close_to(one, 1e-9))
+
+
+# --- the Overview's monthly chart and changes -------------------------------------
+
+MONTHLY = "/api/v1/platform/usage/monthly"
+
+
+def _month_start(months_back: int) -> datetime:
+    now = datetime.now(UTC)
+    year, month = now.year, now.month - months_back
+    while month < 1:
+        year, month = year - 1, month + 12
+    return datetime(year, month, 1, tzinfo=UTC)
+
+
+def _spent(context, organization_id, name: str, spend: str, occurred_at: datetime) -> None:
+    there_are_cost_records(
+        spend=spend,
+        without_agent=True,
+        organization_id=organization_id,
+        organization_name=name,
+        occurred_at=occurred_at,
+    )(context)
+
+
+def test_monthly_usage_is_refused_to_a_user_without_platform_access():
+    with given(_given(an_owner_on_credit())) as context:
+        response = context.client.get(MONTHLY, headers=_auth(context.access_token))
+
+    assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN))
+
+
+def test_monthly_usage_covers_twelve_months_ending_with_this_one():
+    with given(_given(a_platform_viewer())) as context:
+        body = context.client.get(MONTHLY, headers=_auth(context.viewer_token)).json()
+
+    assert_that(body["months"], has_length(12))
+    assert_that(datetime.fromisoformat(body["months"][-1]), equal_to(_month_start(0)))
+    assert_that(datetime.fromisoformat(body["months"][0]), equal_to(_month_start(11)))
+    assert_that(body["series"], has_length(0))
+
+
+def test_monthly_usage_names_the_top_five_and_folds_the_rest_into_other():
+    organizations = [uuid7() for _ in range(6)]
+    with given(_given(a_platform_viewer())) as context:
+        this_month = _month_start(0) + timedelta(hours=1)
+        for index, organization_id in enumerate(organizations):
+            _spent(context, organization_id, f"Org {index}", str(6 - index), this_month)
+        _spent(context, organizations[0], "Org 0", "2.0", _month_start(2) + timedelta(days=3))
+        _spent(context, organizations[0], "Org 0", "9.0", _month_start(13))
+        there_are_cost_records(spend="0.5", unattributed=True, occurred_at=this_month)(context)
+        body = context.client.get(MONTHLY, headers=_auth(context.viewer_token)).json()
+
+    labels = [series["label"] for series in body["series"]]
+    assert_that(
+        labels, contains_exactly("Org 0", "Org 1", "Org 2", "Org 3", "Org 4", "Other organizations", "Unattributed")
+    )
+    first = body["series"][0]
+    assert_that(first["spend"][-1], close_to(6.0, 1e-9))
+    assert_that(first["spend"][-3], close_to(2.0, 1e-9))
+    assert_that(body["series"][5]["spend"][-1], close_to(1.0, 1e-9))
+    assert_that(body["totals"][-1], close_to(21.5, 1e-9))
+    assert_that(sum(body["totals"]), close_to(23.5, 1e-9))
+
+
+def test_totals_carry_the_window_just_before_for_comparison():
+    with given(
+        _given(
+            an_owner_on_credit(),
+            there_are_cost_records(spend="3.0", without_agent=True, occurred_at=datetime.now(UTC) - timedelta(days=5)),
+            there_are_cost_records(spend="2.0", without_agent=True, occurred_at=datetime.now(UTC) - timedelta(days=35)),
+            a_platform_viewer(),
+        )
+    ) as context:
+        body = context.client.get(USAGE, params={"period": "THIRTY_DAYS"}, headers=_auth(context.viewer_token)).json()
+
+    assert_that(body["totals"], has_entries(period_spend=3.0))
+    assert_that(body["totals"]["previous"], has_entries(period_spend=2.0, period_calls=1))
+
+
+def test_credit_granted_is_reported_for_an_organization_on_credit():
+    with given(_given(an_owner_on_credit(), a_platform_viewer())) as context:
+        body = context.client.get(USAGE, headers=_auth(context.viewer_token)).json()
+
+    assert_that(row_for(body, context.organization.id), has_entries(credit_granted_usd=10.0))

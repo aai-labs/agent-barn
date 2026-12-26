@@ -159,6 +159,14 @@ export const PLATFORM_AREAS: PlatformArea[] = [
     icon: BarChart3,
     pages: [
       { key: "usage", label: "Overview", to: "/dashboard/platform/usage", icon: BarChart3, viewer: true },
+      {
+        key: "usage-organizations",
+        label: "Organizations",
+        to: "/dashboard/platform/usage/organizations",
+        icon: Building2,
+        viewer: true,
+      },
+      { key: "usage-users", label: "Users", to: "/dashboard/platform/usage/users", icon: Users, viewer: true },
       { key: "costs", label: "Costs", to: "/dashboard/platform/costs", icon: Receipt },
       { key: "billing", label: "Billing", to: "/dashboard/platform/billing", icon: CreditCard },
     ],
@@ -198,9 +206,9 @@ export function platformAreasFor(viewerOnly: boolean): PlatformArea[] {
   );
 }
 
-/** Overview is the prefix of every other Platform page, so it matches exactly. */
+/** An area's first page is the prefix of its others, so it matches exactly. */
 export function isPlatformPageActive(pathname: string, to: PlatformPath) {
-  if (to === PLATFORM_BASE || to === "/dashboard/platform/agents") {
+  if (to === PLATFORM_BASE || to === "/dashboard/platform/agents" || to === "/dashboard/platform/usage") {
     return pathname === to;
   }
   return pathname === to || pathname.startsWith(`${to}/`);

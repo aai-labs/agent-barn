@@ -16,6 +16,8 @@ export const mockPlatformUsage = {
     credit_sold_usd: 200,
     amount_paid_usd: 210,
     balance_usd: 61.25,
+    previous: { period_spend: 122, period_calls: 1500, credit_sold_usd: 0, amount_paid_usd: 0 },
+    previous_from_date: "2026-11-06T00:00:00Z",
   },
   organizations: [
     {
@@ -29,6 +31,7 @@ export const mockPlatformUsage = {
       period_calls: 1500,
       total_spend: 340.5,
       last_activity_at: "2026-12-25T10:00:00Z",
+      credit_granted_usd: 400,
       credit_purchased_usd: 200,
       amount_paid_usd: 210,
       balance_usd: 61.25,
@@ -44,6 +47,7 @@ export const mockPlatformUsage = {
       period_calls: 300,
       total_spend: 30,
       last_activity_at: "2026-12-20T10:00:00Z",
+      credit_granted_usd: null,
       credit_purchased_usd: 0,
       amount_paid_usd: 0,
       balance_usd: null,
@@ -59,6 +63,7 @@ export const mockPlatformUsage = {
       period_calls: 0,
       total_spend: 12,
       last_activity_at: "2026-09-01T10:00:00Z",
+      credit_granted_usd: null,
       credit_purchased_usd: 0,
       amount_paid_usd: 0,
       balance_usd: null,
@@ -85,6 +90,36 @@ export const mockPlatformUsage = {
   unattributed: { period_spend: 2.5, period_calls: 40, total_spend: 7 },
 };
 
+const MONTHS = Array.from({ length: 12 }, (_, index) => {
+  const month = new Date(Date.UTC(2026, index, 1));
+  return month.toISOString();
+});
+
+export const mockMonthlyUsage = {
+  months: MONTHS,
+  totals: [0, 0, 0, 0, 0, 10, 25, 40, 60, 90, 130, 152.5],
+  series: [
+    {
+      key: USAGE_ORG_A_ID,
+      label: "Acme Robotics",
+      organization_id: USAGE_ORG_A_ID,
+      spend: [0, 0, 0, 0, 0, 10, 20, 30, 45, 70, 100, 120],
+    },
+    {
+      key: USAGE_ORG_B_ID,
+      label: "Bright, Ltd",
+      organization_id: USAGE_ORG_B_ID,
+      spend: [0, 0, 0, 0, 0, 0, 5, 8, 12, 15, 25, 30],
+    },
+    {
+      key: "unattributed",
+      label: "Unattributed",
+      organization_id: null,
+      spend: [0, 0, 0, 0, 0, 0, 0, 2, 3, 5, 5, 2.5],
+    },
+  ],
+};
+
 /** The signed-in user as a Platform Viewer: no Platform Privilege, and no Membership. */
 export const viewerUserContext = {
   ...UserContext,
@@ -108,5 +143,21 @@ export class PlatformUsageDataSupport {
       });
     });
     return requests;
+  }
+
+  async interceptGetMonthlyUsage({ status = 200, body = mockMonthlyUsage }: { status?: number; body?: unknown } = {}) {
+    await this.page.route("**/api/v1/platform/usage/monthly", async (route) => {
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(status === 200 ? body : { detail: "Refused" }),
+      });
+    });
+  }
+
+  /** Both reads every Usage page makes. */
+  async interceptUsagePages() {
+    await this.interceptGetMonthlyUsage();
+    return this.interceptGetUsage();
   }
 }

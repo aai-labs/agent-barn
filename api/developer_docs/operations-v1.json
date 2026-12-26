@@ -1306,6 +1306,11 @@
   ],
   [
     "GET",
+    "/platform/usage/monthly",
+    "get_platform_monthly_usage_platform_usage_monthly_get"
+  ],
+  [
+    "GET",
     "/platform/users",
     "list_users_platform_users_get"
   ],

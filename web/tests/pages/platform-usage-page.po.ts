@@ -8,8 +8,40 @@ export class PlatformUsagePage {
     await this.page.goto(`/dashboard/platform/usage${query}`);
   }
 
-  heading(): Locator {
-    return this.page.getByRole("heading", { name: "Usage", level: 1 });
+  async gotoOrganizations(query = "") {
+    await this.page.goto(`/dashboard/platform/usage/organizations${query}`);
+  }
+
+  async gotoUsers(query = "") {
+    await this.page.goto(`/dashboard/platform/usage/users${query}`);
+  }
+
+  heading(name = "Usage"): Locator {
+    return this.page.getByRole("heading", { name, level: 1 });
+  }
+
+  monthlyChart(): Locator {
+    return this.page.getByTestId("usage-monthly-chart");
+  }
+
+  monthlyTableRows(): Locator {
+    return this.page.getByTestId("usage-monthly-table").locator("tbody tr");
+  }
+
+  async showMonthlyTable() {
+    await this.page.getByRole("button", { name: "Show table" }).click();
+  }
+
+  topOrganizations(): Locator {
+    return this.page.getByTestId("usage-top-organizations").getByRole("listitem");
+  }
+
+  lowCredit(): Locator {
+    return this.page.getByTestId("usage-low-credit").getByRole("listitem");
+  }
+
+  panelLink(name: string): Locator {
+    return this.page.getByRole("link", { name, exact: true });
   }
 
   total(testId: string): Locator {
@@ -22,10 +54,6 @@ export class PlatformUsagePage {
 
   ownerRows(): Locator {
     return this.page.getByTestId("usage-owners-table").locator("tbody tr");
-  }
-
-  ownersHeading(): Locator {
-    return this.page.getByRole("heading", { name: "Users: spend of owned organizations" });
   }
 
   unattributed(): Locator {
