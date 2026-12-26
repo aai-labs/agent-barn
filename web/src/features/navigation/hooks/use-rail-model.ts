@@ -24,7 +24,7 @@ import { waitsOnViewer } from "@/features/workflows/run-schemas";
 
 import type { LinkTarget } from "@/shared/link";
 
-import { PLATFORM_AREAS, isPlatformPageActive, type NavItem } from "../nav-model";
+import { isPlatformPageActive, platformAreasFor, type NavItem } from "../nav-model";
 
 /** The Organization's pages the rail lists: each takes the Organization and nothing else. */
 type OrganizationPage =
@@ -81,7 +81,7 @@ export function useRailModel(): RailModel {
   if (isPlatformView) {
     return {
       tone: "platform",
-      items: PLATFORM_AREAS.filter((area) => !viewerOnly || area.viewer).map((area) => ({
+      items: platformAreasFor(viewerOnly).map((area) => ({
         key: area.key,
         label: area.label,
         link: linkOptions({ to: area.pages.find((page) => page.key === area.key)?.to ?? area.pages[0].to }),

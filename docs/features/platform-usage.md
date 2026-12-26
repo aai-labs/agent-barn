@@ -56,8 +56,17 @@ only: on the hosted cloud, cloud tenants; a self-hosted installation's spend is 
   character reason), audited as `platform.user_viewer.granted` / `.revoked`. Setting the
   state it already has is `409`.
 - **The web app matches the API.** The Platform route admits a Platform Viewer on Usage
-  alone and redirects them there from any other Platform page; their Platform rail lists
-  Usage only, and the dashboard sends a viewer without an Organization to it.
+  alone and redirects them there from any other Platform page; their Platform rail and
+  panel list Usage's Overview only, and the dashboard sends a viewer without an
+  Organization to it.
+- **One Usage area.** On the Platform rail, Usage holds Overview (this page), Costs and
+  Billing; there is no separate Spend area.
+- **Search and filters are the reader's, kept in the address.** The Organizations table
+  searches name, id and owner (`org`), filters by billing (`billing`: on credit, renewing
+  limit, trial) and by spend in the period (`spent`); the Users table searches name,
+  email and owned Organizations (`user`) and filters by spend (`userSpent`). Filtering is
+  done in the browser over the one read. Each table's footer totals the rows its filters
+  show, and CSV export takes those rows; the totals cards stay platform-wide.
 
 ## Source map
 
