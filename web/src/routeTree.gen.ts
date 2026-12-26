@@ -60,7 +60,6 @@ import { Route as AppDashboardPlatformTemplatesIndexRouteImport } from './routes
 import { Route as AppDashboardPlatformTemplatesTemplateKeyRouteImport } from './routes/_app/dashboard/platform/templates/$templateKey'
 import { Route as AppDashboardPlatformTemplatesNewRouteImport } from './routes/_app/dashboard/platform/templates/new'
 import { Route as AppDashboardPlatformUsageIndexRouteImport } from './routes/_app/dashboard/platform/usage/index'
-import { Route as AppDashboardPlatformUsageUsersRouteImport } from './routes/_app/dashboard/platform/usage/users'
 import { Route as AppDashboardPlatformUsersIndexRouteImport } from './routes/_app/dashboard/platform/users/index'
 import { Route as AppDashboardPlatformUsersIdRouteImport } from './routes/_app/dashboard/platform/users/$id'
 import { Route as AppDashboardOrgIdAgentsIdIndexRouteImport } from './routes/_app/dashboard/$orgId/agents/$id/index'
@@ -360,12 +359,6 @@ const AppDashboardPlatformUsageIndexRoute =
     path: '/usage/',
     getParentRoute: () => AppDashboardPlatformRouteRoute,
   } as any)
-const AppDashboardPlatformUsageUsersRoute =
-  AppDashboardPlatformUsageUsersRouteImport.update({
-    id: '/usage/users',
-    path: '/usage/users',
-    getParentRoute: () => AppDashboardPlatformRouteRoute,
-  } as any)
 const AppDashboardPlatformUsersIndexRoute =
   AppDashboardPlatformUsersIndexRouteImport.update({
     id: '/users/',
@@ -493,7 +486,6 @@ export interface FileRoutesByFullPath {
   '/dashboard/platform/skills/new': typeof AppDashboardPlatformSkillsNewRoute
   '/dashboard/platform/templates/$templateKey': typeof AppDashboardPlatformTemplatesTemplateKeyRoute
   '/dashboard/platform/templates/new': typeof AppDashboardPlatformTemplatesNewRoute
-  '/dashboard/platform/usage/users': typeof AppDashboardPlatformUsageUsersRoute
   '/dashboard/platform/users/$id': typeof AppDashboardPlatformUsersIdRoute
   '/dashboard/$orgId/agents/': typeof AppDashboardOrgIdAgentsIndexRoute
   '/dashboard/$orgId/settings/': typeof AppDashboardOrgIdSettingsIndexRoute
@@ -555,7 +547,6 @@ export interface FileRoutesByTo {
   '/dashboard/platform/skills/new': typeof AppDashboardPlatformSkillsNewRoute
   '/dashboard/platform/templates/$templateKey': typeof AppDashboardPlatformTemplatesTemplateKeyRoute
   '/dashboard/platform/templates/new': typeof AppDashboardPlatformTemplatesNewRoute
-  '/dashboard/platform/usage/users': typeof AppDashboardPlatformUsageUsersRoute
   '/dashboard/platform/users/$id': typeof AppDashboardPlatformUsersIdRoute
   '/dashboard/$orgId/agents': typeof AppDashboardOrgIdAgentsIndexRoute
   '/dashboard/$orgId/settings': typeof AppDashboardOrgIdSettingsIndexRoute
@@ -624,7 +615,6 @@ export interface FileRoutesById {
   '/_app/dashboard/platform/skills/new': typeof AppDashboardPlatformSkillsNewRoute
   '/_app/dashboard/platform/templates/$templateKey': typeof AppDashboardPlatformTemplatesTemplateKeyRoute
   '/_app/dashboard/platform/templates/new': typeof AppDashboardPlatformTemplatesNewRoute
-  '/_app/dashboard/platform/usage/users': typeof AppDashboardPlatformUsageUsersRoute
   '/_app/dashboard/platform/users/$id': typeof AppDashboardPlatformUsersIdRoute
   '/_app/dashboard/$orgId/agents/': typeof AppDashboardOrgIdAgentsIndexRoute
   '/_app/dashboard/$orgId/settings/': typeof AppDashboardOrgIdSettingsIndexRoute
@@ -692,7 +682,6 @@ export interface FileRouteTypes {
     | '/dashboard/platform/skills/new'
     | '/dashboard/platform/templates/$templateKey'
     | '/dashboard/platform/templates/new'
-    | '/dashboard/platform/usage/users'
     | '/dashboard/platform/users/$id'
     | '/dashboard/$orgId/agents/'
     | '/dashboard/$orgId/settings/'
@@ -754,7 +743,6 @@ export interface FileRouteTypes {
     | '/dashboard/platform/skills/new'
     | '/dashboard/platform/templates/$templateKey'
     | '/dashboard/platform/templates/new'
-    | '/dashboard/platform/usage/users'
     | '/dashboard/platform/users/$id'
     | '/dashboard/$orgId/agents'
     | '/dashboard/$orgId/settings'
@@ -822,7 +810,6 @@ export interface FileRouteTypes {
     | '/_app/dashboard/platform/skills/new'
     | '/_app/dashboard/platform/templates/$templateKey'
     | '/_app/dashboard/platform/templates/new'
-    | '/_app/dashboard/platform/usage/users'
     | '/_app/dashboard/platform/users/$id'
     | '/_app/dashboard/$orgId/agents/'
     | '/_app/dashboard/$orgId/settings/'
@@ -1213,13 +1200,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDashboardPlatformUsageIndexRouteImport
       parentRoute: typeof AppDashboardPlatformRouteRoute
     }
-    '/_app/dashboard/platform/usage/users': {
-      id: '/_app/dashboard/platform/usage/users'
-      path: '/usage/users'
-      fullPath: '/dashboard/platform/usage/users'
-      preLoaderRoute: typeof AppDashboardPlatformUsageUsersRouteImport
-      parentRoute: typeof AppDashboardPlatformRouteRoute
-    }
     '/_app/dashboard/platform/users/': {
       id: '/_app/dashboard/platform/users/'
       path: '/users'
@@ -1418,7 +1398,6 @@ interface AppDashboardPlatformRouteRouteChildren {
   AppDashboardPlatformSkillsNewRoute: typeof AppDashboardPlatformSkillsNewRoute
   AppDashboardPlatformTemplatesTemplateKeyRoute: typeof AppDashboardPlatformTemplatesTemplateKeyRoute
   AppDashboardPlatformTemplatesNewRoute: typeof AppDashboardPlatformTemplatesNewRoute
-  AppDashboardPlatformUsageUsersRoute: typeof AppDashboardPlatformUsageUsersRoute
   AppDashboardPlatformUsersIdRoute: typeof AppDashboardPlatformUsersIdRoute
   AppDashboardPlatformAgentsIndexRoute: typeof AppDashboardPlatformAgentsIndexRoute
   AppDashboardPlatformEnvironmentHealthIndexRoute: typeof AppDashboardPlatformEnvironmentHealthIndexRoute
@@ -1458,7 +1437,6 @@ const AppDashboardPlatformRouteRouteChildren: AppDashboardPlatformRouteRouteChil
       AppDashboardPlatformTemplatesTemplateKeyRoute,
     AppDashboardPlatformTemplatesNewRoute:
       AppDashboardPlatformTemplatesNewRoute,
-    AppDashboardPlatformUsageUsersRoute: AppDashboardPlatformUsageUsersRoute,
     AppDashboardPlatformUsersIdRoute: AppDashboardPlatformUsersIdRoute,
     AppDashboardPlatformAgentsIndexRoute: AppDashboardPlatformAgentsIndexRoute,
     AppDashboardPlatformEnvironmentHealthIndexRoute:

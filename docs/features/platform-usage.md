@@ -3,7 +3,7 @@
 ## Read when
 
 Read before changing the Platform Usage pages (`/dashboard/platform/usage` and its
-`/organizations`, `/organizations/{id}` and `/users` pages), their reads
+`/organizations` and `/organizations/{id}` pages), their reads
 (`GET /platform/usage`, `GET /platform/usage/monthly`,
 `GET /platform/usage/organizations/{id}`), their figures, or the Platform Viewer who may
 read them.
@@ -48,9 +48,11 @@ only: on the hosted cloud, cloud tenants; a self-hosted installation's spend is 
   `spend_outside_team_on_credit`). It is shown only for Organizations on credit whose
   spend has been observed; the combined balance sums those, an overdrawn Organization's
   negative balance included.
-- **Per-user figures are owned Organizations' spend.** A user's row is every
-  Organization they own (the `OWNER` Membership) and what those spent. Spend is not
-  recorded per person ([Costs](costs.md#known-gaps)), and the page says so.
+- **No per-user figures.** Spend is recorded per Organization and Agent, not per person
+  ([Costs](costs.md#known-gaps)), so neither the API nor the pages total it per user:
+  a total of the Organizations a user owns reads as that person's spend. Each
+  Organization still names its Owner. A Users page waits on calls being attributed to
+  people.
 - **Who may read it.** `GET /platform/usage`, `GET /platform/usage/monthly` and
   `GET /platform/usage/organizations/{id}` use `require_platform_viewer`: a Platform
   Viewer or a Platform Administrator, with a user session or Personal API Key, and a
@@ -64,9 +66,9 @@ only: on the hosted cloud, cloud tenants; a self-hosted installation's spend is 
   alone and redirects them there from any other Platform page; their Platform rail and
   panel list Usage's Overview only, and the dashboard sends a viewer without an
   Organization to it.
-- **One Usage area.** On the Platform rail, Usage holds Overview, Organizations, Users,
-  Costs and Billing; there is no separate Spend area. A Platform Viewer's panel lists the
-  first three.
+- **One Usage area.** On the Platform rail, Usage holds Overview, Organizations, Costs
+  and Billing; there is no separate Spend area. A Platform Viewer's panel lists the
+  first two.
 - **Overview.** The period's spend, credit sold and amount paid, each with its change
   against the window of the same length just before (`totals.previous`), and today's
   combined balance; spend per UTC calendar month for the last 12 months, stacked by the
@@ -77,12 +79,10 @@ only: on the hosted cloud, cloud tenants; a self-hosted installation's spend is 
   The chart's colours are the dataviz skill's validated categorical slots, which pass for
   stacked segments; four sit below 3:1 on white, so the chart has a legend, a tooltip per
   month and a table view.
-- **Organizations and Users pages: search and filters are the reader's, kept in the
-  address.** Organizations searches name, id and owner (`org`), filters by billing
-  (`billing`: on credit, renewing limit, trial) and by spend in the period (`spent`);
-  Users searches name, email and owned Organizations (`user`) and filters by spend
-  (`spent`). Filtering is done in the browser over the one read. Each table's footer
-  totals the rows its filters show, and CSV export takes those rows.
+- **Organizations page: search and filters are the reader's, kept in the address.** Organizations searches name, id and owner (`org`), filters by billing
+  (`billing`: on credit, renewing limit, trial) and by spend in the period (`spent`).
+  Filtering is done in the browser over the one read. The table's footer totals the
+  rows its filters show, and CSV export takes those rows.
 - **Organization detail** (`GET /platform/usage/organizations/{id}`, the same viewer
   guard): the Organization's row as the Organizations page shows it; its Tier, creation
   date, live Agents and Members; its spend per month for 12 months stacked by its five
@@ -91,8 +91,8 @@ only: on the hosted cloud, cloud tenants; a self-hosted installation's spend is 
   model in the period; and its credit history, newest first. The credit history leaves out
   the payment reference and who made each change. An Organization deleted since it spent
   is read from its cost records alone; one with neither a row nor records is `404`. The
-  Organizations table, the Overview's lists and the Users page's Organization chips open it.
-- **Each Organization and owner carries its spend in the window before**
+  Organizations table and the Overview's lists open it.
+- **Each Organization carries its spend in the window before**
   (`previous_period_spend`, from the same pass over the cost records), shown as a change
   beside its spend in the period ("new" when nothing was spent before; none for a deleted
   Organization). Organizations' columns are grouped as In period, To date and Credit;
@@ -110,7 +110,7 @@ only: on the hosted cloud, cloud tenants; a self-hosted installation's spend is 
 | Viewer guard | `../../api/domains/auth/utils.py` (`require_platform_viewer`), `../../api/domains/platform_admin/service.py` |
 | Granting Platform Viewer | `../../api/domains/users/` (`change_platform_viewer`) |
 | Migration | `../../api/migrations/versions/a7d3c9e2f150_platform_viewer.py` |
-| UI | `../../web/src/features/platform-usage/`, `../../web/src/routes/_app/dashboard/platform/usage/` (`index.tsx`, `users.tsx`, `organizations/index.tsx`, `organizations/$organizationId.tsx`), `../../web/src/routes/_app/dashboard/platform/route.tsx`, `../../web/src/features/users/components/user-detail.tsx` |
+| UI | `../../web/src/features/platform-usage/`, `../../web/src/routes/_app/dashboard/platform/usage/` (`index.tsx`, `organizations/index.tsx`, `organizations/$organizationId.tsx`), `../../web/src/routes/_app/dashboard/platform/route.tsx`, `../../web/src/features/users/components/user-detail.tsx` |
 | Tests | `../../api/tests/integration/test_platform_usage.py`, `../../web/tests/e2e/platform-usage.spec.ts` |
 
 ## Change impact

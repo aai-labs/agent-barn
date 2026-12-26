@@ -1,4 +1,4 @@
-import type { UsageOrganization, UsageOwnerRow, UsagePeriod } from "./schemas";
+import type { UsageOrganization, UsagePeriod } from "./schemas";
 
 /** The query string the API reads for a period: a preset, or explicit UTC bounds. */
 export function usageWindowParams(period: UsagePeriod, from: string | undefined, to: string | undefined, now: Date) {
@@ -61,25 +61,6 @@ export function organizationsCsv(organizations: UsageOrganization[]): string {
   );
 }
 
-export function ownersCsv(owners: UsageOwnerRow[]): string {
-  return toCsv(
-    [
-      "Owner email",
-      "Owner name",
-      "Organizations owned",
-      "Spend of owned organizations in period (USD)",
-      "Total spend of owned organizations (USD)",
-    ],
-    owners.map((row) => [
-      row.email,
-      row.fullName,
-      row.organizations.map((organization) => organization.organizationName).join("; "),
-      money(row.periodSpend),
-      money(row.totalSpend),
-    ]),
-  );
-}
-
 /** Hands the browser a CSV file to save. */
 export function downloadCsv(filename: string, csv: string) {
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -111,7 +92,6 @@ export const BILLING_FILTERS = ["credit", "renewing", "trial"] as const;
 export type BillingFilter = (typeof BILLING_FILTERS)[number];
 
 export type OrganizationFilters = { query: string; billing: BillingFilter | undefined; spentOnly: boolean };
-export type OwnerFilters = { query: string; spentOnly: boolean };
 
 const matches = (query: string, ...values: (string | null | undefined)[]) => {
   const needle = query.trim().toLowerCase();
@@ -128,21 +108,6 @@ export function filterOrganizations(rows: UsageOrganization[], filters: Organiza
         (filters.billing === "credit" && row.onCredit) ||
         (filters.billing === "renewing" && row.exists && !row.onCredit) ||
         (filters.billing === "trial" && row.isTrial)) &&
-      (!filters.spentOnly || row.periodSpend > 0),
-  );
-}
-
-/** Owners matching a search (name, email, an owned Organization's name) and, optionally,
- *  only those whose Organizations spent in the period. */
-export function filterOwners(rows: UsageOwnerRow[], filters: OwnerFilters): UsageOwnerRow[] {
-  return rows.filter(
-    (row) =>
-      matches(
-        filters.query,
-        row.email,
-        row.fullName,
-        ...row.organizations.map((organization) => organization.organizationName),
-      ) &&
       (!filters.spentOnly || row.periodSpend > 0),
   );
 }

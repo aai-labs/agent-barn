@@ -166,7 +166,6 @@ export const PLATFORM_AREAS: PlatformArea[] = [
         icon: Building2,
         viewer: true,
       },
-      { key: "usage-users", label: "Users", to: "/dashboard/platform/usage/users", icon: Users, viewer: true },
       { key: "costs", label: "Costs", to: "/dashboard/platform/costs", icon: Receipt },
       { key: "billing", label: "Billing", to: "/dashboard/platform/billing", icon: CreditCard },
     ],

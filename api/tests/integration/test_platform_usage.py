@@ -18,8 +18,10 @@ from hamcrest import (
     contains_exactly,
     equal_to,
     has_entries,
+    has_key,
     has_length,
     none,
+    not_,
 )
 from sqlmodel import Session, select
 
@@ -42,7 +44,7 @@ from api.tests.integration.test_billing import BILLING, _setup, an_owner_on_cred
 from api.tests.integration.test_spend_limits import events_named
 from api.tests.steps.agent import there_is_an_agent
 from api.tests.steps.cost import cost_records_are_clean, there_are_cost_records
-from api.tests.steps.organization import there_is_an_organization, there_is_an_organization_with_user_and_access_token
+from api.tests.steps.organization import there_is_an_organization_with_user_and_access_token
 from api.tests.steps.template import there_is_a_template
 from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
 
@@ -367,50 +369,16 @@ def test_an_organization_deleted_since_it_spent_keeps_its_row():
     )
 
 
-def test_owners_are_credited_with_the_spend_of_the_organizations_they_own():
+def test_usage_does_not_total_spend_per_owner():
+    """Spend is recorded per Organization and Agent, not per person, so a per-owner total
+    would read as one person's spend. Each Organization still names its Owner."""
     with given(
-        _given(
-            an_owner_on_credit(),
-            there_are_cost_records(spend="1.5", without_agent=True),
-            another_organization("Second Organization", "second@example.com"),
-            a_platform_viewer(),
-        )
+        _given(an_owner_on_credit(), there_are_cost_records(spend="1.5", without_agent=True), a_platform_viewer())
     ) as context:
-        there_are_cost_records(
-            spend="0.5",
-            without_agent=True,
-            organization_id=context.second_organization.id,
-            organization_name=context.second_organization.name,
-        )(context)
         body = context.client.get(USAGE, headers=_auth(context.viewer_token)).json()
 
-    assert_that(
-        [owner["email"] for owner in body["owners"]], contains_exactly("owner@example.com", "second@example.com")
-    )
-    assert_that(body["owners"][0], has_entries(period_spend=1.5, total_spend=1.5))
-    assert_that(
-        body["owners"][0]["organizations"],
-        contains_exactly(has_entries(organization_id=str(context.organization.id))),
-    )
-
-
-def test_an_owner_of_two_organizations_is_credited_with_both():
-    with given(
-        _given(
-            an_owner_on_credit(),
-            there_are_cost_records(spend="1.5", without_agent=True),
-            a_platform_viewer(),
-        )
-    ) as context:
-        first = context.organization
-        there_is_an_organization(name="Owner's Second Organization", owner_id=context.user.id)(context)
-        there_are_cost_records(spend="2.0", without_agent=True)(context)
-        context.organization = first
-        body = context.client.get(USAGE, headers=_auth(context.viewer_token)).json()
-
-    assert_that(body["owners"], has_length(1))
-    assert_that(body["owners"][0], has_entries(period_spend=3.5))
-    assert_that(body["owners"][0]["organizations"], has_length(2))
+    assert_that(body, not_(has_key("owners")))
+    assert_that(row_for(body, context.organization.id), has_entries(owner=has_entries(email="owner@example.com")))
 
 
 def test_credit_bought_and_paid_follow_the_ledger():
@@ -483,7 +451,7 @@ def test_usage_carries_no_chat_identity():
     ) as context:
         body = context.client.get(USAGE, headers=_auth(context.viewer_token)).json()
 
-    keys = set(row_for(body, context.organization.id)) | set(body["owners"][0])
+    keys = set(row_for(body, context.organization.id))
     assert_that(keys & {"sender_id", "sender_name", "session_key", "channel_id"}, equal_to(set()))
 
 
@@ -632,7 +600,7 @@ def test_credit_granted_is_reported_for_an_organization_on_credit():
     assert_that(row_for(body, context.organization.id), has_entries(credit_granted_usd=10.0))
 
 
-def test_each_organization_and_owner_carries_its_spend_in_the_window_before():
+def test_each_organization_carries_its_spend_in_the_window_before():
     with given(
         _given(
             an_owner_on_credit(),
@@ -644,7 +612,6 @@ def test_each_organization_and_owner_carries_its_spend_in_the_window_before():
         body = context.client.get(USAGE, params={"period": "THIRTY_DAYS"}, headers=_auth(context.viewer_token)).json()
 
     assert_that(row_for(body, context.organization.id), has_entries(period_spend=3.0, previous_period_spend=2.0))
-    assert_that(body["owners"][0], has_entries(period_spend=3.0, previous_period_spend=2.0))
 
 
 # --- one Organization ----------------------------------------------------------------
