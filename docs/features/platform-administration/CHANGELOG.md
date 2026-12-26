@@ -13,7 +13,7 @@ Related context: [Identity and Organizations](../identity-and-organizations.md),
 - Delivered: Platform → Agents lists every live Agent, grouped by Organization, with the size each runs on (`GET /platform/agents`), and overrides one Agent's size, locking it for the Organization (`PUT /platform/agents/{agent_id}/agent-size`; Agent Sizes epic, PR 3), and restarts any Agent or starts one that is not running (`POST /platform/agents/{agent_id}/restart`). The only platform writes on an Organization's Agent; see [their ADR](../../adr/2026-10-22-platform-administrators-set-an-agents-size.md).
 - Delivered: Platform View reports cross-Organization chat volume and Agent activity as bounded statistics over an explicit date range, narrowed by Organization, chat platform, and message direction. The panel's state lives in the query string, so a link reproduces a view. Every number is defined under Metric definitions below and asserted by the contract suite.
 - In transition: the remaining Platform Oversight detail/statistics surfaces—per-Organization and per-Agent breakdowns, Tool Call statistics, model usage, costs, suspension, and unified audit exploration—remain deferred under the AF-235 backlog.
-- Next: Organization suspension/reactivation, unified audit exploration, and the remaining platform oversight details/statistics are captured in `../../plans/AF-235-remaining-platform-management-tasks.md`.
+- Next: Organization suspension/reactivation, unified audit exploration, and the remaining platform oversight details/statistics remain in the AF-235 backlog.
 - Blockers: none for the delivered AF-237 slice.
 
 ## Metric definitions
