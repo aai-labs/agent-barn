@@ -1,4 +1,5 @@
 import ast
+import contextlib
 import hashlib
 import http.client
 import importlib.util
@@ -975,31 +976,51 @@ _QUESTION = {
 
 
 class _FakeOpenClaw:
-    """OpenClaw over real HTTP: the first turn asks about its commands before it answers."""
+    """OpenClaw over real HTTP: the first turn asks about its commands before it answers, or keeps working."""
 
-    def __init__(self, trigger_server, listener, questions: list[dict], *, history_status: int = 200, history=("x",)):
+    def __init__(
+        self,
+        trigger_server,
+        listener,
+        questions: list[dict],
+        *,
+        history_status: int = 200,
+        history=("x",),
+        working: bool = False,
+    ):
         self.turns: list[dict] = []
         self.answers: list[tuple[int, dict]] = []
+        self.started = threading.Event()
         self.disconnected = threading.Event()
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
+            timeout = 5
+
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 fake.turns.append({"key": self.headers["X-OpenClaw-Session-Key"], **body})
+                fake.started.set()
+                if working:
+                    self._wait_for_disconnect()
+                    return
                 if len(fake.turns) == 1 and questions:
                     with ThreadPoolExecutor() as pool:
                         asked = [pool.submit(_ask_step, listener, question) for question in questions]
                         fake.answers.extend(answer.result() for answer in asked)
                     if any(status != 200 or answer["choice"] != "once" for status, answer in fake.answers):
-                        if self.connection.recv(1) == b"":
-                            fake.disconnected.set()
+                        self._wait_for_disconnect()
                         return
                 self._reply(200, {"choices": [{"message": {"content": f"Turn {len(fake.turns)}"}}]})
 
             def do_GET(self):
                 fake.turns.append({"history": self.path})
                 self._reply(history_status, {"messages": list(history)})
+
+            def _wait_for_disconnect(self):
+                with contextlib.suppress(TimeoutError):
+                    if self.connection.recv(1) == b"":
+                        fake.disconnected.set()
 
             def _reply(self, status, body):
                 data = json.dumps(body).encode()
@@ -1162,6 +1183,37 @@ def test_cancelling_an_openclaw_step_that_waits_for_approval_ends_its_turn(
     assert isinstance(result, RuntimeError) and "cancelled" in str(result)
     assert openclaw.answers[0][0] == 409
     assert openclaw.disconnected.wait(5)
+
+
+def test_cancelling_an_openclaw_step_while_the_agent_works_ends_its_turn(
+    monkeypatch, trigger_server, openclaw_listener
+) -> None:
+    monkeypatch.setattr(trigger_server, "_STEP_TIMEOUT_SECONDS", 3)
+    openclaw = _FakeOpenClaw(trigger_server, openclaw_listener, [], working=True)
+    trigger_server._STEPS["a"] = {"run_id": None, "stopped": False}
+
+    with ThreadPoolExecutor() as pool:
+        step = pool.submit(trigger_server._openclaw_step, "a", _STEP_SESSION, "Do the step")
+        assert openclaw.started.wait(5)
+        trigger_server.stop_workflow_step("a")
+        with pytest.raises(RuntimeError, match="cancelled"):
+            step.result()
+
+    assert openclaw.disconnected.wait(5)
+    openclaw.server.shutdown()
+    openclaw.server.server_close()
+
+
+def test_an_openclaw_step_cancelled_before_it_connects_starts_no_turn(trigger_server, openclaw_listener) -> None:
+    openclaw = _FakeOpenClaw(trigger_server, openclaw_listener, [])
+    trigger_server._STEPS["a"] = {"run_id": None, "stopped": True}
+
+    with pytest.raises(RuntimeError, match="cancelled"):
+        trigger_server._openclaw_step("a", _STEP_SESSION, "Do the step")
+
+    openclaw.server.shutdown()
+    openclaw.server.server_close()
+    assert openclaw.turns == []
 
 
 def test_a_failed_approval_report_ends_the_openclaw_turn(monkeypatch, trigger_server, openclaw_listener) -> None:

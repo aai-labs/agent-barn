@@ -812,6 +812,10 @@ requests, live window, parking and decisions as for Hermes. The differences:
   The window counts from when the plugin first held a command of that model reply.
 - Approve lets that one command run. Decline and parking close the turn's connection, on
   which OpenClaw stops the turn. After a decline the same session continues with the guidance.
+- When one model reply holds several commands, OpenClaw starts them only after each has been
+  decided. A decline or parking therefore also stops the ones approved before it, which the run
+  page still shows as approved. The continuation prompt, on both runtimes, tells the Agent that
+  other commands of that reply may not have run.
 - Before continuing a session, the trigger server reads its history from OpenClaw
   (`GET /sessions/{key}/history`) and fails the step when there is none, because OpenClaw
   would start an unknown session afresh.

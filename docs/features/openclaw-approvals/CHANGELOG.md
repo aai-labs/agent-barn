@@ -18,6 +18,11 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
 
 ## Changes
 
+### 2026-12-28 — AF-604 — Review fixes
+
+- Changed (both runtimes): the prompt that continues a step after a decision says that other commands of the same reply may not have run, even if approved. OpenClaw starts the commands of one reply only after each has been decided, so declining or parking one also stops those approved before it.
+- Added: tests for cancelling an OpenClaw step while the Agent works, and before its turn connects.
+
 ### 2026-12-28 — AF-604 — Asking in Workflow steps
 
 - Delivered: a held command goes to the existing Workflow Approval Requests: live approval, decline with guidance, parking and late decisions. No schema or API change.
