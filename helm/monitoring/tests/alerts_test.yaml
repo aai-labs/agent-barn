@@ -60,8 +60,8 @@ tests:
               job: agentbarn-api
               endpoint: ingest
             exp_annotations:
-              summary: The ingest API process is not responding to scrapes.
-              description: Agent telemetry (messages, tool calls) is not being recorded while this fires.
+              summary: The Internal API process is not responding to scrapes.
+              description: Agent telemetry (messages, tool calls) is not being recorded, and Hindsight cannot process memory, while this fires.
 
   # --- DatabaseDown: min() across replicas — one failing pod is enough,
   # and the alert carries no pod/instance labels (redeploy-stable) ---

@@ -65,23 +65,23 @@ AGENT_TRIGGER_URL ?= http://localhost:8082/agent-triggers/v1/invocations
 # Same for Agent Barn Telegram forwarding through the local `forward-telegram` port-forward.
 AGENTBARN_TELEGRAM_RUNTIME_WEBHOOK_URL ?= http://localhost:8443/telegram
 
-# Runs Ingest, Communications, Memory, and the credential gateway alongside the main app
+# Runs the Internal API, Communications, Memory, and the credential gateway alongside the main app
 # has the same service topology as Docker and Helm. The trap kills every child
 # on Ctrl-C; stray listeners otherwise break the next run confusingly.
 dev-api:
 	@cd api && \
 	trap 'kill 0' EXIT INT TERM; \
-	uv run python -m fastapi dev ingest_main.py --host 0.0.0.0 --port $(INGEST_PORT) & \
+	uv run python -m fastapi dev internal_main.py --host 0.0.0.0 --port $(INGEST_PORT) & \
 	AGENTBARN_TELEGRAM_RUNTIME_WEBHOOK_URL=$(AGENTBARN_TELEGRAM_RUNTIME_WEBHOOK_URL) uv run python -m uvicorn api.communications_main:app --app-dir .. --host 0.0.0.0 --port $(COMMUNICATIONS_PORT) --reload --timeout-graceful-shutdown 5 & \
 	uv run python -m uvicorn api.memory_main:app --app-dir .. --host 0.0.0.0 --port $(MEMORY_PORT) --reload --no-access-log & \
 	uv run python -m fastapi dev gateway_main.py --host 0.0.0.0 --port $(GATEWAY_PORT) & \
 	CREDENTIAL_GATEWAY_BASE_URL=$(CREDENTIAL_GATEWAY_BASE_URL) INGEST_BASE_URL=$(INGEST_BASE_URL) COMMUNICATIONS_BASE_URL=$(COMMUNICATIONS_BASE_URL) MEMORY_BASE_URL=$(MEMORY_BASE_URL) MEMORY_VIEW_BASE_URL=$(MEMORY_VIEW_BASE_URL) TEAMS_RUNTIME_WEBHOOK_URL=$(TEAMS_RUNTIME_WEBHOOK_URL) AGENT_TRIGGER_URL=$(AGENT_TRIGGER_URL) uv run $(if $(wildcard .garage/application.env),--env-file ../.garage/application.env,) $(if $(wildcard .garage/provisioner-host.env),--env-file ../.garage/provisioner-host.env,) python -m fastapi dev main.py --host 0.0.0.0 --port $(API_DEV_PORT)
 
-# Ingest on its own — `make dev-api` already starts it; use this to run or
-# restart the telemetry sink independently.
+# The Internal API (Ingest) on its own — `make dev-api` already starts it; use this to run or
+# restart it independently.
 # --host 0.0.0.0 is required: the default loopback bind is unreachable from pods.
 dev-ingest:
-	cd api && uv run python -m fastapi dev ingest_main.py --host 0.0.0.0 --port $(INGEST_PORT)
+	cd api && uv run python -m fastapi dev internal_main.py --host 0.0.0.0 --port $(INGEST_PORT)
 
 # Communications on its own — `make dev-api` already starts it.
 dev-communications:

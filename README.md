@@ -132,7 +132,7 @@ email Worker in `workers/email-inbound`; Node.js is needed for the Playwright te
 | `6432`  | PgBouncer (loopback only; `PGBOUNCER_PORT`) |
 | `7070`  | LiteLLM proxy              |
 | `8000`  | API                        |
-| `8001`  | Ingest (runtime telemetry) |
+| `8001`  | Internal API: Ingest (runtime telemetry) and Hindsight's settings |
 | `8002`  | Communications gateway     |
 | `8003`  | Agent Memory gateway       |
 | `8004`  | Credential gateway         |
@@ -373,7 +373,7 @@ separate terminals, alongside `make db-up`:
 make setup         # uv sync + bun install; creates .env from .env.spec if absent
 make db-up         # Postgres only
 make migrate       # apply migrations
-make dev-api       # API :8000, Ingest :8001, Communications :8002, Memory :8003, Credentials :8004
+make dev-api       # API :8000, Internal API :8001, Communications :8002, Memory :8003, Credentials :8004
 make dev-ui        # UI on :3000, hot reload
 make dev-worker    # Dramatiq worker, hot reload
 make dev-sync-engine  # Sync Engine: Agent file sync, one pass every 30 s
@@ -562,7 +562,7 @@ Agents don't store their history in the pod. Runtime plugins push events to the
 ingest API and the UI reads what was persisted, so a broken path means agents run
 but their activity stays empty.
 
-Ingest listens on `8001`, separate from the main API on `8000`, and pods reach it
+Ingest is part of the Internal API on `8001`, separate from the main API on `8000`, and pods reach it
 through the host via `host.docker.internal`, same as LiteLLM.
 `INGEST_BASE_URL=http://host.docker.internal:8001/ingest/v1` is the default for
 both `run.sh` and `make dev-api`, overriding the in-cluster Service address that

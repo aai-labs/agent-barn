@@ -793,9 +793,9 @@ def _running_with_a_ready_runtime(context):
 def _sync(context):
     from starlette.testclient import TestClient
 
-    from api.ingest_app import create_ingest_app
+    from api.internal_app import create_internal_app
 
-    return TestClient(create_ingest_app(context.injector)).post(
+    return TestClient(create_internal_app(context.injector)).post(
         f"/ingest/v1/agents/{context.agent.id}/custom-api/sync", headers={"Authorization": f"Bearer {INGEST_KEY}"}
     )
 
@@ -933,9 +933,9 @@ def test_sync_refuses_a_wrong_ingest_key_and_a_stopped_agent():
         _running_with_a_ready_runtime(context)
         from starlette.testclient import TestClient
 
-        from api.ingest_app import create_ingest_app
+        from api.internal_app import create_internal_app
 
-        wrong = TestClient(create_ingest_app(context.injector)).post(
+        wrong = TestClient(create_internal_app(context.injector)).post(
             f"/ingest/v1/agents/{context.agent.id}/custom-api/sync", headers={"Authorization": "Bearer wrong"}
         )
         assert_that(wrong.status_code, equal_to(401))

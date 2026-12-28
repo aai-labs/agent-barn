@@ -12,7 +12,7 @@ from api.communications_app import create_communications_app
 from api.core.config import get_config
 from api.core.utils import create_modules
 from api.gateway_app import create_gateway_app
-from api.ingest_app import create_ingest_app
+from api.internal_app import create_internal_app
 
 
 def prepare_injector(modules=None):
@@ -70,8 +70,8 @@ def prepare_gateway_server():
 
 def prepare_ingest_server():
     def step(context):
-        context.ingest_app = create_ingest_app(injector=context.injector)
-        context.ingest_client = TestClient(context.ingest_app)
+        context.internal_app = create_internal_app(injector=context.injector)
+        context.ingest_client = TestClient(context.internal_app)
 
     return step
 

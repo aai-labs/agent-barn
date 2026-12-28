@@ -593,8 +593,12 @@ _Avoid_: worker, callback, subscriber
 A durable, immutable compliance artifact that records a security-relevant fact, usually produced as a projection from a Domain Event. It survives deletion of the Organization, user, Membership, Agent, or other subject it describes.
 _Avoid_: domain event, audit event, log line
 
+**Internal API**:
+The API server for callers inside the cluster, which no ingress reaches. It serves **Ingest** to Agents and memory settings to Hindsight, each with its own credential.
+_Avoid_: ingest server, private API
+
 **Ingest**:
-The separately served, authenticated telemetry path through which agent runtimes report conversation messages and tool-call state to Agent Barn.
+The authenticated telemetry path of the **Internal API** through which agent runtimes report conversation messages and tool-call state to Agent Barn.
 _Avoid_: webhook
 
 ## Relationships

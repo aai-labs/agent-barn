@@ -1,6 +1,6 @@
 """Render the API Deployment and check its health probes.
 
-The API container starts three servers that each load the app, under a half-CPU
+The API container starts two servers that each load the app, under a half-CPU
 limit, so startup can take a minute or more on a busy node. A startup probe gives
 it that time; liveness then takes over and still restarts a hung API quickly.
 """

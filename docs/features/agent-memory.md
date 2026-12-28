@@ -373,8 +373,8 @@ leave the persisted setting unchanged. The choice and the Platform-scoped
 `platform.memory_model.changed` audit event commit atomically; repeated saves
 of an already persisted choice emit no additional event.
 
-The pinned Hindsight bridge reads `GET /memory/runtime/v1/model` on a dedicated internal
-listener (port 8004) alongside the product API, with a distinct
+The pinned Hindsight bridge reads `GET /memory/runtime/v1/model` from the Internal API
+(`../../api/internal_app.py`), which no ingress reaches, with a distinct
 `MEMORY_RUNTIME_SERVICE_KEY`, never an Agent token or viewer
 capability. A five-second cache applies choices to new operations without Agent
 restarts; canonical bank requests also receive an encrypted-at-rest Organization

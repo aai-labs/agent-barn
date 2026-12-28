@@ -21,7 +21,6 @@ from injector import Module, provider, singleton
 from sqlmodel import Session, col, select
 from starlette.testclient import TestClient
 
-from api.api_app import create_app
 from api.domains.agents.models import AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.artifacts.buckets import bucket_name
@@ -29,7 +28,7 @@ from api.domains.artifacts.credentials import runtime_token
 from api.domains.artifacts.models import Artifact, ArtifactBucket, ArtifactReference
 from api.domains.artifacts.storage import ArtifactDownload, ArtifactStorage
 from api.infrastructure.crypto import encrypt_token
-from api.ingest_app import create_ingest_app
+from api.internal_app import create_internal_app
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import prepare_injector, set_env_variable
 from api.tests.steps.agent import (
@@ -62,7 +61,7 @@ def _an_agent_with_an_ingest_key(name: str = "Test Agent", key: str = "test-inge
         repository.save(agent)
         context.agent = agent
         context.ingest_key = key
-        context.ingest_client = TestClient(create_ingest_app(injector=context.injector))
+        context.ingest_client = TestClient(create_internal_app(injector=context.injector))
 
     return step
 
@@ -735,11 +734,10 @@ def _the_agent_runs_with_ready_file_storage():
 
 def _the_apps_are_served_over_sockets():
     def step(context):
-        ingest_origin, stop_ingest = _serve(create_ingest_app(injector=context.injector))
-        api_origin, stop_api = _serve(create_app(injector=context.injector))
+        ingest_origin, stop_ingest = _serve(create_internal_app(injector=context.injector))
         context.ingest_url = f"{ingest_origin}/ingest/v1"
-        context.artifact_url = f"{api_origin}/api/v1/agent-artifacts/runtime"
-        context.stop_servers = lambda: (stop_ingest(), stop_api())
+        context.artifact_url = f"{context.ingest_url}/agent-artifacts/runtime"
+        context.stop_servers = stop_ingest
 
     return step
 

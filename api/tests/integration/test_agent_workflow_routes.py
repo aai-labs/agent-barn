@@ -29,7 +29,7 @@ from api.domains.workflows.proposal_models import WorkflowProposal
 from api.domains.workflows.repository import WorkflowRepository
 from api.domains.workflows.run_models import WorkflowRunChatOrigin
 from api.infrastructure.crypto import encrypt_token
-from api.ingest_app import create_ingest_app
+from api.internal_app import create_internal_app
 from api.tests.core.givenpy import given, then, when
 from api.tests.helpers.workflows import draft
 from api.tests.integration.test_organization_workflow_runs import grant, second_agent
@@ -86,7 +86,7 @@ def a_chat_agent(context) -> None:
     context.chat_grants = ChatGrants(context.injector)
     # A Protocol is not runtime-checkable, so injector cannot bind an instance to it without a provider.
     context.injector.binder.bind(ChatGrantVerifier, to=InstanceProvider(context.chat_grants))
-    context.ingest_client = TestClient(create_ingest_app(injector=context.injector))
+    context.ingest_client = TestClient(create_internal_app(injector=context.injector))
 
 
 GIVEN = [*_RUN_GIVEN, a_chat_agent]
@@ -508,7 +508,7 @@ def a_running_agent_with_an_ingest_key(context) -> None:
     agent.status = AgentStatus.RUNNING
     agent.ingest_key_encrypted = encrypt_token(INGEST_KEY, TEST_ENCRYPTION_KEY)
     context.injector.get(AgentRepository).save(agent)
-    context.ingest_client = TestClient(create_ingest_app(injector=context.injector))
+    context.ingest_client = TestClient(create_internal_app(injector=context.injector))
 
 
 def test_a_member_s_web_chat_message_lets_the_agent_propose_a_run_they_confirm() -> None:

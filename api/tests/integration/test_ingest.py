@@ -22,7 +22,7 @@ from api.domains.rbac.policy import AuthorizationScope
 from api.domains.tool_calls.repository import ToolCallRepository
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
-from api.ingest_app import create_ingest_app
+from api.internal_app import create_internal_app
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import (
     prepare_injector,
@@ -58,7 +58,7 @@ _GIVEN = [
 
 def _create_ingest_client():
     def step(context):
-        app = create_ingest_app(injector=context.injector)
+        app = create_internal_app(injector=context.injector)
         context.ingest_client = TestClient(app)
 
     return step
