@@ -21,7 +21,6 @@ from injector import Module, provider, singleton
 from sqlmodel import Session, col, select
 from starlette.testclient import TestClient
 
-from api.api_app import create_app
 from api.domains.agents.models import AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.artifacts.buckets import bucket_name
@@ -736,10 +735,9 @@ def _the_agent_runs_with_ready_file_storage():
 def _the_apps_are_served_over_sockets():
     def step(context):
         ingest_origin, stop_ingest = _serve(create_internal_app(injector=context.injector))
-        api_origin, stop_api = _serve(create_app(injector=context.injector))
         context.ingest_url = f"{ingest_origin}/ingest/v1"
-        context.artifact_url = f"{api_origin}/api/v1/agent-artifacts/runtime"
-        context.stop_servers = lambda: (stop_ingest(), stop_api())
+        context.artifact_url = f"{context.ingest_url}/agent-artifacts/runtime"
+        context.stop_servers = stop_ingest
 
     return step
 

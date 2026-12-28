@@ -105,6 +105,20 @@ def test_the_product_api_does_not_serve_the_settings_route():
             assert_that(get(product, path, token=SERVICE_KEY).status_code, equal_to(404))
 
 
+@pytest.mark.parametrize(
+    "path,refusal",
+    [
+        ("/agent-artifacts/runtime/artifacts", 401),
+        ("/workflow-runtime/v1/attempts/0198a1f0-0000-7000-8000-000000000002/handoff", 409),
+    ],
+)
+def test_the_runtime_routes_on_the_internal_api_refuse_users_and_hindsight(path, refusal):
+    with given(agent_memory_api_setup(settings_key_is(SERVICE_KEY))) as context:
+        assert_that(get(context.internal_client, f"/ingest/v1{path}").status_code, equal_to(401))
+        for token in (context.access_token, SERVICE_KEY):
+            assert_that(get(context.internal_client, f"/ingest/v1{path}", token=token).status_code, equal_to(refusal))
+
+
 def test_the_settings_route_is_not_served_without_the_settings_key():
     with given(agent_memory_api_setup(settings_key_is(""))) as context:
         assert_that(get(context.internal_client, "/ingest/v1/openapi.json").status_code, equal_to(200))
