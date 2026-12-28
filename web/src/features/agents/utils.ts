@@ -1,11 +1,6 @@
 import { createQueryKeyStructure } from "@/shared/query-keys";
 
-import type {
-  Agent,
-  AgentAccessSettingsRead,
-  AgentPermissionKey,
-  TemplateRequiredSkill,
-} from "./schemas";
+import type { Agent, AgentAccessSettingsRead, AgentPermissionKey, TemplateRequiredSkill } from "./schemas";
 
 export const AGENTS_PAGE_SIZE = 50;
 /** How many Bots a Parent Agent may hold until the organization's own Bot limit has loaded

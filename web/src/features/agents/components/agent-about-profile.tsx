@@ -109,9 +109,7 @@ function OverviewSection({ agent, profileHeader }: { agent: Agent; profileHeader
           <Fact label="Blueprint">{blueprint}</Fact>
         </>
       )}
-      <Fact label="Command approval">
-        {APPROVAL_LABELS[agent.approvalMode]}
-      </Fact>
+      <Fact label="Command approval">{APPROVAL_LABELS[agent.approvalMode]}</Fact>
       {isHermes && (
         <Fact label="Verbose mode">
           {agent.verboseMode ? "Shows progress while working" : "Only the final reply is sent"}

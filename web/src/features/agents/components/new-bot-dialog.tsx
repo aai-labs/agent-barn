@@ -128,11 +128,7 @@ export function NewBotDialog({
         </FormField>
         <FormField
           label="Command approval"
-          hint={
-            sharesManual
-              ? `Manual must be on for ${parent.name} and every bot in it, or none of them.`
-              : undefined
-          }
+          hint={sharesManual ? `Manual must be on for ${parent.name} and every bot in it, or none of them.` : undefined}
         >
           {(control) => (
             <Select
