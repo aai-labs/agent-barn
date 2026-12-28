@@ -19,6 +19,14 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
 
 ## Changes
 
+### 2026-12-28 — AF-603 — Review fixes
+
+- Fixed: the change that made the `-sh` check fast let some always-blocked commands run, such as `su node --shell=/bin/bash -c 'rm -rf /'`. A shell's flags are now read once, without a limit on their number. Commands behind `-o pipefail` are read too, which they never were.
+- Fixed (Web Chat and Email, both runtimes): a message sent before a question could count as its answer, or be used up as a wrong one. Only a message accepted after the latest question can answer it. Earlier ones wait for their own turn.
+- Fixed (adapter, both runtimes): a message claimed while a turn was ending was turned away with "I'm still working on your previous message". The next message is now also claimed at once instead of within five seconds.
+- Changed: the question shows the command first, keeps room for its details, and makes invisible and text-direction characters visible. Web Chat and Email show at most 1,500 characters, like the chat apps.
+- Changed: in Discord, Teams and WhatsApp rooms each person is told once per question which answers count.
+
 ### 2026-12-28 — AF-603 — Asking in Teams and WhatsApp
 
 - Delivered: Teams shows a card with the command as plain text and buttons, and also takes typed answers. WhatsApp takes typed answers.

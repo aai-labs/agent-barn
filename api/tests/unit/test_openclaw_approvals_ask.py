@@ -242,3 +242,28 @@ def test_a_chat_app_cannot_be_asked_yet() -> None:
 
     assert_that(result["results"][0], _refused("can't ask for it here yet"))
     assert_that(result["asked"], equal_to([]))
+
+
+@pytest.mark.parametrize(
+    ("hidden", "visible"),
+    [("\u202e", "\\u{202e}"), ("\u200b", "\\u{200b}"), ("\x1b", "\\u{1b}"), ("\r", "\\u{d}"), ("\u2028", "\\u{2028}")],
+)
+def test_the_question_shows_characters_that_would_disguise_the_command(hidden: str, visible: str) -> None:
+    shown = _ask("auto", [{"choice": "once"}], [_call(f"echo a{hidden}b\n\tls")])["asked"][0]["command"]
+
+    assert_that(shown, equal_to(f"echo a{visible}b\n\tls"))
+
+
+def test_details_and_command_cannot_push_each_other_out_of_the_question() -> None:
+    long_details = {"command": "rm notes.md", "workdir": "/srv/" + "d" * 5_000, "elevated": True}
+    long_command = {"command": "echo " + "x" * 5_000, "workdir": "/srv/app", "elevated": True}
+
+    asked = _ask("auto", [{"choice": "once"}] * 2, [_call(params=long_details), _call(params=long_command)])["asked"]
+
+    first, second = (question["command"] for question in asked)
+    assert_that(first.startswith("rm notes.md\n"), equal_to(True))
+    for part in ("Folder: /srv/app", "elevated", "more characters not shown"):
+        assert_that(second, contains_string(part))
+    for shown in (first, second):
+        assert_that(shown, contains_string("elevated"))
+        assert_that(len(shown), less_than_or_equal_to(1_600))

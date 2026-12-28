@@ -80,6 +80,7 @@ for (const step of steps) {
   } else if (step.press) {
     const button = buttons(step.at ?? -1).find(({ label }) => label === step.press);
     const [, ...payload] = button.action.value.split(":");
+    if (step.choice) payload[1] = step.choice;
     const data = { payload: payload.join(":") };
     await presses[channel]({
       channel,
@@ -227,6 +228,29 @@ def test_other_talk_is_stopped_where_it_would_hold_up_the_answer(channel: str, h
 
     assert_that(result["handled"], equal_to([None, {"handled": True}, {"handled": True}]))
     assert_that(result["sent"][1]["text"], contains_string(f"Please {how} one of: approve"))
+    assert_that(result["results"][0], _refused("denied"))
+
+
+def test_each_person_in_a_room_is_told_once_how_to_answer() -> None:
+    talk = [{"message": "hmm", "sender": sender} for sender in ("u1", "u1", "u2")]
+    result = _drive({"command": "rm notes.md"}, *talk, {"message": "deny"}, channel="discord")
+
+    assert_that(result["handled"], equal_to([None, *[{"handled": True}] * 4]))
+    assert_that(result["sent"], has_length(3))
+
+
+def test_a_direct_chat_is_told_every_time() -> None:
+    talk = [{"message": "hmm"}, {"message": "yes"}]
+    result = _drive({"command": "rm notes.md"}, *talk, {"message": "deny"}, channel="discord", group=False)
+
+    assert_that(result["sent"], has_length(3))
+
+
+def test_a_press_for_a_choice_that_was_not_offered_leaves_the_question_open() -> None:
+    forged = {"press": "Deny", "choice": "session"}
+    result = _drive({"command": "rm notes.md"}, forged, {"press": "Deny"}, mode="auto")
+
+    assert_that(result["replies"], equal_to(["That approval is no longer active."]))
     assert_that(result["results"][0], _refused("denied"))
 
 

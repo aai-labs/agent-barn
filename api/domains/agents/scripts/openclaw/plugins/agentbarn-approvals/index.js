@@ -47,6 +47,8 @@ const CHOICES = {
 const MENTION = /<@!?[^>]+>|(?:^|\s)@\S+/g;
 const CHAT_MARKUP = /<(?=\S)/g;
 const MAX_SHOWN_CHARS = 1_500;
+const MAX_SHOWN_DETAIL_CHARS = 500;
+const HIDDEN_CHARS = /[^\P{C}\n\t]|[\p{Zl}\p{Zp}]/gu;
 const QUESTION_TITLE = "This command needs approval:";
 const NOT_ACTIVE = "That approval is no longer active.";
 const SLACK_LISTED_ONLY =
@@ -99,7 +101,9 @@ const ALWAYS_BLOCKED = [
   [`${COMMAND_START}(init|telinit)\\s+[06]\\b`, "it shuts the machine down"],
   [`${COMMAND_START}systemctl\\s+(poweroff|reboot|halt|kexec)\\b`, "it shuts the machine down"],
 ].map(([pattern, reason]) => [new RegExp(pattern, "is"), reason]);
-const SHELL_PAYLOAD = /\b(?:ba|da|z|k)?sh(?=\s)(?<!(?:^|\s)-\S*)\s+(?:-\S+\s+)*-\w*c\s+(?:'([^']*)'|"((?:[^"\\]|\\.)*)")/gis;
+const SHELL_CALL =
+  /\b(?:ba|da|z|k)?sh\s+((?:[-+]\w*o\s+\w+\s+|-\S+\s+)*)(?=(?:'([^']*)'|"((?:[^"\\]|\\.)*)")?)/gis;
+const ENDS_IN_COMMAND_FLAG = /(?:^|\s)-\w*c\s+$/i;
 
 const OPENCLAW_CLI =
   /(?:^|[\s/"'])openclaw(?:\.mjs)?["']?\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*(?:config|configure|plugins?|automations|cron|gateway|daemon|hooks|doctor|setup|onboard|reset|uninstall|update|approvals)\b/i;
@@ -148,10 +152,15 @@ function unescaped(command) {
     .replace(/\$\{IFS\b[^}]*\}|\$IFS\b/g, " ");
 }
 
+function shellPayloads(command) {
+  return [...command.matchAll(SHELL_CALL)]
+    .filter(([, flags]) => ENDS_IN_COMMAND_FLAG.test(flags))
+    .map(([, , single, double]) => single ?? double ?? "");
+}
+
 function readingsOf(command) {
   const joined = command.replace(/\0/g, "").normalize("NFKC").replace(/\\\r?\n/g, "");
-  const payloads = [...joined.matchAll(SHELL_PAYLOAD)].map((match) => match[1] ?? match[2]);
-  return [joined, ...payloads].flatMap((text) => piecesOf(unescaped(markCommandStarts(text))));
+  return [joined, ...shellPayloads(joined)].flatMap((text) => piecesOf(unescaped(markCommandStarts(text))));
 }
 
 function piecesOf(reading) {
@@ -259,20 +268,20 @@ function askUntil(run) {
 
 function describeCommand(params) {
   const names = Object.keys(params.env ?? {});
-  return [
-    params.workdir && `Folder: ${params.workdir}`,
-    names.length > 0 && `Sets: ${names.join(", ")}`,
+  const details = [
     params.elevated && "Runs with elevated rights",
     (params.node || params.host === "node") && `Runs on: ${params.node ?? "a node"}`,
-    params.command,
-  ]
-    .filter(Boolean)
-    .join("\n");
+    params.workdir && `Folder: ${params.workdir}`,
+    names.length > 0 && `Sets: ${names.join(", ")}`,
+  ].filter(Boolean);
+  if (details.length === 0) return shorten(visible(params.command), MAX_SHOWN_CHARS);
+  const shownDetails = shorten(visible(details.join("\n")), MAX_SHOWN_DETAIL_CHARS);
+  return `${shorten(visible(params.command), MAX_SHOWN_CHARS - MAX_SHOWN_DETAIL_CHARS)}\n${shownDetails}`;
 }
 
 function describeInput(tool, params) {
   const { action, sessionId, ...input } = params;
-  return `Type into an open shell (${tool} ${action}):\n${JSON.stringify(input)}`;
+  return shorten(visible(`Type into an open shell (${tool} ${action}):\n${JSON.stringify(input)}`), MAX_SHOWN_CHARS);
 }
 
 function postQuestion(port, question, signal) {
@@ -399,7 +408,8 @@ async function readMessage(event, ctx, runtime, log) {
     }
     if (!event.isGroup || HOLDS_LATER_MESSAGES.includes(channel)) {
       const text = `A command is waiting. Please ${answerWith(question.route)} one of: ${typedAnswers(question.choices)}`;
-      tell(runtime, question.route, text, log);
+      if (!event.isGroup || !question.told.has(event.senderId)) tell(runtime, question.route, text, log);
+      question.told.add(event.senderId);
       return { handled: true };
     }
   }
@@ -433,9 +443,13 @@ function defuse(text) {
   return text.replaceAll("```", "`\u200b``").replace(CHAT_MARKUP, "<\u200b");
 }
 
-function shorten(shown) {
-  if (shown.length <= MAX_SHOWN_CHARS) return shown;
-  return `${shown.slice(0, MAX_SHOWN_CHARS)}\n[${shown.length - MAX_SHOWN_CHARS} more characters not shown]`;
+function visible(text) {
+  return text.replace(HIDDEN_CHARS, (char) => `\\u{${char.codePointAt(0).toString(16)}}`);
+}
+
+function shorten(shown, limit) {
+  if (shown.length <= limit) return shown;
+  return `${shown.slice(0, limit)}\n[${shown.length - limit} more characters not shown]`;
 }
 
 function onlyListedCanPress(route, config) {
@@ -513,18 +527,17 @@ async function askInChat(runtime, sessionKey, shown, choices, remaining, signal)
   const route = { ...routes.get(sessionKey) };
   if (!route.to) return { nowhere: true };
   const id = randomBytes(QUESTION_ID_BYTES).toString("base64url");
-  const text = shorten(shown);
   let answer;
   const answered = new Promise((resolve) => (answer = resolve));
   const giveUp = () => answer(undefined);
   const timer = setTimeout(giveUp, remaining);
   signal?.addEventListener("abort", giveUp, { once: true });
-  questions.set(id, { sessionKey, route, choices, shown: text, answer });
+  questions.set(id, { sessionKey, route, choices, shown, answer, told: new Set() });
   try {
     const minutes = Math.max(1, Math.round(remaining / 60_000));
     const instructions = howToAnswer(choices, minutes, route, runtime.config.current());
     letAnswersThrough(route, sessionKey);
-    await sendQuestion(runtime, route, id, text, instructions, choices);
+    await sendQuestion(runtime, route, id, shown, instructions, choices);
     const choice = signal?.aborted ? undefined : await answered;
     signal?.throwIfAborted();
     return { choice };

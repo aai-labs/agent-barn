@@ -800,12 +800,13 @@ def test_hermes_reclaim_does_not_start_a_second_concurrent_run_for_the_same_sess
     session_key = adapter.session_key_for(_DELIVERY)
     adapter.run_delivery_hermes(_DELIVERY)
     try:
-        assert adapter._ACTIVE_RUNS[session_key].is_alive()
+        running = adapter._ACTIVE_RUNS[session_key]
+        assert running.is_alive()
         reclaimed_delivery = {**_DELIVERY, "delivery_id": "delivery-2"}
         adapter.run_delivery_hermes(reclaimed_delivery)
     finally:
         release.set()
-        adapter._ACTIVE_RUNS[session_key].join(timeout=5)
+        running.join(timeout=5)
 
     assert len(run_calls) == 1
     assert session_key not in adapter._ACTIVE_RUNS
@@ -828,12 +829,13 @@ def test_hermes_second_delivery_for_an_active_session_is_acknowledged(monkeypatc
 
     session_key = adapter.session_key_for(_DELIVERY)
     adapter.run_delivery_hermes(_DELIVERY)
+    running = adapter._ACTIVE_RUNS[session_key]
     try:
         second_delivery = {**_DELIVERY, "delivery_id": "delivery-2"}
         adapter.run_delivery_hermes(second_delivery)
     finally:
         release.set()
-        adapter._ACTIVE_RUNS[session_key].join(timeout=5)
+        running.join(timeout=5)
 
     reply_calls = [payload for url, payload in calls if url.endswith("/replies") and payload is not None]
     assert reply_calls == [
@@ -1976,3 +1978,95 @@ def test_an_answer_that_cannot_be_sent_is_left_to_its_claim(monkeypatch: pytest.
 
     assert len(sent) > 2
     assert set(sent) == {_RUN, _REPLY}
+
+
+@pytest.mark.parametrize("runtime_kind", ["hermes", "openclaw"])
+def test_a_message_claimed_as_a_turn_ends_starts_its_own_turn(
+    monkeypatch: pytest.MonkeyPatch, runtime_kind: str
+) -> None:
+    adapter = _load_adapter(monkeypatch, runtime_kind=runtime_kind)
+    replies: list[str] = []
+    completed: list[str] = []
+    both_done = threading.Event()
+
+    def fake_http_request(method, url, *, headers, payload=None, **_):
+        del method, headers
+        if url.endswith("/v1/runs"):
+            return {"run_id": "run-1"}
+        if url.endswith("/replies") and payload is not None:
+            replies.append(payload["text"])
+        if url.endswith("/complete"):
+            completed.append(url.split("/")[-2])
+            if len(completed) == 1:
+                adapter.run_delivery({**_DELIVERY, "delivery_id": "delivery-2"})
+            else:
+                both_done.set()
+        return None
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(
+        adapter, "runtime_turn_request", lambda *_args, **_kwargs: {"choices": [{"message": {"content": "done"}}]}
+    )
+    monkeypatch.setattr(adapter.urllib.request, "urlopen", _fake_urlopen([("run.completed", {"output": "done"})]))
+
+    adapter.run_delivery(_DELIVERY)
+
+    assert both_done.wait(timeout=5)
+    assert replies == ["done", "done"]
+    assert completed == ["delivery-1", "delivery-2"]
+
+
+@pytest.mark.parametrize("runtime_kind", ["hermes", "openclaw"])
+def test_a_finished_turn_wakes_the_worker_for_the_next_message(
+    monkeypatch: pytest.MonkeyPatch, runtime_kind: str
+) -> None:
+    adapter = _load_adapter(monkeypatch, runtime_kind=runtime_kind)
+    monkeypatch.setattr(adapter, "http_request", Mock(side_effect=RuntimeError("HTTP 404: gone")))
+    monkeypatch.setattr(adapter, "runtime_turn_request", Mock(side_effect=RuntimeError("HTTP 500: broken")))
+    worker = adapter.DeliveryWorker()
+
+    adapter.run_delivery(_DELIVERY)
+
+    assert worker._wake.wait(timeout=5)
+
+
+@pytest.mark.parametrize(("waited", "finishes"), [(10.0, True), (0.0, False)], ids=["waiting", "working"])
+def test_only_time_spent_working_uses_up_an_openclaw_turn(
+    monkeypatch: pytest.MonkeyPatch, waited: float, finishes: bool
+) -> None:
+    adapter = _load_adapter(monkeypatch)
+    monkeypatch.setattr(adapter, "_APPROVAL_POLL_SECONDS", 0.02)
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def answer_late() -> None:
+        connection, _ = server.accept()
+        with connection:
+            connection.recv(65_536)
+            time.sleep(0.5)
+            try:
+                connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+            except OSError:
+                pass
+
+    answering = threading.Thread(target=answer_late, daemon=True)
+    answering.start()
+
+    def request() -> dict:
+        return adapter.runtime_turn_request(
+            f"http://127.0.0.1:{server.getsockname()[1]}/v1/chat/completions",
+            headers={},
+            payload={},
+            timeout=0.1,
+            on_connected=lambda _connection: None,
+            waited=lambda: waited,
+        )
+
+    try:
+        if finishes:
+            assert request() == {}
+        else:
+            with pytest.raises(TimeoutError):
+                request()
+    finally:
+        answering.join(timeout=5)
+        server.close()

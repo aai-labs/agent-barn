@@ -257,6 +257,18 @@ class CommunicationDeliveryRepository:
             )
         now = datetime.now(UTC)
         active_ordering = aliased(CommunicationDelivery)
+        question = aliased(CommunicationDelivery)
+        asked_at = (
+            select(sa.func.max(col(question.created_at)))
+            .where(
+                col(question.ordering_key) == col(active_ordering.ordering_key),
+                col(question.direction) == CommunicationDirection.OUTBOUND,
+                col(question.envelope)["source_delivery_id"].astext == sa.cast(col(active_ordering.id), sa.Text),
+                col(question.envelope)["approval"].astext.is_not(None),
+            )
+            .correlate(active_ordering)
+            .scalar_subquery()
+        )
         with Session(self.delegate.engine) as session:
             query = select(CommunicationDelivery).where(
                 col(CommunicationDelivery.agent_id) == agent_id,
@@ -265,13 +277,18 @@ class CommunicationDeliveryRepository:
                 col(CommunicationDelivery.available_at) <= now,
                 # An in-flight delivery holds its ordering key so a thread
                 # never runs two turns at once -- unless its run is parked
-                # awaiting a human answer, which can only arrive as the
-                # next message on this very thread. Claiming that answer is
-                # what unblocks the run, so it must not be blocked by it.
+                # awaiting a human answer, which can only arrive as a later
+                # message on this very thread. Claiming that answer is what
+                # unblocks the run, so it must not be blocked by it. A message
+                # from before the latest question answers nothing and waits.
                 ~sa.exists().where(
                     col(active_ordering.ordering_key) == col(CommunicationDelivery.ordering_key),
                     col(active_ordering.status) == CommunicationDeliveryStatus.PROCESSING,
-                    col(active_ordering.awaiting_input).is_(False),
+                    sa.or_(
+                        col(active_ordering.awaiting_input).is_(False),
+                        asked_at.is_(None),
+                        col(CommunicationDelivery.created_at) <= asked_at,
+                    ),
                 ),
             )
             query = query.join(

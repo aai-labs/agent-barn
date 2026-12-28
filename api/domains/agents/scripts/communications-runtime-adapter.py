@@ -47,6 +47,7 @@ _PENDING_APPROVALS: dict[str, dict] = {}
 # progress) from starting a second concurrent run against the same session.
 _ACTIVE_RUNS_LOCK = threading.Lock()
 _ACTIVE_RUNS: dict[str, ActiveRun] = {}
+_CLAIM_WAKE = threading.Event()
 
 _LIVE_EVENTS = None
 
@@ -532,6 +533,7 @@ def complete_delivery(delivery_id: str, *, succeeded: bool, error: Exception | N
     elif error is not None:
         completion = {**_failure(delivery_id, error), "succeeded": succeeded}
     _mark_turn_ended(delivery_id)
+    _free_conversation(delivery_id)
     _send_while_claimed(
         delivery_id,
         functools.partial(
@@ -761,6 +763,7 @@ def run_delivery_chat_completions(delivery: dict) -> None:
     except Exception as exc:
         completion = _CANCELLED_COMPLETION if IN_FLIGHT.is_cancel_requested(delivery_id) else _failure(delivery_id, exc)
     _mark_turn_ended(delivery_id)
+    _free_conversation(delivery_id)
     try:
         http_request(
             "POST",
@@ -934,8 +937,9 @@ def ask_openclaw_approval(request: dict, hung_up: Callable[[], bool]) -> tuple[i
     IN_FLIGHT.wait_started(delivery_id)
     try:
         live_events().clear(session_key)
-        _publish_awaiting_input(delivery_id, session_key)
         _post_openclaw_question(pending, _bounded_command(command), seconds)
+        _publish_awaiting_input(delivery_id, session_key)
+        _CLAIM_WAKE.set()
         while not pending["answered"].wait(_APPROVAL_POLL_SECONDS):
             if (
                 time.monotonic() >= deadline
@@ -990,11 +994,20 @@ def _run_openclaw_turn(delivery: dict, session_key: str) -> None:
         _forget_active_run(session_key)
 
 
+def _free_conversation(delivery_id: str) -> None:
+    """Let the next message start a turn. Called before the completion that makes it claimable."""
+    with _ACTIVE_RUNS_LOCK:
+        for session_key, active in list(_ACTIVE_RUNS.items()):
+            if active.delivery_id == delivery_id:
+                del _ACTIVE_RUNS[session_key]
+
+
 def _forget_active_run(session_key: str) -> None:
     with _ACTIVE_RUNS_LOCK:
         active = _ACTIVE_RUNS.get(session_key)
         if active is not None and active.thread is threading.current_thread():
             del _ACTIVE_RUNS[session_key]
+    _CLAIM_WAKE.set()
 
 
 def _start_turn(delivery: dict, run: Callable[[dict, str], None]) -> None:
@@ -1174,10 +1187,6 @@ def _drain_run(
                         "delivery_id": delivery_id,
                         "choices": choices,
                     }
-                # Release this delivery's hold on the thread: the answer can
-                # only arrive as the next message here, and it cannot be
-                # claimed while this run counts as blocking.
-                _publish_awaiting_input(delivery_id, session_key)
                 description = payload.get("command") or payload.get("description") or "A command needs approval"
                 command = _bounded_command(description)
                 post_reply_best_effort(
@@ -1186,6 +1195,11 @@ def _drain_run(
                     suffix=f"approval:{approval_id}",
                     approval={"approval_id": approval_id, "command": command, "choices": choices},
                 )
+                # Release this delivery's hold on the thread: the answer can
+                # only arrive as the next message here, and it cannot be
+                # claimed while this run counts as blocking.
+                _publish_awaiting_input(delivery_id, session_key)
+                _CLAIM_WAKE.set()
                 continue
 
             # reasoning.available is deliberately not relayed here: it's a
@@ -1283,7 +1297,7 @@ class DeliveryWorker:
     """Drain durable claims on signals, with a bounded lost-wakeup fallback."""
 
     def __init__(self) -> None:
-        self._wake = threading.Event()
+        self._wake = _CLAIM_WAKE
         self._thread = threading.Thread(target=self._run, name="communications-delivery", daemon=True)
 
     def start(self) -> None:

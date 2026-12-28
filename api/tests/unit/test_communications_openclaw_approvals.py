@@ -34,6 +34,7 @@ class _Pod:
         self.replies: list[dict] = []
         self.completed: dict[str, dict] = {}
         self.renewals: list[str] = []
+        self.calls: list[str] = []
         self.finish = threading.Event()
         self.started: list[str] = []
         self.changed = threading.Condition()
@@ -44,6 +45,7 @@ class _Pod:
     def _agent_barn(self, _method, url, *, headers, payload: Any = None, **_):
         del headers
         with self.changed:
+            self.calls.append(url.rsplit("/", 1)[-1])
             if url.endswith("/replies"):
                 self.replies.append({**payload, "delivery": url.split("/")[-2]})
             elif url.endswith("/complete"):
@@ -240,6 +242,18 @@ def test_the_thread_is_released_while_waiting_and_held_again_after_the_answer(po
     outcome["thread"].join(_WAIT)
 
     assert_that(pod.renewals[-1], equal_to("delivery-1/renew?awaiting_input=false&approval_answered=true"))
+
+
+def test_the_thread_is_released_only_once_the_question_is_posted(pod: _Pod) -> None:
+    _start(pod)
+    pod.calls.clear()
+    pod.adapter._CLAIM_WAKE.clear()
+
+    pod.ask()
+
+    pod.until(lambda: "renew?awaiting_input=true" in pod.calls)
+    assert_that(pod.calls[:2], equal_to(["replies", "renew?awaiting_input=true"]))
+    assert_that(pod.adapter._CLAIM_WAKE.wait(_WAIT), equal_to(True))
 
 
 def test_another_conversation_is_not_held_up_by_a_waiting_question(pod: _Pod) -> None:
