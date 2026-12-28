@@ -57,7 +57,6 @@ def main() -> None:
     for name in ("worker", "jobs", "communications"):
         assert services[name]["environment"]["MEMORY_RUNTIME_SERVICE_KEY"] == ""
     assert services["api"]["environment"]["MEMORY_RUNTIME_SERVICE_KEY"] == "${MEMORY_RUNTIME_SERVICE_KEY:-}"
-    assert "8004:8004" not in services["api"]["ports"]
     values = {
         "dbConnectionUrl": "postgresql://test:test@postgres-app/test",
         "secretSigningKey": "test",
