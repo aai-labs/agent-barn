@@ -8,8 +8,10 @@ import api.domains.conversations.models
 import api.domains.file_sync.models
 import api.domains.organizations.models
 import api.domains.sync_provider.models  # noqa: F401
+from api.core.config import Config
 from api.core.metrics import CONTENT_TYPE_LATEST, render_metrics, setup_http_metrics
 from api.core.utils import create_injector
+from api.domains.agent_memory.runtime_settings_routes import MEMORY_RUNTIME_PREFIX, memory_runtime_settings_router
 from api.domains.agent_tasks.agent_routes import agent_task_router
 from api.domains.agents.command_check_routes import command_check_router
 from api.domains.chat_grants.agent_routes import agent_chat_grant_router
@@ -22,7 +24,12 @@ from api.domains.slack_links.agent_routes import agent_slack_link_router
 from api.domains.workflows.agent_routes import agent_workflow_router
 
 
-def create_ingest_app(injector: Injector | None = None):
+def create_internal_app(injector: Injector | None = None):
+    """The Internal API: routes for callers inside the cluster, which no ingress reaches.
+
+    Each caller has its own application and credential: Agents report through Ingest with
+    their ingest key, and Hindsight reads its settings with its service key.
+    """
     if injector is None:
         injector = create_injector()
 
@@ -41,6 +48,12 @@ def create_ingest_app(injector: Injector | None = None):
     subapi.include_router(agent_custom_api_router)
 
     app.mount("/ingest/v1", subapi)
+
+    if injector.get(Config).memory_runtime_service_key:
+        memory_runtime = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+        memory_runtime.include_router(memory_runtime_settings_router)
+        attach_injector(memory_runtime, injector)
+        app.mount(MEMORY_RUNTIME_PREFIX, memory_runtime)
 
     http_registry = setup_http_metrics(subapi)
 

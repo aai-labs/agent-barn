@@ -23,7 +23,7 @@ from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError, LiteLLMModelPrice
 from api.infrastructure.openrouter.client import OpenRouterClient
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
-from api.memory_runtime_app import create_memory_runtime_app
+from api.internal_app import create_internal_app
 from api.tests.core.givenpy import given
 from api.tests.steps.agent import TEST_ENCRYPTION_KEY
 from api.tests.steps.agent_memory import agent_memory_api_setup
@@ -232,7 +232,7 @@ def test_failed_model_key_update_does_not_persist_a_new_setting(monkeypatch):
 )
 def test_runtime_model_endpoint_only_accepts_its_dedicated_settings_credential(token):
     with given(agent_memory_api_setup(setup)) as context:
-        response = TestClient(create_memory_runtime_app(context.injector)).get(
+        response = TestClient(create_internal_app(context.injector)).get(
             "/memory/runtime/v1/model",
             headers={b"Authorization": f"Bearer {token}".encode()} if token else {},
         )
@@ -261,7 +261,7 @@ def test_configured_default_is_returned_before_a_choice_is_saved():
         assert_that(
             context.client.get(BASE, headers=auth(context)).json(), has_entries(model="openrouter/custom/default")
         )
-        response = TestClient(create_memory_runtime_app(context.injector)).get(
+        response = TestClient(create_internal_app(context.injector)).get(
             "/memory/runtime/v1/model", headers={"Authorization": "Bearer settings-service-test-key"}
         )
         assert_that(response.json(), has_entries(model="openrouter/custom/default"))

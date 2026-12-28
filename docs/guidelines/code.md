@@ -19,7 +19,7 @@ routes.py       # HTTP handlers and dependency wiring
 
 Add extra files only for a real responsibility such as exceptions, parsers,
 builders, or provider-specific behavior. Register product routers in
-`../../api/api_app.py`, Ingest routers in `../../api/ingest_app.py`, and
+`../../api/api_app.py`, Ingest routers in `../../api/internal_app.py`, and
 Communications routers in `../../api/communications_app.py`, and Agent Memory
 gateway routers in `../../api/memory_app.py`. Their separate
 composition roots are described in `../architecture/api.md`.

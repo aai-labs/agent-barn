@@ -25,7 +25,7 @@ from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
-from api.ingest_app import create_ingest_app
+from api.internal_app import create_internal_app
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector, set_env_variable
 from api.tests.steps.agent import (
@@ -61,7 +61,7 @@ def an_agent_with_an_ingest_key(key: str = _KEY):
         agent.ingest_key_encrypted = encrypt_token(key, TEST_ENCRYPTION_KEY)
         repository.save(agent)
         context.agent = agent
-        context.ingest_client = TestClient(create_ingest_app(injector=context.injector))
+        context.ingest_client = TestClient(create_internal_app(injector=context.injector))
 
     return step
 

@@ -17,7 +17,7 @@ from api.domains.costs.repository import CostRepository
 from api.domains.organizations.llm_budget_service import OrganizationLlmBudgetService
 from api.infrastructure.litellm.client import LiteLLMClient
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
-from api.memory_runtime_app import create_memory_runtime_app
+from api.internal_app import create_internal_app
 from api.tests.core.givenpy import given
 from api.tests.steps.agent_memory import agent_memory_api_setup
 from api.tests.steps.cost import memory_budget_is_present
@@ -31,7 +31,7 @@ def setup(context):
 
 
 def request(context, bank=None, token=SERVICE_KEY):
-    return TestClient(create_memory_runtime_app(context.injector)).get(
+    return TestClient(create_internal_app(context.injector)).get(
         URL, params={"bank": bank} if bank else {}, headers={"Authorization": f"Bearer {token}"}
     )
 

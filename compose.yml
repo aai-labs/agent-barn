@@ -75,7 +75,7 @@ services:
       HINDSIGHT_API_LLM_PROVIDER: openai
       HINDSIGHT_API_LLM_BASE_URL: http://litellm:4000/v1
       HINDSIGHT_API_LLM_API_KEY: ${HINDSIGHT_LITELLM_API_KEY:-}
-      AGENTBARN_MEMORY_SETTINGS_URL: http://api:8004/memory/runtime/v1/model
+      AGENTBARN_MEMORY_SETTINGS_URL: http://api:8001/memory/runtime/v1/model
       AGENTBARN_MEMORY_SETTINGS_KEY: ${MEMORY_RUNTIME_SERVICE_KEY:-}
       HINDSIGHT_API_LLM_MODEL: ${MEMORY_DEFAULT_MODEL:-openrouter/openai/gpt-4.1-mini}
       HINDSIGHT_API_WORKER_ID: local-hindsight
@@ -156,8 +156,7 @@ services:
     container_name: aai_api
     restart: unless-stopped
     command: >
-      sh -c "uvicorn api.ingest_main:app --host 0.0.0.0 --port 8001 --reload &
-        uvicorn api.memory_runtime_main:app --host 0.0.0.0 --port 8004 --reload --no-access-log &
+      sh -c "uvicorn api.internal_main:app --host 0.0.0.0 --port 8001 --reload &
         exec fastapi dev api/main.py --host 0.0.0.0 --port 8000"
     depends_on:
       garage:

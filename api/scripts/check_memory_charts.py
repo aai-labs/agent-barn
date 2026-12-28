@@ -36,7 +36,7 @@ def main() -> None:
     assert database["networks"] == ["hindsight-storage"]
     assert compose["networks"]["hindsight-storage"]["internal"] is True
     assert database["volumes"] == ["hindsight_postgres_data:/var/lib/postgresql"]
-    assert local["environment"]["AGENTBARN_MEMORY_SETTINGS_URL"] == "http://api:8004/memory/runtime/v1/model"
+    assert local["environment"]["AGENTBARN_MEMORY_SETTINGS_URL"] == "http://api:8001/memory/runtime/v1/model"
     assert any("memory_model.py" in mount for mount in local["volumes"])
     assert local["environment"]["HINDSIGHT_API_LLM_MODEL"] == services["api"]["environment"]["MEMORY_DEFAULT_MODEL"]
     assert local["environment"]["HINDSIGHT_ENABLE_CP"] == "false"
@@ -152,9 +152,13 @@ def main() -> None:
     assert api_deployment["spec"]["template"]["metadata"]["annotations"]["checksum/memory-settings-key"] == (
         "test-settings-key-checksum"
     )
-    assert {"name": "memory-settings", "containerPort": 8004} in (
-        api_deployment["spec"]["template"]["spec"]["containers"][0]["ports"]
+    # Hindsight's port leads to the Internal API, never to the product API ingress exposes.
+    internal_port = next(
+        port["containerPort"]
+        for port in api_deployment["spec"]["template"]["spec"]["containers"][0]["ports"]
+        if port["name"] == "ingest"
     )
+    assert internal_port != 8000
     api_settings_key = next(
         entry
         for entry in api_deployment["spec"]["template"]["spec"]["containers"][0]["env"]
@@ -167,7 +171,7 @@ def main() -> None:
         if document["kind"] == "Service" and document["metadata"]["name"] == "agentbarn-api"
     )
     assert any(
-        port["name"] == "memory-runtime" and port["port"] == port["targetPort"] == 8004
+        port["name"] == "memory-runtime" and port["port"] == 8004 and port["targetPort"] == internal_port
         for port in api_service["spec"]["ports"]
     )
     backend = render(

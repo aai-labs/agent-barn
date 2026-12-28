@@ -23,6 +23,5 @@ RUN python /app/api/runtime_manifest.py
 EXPOSE 8000
 EXPOSE 8001
 EXPOSE 8003
-EXPOSE 8004
 
 CMD ["sh", "api/start.sh"]

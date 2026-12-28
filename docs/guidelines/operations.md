@@ -296,7 +296,7 @@ Hindsight 0.10.2. Only its API port 8888 is exposed, as ClusterIP; its control
 plane is off and API authentication is mandatory. The gateway gets the auth key
 through one Secret key reference. The product API holds no Hindsight auth key. A separate
 `MEMORY_RUNTIME_SERVICE_KEY`, distinct from `HINDSIGHT_API_KEY`, is provided only
-to its internal settings listener and the Hindsight bridge; worker and Agent
+to the API workload, whose Internal API serves the settings, and the Hindsight bridge; worker and Agent
 pods receive neither.
 Rotating `HINDSIGHT_API_KEY` through Helmfile rolls Hindsight and the gateway
 through their Secret/auth checksums. Rotating `MEMORY_RUNTIME_SERVICE_KEY` rolls
@@ -307,7 +307,7 @@ settings key. Environment variables are read at boot.
 
 Hindsight uses a dedicated platform key for bankless startup verification.
 Bank operations resolve an encrypted Organization key on its runtime LiteLLM
-team through the internal settings listener. Apply migration `f69a2e0c847d` before deploying
+team through the Internal API. Apply migration `f69a2e0c847d` before deploying
 this bridge; keep `AGENT_TOKEN_ENCRYPTION_KEY` stable so existing memory keys
 remain decryptable. Apply migration `f03a9c61d872` for the memory-key cleanup
 journal. The existing `llm-budget-reconciler` job retries up to 20 remote key
@@ -395,13 +395,14 @@ renders without connecting to a cluster. The API CI workflow runs the same check
 
 Apply migration `d83f291bc7a0` before deploying the settings API. Deploy both
 bridge files (`start_hindsight.py` and `memory_model.py`) and set
-`AGENTBARN_MEMORY_SETTINGS_URL` to the API workload's internal port 8004
+`AGENTBARN_MEMORY_SETTINGS_URL` to the API Service's internal port 8004
 `/memory/runtime/v1/model` endpoint. Set `MEMORY_RUNTIME_SERVICE_KEY` to a
 separate random credential and supply it to the bridge as
 `AGENTBARN_MEMORY_SETTINGS_KEY`; never reuse Hindsight's API auth key. Compose and Helm supply the internal URL. Existing backends need one
 restart to install the bridge; subsequent settings changes need none. The
-endpoint is absent from the public product API and is not published by Compose
-or routed through ingress. The API workload receives only the settings key
+endpoint is absent from the public product API and is not routed through ingress.
+Compose publishes the Internal API's port to the host for k3d Agents, so locally the
+endpoint is reachable from the host with the settings key. The API workload receives only the settings key
 through an explicit Secret reference; Agent pods do not.
 
 Set `MEMORY_LITELLM_ACTIVE_KEY_HASH` when retaining multiple attribution hashes.

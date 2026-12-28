@@ -13,6 +13,13 @@ Related context: [`../agent-memory.md`](../agent-memory.md), [`../rbac/IMPLEMENT
   hash-only cleanup atomically; the existing budget reconciler retries failures.
 - Retired hashes retain delayed cost attribution while their Organization exists.
 
+## Settings served by the Internal API
+
+- Changed: Hindsight's settings route moved from a Python server of its own into the
+  server that already ran Ingest, now named the Internal API. In clusters Hindsight's
+  address is unchanged: port 8004 of the API Service leads to the Internal API.
+- Rejected: serving the route from the product API, which ingress exposes.
+
 ## Current state
 
 - Delivered: Platform Admin memory model selection and live Hindsight switching; the Agent memory setting, Organization memory-access page, and read-only

@@ -358,8 +358,8 @@ prometheus:
               labels:
                 severity: warning
               annotations:
-                summary: The ingest API process is not responding to scrapes.
-                description: Agent telemetry (messages, tool calls) is not being recorded while this fires.
+                summary: The Internal API process is not responding to scrapes.
+                description: Agent telemetry (messages, tool calls) is not being recorded, and Hindsight cannot process memory, while this fires.
 
             - alert: DatabaseDown
               # min() drops the pod/instance labels so the alert identity

@@ -20,7 +20,7 @@ from api.infrastructure.litellm.decisions import (
     DecisionFailure,
     DecisionResult,
 )
-from api.ingest_app import create_ingest_app
+from api.internal_app import create_internal_app
 from api.tests.core.givenpy import given
 from api.tests.core.modules import prepare_injector, set_env_variable
 from api.tests.steps.agent import TEST_ENCRYPTION_KEY, MockK8sModule, MockLiteLLMModule, there_is_an_agent
@@ -55,7 +55,7 @@ def _an_agent_with_an_ingest_key():
         assert isinstance(template, AgentTemplate)
         template.description = _DESCRIPTION
         templates.save_template(template)
-        context.client = TestClient(create_ingest_app(injector=context.injector))
+        context.client = TestClient(create_internal_app(injector=context.injector))
 
     return step
 

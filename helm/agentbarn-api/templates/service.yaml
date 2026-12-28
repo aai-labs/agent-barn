@@ -15,9 +15,10 @@ spec:
       port: {{ .Values.service.ingestPort }}
       targetPort: {{ .Values.service.ingestPort }}
     {{- if .Values.memory.enabled }}
+    # Hindsight's address for its settings, which the Internal API serves.
     - name: memory-runtime
       port: 8004
-      targetPort: 8004
+      targetPort: {{ .Values.service.ingestPort }}
     {{- end }}
   selector:
     {{- include "agentbarn-api.selectorLabels" . | nindent 4 }}
