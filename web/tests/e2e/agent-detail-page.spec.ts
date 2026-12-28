@@ -3418,10 +3418,9 @@ test.describe("Agent Detail Page — Personality tab (approval mode, OpenClaw)",
 
   test("saving a command approval mode sends it without the Hermes-only settings", async ({ page }) => {
     await agentDetailPage.editButton().click();
-    await expect(page.getByText("For now OpenClaw can't ask in Workflows")).toHaveCount(0);
     await page.getByRole("combobox", { name: "Command approval" }).click();
     await page.getByRole("option", { name: /Manual/ }).click();
-    await expect(page.getByText("For now OpenClaw can't ask in Workflows")).toBeVisible();
+    await expect(page.getByText("can't ask in Workflows")).toHaveCount(0);
 
     const patchPromise = page.waitForRequest(
       (req) => req.url().includes(`/agents/${MOCK_AGENT_ID}`) && req.method() === "PATCH",

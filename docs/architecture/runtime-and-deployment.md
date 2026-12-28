@@ -70,7 +70,7 @@ On OpenClaw, `tools.exec.mode` stays `full`, so OpenClaw itself never asks, and 
 2. Runs it in `off`.
 3. Refuses it when it touches OpenClaw's own settings or files (below).
 4. Asks the decision model in `auto`, and in `manual` when nobody can answer. `run` lets the command go ahead and `block` refuses it.
-5. Asks the person otherwise (below). It refuses the command when nobody is there, and in Workflow steps, where it cannot ask yet. A missing or unknown mode asks as `auto` does.
+5. Asks the person otherwise (below). It refuses the command when nobody is there. A missing or unknown mode asks as `auto` does.
 
 Somebody can answer when the turn came from the web channel (Web Chat, Email and Workflow steps), or from a channel message with a sender that is not a listen-in room event. Schedules, sub-agents and `BOOT.md` have nobody.
 
@@ -90,6 +90,8 @@ In Slack, Telegram, Discord, Teams and WhatsApp the plugin sends the question it
 - **Slack Connections whose direct messages are limited to listed people** let only those people press buttons in channels. That is OpenClaw's rule; the question says so, and others type their answer.
 - **Later messages in Discord, Teams and WhatsApp.** OpenClaw 2026.8.2 finishes a message only after the earlier turn of that conversation, and holds the ones behind it. Without help only one message would arrive while a question is open. The plugin therefore removes that conversation from OpenClaw's reply order (`openclaw.foregroundReplyFences`, an OpenClaw internal) when it asks. Check this when the OpenClaw version changes: if the internal is gone, a second answer waits until the question expires. One case remains: a message sent while the Agent works, before the question, still holds the ones behind it. Typed answers, and Teams buttons, then don't arrive, and the command is refused when the time is up. A Discord button press does arrive, but OpenClaw can then skip the command in favour of the newer message.
 - **Bots** cannot answer in Slack, Telegram and Discord. OpenClaw drops their messages unless a Slack Connection lets bots in; there `agentbarn-slack-access` looks the sender up, and only a confirmed person counts. In WhatsApp a bot is an ordinary account, so the plugin cannot tell it apart.
+
+For a **Workflow step** the plugin asks the step's own trigger server, a Bot's through the port in `stepPorts`, and the decision is made on the run page. See [OpenClaw steps](../features/agent-workflows.md#openclaw-steps).
 
 In every app the question shows at most 1,500 characters and says how many are left out. When there are details such as a folder, 1,000 are for the command and 500 for the details, so neither hides the other. Control, text-direction and other invisible characters appear as codes such as `\u{202e}`; the command itself is unchanged. Text a chat app would turn into a mention or a link is defused, in the question and after it is decided. These questions are not written to the Journal.
 

@@ -7,7 +7,7 @@ from uuid import UUID
 
 from kubernetes import client
 
-from api.domains.agents.models import BOT_LIVE_BASE_PORT
+from api.domains.agents.models import BOT_LIVE_BASE_PORT, BOT_TRIGGER_BASE_PORT
 from api.domains.agents.restore_point_job import RUNTIME_OPENCLAW
 from api.domains.communications.models import ConversationLocation
 from api.domains.communications.plugins.agentbarn_telegram import (
@@ -550,6 +550,9 @@ def multi_agent_gateway_config(parent: dict, bots: Sequence[OpenClawBot], parent
     agent_ports = {str(bot.id): BOT_LIVE_BASE_PORT + bot.slot for bot in bots}
     plugins["entries"]["agentbarn-live"] = {"enabled": True, "config": {"agentPorts": agent_ports}}
     plugins["entries"]["agentbarn-approvals"]["config"]["agentPorts"] = agent_ports
+    plugins["entries"]["agentbarn-approvals"]["config"]["stepPorts"] = {
+        str(bot.id): BOT_TRIGGER_BASE_PORT + bot.slot for bot in bots
+    }
     plugins["entries"]["active-memory"]["config"]["agents"] = [MAIN_AGENT_ID, *(str(bot.id) for bot in bots)]
     hindsight = plugins["entries"]["hindsight-openclaw"]
     if hindsight["enabled"]:

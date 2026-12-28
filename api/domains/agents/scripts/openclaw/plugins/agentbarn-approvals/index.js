@@ -22,6 +22,10 @@ const ASK_WINDOW_MS = 300_000;
 const ANSWER_GRACE_MS = 5_000;
 const HOOK_TIMEOUT_MS = ASK_WINDOW_MS + 30_000;
 const ASK_PORT = Number(process.env.AGENTBARN_LIVE_PORT || 8083);
+const ADAPTER_APPROVAL_PATH = "/approval";
+const STEP_PORT = Number(process.env.AGENT_TRIGGER_PORT || 8082);
+const STEP_APPROVAL_PATH = "/agent-triggers/v1/workflow-steps/approvals";
+const STEP_SESSION = /(?:^|:)workflow-[0-9a-f-]{36}$/;
 const SUB_AGENT_SESSION = ":subagent:";
 const BUTTON_CHANNELS = ["telegram", "slack", "discord"];
 const TEAMS = "msteams";
@@ -266,14 +270,18 @@ function askUntil(run) {
   return until;
 }
 
-function describeCommand(params) {
+function commandDetails(params) {
   const names = Object.keys(params.env ?? {});
-  const details = [
+  return [
     params.elevated && "Runs with elevated rights",
     (params.node || params.host === "node") && `Runs on: ${params.node ?? "a node"}`,
     params.workdir && `Folder: ${params.workdir}`,
     names.length > 0 && `Sets: ${names.join(", ")}`,
   ].filter(Boolean);
+}
+
+function describeCommand(params) {
+  const details = commandDetails(params);
   if (details.length === 0) return shorten(visible(params.command), MAX_SHOWN_CHARS);
   const shownDetails = shorten(visible(details.join("\n")), MAX_SHOWN_DETAIL_CHARS);
   return `${shorten(visible(params.command), MAX_SHOWN_CHARS - MAX_SHOWN_DETAIL_CHARS)}\n${shownDetails}`;
@@ -281,10 +289,10 @@ function describeCommand(params) {
 
 function describeInput(tool, params) {
   const { action, sessionId, ...input } = params;
-  return shorten(visible(`Type into an open shell (${tool} ${action}):\n${JSON.stringify(input)}`), MAX_SHOWN_CHARS);
+  return visible(`Type into an open shell (${tool} ${action}):\n${JSON.stringify(input)}`);
 }
 
-function postQuestion(port, question, signal) {
+function postQuestion({ port, path: route, headers }, question, signal) {
   const body = JSON.stringify(question);
   return new Promise((resolve, reject) => {
     const request = http.request(
@@ -292,8 +300,8 @@ function postQuestion(port, question, signal) {
         host: "127.0.0.1",
         port,
         method: "POST",
-        path: "/approval",
-        headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) },
+        path: route,
+        headers: { ...headers, "content-type": "application/json", "content-length": Buffer.byteLength(body) },
         signal,
       },
       (response) => {
@@ -548,14 +556,10 @@ async function askInChat(runtime, sessionKey, shown, choices, remaining, signal)
   }
 }
 
-async function askThroughAdapter(port, sessionKey, shown, choices, remaining, signal) {
+async function askInPod(place, question, remaining, signal) {
   const timeout = AbortSignal.timeout(remaining + ANSWER_GRACE_MS);
   try {
-    const answer = await postQuestion(
-      port,
-      { session_key: sessionKey, command: shown, choices, timeout_ms: remaining },
-      signal ? AbortSignal.any([signal, timeout]) : timeout,
-    );
+    const answer = await postQuestion(place, question, signal ? AbortSignal.any([signal, timeout]) : timeout);
     if (answer.status === 404) return { nowhere: true };
     if (answer.status !== 200) throw new Error(`HTTP ${answer.status}`);
     return { choice: JSON.parse(answer.text).choice };
@@ -565,12 +569,29 @@ async function askThroughAdapter(port, sessionKey, shown, choices, remaining, si
   }
 }
 
-async function askPerson({ shown, mode, port, run, until, ctx, runtime, log }) {
+function askThroughAdapter(port, sessionKey, shown, choices, remaining, signal) {
+  const question = { session_key: sessionKey, command: shown, choices, timeout_ms: remaining };
+  return askInPod({ port, path: ADAPTER_APPROVAL_PATH }, question, remaining, signal);
+}
+
+function askThroughStep(port, ctx, exact, remaining) {
+  const headers = { authorization: `Bearer ${process.env.OPENCLAW_GATEWAY_TOKEN}` };
+  const question = {
+    session_key: ctx.sessionKey,
+    run_id: ctx.runId ?? ctx.sessionKey,
+    command: exact,
+    age_seconds: (ASK_WINDOW_MS - remaining) / 1_000,
+  };
+  return askInPod({ port, path: STEP_APPROVAL_PATH, headers }, question, remaining, ctx.abortSignal);
+}
+
+async function askPerson({ shown, exact, mode, ports, run, until, ctx, runtime, log }) {
   const sessionKey = ctx?.sessionKey;
   const channel = ctx.requester.channel;
-  const manual = mode === MODE_MANUAL;
+  const step = channel === WEB_CHANNEL && STEP_SESSION.test(sessionKey ?? "");
+  const manual = mode === MODE_MANUAL && !step;
   if (manual && allowedConversations.has(sessionKey)) return undefined;
-  const notHere = refused(`It was not run: it needs approval, and this Agent can't ask for it here yet. ${NO_CHAT_APPROVAL}`);
+  const notHere = refused(`It was not run: it needs approval, and this Agent can't ask for it here. ${NO_CHAT_APPROVAL}`);
   if (!sessionKey || (channel !== WEB_CHANNEL && !CHAT_CHANNELS.includes(channel))) return notHere;
   const noAnswer = refused(
     "It was not run: it needs approval, and nobody answered in time. Tell the user, and try again only if they ask.",
@@ -581,10 +602,10 @@ async function askPerson({ shown, mode, port, run, until, ctx, runtime, log }) {
   const choices = manual ? ["once", "session", "deny"] : ["once", "deny"];
   let answer;
   try {
-    answer =
-      channel === WEB_CHANNEL
-        ? await askThroughAdapter(port, sessionKey, shown, choices, remaining, ctx.abortSignal)
-        : await askInChat(runtime, sessionKey, shown, choices, remaining, ctx.abortSignal);
+    if (step) answer = await askThroughStep(ports.step, ctx, exact, remaining);
+    else if (channel === WEB_CHANNEL)
+      answer = await askThroughAdapter(ports.adapter, sessionKey, shown, choices, remaining, ctx.abortSignal);
+    else answer = await askInChat(runtime, sessionKey, shown, choices, remaining, ctx.abortSignal);
   } catch (error) {
     log?.warn?.(`agentbarn-approvals could not ask about a command: ${error}`);
     return notAsked;
@@ -601,7 +622,7 @@ async function askPerson({ shown, mode, port, run, until, ctx, runtime, log }) {
   return undefined;
 }
 
-async function checkCommand(params, mode, agent, port, ctx, runtime, log) {
+async function checkCommand(params, mode, agent, ports, ctx, runtime, log) {
   if (typeof params.command !== "string") return refused("The command was not run: it is not text.");
   const readings = readingsOf(params.command);
   const reason = alwaysBlockedReason(readings);
@@ -620,15 +641,18 @@ async function checkCommand(params, mode, agent, port, ctx, runtime, log) {
     if (verdict === "block") return refused("The command was not run: the safety check found it destructive or harmful.");
   }
   if (!attended) return refused("The command was not run: it needs approval, and nobody is here to give it.");
-  return askPerson({ shown: describeCommand(params), mode, port, run, until, ctx, runtime, log });
+  const exact = visible([params.command, ...commandDetails(params)].join("\n"));
+  return askPerson({ shown: describeCommand(params), exact, mode, ports, run, until, ctx, runtime, log });
 }
 
-async function checkInput(tool, params, mode, port, ctx, runtime, log) {
+async function checkInput(tool, params, mode, ports, ctx, runtime, log) {
   const run = runs.get(ctx?.runId);
   if (!someoneCanAnswer(ctx?.requester, run, ctx?.sessionKey)) {
     return refused("Nothing was typed: input to an open shell needs approval, and nobody is here to give it.");
   }
-  return askPerson({ shown: describeInput(tool, params), mode, port, run, until: askUntil(run), ctx, runtime, log });
+  const exact = describeInput(tool, params);
+  const shown = shorten(exact, MAX_SHOWN_CHARS);
+  return askPerson({ shown, exact, mode, ports, run, until: askUntil(run), ctx, runtime, log });
 }
 
 function workspaceOf(agent) {
@@ -771,7 +795,8 @@ export default {
   register(api) {
     const modes = new Map(Object.entries(api.pluginConfig?.modes ?? {}));
     const modeOf = (agent) => modes.get(agent);
-    const ports = new Map(Object.entries(api.pluginConfig?.agentPorts ?? {}));
+    const adapterPorts = new Map(Object.entries(api.pluginConfig?.agentPorts ?? {}));
+    const stepPorts = new Map(Object.entries(api.pluginConfig?.stepPorts ?? {}));
     const schedules = scheduleGuard(modeOf, api.logger);
     api.on("cron_reconciled", schedules.onReconciled);
     api.on("cron_changed", schedules.onChanged);
@@ -793,13 +818,13 @@ export default {
         const mode = modeOf(agent);
         const params = event.params ?? {};
         const tool = event.toolName;
-        const port = ports.get(agent) ?? ASK_PORT;
-        if (tool === "exec") return checkCommand(params, mode, agent, port, ctx, api.runtime, api.logger);
+        const ports = { adapter: adapterPorts.get(agent) ?? ASK_PORT, step: stepPorts.get(agent) ?? STEP_PORT };
+        if (tool === "exec") return checkCommand(params, mode, agent, ports, ctx, api.runtime, api.logger);
         if (mode === MODE_OFF) return undefined;
         if (FILE_TOOLS.includes(tool)) return checkFile(tool, params, agent);
         if (SCHEDULE_TOOLS.includes(tool)) return checkSchedule(params, schedules.uncheckedJobs);
         if (QUIET_ACTIONS[tool]?.has(params.action)) return undefined;
-        return checkInput(tool, params, mode, port, ctx, api.runtime, api.logger);
+        return checkInput(tool, params, mode, ports, ctx, api.runtime, api.logger);
       },
       { matcher: ["exec", "process", "terminal", ...FILE_TOOLS, ...SCHEDULE_TOOLS], timeoutMs: HOOK_TIMEOUT_MS },
     );

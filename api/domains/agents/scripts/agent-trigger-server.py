@@ -11,18 +11,23 @@ to the attempt's callback URL with the attempt's capability token.
 
 import hashlib
 import hmac
+import http.client
 import json
 import logging
 import os
 import re
+import select
 import shutil
+import socket
 import sqlite3
 import subprocess
 import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -310,11 +315,13 @@ def dispatch(idempotency_key: str, payload: dict) -> str:
 # Workflow steps -----------------------------------------------------------------
 
 WORKFLOW_STEPS_PATH = "/agent-triggers/v1/workflow-steps"
+STEP_APPROVALS_PATH = f"{WORKFLOW_STEPS_PATH}/approvals"
 _STEP_PATH = re.compile(r"^/agent-triggers/v1/workflow-steps/([0-9a-f-]{36})/stop$")
 _STEP_TIMEOUT_SECONDS = 900
 _APPROVAL_POLL_SECONDS = 2
 # The platform stores the verbatim command up to this size; a longer one is never shown truncated.
 _APPROVAL_COMMAND_LIMIT = 100_000
+_APPROVAL_BODY_LIMIT = 6 * _APPROVAL_COMMAND_LIMIT + 4_096
 _SUMMARY_LIMIT = 4000
 _FILE_HANDOFF_TIMEOUT_SECONDS = 120
 # In-flight steps by attempt id. Process-local: a pod restart ends the session, and the
@@ -468,44 +475,58 @@ def _answer_hermes(run_id: str, session_id: str, choice: str) -> None:
     urllib.request.urlopen(answer, timeout=30).close()
 
 
+def _decision(
+    attempt_id: str,
+    callback: tuple[str, str],
+    run_id: str,
+    command: str,
+    age: float,
+    ended: Callable[[], bool] = lambda: False,
+) -> tuple[dict, str]:
+    """Put a command to a person and wait. Returns their decision and the request's URL; raises when it parks."""
+    token, callback_url = callback
+    raised = (
+        _post_json(
+            f"{callback_url}/approvals",
+            token,
+            {"command": command, "runtime_run_id": run_id, "age_seconds": round(age, 3)},
+        )
+        or {}
+    )
+    request_url = f"{callback_url}/approvals/{raised['id']}"
+    deadline = time.monotonic() + float(raised["live_seconds"])
+    while True:
+        with _STEPS_LOCK:
+            stopped = _STEPS.get(attempt_id, {}).get("stopped", False)
+        if stopped or ended():
+            raise RuntimeError("Agent session cancelled")
+        if time.monotonic() >= deadline:
+            # Park first: a decision that arrived meanwhile wins and is acted on below.
+            status = _post_json(f"{request_url}/park", token, {}) or {}
+            if status.get("state") == "PARKED":
+                raise ApprovalParked()
+        else:
+            status = _post_json(request_url, token, None, method="GET") or {}
+        if status.get("state") in ("APPROVED", "DECLINED"):
+            return status, request_url
+        time.sleep(_APPROVAL_POLL_SECONDS)
+
+
 def _await_approval(
     attempt_id: str, callback: tuple[str, str], run_id: str, session_id: str, command: str, age: float = 0.0
 ) -> str | None:
     """Hold the live request until a person decides. Returns None once approved, or the decline prompt."""
-    token, callback_url = callback
     try:
-        raised = (
-            _post_json(
-                f"{callback_url}/approvals",
-                token,
-                {"command": command, "runtime_run_id": run_id, "age_seconds": round(age, 3)},
-            )
-            or {}
-        )
-        request_url = f"{callback_url}/approvals/{raised['id']}"
-        deadline = time.monotonic() + float(raised["live_seconds"])
-        while True:
-            with _STEPS_LOCK:
-                if _STEPS.get(attempt_id, {}).get("stopped"):
-                    raise RuntimeError("Agent session cancelled")
-            if time.monotonic() >= deadline:
-                # Park first: a decision that arrived meanwhile wins and is acted on below.
-                status = _post_json(f"{request_url}/park", token, {}) or {}
-                if status.get("state") == "PARKED":
-                    raise ApprovalParked()
-            else:
-                status = _post_json(request_url, token, None, method="GET") or {}
-            if status.get("state") == "APPROVED":
-                _answer_hermes(run_id, session_id, "once")
-                _post_json(f"{request_url}/released", token, {})
-                return None
-            if status.get("state") == "DECLINED":
-                # Deny, then stop: two runs must never share the session the guidance resumes.
-                _answer_hermes(run_id, session_id, "deny")
-                if not _stop_hermes(run_id, session_id):
-                    raise RuntimeError("The Agent session could not be stopped after a declined command")
-                return str(status["prompt"])
-            time.sleep(_APPROVAL_POLL_SECONDS)
+        status, request_url = _decision(attempt_id, callback, run_id, command, age)
+        if status["state"] == "APPROVED":
+            _answer_hermes(run_id, session_id, "once")
+            _post_json(f"{request_url}/released", callback[0], {})
+            return None
+        # Deny, then stop: two runs must never share the session the guidance resumes.
+        _answer_hermes(run_id, session_id, "deny")
+        if not _stop_hermes(run_id, session_id):
+            raise RuntimeError("The Agent session could not be stopped after a declined command")
+        return str(status["prompt"])
     except BaseException:
         # Never leave a held command behind: parked, fenced or failed, the session stops here.
         _stop_hermes(run_id, session_id)
@@ -526,22 +547,173 @@ def _stop_hermes(run_id: str, session_id: str) -> bool:
         return False
 
 
-def _openclaw_step(session_id: str, prompt: str) -> str:
-    request = urllib.request.Request(
-        f"{RUNTIME_API_URL}/v1/chat/completions",
-        data=json.dumps(
-            {
-                "model": RUNTIME_MODEL or "openclaw/default",
-                "stream": False,
-                "user": session_id,
-                "messages": [{"role": "user", "content": prompt}],
-            }
-        ).encode(),
-        method="POST",
-        headers=_runtime_headers(session_id),
-    )
-    with urllib.request.urlopen(request, timeout=_STEP_TIMEOUT_SECONDS) as response:
-        return str(json.loads(response.read())["choices"][0]["message"]["content"] or "")
+class _OpenClawTurn:
+    """One blocking OpenClaw turn. OpenClaw stops a turn, and its running command, when its connection closes."""
+
+    def __init__(self, attempt_id: str, session_id: str, callback: tuple[str, str] | None) -> None:
+        self.attempt_id = attempt_id
+        self.session_id = session_id
+        self.callback = callback
+        self.asking = threading.Lock()
+        self._over = False
+        self._lock = threading.Lock()
+        self._ending: Exception | str | None = None
+        self._waited = 0.0
+        self._waiting_since: float | None = None
+        parts = urllib.parse.urlsplit(RUNTIME_API_URL)
+        self._connection = http.client.HTTPConnection(parts.netloc, timeout=_STEP_TIMEOUT_SECONDS)
+
+    @property
+    def ended(self) -> bool:
+        return self._over or self._ending is not None
+
+    def waited(self) -> float:
+        with self._lock:
+            since = self._waiting_since
+            return self._waited + (time.monotonic() - since if since is not None else 0.0)
+
+    def wait_starts(self) -> None:
+        with self._lock:
+            self._waiting_since = time.monotonic()
+
+    def wait_ends(self) -> None:
+        with self._lock:
+            self._waited += time.monotonic() - (self._waiting_since or time.monotonic())
+            self._waiting_since = None
+
+    def end(self, ending: Exception | str) -> None:
+        """Stop the turn: with what it fails with, or with the prompt its session continues with."""
+        with self._lock:
+            if self._ending is None:
+                self._ending = ending
+            connected = self._connection.sock
+        if connected is not None:
+            try:
+                connected.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # already closed
+
+    def run(self, prompt: str) -> tuple[str, str | None]:
+        """Returns the reply, or the prompt the session continues with when a person declined a command."""
+        try:
+            self._connection.connect()
+            with _STEPS_LOCK:
+                step = _STEPS.setdefault(self.attempt_id, {"run_id": None, "stopped": False})
+                step["turn"] = self
+                stopped = step["stopped"]
+            if stopped:
+                raise RuntimeError("Agent session cancelled")
+            reply = self._request(prompt)
+        except Exception:
+            if self._ending is None:
+                raise
+            reply = ""
+        finally:
+            self._over = True
+            self._connection.close()
+        if isinstance(self._ending, Exception):
+            raise self._ending
+        return reply, self._ending
+
+    def _request(self, prompt: str) -> str:
+        body = {
+            "model": RUNTIME_MODEL or "openclaw/default",
+            "stream": False,
+            "user": self.session_id,
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        self._connection.request(
+            "POST", "/v1/chat/completions", json.dumps(body).encode(), _runtime_headers(self.session_id)
+        )
+        started = time.monotonic()
+        while not select.select([self._connection.sock], [], [], _APPROVAL_POLL_SECONDS)[0]:
+            if time.monotonic() - started - self.waited() >= _STEP_TIMEOUT_SECONDS:
+                raise TimeoutError("timed out")
+        response = self._connection.getresponse()
+        raw = response.read()
+        if response.status >= 400:
+            raise RuntimeError(f"HTTP {response.status}: {raw.decode(errors='replace')[:500]}")
+        return str(json.loads(raw)["choices"][0]["message"]["content"] or "")
+
+
+def _openclaw_step(
+    attempt_id: str,
+    session_id: str,
+    prompt: str,
+    *,
+    resume: bool = False,
+    callback: tuple[str, str] | None = None,
+) -> str:
+    """Run one OpenClaw turn. The approvals plugin asks about its commands through `answer_step_question`."""
+    if resume:
+        _require_openclaw_history(session_id)
+    reply, guidance = _OpenClawTurn(attempt_id, session_id, callback).run(prompt)
+    if guidance is not None:
+        return _openclaw_step(attempt_id, session_id, guidance, resume=True, callback=callback)
+    return reply
+
+
+def _require_openclaw_history(session_id: str) -> None:
+    """OpenClaw starts an unknown session afresh; a continuation must see the step's earlier turns."""
+    headers = _runtime_headers(session_id)
+    session = urllib.parse.quote(headers["X-OpenClaw-Session-Key"], safe=":")
+    request = urllib.request.Request(f"{RUNTIME_API_URL}/sessions/{session}/history?limit=1", headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            if json.loads(response.read())["messages"]:
+                return
+        cause = "it has no history"
+    except urllib.error.HTTPError as exc:
+        cause = f"HTTP {exc.code}"
+    raise RuntimeError(f"The step's earlier session could not be resumed ({cause}); it was not continued")
+
+
+def answer_step_question(question: dict, respond: Callable[[int, dict], None]) -> None:
+    """Hold an OpenClaw step's command until a person decides, one command of a step at a time."""
+    received = time.monotonic()
+    session_id = question["session_key"].rsplit(":", 1)[-1]
+    with _STEPS_LOCK:
+        turns = [step.get("turn") for step in _STEPS.values()]
+    turn = next((turn for turn in turns if turn and turn.session_id == session_id and not turn.ended), None)
+    if turn is None or turn.callback is None:
+        respond(404, {"error": "no workflow step is running in this session"})
+        return
+    with turn.asking:
+        if turn.ended:
+            respond(409, {"error": "the turn ended before this command was asked about"})
+            return
+        turn.wait_starts()
+        try:
+            age = question["age_seconds"] + time.monotonic() - received
+            status, request_url = _decision(
+                turn.attempt_id, turn.callback, question["run_id"], question["command"], age, lambda: turn.ended
+            )
+            if status["state"] == "APPROVED":
+                respond(200, {"choice": "once"})
+                _post_json(f"{request_url}/released", turn.callback[0], {})
+                return
+            turn.end(str(status["prompt"]))
+            respond(200, {"choice": "deny"})
+        except Exception as exc:
+            # Never leave a held command behind: parked, fenced or failed, the turn stops here.
+            turn.end(exc)
+            respond(409, {"error": "the command was not approved"})
+        finally:
+            turn.wait_ends()
+
+
+def _step_question(payload: object) -> dict:
+    if not isinstance(payload, dict):
+        raise TypeError("body must be an object")
+    question = {name: payload.get(name) for name in ("session_key", "run_id", "command")}
+    if not all(isinstance(value, str) and value.strip() for value in question.values()):
+        raise ValueError("invalid step question")
+    if len(str(question["command"])) > _APPROVAL_COMMAND_LIMIT:
+        raise ValueError("the command is too long to be shown in full")
+    age = payload.get("age_seconds")
+    if isinstance(age, bool) or not isinstance(age, (int, float)) or not 0 <= age <= 3600:
+        raise ValueError("invalid step question")
+    return {**question, "age_seconds": float(age)}
 
 
 def _raise_if_model_refused(reply: str, started: float) -> None:
@@ -643,7 +815,7 @@ def _run_workflow_step(attempt_id: str, token: str, callback_url: str) -> None:
         if RUNTIME_KIND == "hermes":
             text = _hermes_step(attempt_id, session_id, prompt, resume=resume, callback=(token, callback_url))
         elif RUNTIME_KIND == "openclaw":
-            text = _openclaw_step(session_id, prompt)
+            text = _openclaw_step(attempt_id, session_id, prompt, resume=resume, callback=(token, callback_url))
         else:
             raise RuntimeError("Unsupported Agent runtime")
         _raise_if_model_refused(text, started)
@@ -664,7 +836,7 @@ def _run_workflow_step(attempt_id: str, token: str, callback_url: str) -> None:
             if RUNTIME_KIND == "hermes":
                 corrected = _hermes_step(attempt_id, session_id, correction, callback=(token, callback_url))
             else:
-                corrected = _openclaw_step(session_id, correction)
+                corrected = _openclaw_step(attempt_id, session_id, correction, callback=(token, callback_url))
             _raise_if_model_refused(corrected, started)
             met, summary = _parse_step_reply(corrected, require_envelope=True)
         if met:
@@ -732,6 +904,9 @@ def stop_workflow_step(attempt_id: str) -> None:
         step["stopped"] = True
         run_id = step.get("run_id")
         session_id = step.get("session_id")
+        turn = step.get("turn")
+    if turn is not None:
+        turn.end(RuntimeError("Agent session cancelled"))
     if run_id and session_id and RUNTIME_KIND == "hermes":
         _stop_hermes(run_id, session_id)
 
@@ -1414,6 +1589,9 @@ class TriggerHandler(BaseHTTPRequestHandler):
         if schedule and schedule.group(2):
             self._change_schedule(schedule.group(1), schedule.group(2))
             return
+        if self.path == STEP_APPROVALS_PATH and RUNTIME_KIND == "openclaw":
+            self._step_approval()
+            return
         stop = _STEP_PATH.match(self.path)
         if self.path == COMMAND_APPROVALS_REVOKE_PATH and _keeps_command_approvals():
             if not self._authorized():
@@ -1505,6 +1683,22 @@ class TriggerHandler(BaseHTTPRequestHandler):
             return
         self.send_response(204)
         self.end_headers()
+
+    def _step_approval(self) -> None:
+        """The approvals plugin asks here from inside the pod, with the key it shares with this server."""
+        authorization = self.headers.get("Authorization", "")
+        if not RUNTIME_API_KEY or not hmac.compare_digest(authorization, f"Bearer {RUNTIME_API_KEY}"):
+            self._respond(401, {"error": "unauthorized"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= _APPROVAL_BODY_LIMIT:
+                raise ValueError("invalid body size")
+            question = _step_question(json.loads(self.rfile.read(length)))
+        except (TypeError, ValueError) as exc:
+            self._respond(400, {"error": str(exc)})
+            return
+        answer_step_question(question, self._respond)
 
     def _workflow_step(self) -> None:
         try:

@@ -19,7 +19,7 @@ import { SKILL_PROVIDER_LABELS } from "@/features/skills/utils";
 import { useAgentIdleAutostop } from "../hooks/use-agent-idle-autostop";
 import { useAgentTemplate } from "../hooks/use-agent-template";
 import type { Agent, AgentAssignedSkill, AgentSecretRead, CommandApprovalMode } from "../schemas";
-import { approvalHint, canAgent, currentModelOf, formatModelName, turnLimitLabel } from "../utils";
+import { canAgent, currentModelOf, formatModelName, turnLimitLabel } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { ModelSourceBadge } from "./model-source-badge";
 import { agentConfigurationLink } from "@/features/agents/links";
@@ -80,7 +80,6 @@ function OverviewSection({ agent, profileHeader }: { agent: Agent; profileHeader
   // version the way /configuration does.
   const { template } = useAgentTemplate(agent.id, agent.templateVersion);
   const isHermes = agent.agentType === "hermes";
-  const manualHint = approvalHint(agent.agentType, agent.approvalMode);
   const hiredAgo = formatAgo(agent.createdAt);
   const idleStop = useAgentIdleAutostop(agent);
 
@@ -111,7 +110,7 @@ function OverviewSection({ agent, profileHeader }: { agent: Agent; profileHeader
         </>
       )}
       <Fact label="Command approval">
-        {manualHint ? `Manual — ${manualHint}` : APPROVAL_LABELS[agent.approvalMode]}
+        {APPROVAL_LABELS[agent.approvalMode]}
       </Fact>
       {isHermes && (
         <Fact label="Verbose mode">

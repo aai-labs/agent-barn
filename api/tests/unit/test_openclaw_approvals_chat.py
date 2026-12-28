@@ -386,7 +386,7 @@ def test_a_chat_that_was_never_seen_is_not_asked() -> None:
 def test_an_app_that_cannot_ask_says_so() -> None:
     result = _drive({"command": "rm notes.md"}, channel="signal")
 
-    assert_that(result["results"][0], _refused("can't ask for it here yet"))
+    assert_that(result["results"][0], _refused("can't ask for it here"))
     assert_that(result["sent"], empty())
 
 

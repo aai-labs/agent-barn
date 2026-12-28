@@ -28,7 +28,7 @@ from api.domains.agents.builders.openclaw import (
     multi_agent_gateway_config,
     multi_agent_runtime_env,
 )
-from api.domains.agents.models import BOT_LIVE_BASE_PORT
+from api.domains.agents.models import BOT_LIVE_BASE_PORT, BOT_TRIGGER_BASE_PORT
 
 PARENT_ID = UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 ORG_ID = UUID("11111111-2222-3333-4444-555555555555")
@@ -243,6 +243,15 @@ def test_the_approvals_plugin_asks_each_bots_own_adapter():
     ports = entries["agentbarn-approvals"]["config"]["agentPorts"]
     assert ports == entries["agentbarn-live"]["config"]["agentPorts"]
     assert set(ports) == {str(BOT_A), str(BOT_B)}
+
+
+def test_the_approvals_plugin_asks_about_a_workflow_step_at_each_bots_own_trigger_server():
+    entry = multi_agent_gateway_config(_parent(), _bots())["plugins"]["entries"]["agentbarn-approvals"]
+
+    assert entry["config"]["stepPorts"] == {
+        str(BOT_A): BOT_TRIGGER_BASE_PORT + 1,
+        str(BOT_B): BOT_TRIGGER_BASE_PORT + 2,
+    }
 
 
 def test_bot_sessions_stay_out_of_the_parents_memory_bank():

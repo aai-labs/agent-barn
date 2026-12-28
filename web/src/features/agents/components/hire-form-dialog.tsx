@@ -8,7 +8,6 @@ import { FILE_SYNC } from "@/features/sync-provider/schemas";
 import { useHireAgentForm, type HiredAgent } from "../hooks/use-hire-agent-form";
 import { CredentialErrorAlert } from "./credential-error-alert";
 import { AgentErrorBanner } from "./agent-error-banner";
-import { approvalHint } from "../utils";
 import { DialogShell, FormField } from "./hire-dialog-primitives";
 import { SkillsStep } from "./hire-dialog-steps";
 import { ModelChoice } from "./model-choice";
@@ -176,7 +175,7 @@ export function HireFormDialog({ onClose, onHired }: HireDialogProps) {
             <FormField label="Model">
               <ModelChoice value={model} effectiveDefaultModel={defaultModel} onChange={setModel} disabled={pending} />
             </FormField>
-            <FormField label="Command approval" hint={approvalHint(agentType, approvalMode)}>
+            <FormField label="Command approval">
               {(control) => (
                 <Select
                   value={approvalMode}

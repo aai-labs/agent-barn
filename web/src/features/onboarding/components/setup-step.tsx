@@ -9,7 +9,6 @@ import { SkillsStep } from "@/features/agents/components/hire-dialog-steps";
 import { ModelChoice } from "@/features/agents/components/model-choice";
 import { RuntimeChoice } from "@/features/agents/components/runtime-choice";
 import { useHireAgentForm, type HiredAgent } from "@/features/agents/hooks/use-hire-agent-form";
-import { approvalHint } from "@/features/agents/utils";
 
 import { OnboardingShell, StepAlert } from "./onboarding-shell";
 
@@ -211,7 +210,7 @@ export function SetupStep({
                 disabled={pending}
               />
             </FormField>
-            <FormField label="Command approval" hint={approvalHint(form.agentType, form.approvalMode)}>
+            <FormField label="Command approval">
               {(control) => (
                 <Select
                   value={form.approvalMode}

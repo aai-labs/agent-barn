@@ -111,7 +111,7 @@ def test_a_blocked_command_says_why(mode: str) -> None:
     ids=["ask", "unknown", "empty", "error", "down"],
 )
 def test_anything_but_a_clear_yes_needs_a_person(answer: dict | None) -> None:
-    assert_that(_check("auto", answer, _PERSON)["result"], _refused("can't ask for it here yet"))
+    assert_that(_check("auto", answer, _PERSON)["result"], _refused("can't ask for it here"))
     assert_that(_check("auto", answer, _PERSON)["result"], _refused("a reply or /approve can't approve it"))
     assert_that(_check("auto", answer)["result"], _refused("nobody is here"))
 
@@ -120,7 +120,7 @@ def test_anything_but_a_clear_yes_needs_a_person(answer: dict | None) -> None:
 def test_manual_leaves_the_decision_to_the_person(requester: dict) -> None:
     result = _check("manual", _verdict("run"), requester)
 
-    assert_that(result["result"], _refused("can't ask for it here yet"))
+    assert_that(result["result"], _refused("can't ask for it here"))
     assert_that(result["sent"], equal_to([]))
 
 
