@@ -45,7 +45,9 @@ JOBS = (
     Job("oauth-purge", "47 * * * *", 280, "api.domains.connected_apps.purge", RETRIES),
     Job("restore-point-reconciliation", "9-59/10 * * * *", 540, "api.domains.restore_points.reconciliation", RETRIES),
     Job("restore-point-schedule", "2-59/5 * * * *", 280, "api.domains.restore_points.scheduling", RETRIES),
-    Job("storage-move-resume", "3-59/5 * * * *", 7200, "api.domains.agents.storage_move_resume", 0),
+    # Room for one move's worst case at the chart's restore point timeouts: a 1800 s backup,
+    # a failed 2700 s restore, the 2700 s recovery, then the start.
+    Job("storage-move-resume", "3-59/5 * * * *", 9000, "api.domains.agents.storage_move_resume", 0),
     Job("tier-sweep", "4-59/5 * * * *", 280, "api.domains.subscriptions.sweep", RETRIES),
     Job("volume-alerts", "0-59/10 * * * *", 300, "api.domains.agents.volume_alerts", 0),
     Job("workflow-maintenance", "* * * * *", 55, "api.domains.workflows.maintenance", RETRIES),

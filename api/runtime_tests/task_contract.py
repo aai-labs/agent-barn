@@ -31,7 +31,6 @@ OPENCLAW_PLUGIN_HOOKS = [
     "before_agent_finalize",
     "before_prompt_build",
     "cron_changed",
-    "tool_result_persist",
 ]
 
 

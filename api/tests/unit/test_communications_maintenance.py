@@ -8,6 +8,7 @@ from hamcrest import assert_that, equal_to
 from api.core.config import Config
 from api.domains.communications.maintenance import CommunicationsMaintenance
 from api.domains.communications.models import CommunicationConnection, ConnectionObservedStatus
+from api.domains.communications.plugins.email import EmailPlatformPlugin
 from api.domains.communications.repository import _emits_health_event
 
 
@@ -57,6 +58,18 @@ def test_email_health_checks_configuration_without_provider_session_or_lease():
         error_message=None,
         error_details=None,
     )
+
+
+def test_a_stored_allowed_sender_no_one_can_match_leaves_the_connection_healthy():
+    # The rule for such entries applies when settings are saved, never to stored ones.
+    worker = maintenance()
+    connection = email_connection()
+    connection.settings = {"sender_policy": "allowlist", "allowed_senders": ["@acme", "example.org"]}
+    worker.connections.list_enabled_email_page.return_value = [connection]
+    worker.plugins.require.return_value = EmailPlatformPlugin(Mock(is_agent_email_enabled=True), Mock())
+    with patch("api.domains.communications.maintenance.decrypt_token", return_value="{}"):
+        asyncio.run(worker._reconcile())
+    assert worker.connections.record_health.call_args.args == (connection.id, ConnectionObservedStatus.CONNECTED)
 
 
 def test_bad_email_configuration_does_not_prevent_later_connections():

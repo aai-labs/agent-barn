@@ -325,7 +325,7 @@ def test_every_platform_administrator_is_emailed_which_volume_and_how_full():
             " Once it's full, the service that uses it can't save anything new."
         ),
     )
-    assert_that(email["link"], equal_to("https://app.example.com/dashboard/platform/environment-health"))
+    assert_that(email["link"], equal_to("https://app.example.com/dashboard/platform/environment-health/storage"))
     assert_that(email["reason"], equal_to("You received this because you're a Platform Administrator."))
     assert_that(repository.record_notified_recipient.call_count, equal_to(2))
 

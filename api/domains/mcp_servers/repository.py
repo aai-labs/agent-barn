@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -10,6 +10,7 @@ from sqlalchemy import and_, func, or_, true
 from sqlmodel import Session, col, select
 
 from api.domains.agents.models import Agent, AgentStatus
+from api.domains.agents.repository import agent_scope_predicates
 from api.domains.events import ActorIdentity, EventDelivery, SubjectIdentity, SubjectIdentityType
 from api.domains.events.catalog import (
     AGENT_UPDATED,
@@ -20,6 +21,7 @@ from api.domains.events.catalog import (
 )
 from api.domains.events.repository import OutboxMessageRepository
 from api.domains.integrations.models import AgentIntegrationRuntime
+from api.domains.mcp_servers import runtime as mcp_runtime
 from api.domains.mcp_servers.models import (
     AgentMcpGatewayToken,
     AgentMcpServerAttachment,
@@ -28,6 +30,7 @@ from api.domains.mcp_servers.models import (
     McpServerScope,
     OrganizationMcpServer,
 )
+from api.domains.rbac.policy import AuthorizationScope
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
 #: Runtime states in which a generation's credentials are honoured, as for Custom API tokens.
@@ -166,6 +169,52 @@ class McpServerRepository:
             for server_id, scope in servers
         }
 
+    @staticmethod
+    def _effective_filters():
+        attached = (
+            select(AgentMcpServerAttachment.id)
+            .where(
+                AgentMcpServerAttachment.mcp_server_id == OrganizationMcpServer.id,
+                AgentMcpServerAttachment.agent_id == Agent.id,
+                AgentMcpServerAttachment.organization_id == Agent.organization_id,
+            )
+            .exists()
+        )
+        return (
+            col(OrganizationMcpServer.enabled).is_(True),
+            or_(
+                and_(
+                    col(OrganizationMcpServer.agent_id).is_(None),
+                    or_(col(OrganizationMcpServer.scope) == McpServerScope.ALL_AGENTS.value, attached),
+                ),
+                col(OrganizationMcpServer.agent_id) == Agent.id,
+            ),
+        )
+
+    def pending_restart_ids(self, agent_ids: Collection[UUID], scope: AuthorizationScope) -> set[UUID]:
+        """Compare only identifiers for a page of visible running Agents, including removals."""
+        if not agent_ids:
+            return set()
+        visible = (*agent_scope_predicates(scope), col(Agent.id).in_(agent_ids), Agent.status == AgentStatus.RUNNING)
+        with Session(self.delegate.engine) as session:
+            snapshots = session.exec(
+                select(Agent.id, col(AgentIntegrationRuntime.bindings)[mcp_runtime.SNAPSHOT_KEY])
+                .outerjoin(AgentIntegrationRuntime, col(AgentIntegrationRuntime.agent_id) == col(Agent.id))
+                .where(*visible)
+            ).all()
+            desired: dict[UUID, set[str]] = {}
+            for agent_id, identifier in session.exec(
+                select(Agent.id, OrganizationMcpServer.identifier)
+                .join(OrganizationMcpServer, col(Agent.organization_id) == col(OrganizationMcpServer.organization_id))
+                .where(*visible, *self._effective_filters())
+            ):
+                desired.setdefault(agent_id, set()).add(identifier)
+        return {
+            agent_id
+            for agent_id, snapshot in snapshots
+            if set((snapshot or {}).get("identifiers", [])) != desired.get(agent_id, set())
+        }
+
     def effective_for_agent(self, agent_id: UUID) -> list[OrganizationMcpServer]:
         """Servers this undeleted Agent may use now, from its own Organization only: its
         Organization's enabled servers for All Agents or attached to it, and its own enabled
@@ -178,29 +227,13 @@ class McpServerRepository:
         by other means, so it applies no user visibility.
         """
         with Session(self.delegate.engine) as session:
-            attached = (
-                select(AgentMcpServerAttachment.id)
-                .where(
-                    AgentMcpServerAttachment.mcp_server_id == OrganizationMcpServer.id,
-                    AgentMcpServerAttachment.agent_id == Agent.id,
-                    AgentMcpServerAttachment.organization_id == Agent.organization_id,
-                )
-                .exists()
-            )
             rows = session.exec(
                 select(OrganizationMcpServer)
                 .join(Agent, col(Agent.organization_id) == col(OrganizationMcpServer.organization_id))
                 .where(
                     Agent.id == agent_id,
                     col(Agent.deleted_at).is_(None),
-                    col(OrganizationMcpServer.enabled).is_(True),
-                    or_(
-                        and_(
-                            col(OrganizationMcpServer.agent_id).is_(None),
-                            or_(col(OrganizationMcpServer.scope) == McpServerScope.ALL_AGENTS.value, attached),
-                        ),
-                        col(OrganizationMcpServer.agent_id) == Agent.id,
-                    ),
+                    *self._effective_filters(),
                 )
                 .order_by(col(OrganizationMcpServer.identifier), col(OrganizationMcpServer.agent_id).nulls_first())
             ).all()

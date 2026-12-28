@@ -231,6 +231,7 @@ def _service(openrouter, allowlist=None, default_model=""):
         artifact_buckets=MagicMock(),
         usage=MagicMock(),
         llm_provider_access=llm_provider_access,
+        model_images=MagicMock(),
         key_models=MagicMock(),
     )
 
@@ -443,3 +444,79 @@ def test_an_unreachable_openrouter_raises_without_the_key():
 
     assert CANDIDATE_KEY not in str(raised.value)
     assert raised.value.__cause__ is None
+
+
+def test_list_models_keeps_what_a_model_takes_and_gives():
+    architecture = {"modality": "text+image->text", "input_modalities": ["text", "image"]}
+    payload = {
+        "data": [
+            {"id": "openai/gpt-4o", "architecture": {**architecture, "output_modalities": ["text"]}},
+            {"id": "old/model", "architecture": {}},
+        ]
+    }
+    with patch(HTTPX_GET, _mock_get(payload)):
+        [described, bare] = _client().list_models()
+
+    assert (described["input_modalities"], described["output_modalities"]) == (["text", "image"], ["text"])
+    assert (bare["input_modalities"], bare["output_modalities"]) == ([], [])
+
+
+_IMAGE_MODEL = {"id": "openai/gpt-4o", "architecture": {"input_modalities": ["text", "image"]}}
+
+
+@pytest.mark.parametrize("payload", [["not an object"], {}, {"data": None}, {"data": {"id": "openai/gpt-4o"}}])
+def test_a_catalogue_in_an_unexpected_shape_raises(payload):
+    with patch(HTTPX_GET, _mock_get(payload)), pytest.raises(OpenRouterError):
+        _client().list_models()
+
+
+def test_a_catalogue_that_is_not_json_raises():
+    page = httpx.Response(200, text="<html></html>", request=httpx.Request("GET", "https://openrouter.ai"))
+    with patch(HTTPX_GET, MagicMock(return_value=page)), pytest.raises(OpenRouterError):
+        _client().list_models()
+
+
+@pytest.mark.parametrize("architecture", [None, {"input_modalities": None, "output_modalities": None}])
+def test_a_model_that_says_nothing_of_its_modalities_leaves_the_rest_readable(architecture):
+    payload = {"data": [None, {"id": "odd/model", "architecture": architecture}, _IMAGE_MODEL]}
+    with patch(HTTPX_GET, _mock_get(payload)):
+        [odd, described] = _client().list_models()
+
+    assert (odd["input_modalities"], odd["output_modalities"]) == ([], [])
+    assert described["input_modalities"] == ["text", "image"]
+
+
+@pytest.fixture
+def clock():
+    with patch("api.infrastructure.openrouter.client.time") as time:
+        time.monotonic.return_value = 1000.0
+        yield time.monotonic
+
+
+def test_a_failed_fetch_is_not_repeated_for_a_minute(clock):
+    failing = MagicMock(side_effect=httpx.ReadTimeout("slow"))
+    with patch(HTTPX_GET, failing):
+        for _ in range(3):
+            with pytest.raises(OpenRouterError):
+                _client().list_models()
+    assert failing.call_count == 1
+
+    clock.return_value += 60
+    with patch(HTTPX_GET, _mock_get({"data": [_IMAGE_MODEL]})):
+        assert [model["id"] for model in _client().list_models()] == ["openai/gpt-4o"]
+
+
+def test_the_last_good_catalogue_is_served_while_a_refresh_fails(clock):
+    with patch(HTTPX_GET, _mock_get({"data": [_IMAGE_MODEL]})):
+        good = _client().list_models()
+    clock.return_value += get_config().openrouter_models_cache_ttl_seconds
+
+    failing = MagicMock(side_effect=httpx.ReadTimeout("slow"))
+    with patch(HTTPX_GET, failing):
+        assert _client().list_models() == good
+        assert _client().list_models() == good
+    assert failing.call_count == 1
+
+    clock.return_value += 60
+    with patch(HTTPX_GET, _mock_get({"data": []})):
+        assert _client().list_models() == []

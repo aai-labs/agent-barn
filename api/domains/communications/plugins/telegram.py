@@ -55,8 +55,9 @@ class TelegramSettings(PlatformSettings):
         title="Listen-in groups",
         description=(
             "Group IDs where the Agent reads every message without an @mention and posts only when it has "
-            "something useful to add, such as a correction or missing context. Each message there costs one model "
-            "turn, even when the Agent stays silent. The bot must see every group message: disable privacy mode "
+            "something useful to add, such as a correction or missing context. It may check facts with all of its "
+            "tools there, unless an Owner or Admin limits them under Listen-in tools below the Agent's Connections. Each "
+            "message there costs one model turn, even when the Agent stays silent. The bot must see every group message: disable privacy mode "
             "or make it an administrator. Under Allowlist, these must also be Allowed groups. "
             "On Hermes, Verbose mode is off for this platform and new messages wait for the running "
             "turn instead of interrupting it."

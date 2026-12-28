@@ -15,6 +15,7 @@ from api.domains.agents.command_approvals import (
     AgentCommandApprovalsRead,
 )
 from api.domains.agents.idle_autostop import AgentIdleAutostopRead, IdleAutostopService
+from api.domains.agents.listen_in_tools import AgentListenInToolsChoice
 from api.domains.agents.llm_budget import AgentLlmBudgetService
 from api.domains.agents.log_stream import log_stream_events
 from api.domains.agents.models import (
@@ -307,6 +308,22 @@ def set_agent_browser(
     needs a size with at least 2 GiB of memory (409 otherwise) and an OpenClaw Agent (400).
     """
     return service.set_agent_browser(agent_id, choice.enabled, context)
+
+
+@agents_router.put("/{agent_id}/listen-in-tools", response_model=AgentRead)
+def set_agent_listen_in_tools(
+    agent_id: UUID,
+    choice: AgentListenInToolsChoice,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentService, Injected(AgentService)],
+):
+    """Set the tools the Agent may use on listen-in turns, from its next start.
+
+    `allowed_tools: null` allows all of its tools; a list allows only those, plus the tool the
+    Agent posts with. Accepted while the Agent runs; `pending_listen_in_tools` says a restart is
+    needed. Organization Owners and Admins only (`agent.listen_in.manage`); refused for a Bot.
+    """
+    return service.set_listen_in_tools(agent_id, choice.allowed_tools, context)
 
 
 @agents_router.put(

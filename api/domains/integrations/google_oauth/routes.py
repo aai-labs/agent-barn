@@ -169,7 +169,7 @@ def _post_message_html(
 
     Carries the raw authorization ``code`` (not a refresh token) — the opener exchanges
     it via ``/token``. ``targetOrigin`` is the app's own origin (``web_app_url``): the
-    popup is served on that same origin (Next.js proxies ``/api/*`` to the backend), so
+    popup is served on that same origin (``/api/*`` on it is routed to the backend), so
     the opener's origin check matches.
 
     The result also goes over a same-origin ``BroadcastChannel``, because Google's

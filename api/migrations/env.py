@@ -8,6 +8,7 @@ from sqlmodel import SQLModel
 
 import api.domains.agent_memory.models
 import api.domains.agent_memory.platform_models
+import api.domains.agent_schedules.models
 import api.domains.agent_settings.models
 import api.domains.agent_sizes.models
 import api.domains.agent_storage_sizes.models
@@ -39,6 +40,7 @@ import api.domains.organizations.models
 import api.domains.playbooks.models
 import api.domains.playbooks.platform_models
 import api.domains.rbac.models
+import api.domains.restore_points.models
 import api.domains.shared_credentials.models
 import api.domains.shared_transcripts.models
 import api.domains.skills.models

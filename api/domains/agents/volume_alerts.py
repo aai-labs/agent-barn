@@ -8,9 +8,7 @@ measured are the page's own. Slack hears of the same volumes from the monitoring
 the platform's pass (environment_health/volume_alerts.py, AF-544): see `run_volume_alerts`.
 """
 
-import argparse
 import logging
-import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -35,8 +33,6 @@ from api.domains.events.models import DomainEventEnvelope
 
 logger = logging.getLogger(__name__)
 
-# The CronJob's interval, and the local `--watch` loop's.
-WATCH_INTERVAL_SECONDS = 600
 
 # Higher is fuller; an alert goes out only for a level above the one last alerted.
 _RANK = {None: 0, VolumeUsageLevel.WARNING.value: 1, VolumeUsageLevel.CRITICAL.value: 2}
@@ -197,24 +193,6 @@ def run_volume_alerts(injector: Injector) -> None:
 
 
 def main() -> None:
-    """The `volume-alerts` CronJob, or `--watch` for local development."""
-    parser = argparse.ArgumentParser(
-        description="Record how full each Agent's volume is and alert its Organization, then alert "
-        "Platform Administrators of platform volumes."
-    )
-    parser.add_argument(
-        "--watch", action="store_true", help="Run immediately and every 10 minutes for local development."
-    )
-    args = parser.parse_args()
+    """One pass of the `volume-alerts` job (`api/jobs_app.py`)."""
     logging.basicConfig(level=logging.INFO)
-    while True:
-        started = time.monotonic()
-        try:
-            run_volume_alerts(create_injector())
-        except Exception:
-            if not args.watch:
-                raise
-            logger.exception("The volume alerts pass failed; retrying on the next interval.")
-        if not args.watch:
-            return
-        time.sleep(max(0, WATCH_INTERVAL_SECONDS - (time.monotonic() - started)))
+    run_volume_alerts(create_injector())

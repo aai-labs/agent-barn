@@ -19,9 +19,9 @@ imagePullSecrets:
 service:
   port: 3000
 
-# The API Service that the ingress sends /api to directly. It must live in
-# the same namespace as this release. Set serviceName to "" to send /api
-# through the Next server's rewrite instead.
+# Required. The API Service that the ingress sends /api to directly, and that the web
+# server fetches /llms.txt and the Share Link page from. It must live in the same
+# namespace as this release.
 apiBackend:
   serviceName: agentbarn-api
   port: 8000
@@ -31,11 +31,7 @@ ingress:
   clusterIssuer: letsencrypt-http01
   tlsSecretName: agentbarn-ui-tls
 
-# CPU is what the UI runs short of: every dashboard page load prefetches its links, 40+
-# requests at once, and a quarter core left the pod throttled in every period while it
-# served them, so a click's own request queued behind them. A full core lets it burst
-# through a page load. Memory use sits well under the limit; the namespace quota binds on
-# memory, so it stays as it is.
+# The pod only serves static files, so it needs little of either.
 resources:
   requests:
     memory: 128Mi

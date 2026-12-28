@@ -11,8 +11,6 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
-import boto3
-from botocore.config import Config as S3Config
 from injector import inject, singleton
 
 from api.core.config import Config
@@ -20,6 +18,7 @@ from api.domains.artifacts.buckets import ArtifactBucketRepository
 from api.domains.artifacts.models import Artifact
 from api.domains.artifacts.storage import ArtifactDownload, DownloadDenied
 from api.domains.artifacts.storage import ArtifactStorage as ArtifactStorageContract
+from api.infrastructure.s3.connection import garage_s3_client
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -36,22 +35,7 @@ class ArtifactStorage(ArtifactStorageContract):
 
     def client(self, artifact: Artifact) -> Any:
         credentials = self.buckets.credentials(artifact)
-        return boto3.client(
-            "s3",
-            endpoint_url=self.config.artifact_s3_endpoint_url or None,
-            region_name="garage",
-            aws_access_key_id=credentials.access_key,
-            aws_secret_access_key=credentials.secret_key,
-            config=S3Config(
-                request_checksum_calculation="when_required",
-                response_checksum_validation="when_required",
-                signature_version="s3v4",
-                s3={"addressing_style": "path"},
-                retries={"max_attempts": 2},
-                connect_timeout=5,
-                read_timeout=30,
-            ),
-        )
+        return garage_s3_client(self.config.artifact_s3_endpoint_url, credentials.access_key, credentials.secret_key)
 
     def put(self, artifact: Artifact, content: bytes) -> None:
         # Garage does not enforce conditional Put. Only the locked, checksum-bound

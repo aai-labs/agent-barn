@@ -35,6 +35,12 @@ rules:
     resources: ["secrets"]
     resourceNames: ["hindsight-litellm-hashes"]
     verbs: ["get"]
+  # The Hatchet chart's worker-token hook Job reads its Secret to keep a token
+  # the engine still accepts.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["hatchet-jobs-token"]
+    verbs: ["get"]
   # Agent Restore Points run capture/restore as batch Jobs and read the Job
   # pod's logs to recover the archive manifest and any failure reason.
   - apiGroups: ["batch"]

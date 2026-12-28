@@ -49,6 +49,25 @@ class SlackSettings(NativeHomeDeliverySettings, PlatformSettings):
         title="Channel access",
         description="Open responds in any channel it's added to. Allowlist restricts it to Allowed channels.",
     )
+    bot_policy: str = Field(
+        default="open",
+        pattern="^(off|open|allowlist)$",
+        title="Bot access",
+        description=(
+            "Off ignores other Slack bots. Open answers any bot that @mentions this Agent in a channel it may use. "
+            "Allowlist answers only Allowed bots. A bot it answers can ask this Agent for anything a channel member "
+            "can, except workflows, which need a linked person."
+        ),
+    )
+    allowed_bot_ids: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+        title="Allowed bots",
+        description=(
+            "User IDs of other Slack bots this Agent may answer when they @mention it in a channel it may use. "
+            "Used when Bot access is Allowlist. Add only bots you trust."
+        ),
+    )
     dm_policy: str = Field(
         default="off",
         pattern="^(off|open|allowlist)$",
@@ -70,8 +89,9 @@ class SlackSettings(NativeHomeDeliverySettings, PlatformSettings):
         title="Listen-in channels",
         description=(
             "Channel IDs where the Agent reads every message without an @mention and posts only when it has "
-            "something useful to add, such as a correction or missing context. Each message there costs one model "
-            "turn, even when the Agent stays silent. Under Allowlist, these must also be Allowed channels. "
+            "something useful to add, such as a correction or missing context. It may check facts with all of its "
+            "tools there, unless an Owner or Admin limits them under Listen-in tools below the Agent's Connections. Each "
+            "message there costs one model turn, even when the Agent stays silent. Under Allowlist, these must also be Allowed channels. "
             "On Hermes, Verbose mode is off for this platform and new messages wait for the running "
             "turn instead of interrupting it."
         ),
@@ -89,6 +109,14 @@ class SlackSettings(NativeHomeDeliverySettings, PlatformSettings):
             "bot and app-level tokens. Hermes Agents only; not available for Bots."
         ),
     )
+
+    @field_validator("allowed_bot_ids")
+    @classmethod
+    def require_bot_user_ids(cls, values: list[str]) -> list[str]:
+        ids = [value.strip() for value in values if value.strip()]
+        if bot_ids := [value for value in ids if value.startswith("B")]:
+            raise ValueError(f"Instead of {', '.join(bot_ids)}, enter the bot's user ID, which starts with U")
+        return ids
 
     @field_validator("api_url", mode="before")
     @classmethod
@@ -148,7 +176,7 @@ def _resolve_unique_name(entries: list[dict], recipient: str, *, fields: tuple[s
 class SlackPlatformPlugin(PlatformPlugin):
     key = "slack"
     display_name = "Slack"
-    schema_version = 2
+    schema_version = 3
     setup_hint = (
         "## Create a Slack app\n\n"
         "1. Open [Slack app management](https://api.slack.com/apps).\n"
@@ -293,13 +321,14 @@ class SlackPlatformPlugin(PlatformPlugin):
                 }
                 for channel in client.list_channels(search)
             ]
-        if kind == "users":
+        if kind in ("users", "bots"):
+            members = client.list_users(search) if kind == "users" else client.list_bots(search)
             return [
                 {
                     "id": user["id"],
                     "label": user["display_name"] or user["real_name"] or user["name"] or user["id"],
                     "detail": f"@{user['name']}" if user["name"] else None,
                 }
-                for user in client.list_users(search)
+                for user in members
             ]
         raise ValueError(f"Unsupported Slack directory kind: {kind}")

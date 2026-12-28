@@ -154,6 +154,29 @@ def test_a_bots_own_listen_in_rooms_keep_the_config_valid(openclaw_image: str, t
     )
 
 
+def test_a_parents_listen_in_tool_list_keeps_the_config_valid(openclaw_image: str, tmp_path: Path):
+    listening = {"group_policy": "allowlist", "channel_ids": ["C1"], "listen_in_channel_ids": ["C1"]}
+    parent = build_openclaw_gateway_config(
+        "litellm/gpt-5",
+        PROXY,
+        {"slack": native_slack_channel(listening)},
+        memory_enabled=True,
+        listen_in_allowed_tools=["web_search", "read"],
+    )
+    slack = native_slack_channel({"group_policy": "allowlist", "channel_ids": ["C2"], "listen_in_channel_ids": ["C2"]})
+    config = multi_agent_gateway_config(
+        parent, [OpenClawBot(BOT_A, 1, build_openclaw_gateway_config("litellm/gpt-5-mini", PROXY, {"slack": slack}))]
+    )
+
+    result = _check(openclaw_image, tmp_path, config, _keys(BOT_A))
+
+    assert_that(result["validate"], has_entries(valid=True))
+    assert_that(
+        config["plugins"]["entries"]["agentbarn-listen-in"]["config"]["allowedTools"],
+        equal_to({"main": ["web_search", "read"]}),
+    )
+
+
 def test_a_bot_whose_key_file_is_missing_is_the_only_one_unresolved(openclaw_image: str, tmp_path: Path):
     config = multi_agent_gateway_config(_parent(), _bots())
 

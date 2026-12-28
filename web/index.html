@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en" class="h-full antialiased font-sans">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Each route sets its own title once the app runs; this one shows until then. -->
+    <title>Agent Barn</title>
+    <meta name="description" content="Manage your AI agent workforce." />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <script>
+      // Starts what every signed-in page asks for first, while the app's code is still
+      // loading: the session refresh, then the account and the reads the address names.
+      // Signed-out pages are skipped: they end the session.
+      // src/shared/api/early-refresh.ts hands the results to the API client.
+      (function () {
+        var path = location.pathname;
+        if (/^\/(login|signup|set-password|reset-password|forgot-password)(\/|$)/.test(path)) return;
+        var reads = (window.__earlyReads = {});
+        // The app waits on these before its own first requests, so none may hang: one that
+        // takes longer gives up and the app sends its own. A refresh rotates the session's
+        // token, so this stays well above any healthy refresh: giving up after the server
+        // has rotated drops the new cookie.
+        function timeout() {
+          return AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined;
+        }
+        window.__earlyRefresh = fetch("/api/v1/auth/refresh", {
+          method: "POST",
+          credentials: "same-origin",
+          signal: timeout(),
+        })
+          .then(function (response) {
+            return response.ok ? response.json() : null;
+          })
+          .catch(function () {
+            return null;
+          });
+        window.__earlyRefresh.then(function (tokens) {
+          if (!tokens || !tokens.access_token) return;
+          function read(url) {
+            reads[url] = fetch(url, {
+              credentials: "same-origin",
+              headers: { Accept: "application/json", Authorization: "Bearer " + tokens.access_token },
+              signal: timeout(),
+            })
+              .then(function (response) {
+                return response.ok ? response.json() : null;
+              })
+              .catch(function () {
+                return null;
+              });
+          }
+          read("/api/v1/auth/me");
+          var page = /^\/dashboard\/([0-9a-f-]{36})(?:\/agents\/([0-9a-f-]{36}))?\/?$/.exec(path);
+          if (!page) return;
+          var base = "/api/v1/organizations/" + page[1];
+          read(base);
+          read(
+            page[2] ? base + "/agents/" + page[2] : base + "/agents/summaries?page=1&page_size=100&include_bots=true",
+          );
+        });
+      })();
+    </script>
+  </head>
+  <body class="min-h-full flex flex-col">
+    <div id="root" class="contents"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

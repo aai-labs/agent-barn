@@ -20,6 +20,8 @@ Ensure the three recurring cron jobs exist. Create any that are missing (creatio
 - **sprint-check** — daily at 09:05 team local time
 - **context-gap** — daily at 09:10 team local time
 
+Before creating any, list every scheduled job, including paused or disabled ones. A paused job already exists: leave it paused and never resume or re-enable it. Never create a job named in `REMOVED-SCHEDULES.md` in your workspace, if that file exists: someone removed it on purpose.
+
 ## 3. Event Handling
 
 - **Named cron job** (blocker-scan, sprint-check, context-gap): run the corresponding loop in AGENTS.md. If no action is needed, reply `NO_REPLY`.

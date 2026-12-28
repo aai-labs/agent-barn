@@ -13,6 +13,7 @@ this Connection's bot token, never another workspace's.
 """
 
 import os
+import sys
 from functools import wraps
 from urllib.parse import urlparse
 
@@ -33,7 +34,7 @@ def _bearer(headers):
 # Hermes and aiohttp APIs; run it whenever updating the Hermes image.
 def register(ctx):
     import aiohttp
-    from plugins.platforms.slack.adapter import SlackAdapter  # ty: ignore[unresolved-import]
+    from gateway.platform_registry import platform_registry  # ty: ignore[unresolved-import]
 
     api_url = os.environ.get("AGENTBARN_SLACK_COMPAT_API_URL", "").strip()
     bot_token = os.environ.get("AGENTBARN_SLACK_COMPAT_BOT_TOKEN", "").strip()
@@ -47,6 +48,11 @@ def register(ctx):
         raise RuntimeError("AGENTBARN_SLACK_COMPAT_API_URL must be an https URL")
     host = parsed.hostname.lower()
     tokens = {bot_token, app_token}
+
+    entry = platform_registry.get("slack")
+    if entry is None:
+        raise RuntimeError("Hermes has no Slack adapter for agentbarn-slack-compat to route")
+    SlackAdapter = sys.modules[entry.adapter_factory.__module__].SlackAdapter
 
     request = aiohttp.ClientSession._request
 

@@ -12,13 +12,20 @@ means silence, not noise.
 
 A listening turn speaks only through post_to_room, at most once. A send is tried
 once whatever the outcome, because a failed or timed-out send may have reached
-the room in part. The turn's other tools are blocked, and it leaves nothing in
+the room in part. Its other ways to speak or ask are blocked. It may use every
+other tool, unless the profile config lists the tools it may use, under
+_agentbarn_listen_in.allowed_tools. A command that needs approval is denied, as
+for a scheduled job, since nobody on the turn can approve it; if that guard cannot
+be installed, a listening turn keeps to web search and posting. It leaves nothing in
 memory. Background review of a room's session can't save anything either, so a room
 reaches memory only when someone addresses the Agent and asks.
 
 Slack gives each top-level message its own session, so the first turn of a Slack
 room session reads the channel's recent messages. Failing to read them only
 leaves the turn without that context.
+
+A listening turn shows no typing or "working" status, which the room would otherwise
+see on every message; an addressed turn keeps it.
 
 Unaddressed messages also lose gateway control, Hermes' own flag for untrusted
 text, so they can't run slash commands or answer approval prompts.
@@ -60,18 +67,53 @@ _ADDRESSED = "addressed"
 _REVIEW = "review"
 _SEND_TIMEOUT = 30
 _SUBAGENT_PLATFORM = "subagent"
-_LISTENING_TOOLS = {"post_to_room", "web_search", "web_extract"}
+_POSTING_TOOL = "post_to_room"
+# A listening turn speaks only through post_to_room, whatever else it may use.
+_SPEAKING_TOOLS = {"send_message", "clarify", "text_to_speech", "agentbarn_progress"}
 _REVIEW_BLOCKED_TOOLS = {"memory", "skill_manage"}
-_REMINDER = (
-    "[Listen-in room: this message was not addressed to you. Your final answer is discarded and nobody will see it. "
-    "On this turn the only tools that work are post_to_room, web_search and web_extract; every other tool is blocked. "
-    "Stay silent for greetings, small talk, thanks, jokes, messages aimed at someone else, requests you cannot do with "
-    "those tools, and anything you would only acknowledge or agree with. If you can correct a factual error or outdated "
-    "claim, add missing context or a relevant fact you know, flag a risk or blocker, or answer an open question nobody "
-    "has answered, you MUST call post_to_room with the complete text: one short, self-contained message, no greeting, "
-    "never a promise of a later result. Call it on its own, after any lookup has finished. Writing it as your answer "
-    f"loses it. Do not ask questions. End your turn with exactly {_MARKER}.]"
-)
+_GUARD_CONFIG_KEY = "_agentbarn_listen_in"
+
+
+# Room history and the reminder together stay under Hermes' spill limit (see below), so a
+# long list is named only in part.
+_LISTED_TOOL_CHARS = 600
+
+
+def _named(tools: list[str]) -> str:
+    named: list[str] = []
+    for tool in tools:
+        if len(", ".join([*named, tool])) > _LISTED_TOOL_CHARS:
+            return ", ".join(named) + f" and {len(tools) - len(named)} more"
+        named.append(tool)
+    return ", ".join(named)
+
+
+def _reminder(allowed_tools: frozenset[str] | None) -> str:
+    if allowed_tools is None:
+        tools = (
+            "You may use your tools to check facts first, but never change anything on this turn: no commits, pushes, "
+            "file or ticket edits, or messages anywhere but post_to_room. A command that needs approval is denied."
+        )
+        unable = "requests you would have to change something for"
+    else:
+        listed = _named(sorted(allowed_tools - {_POSTING_TOOL}))
+        tools = (
+            f"On this turn the only tools that work are {_POSTING_TOOL}"
+            + (f" and {listed}" if listed else "")
+            + "; every other tool is blocked. Never change anything on this turn."
+        )
+        unable = "requests you cannot do with those tools"
+    return (
+        "[Listen-in room: this message was not addressed to you. Your final answer is discarded and nobody will see "
+        f"it. {tools} Stay silent for greetings, small talk, thanks, jokes, messages aimed at someone else, {unable}, "
+        "and anything you would only acknowledge or agree with. If you can correct a factual error or outdated claim, "
+        "add missing context or a relevant fact you know, flag a risk or blocker, or answer an open question nobody "
+        "has answered, you MUST call post_to_room with the complete text: one short, self-contained message, no "
+        "greeting, never a promise of a later result. Call it on its own, after any lookup has finished. Writing it as "
+        f"your answer loses it. Do not ask questions. End your turn with exactly {_MARKER}.]"
+    )
+
+
 # Hermes spills pre_llm_call context over 10,000 characters to disk, which would
 # take the rules with it. These bounds keep the longest context under that. Slack
 # caps commercially distributed apps at 15 messages per request.
@@ -129,11 +171,33 @@ class _Turn:
 
 
 _rooms: dict[str, set[str]] = {}
+# None: a listening turn may use every tool but the speaking ones. A set: only those and post_to_room.
+_allowed_tools: frozenset[str] | None = None
 _queues: OrderedDict[str, deque[_Inbound]] = OrderedDict()  # session_key -> oldest-first classified messages
 _lock = threading.Lock()
 _turn: ContextVar[_Turn | None] = ContextVar("agentbarn_listen_in_turn", default=None)
+# Set for the task that processes a message whose turn will be a listening one, and
+# inherited by the typing loop it starts, so that turn shows no "working" status.
+_quiet: ContextVar[bool] = ContextVar("agentbarn_listen_in_quiet", default=False)
+_typing_wrappers: set = set()
 _loop: asyncio.AbstractEventLoop | None = None
-_memory_guard_installed = False
+_guards_installed = False
+_approval_check = None  # Hermes' approval check, once wrapped
+# Without the approval guard, a command a listening turn runs could ask the room for approval,
+# so until it is in place a listening turn keeps to the tools that never need one.
+_approval_guarded = False
+_UNGUARDED_TOOLS = frozenset({"web_search", "web_extract", _POSTING_TOOL})
+
+
+def _load_allowed_tools(path: Path) -> frozenset[str] | None:
+    """The tools a listening turn may use, besides post_to_room; None when it may use all of them."""
+    if not path.exists():
+        return None
+    setting = (yaml.safe_load(path.read_text()) or {}).get(_GUARD_CONFIG_KEY) or {}
+    tools = setting.get("allowed_tools")
+    if tools is None:
+        return None
+    return frozenset(str(tool) for tool in tools) | {_POSTING_TOOL}
 
 
 def _load_rooms(path: Path) -> dict[str, set[str]]:
@@ -287,6 +351,18 @@ def _classify(adapter, event) -> None:
             _queues.popitem(last=False)
 
 
+def _quiet_for(event) -> bool:
+    """True when the turn this message starts will be a listening one, as _take and the turn decide it."""
+    source = getattr(event, "source", None)
+    if source is None or getattr(event, "internal", False) or not _is_room(source):
+        return False
+    with _lock:
+        queue = _queues.get(_session_key(source))
+        if queue:
+            return all(inbound.listening for inbound in queue)
+    return not getattr(event, "allow_gateway_control", True)
+
+
 def _take(key: str, user_message) -> list[_Inbound]:
     """The queued messages this turn answers: up to the last one in its text, else the oldest one."""
     queue = _queues.get(key)
@@ -419,20 +495,26 @@ def _history_messages(lines: list[str]) -> tuple[_RoomMessage, ...]:
     return tuple(messages)
 
 
-def _ensure_memory_guard() -> None:
-    global _memory_guard_installed
+def _ensure_guards() -> None:
+    # Not at registration: Hermes discovers plugins while its agent and tools are still importing.
+    global _guards_installed, _approval_guarded
     with _lock:
-        if _memory_guard_installed:
+        if _guards_installed:
             return
-        _memory_guard_installed = True
+        _guards_installed = True
     try:
         _install_memory_guard()
     except Exception:
         logger.exception("agentbarn-listen-in could not install its memory guard")
+    try:
+        _install_approval_guard()
+        _approval_guarded = True
+    except Exception:
+        logger.exception("agentbarn-listen-in could not install its approval guard; listening turns keep to web search")
 
 
 def _on_pre_llm_call(platform=None, is_first_turn=False, conversation_history=None, user_message=None, **_):
-    _ensure_memory_guard()
+    _ensure_guards()
     if platform == _SUBAGENT_PLATFORM:
         return
     if threading.current_thread().name == _REVIEW_THREAD:
@@ -451,7 +533,7 @@ def _on_pre_llm_call(platform=None, is_first_turn=False, conversation_history=No
     recent = (_history_messages(lines) + _earlier_messages(conversation_history, user_message))[-_SCREEN_RECENT_LIMIT:]
     _turn.set(_Turn(_LISTENING if listening else _ADDRESSED, message=message, recent=recent))
     history = "\n".join([_HISTORY_HEADER, *lines, _HISTORY_FOOTER]) if lines else ""
-    context = "\n".join(part for part in (history, _REMINDER if listening else "") if part)
+    context = "\n".join(part for part in (history, _reminder(_listening_tools()) if listening else "") if part)
     if context:
         return {"context": context}
 
@@ -541,18 +623,66 @@ def _block(message: str) -> dict:
     return {"action": "block", "message": message}
 
 
+def _listening_tools() -> frozenset[str] | None:
+    """The tools a listening turn may use now; None for every tool but the speaking ones."""
+    if _approval_guarded:
+        return _allowed_tools
+    return _UNGUARDED_TOOLS if _allowed_tools is None else _allowed_tools & _UNGUARDED_TOOLS
+
+
+def _listening_tool_allowed(tool_name) -> bool:
+    if tool_name == _POSTING_TOOL:
+        return True
+    if tool_name in _SPEAKING_TOOLS:
+        return False
+    allowed = _listening_tools()
+    return allowed is None or tool_name in allowed
+
+
 def _on_pre_tool_call(tool_name=None, **_):
     turn = _turn.get()
     if turn is None:
-        return _block("Not available in a listen-in room.") if _in_room_session() else None
+        # A room turn that was never classified counts as listening.
+        if not _in_room_session() or _listening_tool_allowed(tool_name):
+            return None
+        return _block("Not available in a listen-in room.")
     if turn.kind == _REVIEW:
         if tool_name in _REVIEW_BLOCKED_TOOLS and _in_room_session():
             return _block("Nothing from a listen-in room is saved.")
         return None
-    if turn.kind == _LISTENING and tool_name not in _LISTENING_TOOLS:
+    if turn.kind == _LISTENING and not _listening_tool_allowed(tool_name):
         turn.tool_blocked = True
         return _block("Not available in a listen-in room. Use post_to_room or stay silent.")
     return None
+
+
+def _listening_now() -> bool:
+    """True on a listening turn, or a room turn that was never classified."""
+    turn = _turn.get()
+    if turn is None:
+        return _in_room_session()
+    return turn.kind == _LISTENING
+
+
+def _install_approval_guard() -> None:
+    """Deny what needs approval on a listening turn, as Hermes does for a scheduled job.
+
+    Nobody on a listening turn can approve anything, and asking would post a prompt into
+    the room. Hermes routes every approval through this check by name, so wrapping it is
+    enough; its cron mode is set to deny for every Agent Barn profile.
+    """
+    from tools import approval  # ty: ignore[unresolved-import]
+
+    global _approval_check
+    original = approval._is_cron_approval_context
+    if original is _approval_check:
+        return
+
+    def is_cron_or_listening() -> bool:
+        return original() or _listening_now()
+
+    _approval_check = is_cron_or_listening
+    approval._is_cron_approval_context = is_cron_or_listening
 
 
 def _adapter(platform: str):
@@ -636,6 +766,7 @@ def _patch_ingress(adapter_class) -> None:
         try:
             if _owned(self, getattr(event, "source", None)):
                 _classify(self, event)
+                _quiet_typing(type(self))
         except Exception:
             logger.exception("agentbarn-listen-in classification failed")
         return await original(self, event)
@@ -643,10 +774,46 @@ def _patch_ingress(adapter_class) -> None:
     adapter_class.handle_message = handle_message
 
 
+def _patch_processing(adapter_class) -> None:
+    """Mark the task that processes a listening turn's message, before Hermes starts its typing loop."""
+    original = adapter_class._process_message_background
+
+    async def process(self, event, session_key):
+        quiet = False
+        try:
+            quiet = _owned(self, getattr(event, "source", None)) and _quiet_for(event)
+        except Exception:
+            logger.exception("agentbarn-listen-in could not tell whether a turn is listening")
+        _quiet.set(quiet)
+        return await original(self, event, session_key)
+
+    adapter_class._process_message_background = process
+
+
+def _quiet_typing(adapter_class) -> None:
+    """Show no typing or "working" status on a listening turn: the room would see it on every message.
+
+    Platform adapters override send_typing, so each class is wrapped the first time one of its
+    adapters receives a message, before that message's processing can call it.
+    """
+    original = adapter_class.send_typing
+    if original in _typing_wrappers:
+        return
+
+    async def send_typing(self, chat_id, metadata=None):
+        if _quiet.get():
+            return None
+        return await original(self, chat_id, metadata=metadata)
+
+    _typing_wrappers.add(send_typing)
+    adapter_class.send_typing = send_typing
+
+
 def _install_ingress() -> None:
     from gateway.platforms.base import BasePlatformAdapter  # ty: ignore[unresolved-import]
 
     _patch_ingress(BasePlatformAdapter)
+    _patch_processing(BasePlatformAdapter)
 
 
 def _patch_memory_sync(agent_class) -> None:
@@ -669,11 +836,13 @@ def _install_memory_guard() -> None:
 
 
 def register(ctx):
+    global _allowed_tools
     rooms = _load_rooms(_home() / "config.yaml")
     if not rooms:
         return
     _rooms.clear()
     _rooms.update(rooms)
+    _allowed_tools = _load_allowed_tools(_home() / "config.yaml")
     _install_ingress()
     ctx.register_hook("pre_llm_call", _on_pre_llm_call)
     ctx.register_hook("pre_tool_call", _on_pre_tool_call)

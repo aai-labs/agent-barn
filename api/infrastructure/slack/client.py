@@ -1,6 +1,6 @@
 import hashlib
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from api.infrastructure.slack.cache import cached, clear_directory_cache
 from api.infrastructure.slack.errors import (
@@ -298,13 +298,20 @@ class SlackClient:
         real, active people); pass the include_* flags to keep them. Filtering and
         search run in memory over a single cached full-membership sweep.
         """
+        return self._select_users(
+            search, lambda u: (include_bots or not u["is_bot"]) and (include_deleted or not u["deleted"])
+        )
+
+    def list_bots(self, search: str | None = None) -> list[dict]:
+        """Returns active bot users only, projected and cached like list_users."""
+        return self._select_users(search, lambda u: u["is_bot"] and not u["deleted"])
+
+    def _select_users(self, search: str | None, keep: Callable[[dict], bool]) -> list[dict]:
         users = cached(self._token_key("users"), self._fetch_all_users)
         q = search.lower() if search else None
         result: list[dict] = []
         for u in users:
-            if not include_bots and u["is_bot"]:
-                continue
-            if not include_deleted and u["deleted"]:
+            if not keep(u):
                 continue
             if q is not None and not (
                 q in u["id"].lower()

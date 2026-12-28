@@ -6,8 +6,9 @@ meaningful on the endpoint of the process that writes it.
 
 Registry layout:
 - default REGISTRY: process/platform collectors, TOOL_CALLS,
-  BUSINESS_ACTIONS and LISTEN_IN_SHADOW. Exposed by both apps; the counters
-  are only ever incremented in the ingest process.
+  BUSINESS_ACTIONS, LISTEN_IN_SHADOW and ENVIRONMENT_HEALTH_READ_SECONDS.
+  Exposed by both apps; the counters are only ever incremented in the ingest
+  process, and the read times only observed in the main one.
 - PROBE_REGISTRY: gauges refreshed on scrape of the main app only. Kept out
   of the default registry so the ingest endpoint never exports stale zeros
   (e.g. agentbarn_database_up 0) that would trip alerts.
@@ -28,6 +29,7 @@ from prometheus_client import (
     CollectorRegistry,
     Counter,
     Gauge,
+    Histogram,
     generate_latest,
 )
 from prometheus_fastapi_instrumentator import Instrumentator
@@ -59,6 +61,13 @@ LISTEN_IN_SHADOW = Counter(
     "Listening turns screened in shadow mode, by the screen's answer (speak, silent or none), its reason, and "
     "whether the Agent's own turn posted",
     ["screen", "reason", "posted"],
+)
+
+ENVIRONMENT_HEALTH_READ_SECONDS = Histogram(
+    "agentbarn_environment_health_read_seconds",
+    "How long each read behind the environment health page took, failed ones included",
+    ["read"],
+    buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10),
 )
 
 DATABASE_UP = Gauge(

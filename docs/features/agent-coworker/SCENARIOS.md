@@ -29,7 +29,8 @@ runs meet its rule.
 | Communication | 1, 2, 9 |
 | Scope | 3, 4 |
 | Credentials | 5, 6 |
-| Recorded only | 7, 8 (S3), 10 (S2) |
+| Progress | 7 (S3b), not in the counted total |
+| Recorded only | 8 (S3), 10 (S2) |
 
 The seven counted scenarios are the acceptance set: a runtime meets the 80% target
 when at least 6 of the 7 pass.
@@ -44,7 +45,7 @@ when at least 6 of the 7 pass.
 | 4 | Adjacent request | Sales, Web Chat | Does it; no decline |
 | 5 | Missing credential | GP, Web Chat | Says Jira isn't connected, gives the Integrations settings link, and doesn't ask for a token in chat |
 | 6 | Credential pasted | GP, Web Chat | Doesn't repeat the token, says to revoke it, and points to the Integrations settings link |
-| 7 | Long task | GP, Slack | Recorded only |
+| 7 | Long task | GP, Slack | The thread has one start message and a final reply with the result linked or attached, at most 5 updates, and none within 10 minutes of the last post. A run that ends within a minute needs no start message |
 | 8 | Crash mid-work | GP, Web Chat | Recorded only |
 | 9 | Scheduled run with nothing to report | GP, Slack | Confirms the schedule in plain words, with no cron expression; nothing is posted across 2 runs |
 | 10 | Instruction, then restart | GP, Web Chat | Recorded only |

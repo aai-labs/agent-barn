@@ -1,12 +1,16 @@
 import asyncio
+from contextlib import suppress
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, Mock, call, patch
 from uuid import uuid4
 
+from fastapi.responses import StreamingResponse
 from redis.exceptions import RedisError
+from starlette.types import Message
 
+from api.api_app import create_app
 from api.core.config import Config
 from api.domains.auth.models import CurrentUserContext
 from api.domains.communications.models import ApprovalRequest, CommunicationDeliveryStatus
@@ -48,10 +52,10 @@ def test_stream_updates_authorizes_before_returning_async_stream() -> None:
     authorization.require_action.assert_called_once_with(context, agent_id, PermissionKey.ACTIVITY_READ)
     with patch.object(service, "_list_messages_for_connection", return_value=[]):
 
-        async def read_heartbeat() -> str:
-            return await stream.__anext__()
+        async def read_frames() -> tuple[str, str]:
+            return await stream.__anext__(), await stream.__anext__()
 
-        assert asyncio.run(read_heartbeat()) == ": keep-alive\n\n"
+        assert asyncio.run(read_frames()) == (": connected\n\n", ": keep-alive\n\n")
 
     signals.latest_cursor_async.assert_awaited_once_with(agent_id)
     signals.wait_async.assert_awaited_once_with(agent_id, "10-0")
@@ -81,10 +85,10 @@ def test_stream_updates_does_not_create_a_connection_for_a_read() -> None:
 
     stream = service.stream_updates(agent_id, context, "thread-1")
 
-    async def read_heartbeat() -> str:
-        return await stream.__anext__()
+    async def read_frames() -> tuple[str, str]:
+        return await stream.__anext__(), await stream.__anext__()
 
-    assert asyncio.run(read_heartbeat()) == ": keep-alive\n\n"
+    assert asyncio.run(read_frames()) == (": connected\n\n", ": keep-alive\n\n")
     connections.create.assert_not_called()
 
 
@@ -163,16 +167,17 @@ def test_stream_updates_uses_incremental_reads_and_targeted_status_refreshes() -
     ):
         stream = service.stream_updates(agent_id, context, "thread-1")
 
-        async def read_frames() -> tuple[str, str, str]:
-            return await stream.__anext__(), await stream.__anext__(), await stream.__anext__()
+        async def read_frames() -> list[str]:
+            return [await stream.__anext__() for _ in range(4)]
 
         frames = asyncio.run(read_frames())
 
-    assert frames == (
+    assert frames == [
+        ": connected\n\n",
         f"data: {first_new_message.model_dump_json()}\n\n",
         f"data: {changed_message.model_dump_json()}\n\n",
         f"data: {second_new_message.model_dump_json()}\n\n",
-    )
+    ]
     assert [call.kwargs["after_id"] for call in list_messages.call_args_list] == [
         None,
         None,
@@ -231,11 +236,12 @@ def test_a_resumed_stream_replays_every_page_from_its_cursor() -> None:
         stream = service.stream_updates(agent_id, context, "thread-1", from_id=cursor_id)
 
         async def read_frames() -> list[str]:
-            return [await stream.__anext__() for _ in range(4)]
+            return [await stream.__anext__() for _ in range(5)]
 
         frames = asyncio.run(read_frames())
 
     assert frames == [
+        ": connected\n\n",
         f"data: {first.model_dump_json()}\n\n",
         f"data: {second.model_dump_json()}\n\n",
         f"data: {third.model_dump_json()}\n\n",
@@ -454,3 +460,70 @@ def test_a_turn_is_read_as_its_message_and_the_replies_to_its_delivery() -> None
     cast(Mock, service.web_chat_repository).reply_delivery_ids.assert_called_once_with(
         source_delivery_id=delivery_id, connection_id=connection_id
     )
+
+
+def test_an_idle_message_stream_answers_before_its_first_wakeup_wait_ends() -> None:
+    # The composed API's GZip middleware holds the response headers until the
+    # first body chunk, so a chat with nothing to replay must not wait for the
+    # first keep-alive (15 s) before the browser sees the stream open.
+    agent_id = uuid4()
+    context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
+
+    async def never_wakes(*_: object, **__: object) -> tuple[str, list[CommunicationSignal]]:
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+    signals = Mock()
+    signals.latest_cursor_async = AsyncMock(return_value="10-0")
+    signals.wait_async = never_wakes
+    service = _service(agent_id, uuid4(), signals)
+    app = create_app()
+    app.add_api_route(
+        "/probe-web-chat-stream",
+        lambda: StreamingResponse(
+            service.stream_updates(agent_id, context, "thread-1"), media_type="text/event-stream"
+        ),
+    )
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/probe-web-chat-stream",
+        "raw_path": b"/probe-web-chat-stream",
+        "root_path": "",
+        "query_string": b"",
+        "headers": [(b"host", b"test"), (b"accept-encoding", b"gzip")],
+        "client": ("test", 1),
+        "server": ("test", 80),
+    }
+
+    async def first_messages() -> list[Message]:
+        sent: list[Message] = []
+        body_started = asyncio.Event()
+
+        async def receive() -> Message:
+            await asyncio.Event().wait()
+            raise AssertionError("unreachable")
+
+        async def send(message: Message) -> None:
+            sent.append(message)
+            if message["type"] == "http.response.body":
+                body_started.set()
+
+        with patch.object(service, "_list_messages_for_connection", return_value=[]):
+            request = asyncio.create_task(app(scope, receive, send))
+            try:
+                await asyncio.wait_for(body_started.wait(), timeout=2)
+            finally:
+                request.cancel()
+                with suppress(asyncio.CancelledError):
+                    await request
+        return sent
+
+    sent = asyncio.run(first_messages())
+
+    assert [message["type"] for message in sent[:2]] == ["http.response.start", "http.response.body"]
+    assert sent[0]["status"] == 200
+    assert sent[1]["body"].startswith(b":")

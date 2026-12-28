@@ -55,7 +55,10 @@ class RateFloor:
 
 
 RATE_FLOORS: dict[RateSignal, RateFloor] = {
-    RateSignal.LLM_TOKENS_PER_HOUR: RateFloor(min_value=50_000, min_spread=5_000),
+    # Every model turn carries the Agent's instructions, tools and history, about 23,000
+    # tokens on staging (2026-12-18), so this is about eight turns: an Agent that usually
+    # takes one turn an hour is not flagged for answering a few messages.
+    RateSignal.LLM_TOKENS_PER_HOUR: RateFloor(min_value=200_000, min_spread=5_000),
     RateSignal.LLM_CALLS_PER_HOUR: RateFloor(min_value=30, min_spread=5),
     RateSignal.TOOL_CALLS_PER_HOUR: RateFloor(min_value=30, min_spread=5),
     RateSignal.TOOL_ERROR_RATE: RateFloor(min_value=0.3, min_spread=0.05),

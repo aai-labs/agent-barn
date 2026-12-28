@@ -30,6 +30,7 @@ from api.infrastructure.msteams.manifest import build_app_package as build_teams
 logger = logging.getLogger(__name__)
 
 _MESSAGE_ID_SEPARATOR = ";messageid="
+_APPROVAL_BUTTON_PREFIX = "agentbarn-approval:"
 _PERSONAL_CONVERSATION_TYPE = "personal"
 
 
@@ -262,6 +263,19 @@ class TeamsPlatformPlugin(PlatformPlugin):
             },
         )
         return InboundAdmissionResult(CommunicationPolicyDisposition.ACCEPTED, (envelope,))
+
+    def runtime_relay_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Address a pressed approval button to the Agent.
+
+        OpenClaw drops a channel message that doesn't mention the Agent, and a
+        button press carries no mention.
+        """
+        value = payload.get("value")
+        pressed = value.get("value") if isinstance(value, dict) else None
+        if not isinstance(pressed, str) or not pressed.startswith(_APPROVAL_BUTTON_PREFIX):
+            return payload
+        mention = {"type": "mention", "mentioned": {"id": (payload.get("recipient") or {}).get("id")}}
+        return {**payload, "entities": [*(payload.get("entities") or []), mention]}
 
     def runtime_relay_disposition(
         self,

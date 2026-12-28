@@ -1,7 +1,7 @@
 {
   "id": "agentbarn-listen-in",
   "name": "Agent Barn listen-in guard",
-  "description": "Limit tools on unmentioned turns in listen-in rooms",
+  "description": "Guard unmentioned turns in listen-in rooms",
   "activation": { "onStartup": true },
   "configSchema": {
     "type": "object",
@@ -9,6 +9,10 @@
     "properties": {
       "slackRooms": { "type": "array", "items": { "type": "string" } },
       "agentSlackRooms": {
+        "type": "object",
+        "additionalProperties": { "type": "array", "items": { "type": "string" } }
+      },
+      "allowedTools": {
         "type": "object",
         "additionalProperties": { "type": "array", "items": { "type": "string" } }
       }

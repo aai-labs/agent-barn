@@ -14,6 +14,8 @@ If `setup_complete` is `false`:
 
 If setup is complete, ensure the **email-check** cron job exists with the schedule matching `check_frequency` in USER.md. Create it if missing (creation is idempotent).
 
+Before creating any, list every scheduled job, including paused or disabled ones. A paused job already exists: leave it paused and never resume or re-enable it. Never create a job named in `REMOVED-SCHEDULES.md` in your workspace, if that file exists: someone removed it on purpose.
+
 ## 3. Event Handling
 
 - **Named cron job (email-check):** run cron:email-check in AGENTS.md.

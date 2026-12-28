@@ -14,3 +14,7 @@ class PlatformPrivilegeAlreadySet(Exception):
 
 class LastPlatformAdministrator(Exception):
     pass
+
+
+class PlatformViewerAlreadySet(Exception):
+    pass

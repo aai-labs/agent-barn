@@ -98,6 +98,36 @@ install_plugin @openclaw/slack >/dev/null
 [ ! -e /tmp/openclaw-calls ] || { echo "openclaw was called for a healthy plugin: $(cat /tmp/openclaw-calls)"; exit 1; }
 '
 
+echo 'Slack bot gate: patched once, and it asks only agentbarn-slack-access'
+run '
+D=/tmp/projects/openclaw-slack-abc/node_modules/@openclaw/slack/dist
+mkdir -p "$D"
+printf "async function authorizeSlackBotRoomMessage(params) {\n\treturn true;\n}\nexport { authorizeSlackBotRoomMessage };\n" > "$D/provider-x.js"
+export PLUGIN_PROJECTS=/tmp/projects
+. /app/config/plugins.sh
+patch_slack_bot_rooms && patch_slack_bot_rooms || { echo "the gate was not patched"; exit 1; }
+[ "$(grep -c "agentbarn.slackBotRoomAccess" "$D/provider-x.js")" = 1 ] || { echo "the gate is not patched exactly once"; exit 1; }
+node --input-type=module -e "
+const { authorizeSlackBotRoomMessage: gate } = await import(\"$D/provider-x.js\");
+const params = { ctx: { accountId: \"default\" }, channelId: \"C1\", senderId: \"U1\" };
+if ((await gate(params)) !== false) throw new Error(\"a bot got in without the plugin\");
+globalThis[Symbol.for(\"agentbarn.slackBotRoomAccess\")] = (asked) => asked.accountId === \"default\" && asked.senderId === \"U1\";
+if ((await gate(params)) !== true) throw new Error(\"the plugin was not asked\");
+"
+'
+
+echo 'Slack bot gate missing: the patch fails and Slack bots are turned off'
+run '
+mkdir -p /tmp/projects/openclaw-slack-abc/node_modules/@openclaw/slack/dist "$HOME/.openclaw"
+echo "export {};" > /tmp/projects/openclaw-slack-abc/node_modules/@openclaw/slack/dist/provider-x.js
+echo "{\"channels\":{\"slack\":{\"allowBots\":\"mentions\",\"accounts\":{\"default\":{\"allowBots\":\"mentions\"}}}}}" > "$HOME/.openclaw/openclaw.json"
+export PLUGIN_PROJECTS=/tmp/projects
+. /app/config/plugins.sh
+! patch_slack_bot_rooms 2>/dev/null || { echo "a missing gate was reported as patched"; exit 1; }
+drop_slack_bots
+[ "$(jq "[.. | objects | select(has(\"allowBots\"))] | length" "$HOME/.openclaw/openclaw.json")" = 0 ] || { echo "allowBots survived"; exit 1; }
+'
+
 echo 'clean PVC: doctor must not run'
 run '
 mkdir -p /tmp/bin

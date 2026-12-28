@@ -75,6 +75,15 @@ if (run([\"*\"]).length !== 1 || run(undefined) !== undefined) throw new Error(\
 "
 '
 
+# patch-bot-fast-commands.mjs: a bot's "stop" and /approve skip OpenClaw's fast paths.
+check bot-fast-commands-contract sh -c '
+    cd "$(npm root -g)/openclaw/dist" || exit 1
+    for entry in tryFastAbortFromMessage tryFastApproveFromMessage; do
+        file=$(grep -l "^async function $entry(params) {" ./*.js) || exit 1
+        grep -A1 "^async function $entry(params) {" "$file" | grep -q "if (params.ctx.SenderIsBot === true) return" || exit 1
+    done
+'
+
 if [ "$CLOUD_CLIS" = "true" ]; then
     check aws    aws --version
     check gcloud gcloud version

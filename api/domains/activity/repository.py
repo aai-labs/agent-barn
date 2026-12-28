@@ -12,6 +12,7 @@ from api.domains.activity.models import (
     WAKE_GAP_SECONDS,
     ActivityFilter,
     ActivityTrigger,
+    BackgroundWake,
 )
 from api.domains.agents.models import Agent
 from api.domains.agents.repository import agent_scope_predicates
@@ -331,6 +332,18 @@ class ActivityRepository:
         with self.delegate.engine.connect() as connection:
             value = connection.execute(query).scalar()
         return int(value) if value is not None else None
+
+    def background_wakes(self, agent_id: UUID, organization_id: UUID, window: StatsWindow) -> list[BackgroundWake]:
+        """Every wake in the window that no person's message started, oldest first."""
+        wakes = self._wakes(agent_id, organization_id, window)
+        query = (
+            sa.select(wakes.c.started_at, wakes.c.ended_at, wakes.c.spend)
+            .where(wakes.c.user_triggered.is_(False))
+            .order_by(wakes.c.started_at)
+        )
+        with self.delegate.engine.connect() as connection:
+            rows = connection.execute(query).all()
+        return [BackgroundWake(started_at=row[0], ended_at=row[1], spend=float(row[2] or 0)) for row in rows]
 
     def find_wakes(
         self,

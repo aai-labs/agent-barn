@@ -16,7 +16,7 @@ no live deployment smoke test was performed.
 
 ## Results
 
-From `ui/`:
+From `web/`:
 
 ```sh
 pnpm exec playwright test tests/e2e/organizations.spec.ts --project chromium
