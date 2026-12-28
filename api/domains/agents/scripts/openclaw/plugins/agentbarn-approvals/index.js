@@ -23,7 +23,14 @@ const ANSWER_GRACE_MS = 5_000;
 const HOOK_TIMEOUT_MS = ASK_WINDOW_MS + 30_000;
 const ASK_PORT = Number(process.env.AGENTBARN_LIVE_PORT || 8083);
 const SUB_AGENT_SESSION = ":subagent:";
-const CHAT_CHANNELS = ["telegram", "slack", "discord"];
+const BUTTON_CHANNELS = ["telegram", "slack", "discord"];
+const TEAMS = "msteams";
+const WHATSAPP = "whatsapp";
+const CHAT_CHANNELS = [...BUTTON_CHANNELS, TEAMS, WHATSAPP];
+const HOLDS_LATER_MESSAGES = ["discord", TEAMS, WHATSAPP];
+const OPENCLAW_REPLY_ORDER = Symbol.for("openclaw.foregroundReplyFences");
+const WHATSAPP_GROUP = /:whatsapp:group:([^:]+)/;
+const REPLY_COUNTS_AS_MENTION = ["discord", WHATSAPP];
 const SLACK_SENDER_CHECK = Symbol.for("agentbarn.slackSenderIsPerson");
 const AFTER_OTHER_PLUGINS = -100;
 const BUTTON_NAMESPACE = "agentbarn-approval";
@@ -40,6 +47,7 @@ const CHOICES = {
 const MENTION = /<@!?[^>]+>|(?:^|\s)@\S+/g;
 const CHAT_MARKUP = /<(?=\S)/g;
 const MAX_SHOWN_CHARS = 1_500;
+const QUESTION_TITLE = "This command needs approval:";
 const NOT_ACTIVE = "That approval is no longer active.";
 const SLACK_LISTED_ONLY =
   "Only people who may message me directly can use the buttons. Everyone else can mention me with their answer.";
@@ -320,18 +328,67 @@ function typedAnswers(choices) {
   return choices.map((choice) => CHOICES[choice].words).join(", ");
 }
 
+function channelSetting(config, channel, accountId, name) {
+  const settings = config?.channels?.[channel];
+  return settings?.accounts?.[accountId]?.[name] ?? settings?.[name];
+}
+
 async function mayAnswer(event, ctx, config) {
   if (!event.senderId) return false;
   if ((event.channel ?? ctx?.channelId) !== "slack") return true;
-  const slack = config?.channels?.slack;
-  if (!(slack?.accounts?.[ctx?.accountId]?.allowBots ?? slack?.allowBots)) return true;
+  if (!channelSetting(config, "slack", ctx?.accountId, "allowBots")) return true;
   return (await globalThis[SLACK_SENDER_CHECK]?.({ accountId: ctx?.accountId, senderId: event.senderId })) === true;
+}
+
+function teamsPress(content) {
+  try {
+    const { value } = JSON.parse(content);
+    const [namespace, id, choice] = value.split(":");
+    return namespace === BUTTON_NAMESPACE ? { id, choice } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function tell(runtime, route, text, log) {
+  sendToChat(runtime, route, { text }).catch((error) =>
+    log?.warn?.(`agentbarn-approvals could not send a note about a question: ${error}`),
+  );
+}
+
+function chatTarget(channel, sessionKey, event, ctx) {
+  if (channel !== WHATSAPP) return ctx?.conversationId;
+  return event.isGroup ? WHATSAPP_GROUP.exec(sessionKey)?.[1] : event.senderId;
+}
+
+function letAnswersThrough({ channel }, sessionKey) {
+  const tails = globalThis[OPENCLAW_REPLY_ORDER]?.tails;
+  if (!HOLDS_LATER_MESSAGES.includes(channel) || !(tails instanceof Map)) return;
+  for (const key of tails.keys()) {
+    const [, heldChannel, , heldSession] = JSON.parse(key);
+    if (heldChannel === channel && heldSession === sessionKey) tails.delete(key);
+  }
 }
 
 async function readMessage(event, ctx, runtime, log) {
   const sessionKey = event.sessionKey ?? ctx?.sessionKey;
   const channel = event.channel ?? ctx?.channelId;
   if (!sessionKey || !CHAT_CHANNELS.includes(channel)) return undefined;
+  const here = {
+    channel,
+    to: chatTarget(channel, sessionKey, event, ctx),
+    accountId: ctx?.accountId,
+    isGroup: Boolean(event.isGroup),
+  };
+  const press = channel === TEAMS && teamsPress(event.content);
+  if (press) {
+    const pressed = questions.get(press.id);
+    const answered = event.senderId && pressed?.sessionKey === sessionKey && pressed.choices.includes(press.choice);
+    if (answered) pressed.answer(press.choice);
+    const text = answered ? CHOICES[press.choice].done : NOT_ACTIVE;
+    tell(runtime, answered ? pressed.route : { ...routes.get(sessionKey), ...here }, text, log);
+    return { handled: true };
+  }
   const question = questionIn(sessionKey);
   if (question && (await mayAnswer(event, ctx, runtime.config.current()))) {
     const words = String(event.content ?? "").replace(MENTION, " ").replace(/\s+/g, " ").trim().replace(/[.!,]+$/, "");
@@ -340,20 +397,13 @@ async function readMessage(event, ctx, runtime, log) {
       question.answer(choice);
       return { handled: true };
     }
-    if (!event.isGroup) {
-      const text = `A command is waiting. Please reply with one of: ${typedAnswers(question.choices)}`;
-      sendToChat(runtime, question.route, { text }).catch((error) =>
-        log?.warn?.(`agentbarn-approvals could not say which answers count: ${error}`),
-      );
+    if (!event.isGroup || HOLDS_LATER_MESSAGES.includes(channel)) {
+      const text = `A command is waiting. Please ${answerWith(question.route)} one of: ${typedAnswers(question.choices)}`;
+      tell(runtime, question.route, text, log);
       return { handled: true };
     }
   }
-  Object.assign(routeOf(sessionKey), {
-    channel,
-    to: ctx?.conversationId,
-    accountId: ctx?.accountId,
-    isGroup: Boolean(event.isGroup),
-  });
+  Object.assign(routeOf(sessionKey), here);
   return undefined;
 }
 
@@ -365,7 +415,7 @@ async function readPress(channel, press, log) {
   if (answered) question.answer(choice);
   try {
     if (!answered) await press.respond.reply({ text: NOT_ACTIVE });
-    else await showDecision(channel, press.respond, `${CHOICES[choice].done}:\n${question.shown}`);
+    else await showDecision(channel, press.respond, `${CHOICES[choice].done}:\n${defuse(question.shown)}`);
   } catch (error) {
     log?.warn?.(`agentbarn-approvals could not update a question: ${error}`);
   }
@@ -379,32 +429,66 @@ function showDecision(channel, respond, text) {
   return respond.editMessage({ text: escaped, blocks: [] });
 }
 
+function defuse(text) {
+  return text.replaceAll("```", "`\u200b``").replace(CHAT_MARKUP, "<\u200b");
+}
+
 function shorten(shown) {
-  const text = shown.replaceAll("```", "`\u200b``").replace(CHAT_MARKUP, "<\u200b");
-  if (text.length <= MAX_SHOWN_CHARS) return text;
-  return `${text.slice(0, MAX_SHOWN_CHARS)}\n[${text.length - MAX_SHOWN_CHARS} more characters not shown]`;
+  if (shown.length <= MAX_SHOWN_CHARS) return shown;
+  return `${shown.slice(0, MAX_SHOWN_CHARS)}\n[${shown.length - MAX_SHOWN_CHARS} more characters not shown]`;
 }
 
 function onlyListedCanPress(route, config) {
   if (route.channel !== "slack" || !route.isGroup) return false;
-  const slack = config?.channels?.slack;
-  const allowed = slack?.accounts?.[route.accountId]?.allowFrom ?? slack?.allowFrom ?? [];
+  const allowed = channelSetting(config, "slack", route.accountId, "allowFrom") ?? [];
   return allowed.length > 0 && !allowed.includes("*");
 }
 
-function questionText(shown, choices, minutes, route, config) {
-  const inRoom = route.channel === "discord" ? "reply to this message with" : "mention me with";
-  const answer = route.isGroup ? inRoom : "reply with";
-  return [
-    `This command needs approval:\n\`\`\`\n${shown}\n\`\`\``,
-    `Press a button, or ${answer} one of: ${typedAnswers(choices)}. It won't run without an answer within ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
-    onlyListedCanPress(route, config) && SLACK_LISTED_ONLY,
-  ]
-    .filter(Boolean)
-    .join("\n");
+function answerWith({ channel, isGroup }) {
+  if (!isGroup) return "reply with";
+  return REPLY_COUNTS_AS_MENTION.includes(channel) ? "reply to this message with" : "mention me with";
 }
 
-async function sendQuestion(runtime, route, id, text, choices) {
+function howToAnswer(choices, minutes, route, config) {
+  const start = route.channel === WHATSAPP ? "To answer," : "Press a button, or";
+  const answer = `${start} ${answerWith(route)} one of: ${typedAnswers(choices)}.`;
+  const limit = `It won't run without an answer within ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+  return [`${answer} ${limit}`, onlyListedCanPress(route, config) && SLACK_LISTED_ONLY].filter(Boolean).join("\n");
+}
+
+function teamsCard(id, shown, instructions, choices) {
+  return {
+    type: "AdaptiveCard",
+    version: "1.4",
+    body: [
+      { type: "TextBlock", text: QUESTION_TITLE, wrap: true },
+      ...shown.split("\n").map((line) => ({
+        type: "RichTextBlock",
+        spacing: "None",
+        inlines: [{ type: "TextRun", text: line || " ", fontType: "Monospace" }],
+      })),
+      { type: "TextBlock", text: instructions, wrap: true },
+    ],
+    actions: choices.map((choice) => ({
+      type: "Action.Submit",
+      title: CHOICES[choice].label,
+      data: { value: `${BUTTON_NAMESPACE}:${id}:${choice}`, label: CHOICES[choice].label },
+    })),
+  };
+}
+
+async function sendQuestion(runtime, route, id, shown, instructions, choices) {
+  if (route.channel === TEAMS) {
+    const presentationCard = teamsCard(id, shown, instructions, choices);
+    await sendToChat(runtime, route, { text: QUESTION_TITLE, channelData: { msteams: { presentationCard } } });
+    return;
+  }
+  const code = `${QUESTION_TITLE}\n\`\`\`\n${defuse(shown)}\n\`\`\``;
+  const text = `${code}\n${instructions}`;
+  if (route.channel === WHATSAPP) {
+    await sendToChat(runtime, route, { text: `${code}\n\n${instructions}` });
+    return;
+  }
   const buttons = choices.map((choice) => ({
     label: CHOICES[choice].label,
     action: { type: "callback", value: `${BUTTON_NAMESPACE}:${id}:${choice}` },
@@ -414,8 +498,10 @@ async function sendQuestion(runtime, route, id, text, choices) {
   await sendToChat(runtime, route, { text, presentation: { blocks: [{ type: "buttons", buttons }] } });
 }
 
-async function sendToChat(runtime, route, payload) {
+async function sendToChat(runtime, route, given) {
   const { channel, to, accountId, threadId } = route;
+  const prefix = channel === WHATSAPP && channelSetting(runtime.config.current(), channel, accountId, "responsePrefix");
+  const payload = prefix ? { ...given, text: `${prefix} ${given.text}` } : given;
   const adapter = await runtime.channel.outbound.loadAdapter(channel);
   const target = { cfg: runtime.config.current(), to, text: payload.text, accountId, threadId, payload };
   const { presentation } = payload;
@@ -436,7 +522,9 @@ async function askInChat(runtime, sessionKey, shown, choices, remaining, signal)
   questions.set(id, { sessionKey, route, choices, shown: text, answer });
   try {
     const minutes = Math.max(1, Math.round(remaining / 60_000));
-    await sendQuestion(runtime, route, id, questionText(text, choices, minutes, route, runtime.config.current()), choices);
+    const instructions = howToAnswer(choices, minutes, route, runtime.config.current());
+    letAnswersThrough(route, sessionKey);
+    await sendQuestion(runtime, route, id, text, instructions, choices);
     const choice = signal?.aborted ? undefined : await answered;
     signal?.throwIfAborted();
     return { choice };
@@ -678,7 +766,7 @@ export default {
     api.on("model_call_started", forgetWindow);
     api.on("message_received", rememberThread);
     api.on("before_dispatch", (event, ctx) => readMessage(event, ctx, api.runtime, api.logger), { priority: AFTER_OTHER_PLUGINS });
-    for (const channel of CHAT_CHANNELS) {
+    for (const channel of BUTTON_CHANNELS) {
       api.registerInteractiveHandler({
         channel,
         namespace: BUTTON_NAMESPACE,

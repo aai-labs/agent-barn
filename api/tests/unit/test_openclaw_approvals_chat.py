@@ -17,10 +17,13 @@ from hamcrest import (
 
 _PLUGIN = Path(__file__).resolve().parents[2] / "domains/agents/scripts/openclaw/plugins/agentbarn-approvals/index.js"
 _SESSION = "agent:main:slack:channel:c1:thread:171.1"
+_WHATSAPP_GROUP = "agent:main:whatsapp:group:120363@g.us"
 _DRIVE = """
 const { default: plugin } = await import(process.argv[1]);
-const { mode, channel, group, steps, config, failSend, people } = JSON.parse(process.argv[2]);
+const { mode, channel, group, steps, config, failSend, people, held } = JSON.parse(process.argv[2]);
 const session = process.argv[3];
+const tails = new Map(held.map((key) => [JSON.stringify(key), Promise.resolve()]));
+if (held.length) globalThis[Symbol.for("openclaw.foregroundReplyFences")] = { tails };
 const hooks = {};
 const presses = {};
 const sent = [];
@@ -53,6 +56,10 @@ const results = [];
 const handled = [];
 const pending = [];
 for (const step of steps) {
+  if (step.teamsPress) {
+    const { actions } = sent[0].payload.channelData.msteams.presentationCard;
+    step.message = JSON.stringify(actions.find(({ title }) => title === step.teamsPress).data);
+  }
   if (step.message) {
     const key = step.session ?? session;
     const base = { sessionKey: key, senderId: step.sender ?? "u1" };
@@ -90,7 +97,8 @@ for (const step of steps) {
 }
 const settled = results.map((result) => result !== null);
 if (!steps.some((step) => step.open)) await Promise.all(pending);
-console.log(JSON.stringify({ sent, results, handled, replies, edits, settled }));
+const stillHeld = [...tails.keys()].map((key) => JSON.parse(key));
+console.log(JSON.stringify({ stillHeld, sent, results, handled, replies, edits, settled }));
 process.exit(0);
 """
 
@@ -103,6 +111,8 @@ def _drive(
     config: dict | None = None,
     fail_send: bool = False,
     people: list[str] | None = None,
+    session: str = _SESSION,
+    held: list[list[str]] | None = None,
 ) -> dict:
     node = shutil.which("node")
     assert node is not None, "node is required to exercise the OpenClaw plugin"
@@ -114,9 +124,10 @@ def _drive(
         "config": config or {},
         "failSend": fail_send,
         "people": people,
+        "held": held or [],
     }
     result = subprocess.run(
-        [node, "--input-type=module", "-e", _DRIVE, _PLUGIN.as_uri(), json.dumps(given), _SESSION],
+        [node, "--input-type=module", "-e", _DRIVE, _PLUGIN.as_uri(), json.dumps(given), session],
         check=True,
         capture_output=True,
         text=True,
@@ -193,10 +204,29 @@ def test_a_typed_answer_works_with_and_without_a_mention(words: str, outcome) ->
     assert_that(result["handled"][1], equal_to({"handled": True}))
 
 
-def test_other_talk_in_a_room_reaches_the_agent_and_leaves_the_question_open() -> None:
-    result = _drive({"command": "rm notes.md"}, {"message": "deny everything he says"}, {"message": "deny"})
+@pytest.mark.parametrize("channel", ["slack", "telegram"])
+def test_other_talk_in_a_room_reaches_the_agent_and_leaves_the_question_open(channel: str) -> None:
+    steps = {"command": "rm notes.md"}, {"message": "deny everything he says"}, {"message": "deny"}
+    result = _drive(*steps, channel=channel)
 
     assert_that(result["handled"], equal_to([None, None, {"handled": True}]))
+    assert_that(result["results"][0], _refused("denied"))
+
+
+@pytest.mark.parametrize(
+    ("channel", "how"),
+    [
+        ("discord", "reply to this message with"),
+        ("whatsapp", "reply to this message with"),
+        ("msteams", "mention me with"),
+    ],
+)
+def test_other_talk_is_stopped_where_it_would_hold_up_the_answer(channel: str, how: str) -> None:
+    steps = {"command": "rm notes.md"}, {"message": "hmm"}, {"message": "deny"}
+    result = _drive(*steps, channel=channel, session=_WHATSAPP_GROUP)
+
+    assert_that(result["handled"], equal_to([None, {"handled": True}, {"handled": True}]))
+    assert_that(result["sent"][1]["text"], contains_string(f"Please {how} one of: approve"))
     assert_that(result["results"][0], _refused("denied"))
 
 
@@ -257,12 +287,16 @@ def test_a_message_elsewhere_in_the_chat_does_not_move_the_next_question() -> No
         ("telegram", True, "mention me with"),
         ("discord", True, "reply to this message with"),
         ("discord", False, "reply with"),
+        ("msteams", True, "mention me with"),
+        ("msteams", False, "reply with"),
     ],
 )
 def test_the_question_says_how_to_answer(channel: str, group: bool, how: str) -> None:
     result = _drive({"command": "rm a"}, {"message": "deny"}, channel=channel, group=group)
 
-    assert_that(result["sent"][0]["text"], contains_string(f"Press a button, or {how} one of:"))
+    [message] = result["sent"]
+    text = _teams_card(message)["body"][-1]["text"] if channel == "msteams" else message["text"]
+    assert_that(text, contains_string(f"Press a button, or {how} one of:"))
 
 
 def test_an_old_button_does_nothing() -> None:
@@ -325,12 +359,110 @@ def test_a_chat_that_was_never_seen_is_not_asked() -> None:
     assert_that(result["sent"], empty())
 
 
-@pytest.mark.parametrize("channel", ["msteams", "whatsapp"])
-def test_apps_that_cannot_ask_yet_say_so(channel: str) -> None:
-    result = _drive({"command": "rm notes.md"}, channel=channel)
+def test_an_app_that_cannot_ask_says_so() -> None:
+    result = _drive({"command": "rm notes.md"}, channel="signal")
 
     assert_that(result["results"][0], _refused("can't ask for it here yet"))
     assert_that(result["sent"], empty())
+
+
+def _teams_card(message: dict) -> dict:
+    return message["payload"]["channelData"]["msteams"]["presentationCard"]
+
+
+def _teams_press(result: dict, label: str) -> str:
+    [action] = [action for action in _teams_card(result["sent"][0])["actions"] if action["title"] == label]
+    assert_that(action["type"], equal_to("Action.Submit"))
+    return json.dumps(action["data"])
+
+
+@pytest.mark.parametrize(
+    ("press", "outcome", "confirmed"),
+    [
+        ("Allow once", equal_to({}), "Allowed once"),
+        ("Allow for this conversation", equal_to({}), "Allowed for this conversation"),
+        ("Deny", _refused("denied"), "Denied"),
+    ],
+)
+def test_a_teams_button_arrives_as_a_message_and_answers(press: str, outcome, confirmed: str) -> None:
+    result = _drive({"command": "rm notes.md"}, {"teamsPress": press}, channel="msteams")
+
+    assert_that(result["results"][0], outcome)
+    assert_that(result["handled"][1], equal_to({"handled": True}))
+    assert_that(result["sent"][1], has_entries(to="c1", threadId="171.1", text=confirmed))
+
+
+def test_an_old_teams_button_does_nothing_and_never_reaches_the_agent() -> None:
+    result = _drive({"command": "rm notes.md"}, {"message": "deny"}, {"teamsPress": "Allow once"}, channel="msteams")
+
+    assert_that(result["results"][0], _refused("denied"))
+    assert_that(result["handled"][2], equal_to({"handled": True}))
+    assert_that(result["sent"][1]["text"], equal_to("That approval is no longer active."))
+
+
+def test_a_teams_button_does_not_count_in_another_conversation() -> None:
+    elsewhere = {"teamsPress": "Allow once", "session": "agent:main:msteams:channel:c2", "to": "c2"}
+
+    result = _drive({"command": "rm notes.md", "open": True}, elsewhere, channel="msteams")
+
+    assert_that(result["settled"], equal_to([False]))
+    assert_that(result["sent"][1], has_entries(to="c2", text="That approval is no longer active."))
+
+
+def test_teams_shows_the_command_as_plain_text() -> None:
+    command = "echo '[good](https://evil.test)'\nrm **notes**"
+    result = _drive({"command": command}, {"message": "deny"}, channel="msteams")
+
+    lines = [block for block in _teams_card(result["sent"][0])["body"] if block["type"] == "RichTextBlock"]
+    shown = [line["inlines"][0]["text"] for line in lines]
+    assert_that(shown, equal_to(command.split("\n")))
+
+
+@pytest.mark.parametrize("words", ["approve", "@37060000000 approve"])
+def test_whatsapp_is_answered_by_typing(words: str) -> None:
+    result = _drive({"command": "rm notes.md"}, {"message": words}, channel="whatsapp", session=_WHATSAPP_GROUP)
+
+    [message] = result["sent"]
+    assert_that(message["payload"], equal_to({"text": message["text"]}))
+    assert_that(message["text"], contains_string("To answer, reply to this message with one of: approve"))
+    assert_that(message["text"], not_(contains_string("button")))
+    assert_that(result["results"][0], equal_to({}))
+
+
+@pytest.mark.parametrize(
+    ("group", "session", "to"),
+    [
+        (True, _WHATSAPP_GROUP, "120363@g.us"),
+        (True, f"{_WHATSAPP_GROUP}:thread:whatsapp-account-work", "120363@g.us"),
+        (False, "agent:main:whatsapp:direct:+370600", "u1"),
+    ],
+)
+def test_whatsapp_is_asked_in_the_chat_the_request_came_from(group: bool, session: str, to: str) -> None:
+    steps = {"command": "rm a"}, {"message": "deny"}
+    result = _drive(*steps, channel="whatsapp", group=group, session=session)
+
+    assert_that(result["sent"][0]["to"], equal_to(to))
+
+
+@pytest.mark.parametrize("channel", ["discord", "msteams", "whatsapp"])
+def test_answers_do_not_wait_behind_the_turn_that_asks(channel: str) -> None:
+    mine = ["foreground", channel, "default", _WHATSAPP_GROUP, "group", "x"]
+    others = [
+        ["foreground", channel, "default", "agent:main:whatsapp:group:other@g.us", "group", "y"],
+        ["foreground", "slack", "default", _WHATSAPP_GROUP, "group", "x"],
+    ]
+    steps = {"command": "rm a"}, {"message": "deny"}
+    result = _drive(*steps, channel=channel, session=_WHATSAPP_GROUP, held=[mine, *others])
+
+    assert_that(result["stillHeld"], equal_to(others))
+
+
+def test_whatsapp_marks_the_question_as_the_agents_in_your_own_chat() -> None:
+    config = {"channels": {"whatsapp": {"responsePrefix": "🤖"}}}
+
+    result = _drive({"command": "rm a"}, {"message": "deny"}, channel="whatsapp", group=False, config=config)
+
+    assert_that(result["sent"][0]["text"].startswith("🤖 This command needs approval"), equal_to(True))
 
 
 def test_a_pressed_question_shows_what_was_decided() -> None:

@@ -235,7 +235,7 @@ def test_a_bot_asks_through_its_own_adapter() -> None:
 
 def test_a_chat_app_cannot_be_asked_yet() -> None:
     call = _call(
-        ctx={"requester": {"channel": "whatsapp", "senderId": "7"}, "sessionKey": "agent:main:telegram:direct:7"}
+        ctx={"requester": {"channel": "signal", "senderId": "7"}, "sessionKey": "agent:main:telegram:direct:7"}
     )
 
     result = _ask("manual", [], [call])

@@ -19,7 +19,7 @@ repositories for your first tool actions. Model calls can incur provider charges
 
 Both runtimes run as separate Agent pods managed by Agent Barn. Runtime choice
 does not imply identical features: both have a command-approval mode, but
-OpenClaw cannot ask a person in Teams, WhatsApp or Workflows yet. In its
+OpenClaw cannot ask a person in Workflows yet. In its
 automatic mode it runs the commands a decision model judges safe and asks about
 the rest; in manual mode it asks about every command; where it cannot ask, it
 refuses them. With approval off it runs them. Do not assume that every action

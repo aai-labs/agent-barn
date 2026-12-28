@@ -191,6 +191,39 @@ def test_runtime_teams_webhook_is_verified_and_relayed_to_the_private_agent_serv
     assert request.call_args.kwargs["max_retries"] == 0
 
 
+def _relayed_teams_activity(activity: dict) -> dict:
+    service, plugin, connection = _teams_runtime_service()
+    credentials = json.dumps({"app_id": "app", "app_password": "secret", "tenant_id": "tenant"})
+    upstream = SimpleNamespace(status_code=200, content=b"", headers={})
+    with (
+        patch("api.domains.communications.teams_runtime_webhook.decrypt_token", return_value=credentials),
+        patch.object(plugin, "verify_webhook"),
+        patch("api.domains.communications.teams_runtime_webhook.resilient_request", return_value=upstream) as request,
+    ):
+        service.relay(connection.id, activity, "Bearer signed-token")
+    return json.loads(request.call_args.kwargs["content"])
+
+
+def test_a_pressed_approval_button_reaches_the_runtime_as_a_message_to_the_agent() -> None:
+    pressed = {
+        **_teams_activity(),
+        "text": "",
+        "value": {"value": "agentbarn-approval:abc:once", "label": "Allow once"},
+    }
+
+    relayed = _relayed_teams_activity(pressed)
+
+    mention = {"type": "mention", "mentioned": {"id": "bot-id"}}
+    assert relayed == {**pressed, "entities": [mention]}
+
+
+@pytest.mark.parametrize("value", ["agentbarn-approval:abc:once", {"value": "other:abc"}, {"value": 7}, None])
+def test_other_teams_card_values_are_relayed_unchanged(value: object) -> None:
+    activity = {**_teams_activity(), "value": value}
+
+    assert _relayed_teams_activity(activity) == activity
+
+
 def test_runtime_teams_webhook_target_url_is_configurable() -> None:
     service, plugin, connection = _teams_runtime_service()
     service.config.teams_runtime_webhook_url = "http://host.docker.internal:3978/api/messages"

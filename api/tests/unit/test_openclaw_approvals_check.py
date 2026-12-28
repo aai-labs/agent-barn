@@ -10,7 +10,7 @@ from hamcrest import assert_that, contains_string, equal_to, has_entries, less_t
 
 _PLUGIN = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "openclaw" / "plugins" / "agentbarn-approvals"
 _BOT = "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee"
-_PERSON = {"channel": "whatsapp", "senderId": "7"}
+_PERSON = {"channel": "signal", "senderId": "7"}
 _WEB = {"channel": "webchat"}
 _SUB_AGENT = {"channel": "telegram"}
 _MAX_CHECK_SECONDS = 5
