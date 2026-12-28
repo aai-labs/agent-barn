@@ -71,8 +71,8 @@ Agent configuration → Profile → Runtime & deployment: the **Browser** tile, 
 | Restore point exclusion | `OPENCLAW_EXCLUDED` in `../../api/domains/agents/restore_point_job.py` |
 | Permission | `AGENT_BROWSER_MANAGE` in `../../api/domains/rbac/catalog.py`; `allowed_actions` in `../../api/domains/agents/authorization.py` |
 | Migration | `../../api/migrations/versions/3d87eabae790_let_organizations_turn_on_an_agents_browser.py` |
-| UI | `../../ui/src/features/agents/components/agent-browser-tile.tsx`, `../../ui/src/features/agents/hooks/use-set-agent-browser.ts` |
-| Tests | `../../api/tests/integration/test_agent_browser.py`, `../../api/tests/integration/test_agent_browser_migration.py`, `../../api/tests/unit/test_agent_browser.py`, `../../api/tests/unit/test_browser_setup_script.py` (the script against fake `npm`, `node`, `df` and `agent-browser`), `../../api/tests/unit/test_agents_md_budget.py`, `../../ui/tests/e2e/agent-browser.spec.ts` |
+| UI | `../../web/src/features/agents/components/agent-browser-tile.tsx`, `../../web/src/features/agents/hooks/use-set-agent-browser.ts` |
+| Tests | `../../api/tests/integration/test_agent_browser.py`, `../../api/tests/integration/test_agent_browser_migration.py`, `../../api/tests/unit/test_agent_browser.py`, `../../api/tests/unit/test_browser_setup_script.py` (the script against fake `npm`, `node`, `df` and `agent-browser`), `../../api/tests/unit/test_agents_md_budget.py`, `../../web/tests/e2e/agent-browser.spec.ts` |
 
 ## Change impact
 

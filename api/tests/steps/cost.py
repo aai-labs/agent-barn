@@ -42,6 +42,7 @@ def there_are_cost_records(
     minutes_ago: int = 5,
     occurred_at: datetime | None = None,
     spacing_seconds: int = 1,
+    healed_at: datetime | None = None,
 ):
     """Write cost rows directly.
 
@@ -56,7 +57,8 @@ def there_are_cost_records(
     keeps the Organization and drops only the Agent, as memory costs do.
 
     ``occurred_at`` pins the calls to an exact instant instead of ``minutes_ago``,
-    for tests that care which calendar month a row lands in.
+    for tests that care which calendar month a row lands in. ``healed_at`` marks the
+    rows as costs only healing found.
     """
 
     def step(context):
@@ -73,7 +75,8 @@ def there_are_cost_records(
                 organization_name if organization_name is not None else getattr(context.organization, "name", None)
             )
             if without_agent:
-                resolved_agent_id = resolved_agent_name = None
+                # As memory and Template check records are: no Agent, but a name when given.
+                resolved_agent_id, resolved_agent_name = None, agent_name
         # Rows walk backwards from the base time, so `count` rows land inside one
         # burst at the default spacing and in separate ones at a wide spacing.
         base = occurred_at if occurred_at is not None else datetime.now(UTC) - timedelta(minutes=minutes_ago)
@@ -97,6 +100,7 @@ def there_are_cost_records(
                 organization_name=resolved_org_name,
                 is_memory=is_memory,
                 source=source,
+                healed_at=healed_at,
             )
             for index in range(count)
         ]

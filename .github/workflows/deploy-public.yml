@@ -162,8 +162,8 @@ jobs:
             tag: ${{ needs.resolve.outputs.api_image_tag }}
           - image: agentbarn-ui
             name: ui
-            context: ui
-            file: ui/Dockerfile
+            context: web
+            file: web/Dockerfile
             tag: ${{ needs.resolve.outputs.ui_image_tag }}
           - image: agentbarn-hermes-base
             name: hermes-base
@@ -218,7 +218,6 @@ jobs:
           load: true
           push: false
           tags: ${{ steps.meta.outputs.tags }}
-          build-args: ${{ matrix.name == 'ui' && format('NEXT_PUBLIC_BACKEND_URL=https://{0}', needs.resolve.outputs.api_host) || '' }}
           cache-from: type=gha,scope=public-${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=public-${{ matrix.name }}
           no-cache-filters: ${{ matrix.rust_build && 'rust-build' || '' }}
@@ -238,7 +237,6 @@ jobs:
           file: ${{ matrix.file }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          build-args: ${{ matrix.name == 'ui' && format('NEXT_PUBLIC_BACKEND_URL=https://{0}', needs.resolve.outputs.api_host) || '' }}
           cache-from: type=gha,scope=public-${{ matrix.name }}
           no-cache-filters: ${{ matrix.rust_build && 'rust-build' || '' }}
 

@@ -1,0 +1,108 @@
+# Serves the built web app: static files, with every unknown path answered by the app
+# shell so the client router can take it. The ingress sends /api and the OAuth discovery
+# paths to the API before they reach this server.
+server {
+    listen 3000;
+    server_name _;
+    root /usr/share/nginx/html;
+    # Says "nginx" without the version.
+    server_tokens off;
+
+    # Resolved per request, so the server starts even when the API is not up yet.
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=30s;
+    set $backend "${BACKEND_URL}";
+
+    # The build ships a .gz beside each text file; anything else is compressed here.
+    gzip_static on;
+    gzip on;
+    gzip_comp_level 6;
+    gzip_types text/css application/javascript application/json image/svg+xml text/plain;
+    gzip_min_length 1024;
+
+    add_header X-Frame-Options "DENY" always;
+
+    # Fingerprinted by the build: safe to keep forever.
+    location /assets/ {
+        add_header X-Frame-Options "DENY" always;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    # Public developer content lives on the Product API.
+    location ~ ^/llms(-full)?\.txt$ {
+        proxy_pass $backend/api/v1$uri;
+        proxy_hide_header Content-Type;
+        add_header Content-Type "text/markdown; charset=utf-8" always;
+    }
+
+    location = /index.html {
+        internal;
+        # The shell names the current build's files, so it is never reused stale.
+        add_header Cache-Control "no-cache" always;
+        add_header X-Frame-Options "DENY" always;
+    }
+
+    # With or without the trailing slash: the router serves both.
+    location ~ ^/login/?$ {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Content-Security-Policy "frame-ancestors 'none'" always;
+        try_files /index.html =404;
+    }
+
+    location /oauth/ {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Content-Security-Policy "frame-ancestors 'none'" always;
+        try_files /index.html =404;
+    }
+
+    # A Share Link page comes from the API, which answers with the link's own status, the
+    # card link previews read, and its own restrictive policy. Any single segment of token
+    # characters goes, whatever its length, so a mistyped or cut-short link gets the Share
+    # Link's own 404 page: the API checks the shape (43 characters) before anything else.
+    # Any other path under /s/ is the app's, and gets its not-found page.
+    location ~ ^/s/([A-Za-z0-9_-]+)$ {
+        proxy_pass $backend/api/v1/public/shared-transcripts/$1/page;
+        # With its port, for the card image's address.
+        proxy_set_header Host $http_host;
+        # A public read: the API is asked the same thing whoever asks. The reader's session,
+        # any body they sent and any cookie the API might set stay out of it.
+        limit_except GET { deny all; }
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+        proxy_hide_header Set-Cookie;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 10s;
+        # The API failing or unreachable: say so in the page's own look, not as a bare error.
+        proxy_intercept_errors on;
+        error_page 500 502 503 504 =503 /share/unavailable.html;
+    }
+
+    # Shown when the API can't send the page. It is a file, so its stylesheet can't carry
+    # a per-response nonce the way the API's page does; it shows nothing anyone wrote.
+    location = /share/unavailable.html {
+        internal;
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Cache-Control "private, no-store" always;
+    }
+
+    # The Share Link page's script keeps one name, which the API's page refers to, so it
+    # is checked for a newer build on every use. What it imports is under /assets/.
+    location = /share/entry.js {
+        add_header X-Frame-Options "DENY" always;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri =404;
+    }
+
+    location / {
+        try_files $uri /index.html;
+    }
+}

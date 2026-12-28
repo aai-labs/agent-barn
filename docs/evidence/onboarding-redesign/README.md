@@ -37,7 +37,7 @@ while the example admin settings show $20: credit changes apply to new trials.
 
 - Full production browser suite: 789 passed, zero retries, at `576609f6`.
 - Final UI eligibility change: 105 affected tests passed at `1ede6ddb`:
-  `pnpm exec playwright test tests/e2e/dashboard-page.spec.ts tests/e2e/hire-dialog.spec.ts tests/e2e/ready-made-agent.spec.ts tests/e2e/trial-onboarding.spec.ts --project=chromium` (from `ui/`).
+  `pnpm exec playwright test tests/e2e/dashboard-page.spec.ts tests/e2e/hire-dialog.spec.ts tests/e2e/ready-made-agent.spec.ts tests/e2e/trial-onboarding.spec.ts --project=chromium` (from `web/`).
 - Full API validation earlier in the branch: 4,850 unique cases passed, one expected
   empty-provider skip, including 19 Kubernetes cases, at `39099878`.
 - Subsequent persisted signup-policy change: 106 unique relevant API cases passed

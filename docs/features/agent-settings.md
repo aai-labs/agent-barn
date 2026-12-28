@@ -77,18 +77,18 @@ The platform default model is the third fallback behind `resolve_default_model`,
 | Transaction boundary and outbox staging   | `../../api/domains/agent_settings/repository.py`             |
 | Cross-domain resolution seam              | `../../api/domains/agent_settings/lookup.py`                 |
 | HTTP routes                               | `../../api/domains/agent_settings/routes.py`                 |
-| Platform default model                    | `../../api/domains/agent_settings/platform_routes.py`, `platform_service.py`, `platform_repository.py`, `platform_models.py`; `../../ui/src/features/agent-settings/components/platform-default-model-settings.tsx` |
+| Platform default model                    | `../../api/domains/agent_settings/platform_routes.py`, `platform_service.py`, `platform_repository.py`, `platform_models.py`; `../../web/src/features/agent-settings/components/platform-default-model-settings.tsx` |
 | Model resolution at Agent start           | `../../api/domains/agents/service.py`                       |
-| Running vs pending model on the read model | `../../api/domains/agents/service.py`, `../../ui/src/features/agents/components/pending-model-note.tsx` (note and detail-page banner) |
+| Running vs pending model on the read model | `../../api/domains/agents/service.py`, `../../web/src/features/agents/components/pending-model-note.tsx` (note and detail-page banner) |
 | Inherit/override on the Agent read model  | `../../api/domains/agents/models.py`                        |
 | Inherit/override Agent counts             | `../../api/domains/agents/repository.py`                    |
 | Allowlist side of the invariant           | `../../api/domains/organizations/service.py`                |
 | Event name, payload, and audit support    | `../../api/domains/events/catalog.py`, `../../api/domains/events/security_audit.py` |
-| UI contracts and hooks                    | `../../ui/src/features/agent-settings/schemas.ts`, `../../ui/src/features/agent-settings/hooks/` |
-| Owner-facing surface                      | `../../ui/src/features/agent-settings/components/`, `../../ui/src/app/dashboard/[orgId]/settings/page.tsx` |
-| Shared settings shell                     | `../../ui/src/components/settings/`                          |
-| Agent-side inherit/override controls      | `../../ui/src/features/agents/components/model-choice.tsx`, `../../ui/src/features/agents/components/model-source-badge.tsx` |
-| Integration coverage                      | `../../api/tests/integration/test_agent_settings.py`, `../../ui/tests/e2e/settings-agent-defaults.spec.ts` |
+| UI contracts and hooks                    | `../../web/src/features/agent-settings/schemas.ts`, `../../web/src/features/agent-settings/hooks/` |
+| Owner-facing surface                      | `../../web/src/features/agent-settings/components/`, `../../web/src/routes/_app/dashboard/$orgId/settings/index.tsx` |
+| Shared settings shell                     | `../../web/src/components/settings/`                          |
+| Agent-side inherit/override controls      | `../../web/src/features/agents/components/model-choice.tsx`, `../../web/src/features/agents/components/model-source-badge.tsx` |
+| Integration coverage                      | `../../api/tests/integration/test_agent_settings.py`, `../../web/tests/e2e/settings-agent-defaults.spec.ts` |
 
 ## Related decisions
 

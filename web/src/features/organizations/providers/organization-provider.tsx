@@ -1,0 +1,130 @@
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+
+import { AuthLoadingFallback } from "@/auth/components/auth-loading-fallback";
+import { useCurrentUser } from "@/auth/providers/user-context-provider";
+import { useOrgStore } from "@/features/organizations/stores/org-store";
+import { useOrgStoreHydrated } from "@/features/organizations/stores/use-org-store-hydrated";
+
+import type { Organization } from "../schemas";
+import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
+import { organizationLink } from "@/features/organizations/links";
+
+// Query keys name their Organization, so one Organization's data is never shown under
+// another and nothing needs clearing on a switch. These two families are dropped anyway,
+// so returning to an Organization rereads what the person may currently do there.
+const REREAD_ON_RETURN_QUERY_KEYS = new Set(["workflows", "slack-workspaces"]);
+
+type OrganizationContextValue = {
+  organizations: Organization[];
+  selectedOrganization: Organization | null;
+};
+
+const OrganizationContext = createContext<OrganizationContextValue | undefined>(undefined);
+
+export function OrganizationProvider({ children }: { children: ReactNode }) {
+  const { user, userContext } = useCurrentUser();
+  const params = useParams({ strict: false });
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const navigate = useNavigate();
+  const hasHydrated = useOrgStoreHydrated();
+  const storedOrganizationId = useOrgStore((state) => state.selectedByUser[user.id]);
+  const setOrganizationId = useOrgStore((state) => state.setOrganizationId);
+
+  // The active org lives in the URL (`/dashboard/[orgId]/...`). Platform and account
+  // routes have no active org; there we only keep a remembered fallback for switching
+  // back into organization view.
+  const urlOrganizationId = typeof params?.orgId === "string" ? params.orgId : null;
+
+  const organizations = useMemo(
+    () => (userContext.organizationUsers ?? []).map((membership) => membership.organization),
+    [userContext.organizationUsers],
+  );
+
+  const fallbackOrganization = useMemo(() => organizations[0] ?? null, [organizations]);
+
+  const selectedOrganization = useMemo(() => {
+    if (organizations.length === 0) {
+      return null;
+    }
+    const byUrl = urlOrganizationId ? organizations.find((org) => org.id === urlOrganizationId) : undefined;
+    if (byUrl) return byUrl;
+
+    const byStore = storedOrganizationId ? organizations.find((org) => org.id === storedOrganizationId) : undefined;
+    return byStore ?? fallbackOrganization;
+  }, [organizations, urlOrganizationId, storedOrganizationId, fallbackOrganization]);
+
+  const activeOrgId = selectedOrganization?.id ?? null;
+
+  // Remember the active org so /dashboard (and post-login) can redirect into it.
+  useEffect(() => {
+    if (activeOrgId && activeOrgId !== storedOrganizationId) {
+      setOrganizationId(user.id, activeOrgId);
+    }
+  }, [activeOrgId, storedOrganizationId, setOrganizationId, user.id]);
+
+  // On a switch, drop the families that must be reread on return (see
+  // REREAD_ON_RETURN_QUERY_KEYS). useLayoutEffect, not useEffect: the route below remounts
+  // on a switch and its queries refetch from a passive effect, which runs child before
+  // parent. Removing from a passive effect here would cancel that refetch mid-flight and
+  // nothing would start another. Layout effects run before every passive effect.
+  const queryClient = useQueryClient();
+  const switchedOrgIdRef = useRef<string | null>(activeOrgId);
+  useLayoutEffect(() => {
+    const previousOrgId = switchedOrgIdRef.current;
+    if (previousOrgId === activeOrgId) return;
+    switchedOrgIdRef.current = activeOrgId;
+    // The first Organization becoming known is not a switch.
+    if (previousOrgId === null || activeOrgId === null) return;
+    queryClient.removeQueries({
+      predicate: (query) => REREAD_ON_RETURN_QUERY_KEYS.has(query.queryKey[0] as string),
+    });
+  }, [activeOrgId, queryClient]);
+
+  // A URL org the user can't reach (not a member, stale, or unknown) falls back to an
+  // available org rather than 403-ing every scoped request.
+  // The page an Agent links to from chat (/connect/...) says itself that the person has no
+  // access; a redirect to their own dashboard would hide why the link didn't work.
+  const canAccessUrlOrg =
+    !urlOrganizationId || pathname.startsWith("/connect/") || organizations.some((org) => org.id === urlOrganizationId);
+
+  const deletingOrganizationId = useOrgStore((state) => state.deletingOrganizationId);
+  const setDeletingOrganizationId = useOrgStore((state) => state.setDeletingOrganizationId);
+  const isLeavingDeletedOrg = !!urlOrganizationId && urlOrganizationId === deletingOrganizationId;
+
+  useEffect(() => {
+    if (!hasHydrated) return;
+    if (isLeavingDeletedOrg) return;
+    if (!canAccessUrlOrg && fallbackOrganization) {
+      void navigate({ ...organizationLink(fallbackOrganization.id), replace: true });
+    }
+  }, [canAccessUrlOrg, fallbackOrganization, hasHydrated, isLeavingDeletedOrg, navigate]);
+
+  useEffect(() => {
+    if (deletingOrganizationId && urlOrganizationId !== deletingOrganizationId) {
+      setDeletingOrganizationId(null);
+    }
+  }, [deletingOrganizationId, urlOrganizationId, setDeletingOrganizationId]);
+
+  if (!userContext) {
+    return <AuthLoadingFallback message="Unable to load organizations." busy={false} />;
+  }
+
+  if (!hasHydrated) {
+    return <AuthLoadingFallback message="Loading organizations…" />;
+  }
+
+  return (
+    <OrganizationContext.Provider value={{ organizations, selectedOrganization }}>
+      {children}
+    </OrganizationContext.Provider>
+  );
+}
+
+export function useOrganizationContext() {
+  const context = useContext(OrganizationContext);
+  if (!context) {
+    throw new Error("useOrganizationContext must be used inside OrganizationProvider");
+  }
+  return context;
+}

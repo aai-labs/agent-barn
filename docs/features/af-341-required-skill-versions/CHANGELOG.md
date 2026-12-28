@@ -41,7 +41,7 @@ Related context: [`../templates-and-skills.md`](../templates-and-skills.md), [`.
   decision from `prospective_pins`, and both Override authoring call sites opt out
   by name. Defaulting to `True` means a caller that says nothing gets enforcement.
 - Changed: the pin-change, addition and pending-group derivation moved out of the
-  component into `templateRequirementDelta` in `ui/src/features/agents/utils.ts`,
+  component into `templateRequirementDelta` in `web/src/features/agents/utils.ts`,
   beside `splitRequiredSkills`. An unreachable guard on a group's target and the
   duplicated confirmation lists are gone, and choosing a different Template Version
   now clears any pending group choice.
@@ -87,7 +87,7 @@ Related context: [`../templates-and-skills.md`](../templates-and-skills.md), [`.
   sits at its required version; a member beyond that version is the caller's
   business and is never pulled back. When no assigned member satisfies the group,
   the first in snapshot order is moved and named in the confirmation.
-- Coverage: three Playwright specs in `ui/tests/e2e/agent-configuration-page.spec.ts`
+- Coverage: three Playwright specs in `web/tests/e2e/agent-configuration-page.spec.ts`
   cover the bump carrying its pin, a satisfied group being left alone, and the
   Skills section staying locked with the new hint.
 

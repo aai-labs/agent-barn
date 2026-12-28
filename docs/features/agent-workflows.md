@@ -514,7 +514,7 @@ migration and rollback guidance.
 ## Change impact and deferred slices
 
 Implementation lives in `api/domains/workflows/` and
-`ui/src/features/workflows/`.
+`web/src/features/workflows/`.
 Approval notices live in `api/domains/workflows/approval_notices.py` and
 `approval_notice_repository.py`, with the Slack calls behind
 `api/domains/communications/slack_messaging.py`.

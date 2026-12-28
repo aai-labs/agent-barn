@@ -6,7 +6,7 @@ Related context: [`../templates-and-skills.md`](../templates-and-skills.md), [`.
 
 ## Current state
 
-- Delivered: Organization Templates are draft-gated end to end. `agent_template_draft` / `agent_template_draft_skill` hold one draft per `(organization_id, template_key)`; the draft endpoints create, read, edit, discard and publish it; `GET /{template_key}/lineages` backs the catalogue; version history is per-scope by default, with explicit cross-scope history for Built-in restore; the side drawer is gone, replaced by `settings/templates/{template_key}` and `settings/templates/new` rendered from the scope-parameterized `ui/src/features/templates/`; and `PATCH /{template_key}` is removed.
+- Delivered: Organization Templates are draft-gated end to end. `agent_template_draft` / `agent_template_draft_skill` hold one draft per `(organization_id, template_key)`; the draft endpoints create, read, edit, discard and publish it; `GET /{template_key}/lineages` backs the catalogue; version history is per-scope by default, with explicit cross-scope history for Built-in restore; the side drawer is gone, replaced by `settings/templates/{template_key}` and `settings/templates/new` rendered from the scope-parameterized `web/src/features/templates/`; and `PATCH /{template_key}` is removed.
 - In transition: nothing. `PATCH /{template_key}` now returns 405 and no code path publishes an Organization version outside `POST /{template_key}/draft/publish` and `POST /{template_key}/platform-update`.
 - Next: none.
 - Blockers: none.
@@ -23,7 +23,7 @@ Each slice is independently deployable. The draft endpoints land additively befo
 | 2 | Draft tables, migration, key-allocation and Skill-reference guards |
 | 3 | Organization draft endpoints (additive; `PATCH /{template_key}` untouched) |
 | 4 | `resolve_versions` stops merging Organization and Platform history |
-| 5 | Scope-parameterized `ui/src/features/templates/` (refactor, no behavior change) |
+| 5 | Scope-parameterized `web/src/features/templates/` (refactor, no behavior change) |
 | 6 | Organization Templates panel and editor routes; side drawer deleted |
 | 7 | `PATCH /{template_key}` removed, dead code deleted, documentation resynchronized |
 
@@ -39,7 +39,7 @@ Out of scope, by the rule that Organization Templates adopt only what Platform T
 
 ### 2026-09-04 — AF-282-07
 
-- Delivered: `PATCH /{template_key}` removed and returning 405; `TemplateService.update_template`, `TemplateRepository.save_template_with_updated_event` and `ui/src/features/agents/hooks/use-update-template.ts` deleted. `save_org_template_version_with_skills` is kept — `update_from_platform` still uses it.
+- Delivered: `PATCH /{template_key}` removed and returning 405; `TemplateService.update_template`, `TemplateRepository.save_template_with_updated_event` and `web/src/features/agents/hooks/use-update-template.ts` deleted. `save_org_template_version_with_skills` is kept — `update_from_platform` still uses it.
 - Changed: the 13 tests covering publish-on-save were relocated onto start-draft -> edit-draft -> publish rather than deleted, so every behaviour they asserted still has coverage; four duplicated by AF-282-03's draft tests were dropped. `rbac-ui` navigates to the editor route instead of the drawer.
 - Changed: `templates-and-skills.md` (draft-gated invariant, the four association tables, per-scope version history, draft permissions, an "Author Organization Templates" flow, source map), `CONTEXT.md` (Draft Template Version and Template Restore are no longer platform-only), `docs/INDEX.md` (UI path).
 - Decision: Template Update stays as it is. Two earlier proposals — seed-a-draft-and-409, then mirror `SkillService.apply_source_update` — were both rejected as invented behaviour; Platform Templates define no source-update, so there is nothing to bring across.
@@ -53,7 +53,7 @@ Out of scope, by the rule that Organization Templates adopt only what Platform T
 
 ### 2026-09-04 — AF-282-05
 
-- Delivered: `ui/src/features/platform-templates/` moved to `ui/src/features/templates/` as a scope-parameterized module — `scope.ts`, scoped hooks, a chrome-free `TemplatesPanel` plus a thin `PlatformTemplatesPage` wrapper, mirroring `ui/src/features/skills/`. All 14 files moved as git renames; no code duplicated.
+- Delivered: `web/src/features/platform-templates/` moved to `web/src/features/templates/` as a scope-parameterized module — `scope.ts`, scoped hooks, a chrome-free `TemplatesPanel` plus a thin `PlatformTemplatesPage` wrapper, mirroring `web/src/features/skills/`. All 14 files moved as git renames; no code duplicated.
 - Changed: `platform-template-skill-checkbox.tsx` gained a `scope` prop, fixing a live defect — `configuration-draft-editor.tsx` was already feeding it Organization skills while it queried `/api/v1/platform/skills/{id}/versions`, which cannot resolve an org lineage.
 - Decision: query keys mirror `skills/utils.ts` exactly — one `templates` base key with the scope folded in as a segment. An earlier split into two base keys was justified as protecting the byte-unchanged platform spec; that reasoning was wrong, since the spec intercepts HTTP and never observes query keys.
 - Coverage: `platform-templates.spec.ts` passed byte-unchanged, which is the proof the refactor changed no platform behaviour. It caught one regression on the way: converting the lineage cards from `button` to `Link` changed their ARIA role.
@@ -83,4 +83,4 @@ Out of scope, by the rule that Organization Templates adopt only what Platform T
 - Delivered: [`../../adr/2026-09-04-organization-templates-use-draft-publish.md`](../../adr/2026-09-04-organization-templates-use-draft-publish.md), this change log, and the context-map route to it.
 - Decision: Organization Templates adopt the Platform Template draft/publish model rather than keeping version-per-save. The draft carries its own fork baseline and version history stops merging Organization and Platform rows. Rationale and consequences are in the ADR. (A first draft of this slice also proposed changing Template Update to seed a draft; that was reverted in AF-282-07 as out of scope, since Platform Templates have no source-update to mirror.)
 - Changed: documentation only.
-- Follow-up: the context map still routes the Templates UI concern at `../ui/src/features/platform-templates/`. That path is correct until slice 5 creates `../ui/src/features/templates/`, and is repointed in that slice rather than ahead of it.
+- Follow-up: the context map still routes the Templates UI concern at `../web/src/features/platform-templates/`. That path is correct until slice 5 creates `../web/src/features/templates/`, and is repointed in that slice rather than ahead of it.

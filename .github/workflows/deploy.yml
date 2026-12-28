@@ -115,7 +115,7 @@ jobs:
             api=true; ui=true; hermes=true; openclaw=true; worker=true
           else
             if grep -qE '^(api/|Makefile$)' /tmp/changed.txt; then api=true; fi
-            if grep -qE '^(ui/|Makefile$)' /tmp/changed.txt; then ui=true; fi
+            if grep -qE '^(web/|Makefile$)' /tmp/changed.txt; then ui=true; fi
             if grep -q '^hermes-base/' /tmp/changed.txt; then hermes=true; fi
             if grep -q '^openclaw-base/' /tmp/changed.txt; then openclaw=true; fi
             if grep -q '^workers/' /tmp/changed.txt; then worker=true; fi
