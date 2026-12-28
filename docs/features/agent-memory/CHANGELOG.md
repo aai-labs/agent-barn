@@ -13,6 +13,13 @@ Related context: [`../agent-memory.md`](../agent-memory.md), [`../rbac/IMPLEMENT
   hash-only cleanup atomically; the existing budget reconciler retries failures.
 - Retired hashes retain delayed cost attribution while their Organization exists.
 
+## Settings listener without its own process
+
+- Changed: the product API process serves the port-8004 settings listener on a thread,
+  instead of `api/start.sh` starting a third Python server. The URL, port, credential and
+  responses Hindsight sees are unchanged, and the port stays off ingress and unpublished.
+- Rejected: serving the route on the product API port, which ingress exposes.
+
 ## Current state
 
 - Delivered: Platform Admin memory model selection and live Hindsight switching; the Agent memory setting, Organization memory-access page, and read-only

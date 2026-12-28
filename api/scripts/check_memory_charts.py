@@ -58,6 +58,12 @@ def main() -> None:
         assert services[name]["environment"]["MEMORY_RUNTIME_SERVICE_KEY"] == ""
     assert services["api"]["environment"]["MEMORY_RUNTIME_SERVICE_KEY"] == "${MEMORY_RUNTIME_SERVICE_KEY:-}"
     assert "8004:8004" not in services["api"]["ports"]
+    # The product API process serves the settings listener; it is not a server of its own.
+    assert services["api"]["environment"]["MEMORY_RUNTIME_PORT"] == 8004
+    start_script = (ROOT / "api/start.sh").read_text()
+    assert "export MEMORY_RUNTIME_PORT=8004" in start_script
+    assert "memory_runtime" not in start_script.replace("api/memory_runtime_app.py", "")
+    assert "memory_runtime" not in services["api"]["command"]
     values = {
         "dbConnectionUrl": "postgresql://test:test@postgres-app/test",
         "secretSigningKey": "test",

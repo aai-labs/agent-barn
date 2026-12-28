@@ -73,7 +73,7 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 5
             failureThreshold: 12
-          # Startup can take over a minute: api/start.sh starts three servers that
+          # Startup can take over a minute: api/start.sh starts two servers that
           # each load the app, under the CPU limit. Liveness waits for this probe,
           # so a slow start isn't restarted and a hung API still is.
           startupProbe:

@@ -374,9 +374,13 @@ leave the persisted setting unchanged. The choice and the Platform-scoped
 of an already persisted choice emit no additional event.
 
 The pinned Hindsight bridge reads `GET /memory/runtime/v1/model` on a dedicated internal
-listener (port 8004) alongside the product API, with a distinct
+listener (port 8004), with a distinct
 `MEMORY_RUNTIME_SERVICE_KEY`, never an Agent token or viewer
-capability. A five-second cache applies choices to new operations without Agent
+capability. The product API process serves that listener on a thread of its own
+(`../../api/memory_runtime_app.py`), only when the key and `MEMORY_RUNTIME_PORT`
+are both set; `api/start.sh` and Compose set the port. The port stays separate so
+that no ingress, product route or product schema covers it. The API fails to start
+if it can't bind the port, and terminates if the listener stops by itself. A five-second cache applies choices to new operations without Agent
 restarts; canonical bank requests also receive an encrypted-at-rest Organization
 LiteLLM team key, provisioned by the internal settings service using the API workload's existing
 LiteLLM access. The bridge accepts a model of any connection, `<slug>/<model_id>`.

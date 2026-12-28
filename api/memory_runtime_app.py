@@ -26,7 +26,7 @@ def create_memory_runtime_app(injector: Injector | None = None) -> FastAPI:
     return app
 
 
-class _NoAccessLogProtocol(AutoHTTPProtocol):  # type: ignore[misc, valid-type]
+class _NoAccessLogProtocol(AutoHTTPProtocol):  # ty: ignore[unsupported-base]
     """uvicorn's ``access_log=False`` empties the process-wide ``uvicorn.access`` logger,
     which would silence the product API's access log too, so only this listener's
     connections skip it."""
