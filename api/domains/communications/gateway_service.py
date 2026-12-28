@@ -140,6 +140,7 @@ class CommunicationsGatewayService:
             update={
                 "progress_updates": plugin.supports_progress_updates,
                 "live_updates": plugin.supports_live_updates,
+                "answer": plugin.approval_answer(delivery.envelope),
                 "envelope": delivery.envelope.model_copy(update={"text": prompt}),
             }
         )
@@ -236,6 +237,7 @@ class CommunicationsGatewayService:
         delivery_id: UUID,
         *,
         awaiting_input: bool = False,
+        approval_answered: bool = False,
     ) -> RuntimeLeaseRenewal | None:
         if agent.status != AgentStatus.RUNNING:
             raise RuntimeError("Agent is not running")
@@ -243,6 +245,7 @@ class CommunicationsGatewayService:
             delivery_id,
             agent_id=agent.id,
             awaiting_input=awaiting_input,
+            approval_answered=approval_answered,
         )
 
     def set_runtime_live(self, agent: Agent, delivery_id: UUID, text: str | None, status: str | None) -> bool:

@@ -1,0 +1,6 @@
+{
+  "runtimes": ["openclaw"],
+  "category": "feature",
+  "priority": "recommended",
+  "summary": "Commands that need approval are asked about in Slack, Telegram and Discord."
+}

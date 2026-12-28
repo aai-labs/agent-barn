@@ -716,3 +716,20 @@ def test_an_overlong_agent_name_is_trimmed_for_the_display_name() -> None:
 
     assert sent.from_name is not None
     assert len(sent.from_name) <= DISPLAY_NAME_LIMIT
+
+
+@pytest.mark.parametrize(
+    ("body", "answer"),
+    [
+        ("approve", "approve"),
+        ("Approve.\n\nBest,\nJane", "Approve"),
+        ("\n  deny  \n--\nJane Doe", "deny"),
+        ("deny\n\nOn Mon, Tommy wrote:\n> approve", "deny"),
+        ("", ""),
+    ],
+)
+def test_an_approval_is_answered_by_the_first_line_of_an_email(body: str, answer: str) -> None:
+    plugin = _plugin()
+    [envelope] = plugin.normalize_inbound(_settings(plugin), _inbound(text=body))
+
+    assert plugin.approval_answer(envelope) == answer
