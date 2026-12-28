@@ -1,6 +1,6 @@
 # Agent volume restore points use tar Jobs, not CSI VolumeSnapshots
 
-Status: Accepted
+Status: Superseded in part by [2026-12-02-restore-points-stored-in-garage](2026-12-02-restore-points-stored-in-garage.md): archives are Garage objects, not files on per-restore-point PVCs
 Date: 2026-09-10
 Origin: AF-292
 

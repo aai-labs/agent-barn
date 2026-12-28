@@ -44,6 +44,8 @@ def test_compose_management_authority_reaches_only_api_cleanup_and_no_shared_dat
             str(tmp_path / "compose.yml"),
             "--env-file",
             str(tmp_path / ".env"),
+            "--profile",
+            "hatchet",
             "config",
             "--format",
             "json",
@@ -58,17 +60,18 @@ def test_compose_management_authority_reaches_only_api_cleanup_and_no_shared_dat
     assert_that(services["garage"]["ports"][0]["host_ip"], equal_to("127.0.0.1"))
     assert_that("artifact-provisioner" in services, is_(False))
     assert_that(all(port["host_ip"] == "127.0.0.1" for port in services["garage"]["ports"]), is_(True))
-    assert_that("artifact-purge" in services, is_(True), "Purge must run without a profile")
-    assert_that(services["artifact-purge"]["command"][-2:], equal_to(["--interval", "10"]))
+    # The artifact cleanup runs as a job in the jobs worker, so only it and the API hold the
+    # management credentials.
+    assert_that("artifact-purge" in services, is_(False))
     assert_that(services["api"]["depends_on"]["garage"]["condition"], equal_to("service_healthy"))
-    assert_that(services["artifact-purge"]["depends_on"]["garage"]["condition"], equal_to("service_healthy"))
+    assert_that(services["jobs"]["depends_on"]["garage"]["condition"], equal_to("service_healthy"))
     for name, service in services.items():
         environment = service.get("environment", {})
         assert_that(bool(environment.get("ARTIFACT_S3_ACCESS_KEY")), is_(False), name)
         assert_that(bool(environment.get("ARTIFACT_S3_SECRET_KEY")), is_(False), name)
-        if name in {"api", "artifact-purge"}:
+        if name in {"api", "jobs"}:
             assert_that(environment.get("ARTIFACT_S3_ENDPOINT_URL"), equal_to("http://garage:3900"), name)
-        if name in {"api", "artifact-purge"}:
+        if name in {"api", "jobs"}:
             assert_that(environment.get("ARTIFACT_PROVISIONER_TOKEN"), equal_to("fixture-private-admin"))
             assert_that(environment.get("ARTIFACT_PROVISIONER_URL"), equal_to("http://garage:3903"))
         else:

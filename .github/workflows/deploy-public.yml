@@ -162,8 +162,8 @@ jobs:
             tag: ${{ needs.resolve.outputs.api_image_tag }}
           - image: agentbarn-ui
             name: ui
-            context: ui
-            file: ui/Dockerfile
+            context: web
+            file: web/Dockerfile
             tag: ${{ needs.resolve.outputs.ui_image_tag }}
           - image: agentbarn-hermes-base
             name: hermes-base
@@ -218,7 +218,6 @@ jobs:
           load: true
           push: false
           tags: ${{ steps.meta.outputs.tags }}
-          build-args: ${{ matrix.name == 'ui' && format('NEXT_PUBLIC_BACKEND_URL=https://{0}', needs.resolve.outputs.api_host) || '' }}
           cache-from: type=gha,scope=public-${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=public-${{ matrix.name }}
           no-cache-filters: ${{ matrix.rust_build && 'rust-build' || '' }}
@@ -238,7 +237,6 @@ jobs:
           file: ${{ matrix.file }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          build-args: ${{ matrix.name == 'ui' && format('NEXT_PUBLIC_BACKEND_URL=https://{0}', needs.resolve.outputs.api_host) || '' }}
           cache-from: type=gha,scope=public-${{ matrix.name }}
           no-cache-filters: ${{ matrix.rust_build && 'rust-build' || '' }}
 
@@ -290,7 +288,8 @@ jobs:
           GARAGE_RPC_SECRET_INPUT: ${{ secrets.PUBLIC_ARTIFACT_STORAGE_SECRET }}
           GARAGE_ADMIN_TOKEN_INPUT: ${{ secrets.PUBLIC_ARTIFACT_PROVISIONER_SECRET }}
           STORAGE_CLASS: ${{ vars.PUBLIC_STORAGE_CLASS }}
-        run: uv run --project api --frozen python -m api.scripts.bootstrap_garage_ci --namespace agent-farm --kubeconfig "$HOME/.kube/config" --storage-class "$STORAGE_CLASS"
+          GARAGE_DATA_SIZE: ${{ vars.PUBLIC_GARAGE_DATA_SIZE }}
+        run: uv run --project api --frozen python -m api.scripts.bootstrap_garage_ci --namespace agent-farm --kubeconfig "$HOME/.kube/config" --storage-class "$STORAGE_CLASS" --data-size "$GARAGE_DATA_SIZE"
 
       - name: Helmfile sync
         env:
@@ -311,6 +310,8 @@ jobs:
           UI_HOST: ${{ vars.PUBLIC_UI_HOST }}
           WEB_APP_URL: ${{ vars.PUBLIC_WEB_APP_URL }}
           GRAFANA_HOST: ${{ vars.PUBLIC_GRAFANA_HOST }}
+          # Optional; unset keeps the job engine dashboard on kubectl port-forward.
+          HATCHET_HOST: ${{ vars.PUBLIC_HATCHET_HOST }}
           STORAGE_CLASS: ${{ vars.PUBLIC_STORAGE_CLASS }}
           # Optional; unset keeps Agents on STORAGE_CLASS.
           AGENT_STORAGE_CLASS: ${{ vars.PUBLIC_AGENT_STORAGE_CLASS }}
@@ -324,6 +325,11 @@ jobs:
           RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES: ${{ vars.PUBLIC_RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES }}
           RESTORE_POINT_SCHEDULED_MAX_PER_AGENT: ${{ vars.PUBLIC_RESTORE_POINT_SCHEDULED_MAX_PER_AGENT }}
           RESTORE_POINT_SCHEDULE_MAX_CONCURRENT: ${{ vars.PUBLIC_RESTORE_POINT_SCHEDULE_MAX_CONCURRENT }}
+          RESTORE_POINT_STORAGE: ${{ vars.PUBLIC_RESTORE_POINT_STORAGE }}
+          RESTORE_POINT_MAX_BYTES_PER_AGENT: ${{ vars.PUBLIC_RESTORE_POINT_MAX_BYTES_PER_AGENT }}
+          RESTORE_POINT_GARAGE_MIN_FREE_BYTES: ${{ vars.PUBLIC_RESTORE_POINT_GARAGE_MIN_FREE_BYTES }}
+          RESTORE_POINT_S3_JOB_ENDPOINT_URL: ${{ vars.PUBLIC_RESTORE_POINT_S3_JOB_ENDPOINT_URL }}
+          GARAGE_DATA_SIZE: ${{ vars.PUBLIC_GARAGE_DATA_SIZE }}
           SENDER_EMAIL: ${{ vars.PUBLIC_SENDER_EMAIL }}
           ANALYTICS_ENABLED: "true"
           AGENT_EMAIL_DOMAIN: ${{ vars.PUBLIC_AGENT_EMAIL_DOMAIN }}

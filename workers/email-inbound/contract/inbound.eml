@@ -1,5 +1,6 @@
 From: Jane Customer <jane@acme.test>
-To: agent+tommy-4f2a@agents.agentbarn.test
+To: agent+tommy-4f2a@agents.agentbarn.test, Ops <ops@acme.test>
+Cc: Robert Lead <lead@acme.test>, Team: kim@acme.test, outsider@elsewhere.test;
 Subject: Question about pricing
 Message-ID: <abc123@acme.test>
 In-Reply-To: <root-9f2@agents.agentbarn.test>

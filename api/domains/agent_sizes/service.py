@@ -13,7 +13,7 @@ from api.domains.agent_sizes.models import (
     AgentSizeRead,
     AgentSizeUpdate,
     OrganizationAgentSizesRead,
-    check_requests_within_limits,
+    check_values_can_run,
 )
 from api.domains.agent_sizes.repository import (
     Actor,
@@ -40,6 +40,9 @@ def to_read(size: AgentSize, agent_counts: Mapping[UUID | None, int]) -> AgentSi
 
 
 _DEFAULT_NOT_DELETABLE = "The default size can't be deleted. Make another size the default first."
+
+
+_VALUE_FIELDS = ("cpu_request_millicores", "cpu_limit_millicores", "memory_request_bytes", "memory_limit_bytes")
 
 
 def _conflict(detail: str) -> HTTPException:
@@ -90,15 +93,18 @@ class AgentSizeService:
             raise _not_found()
 
         merged = {**size.model_dump(), **changes}
-        try:
-            check_requests_within_limits(
-                merged["cpu_request_millicores"],
-                merged["cpu_limit_millicores"],
-                merged["memory_request_bytes"],
-                merged["memory_limit_bytes"],
-            )
-        except ValueError as error:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from None
+        # Checked against the values the size keeps whenever a save changes them or makes it
+        # the default; a size stored below the floors can still be renamed or disabled.
+        if changes.keys() & {*_VALUE_FIELDS, "is_default"}:
+            try:
+                check_values_can_run(
+                    merged["cpu_request_millicores"],
+                    merged["cpu_limit_millicores"],
+                    merged["memory_request_bytes"],
+                    merged["memory_limit_bytes"],
+                )
+            except ValueError as error:
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from None
         if "name" in changes and self.repository.name_taken(changes["name"], excluding=size_id):
             raise _conflict(f"A size named {changes['name']!r} already exists")
         if size.is_default and merged["enabled"] is False:

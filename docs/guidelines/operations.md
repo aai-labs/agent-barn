@@ -16,6 +16,8 @@ as in the README setup; native transport dependencies belong to the runtime imag
 
 ## Database migrations
 
+Apply `c936d6bf47a1` then `e7193a28bf04` before deploying manifest-aware API processes. They add nullable image, legacy integer version and JSONB manifest columns. A legacy digest, integer version or missing manifest identifies an unknown snapshot until the next start. Downgrading both revisions drops these three columns and preserves the original digest column.
+
 Revision `921deb774e01` joins staging's file-sync and workflow re-run histories
 (`63c0e8364607` and `c7d4e2a91b58`) into one head. It has no schema or data
 operations, and preserves both parent histories on upgrade and downgrade.
@@ -49,6 +51,23 @@ data backfill; it leaves invitations, existing Memberships and self-signup accou
 unchanged. Downgrade retains created Organizations and Memberships to preserve user
 work. It makes no external calls; existing reconciliation and first-Agent-key
 provisioning apply. See [Identity and Organizations](../features/identity-and-organizations.md#organization-creation-and-membership-flows).
+
+Migration `b7e4c19a2d58` gives every Slack Connection with a filled **Allowed bots** list
+the Bot access policy Allowlist, so those Agents keep answering the same bots. Every other
+Slack Connection stays Off, which is not stored, and keeps ignoring bots. All Slack
+Connections move to `schema_version` 3. API replicas still on the previous image can't read a
+Connection the migration changed until they are replaced. Downgrade removes the policy, and
+keeps a list only under Allowlist on a Hermes Agent that isn't a Bot, the only place the
+previous release enforces one. See
+[Mention gating](../architecture/runtime-and-deployment.md#mention-gating).
+
+Migration `f4a61c8e27d3` turns Bot access on for every Slack Connection with no stored
+policy: Allowlist when it has Allowed bots, else Open. Off wasn't stored before, so a
+Connection someone had set to Off opens too. A stored Open or Allowlist is unchanged. The
+policy is now always stored. A running Agent answers bots only after a restart. Until every
+API replica runs this release, the previous one refuses
+[chat grants](../features/chat-grants.md#only-chosen-people) for a Connection on Open.
+Downgrade turns Open back to Off, one someone chose included, and keeps Allowlist.
 
 Migration `e7a3c9b1d5f2` requests artifact storage for every live Agent that has no
 `artifact_bucket` row, which is every Agent created before Agent creation requested it.
@@ -324,11 +343,10 @@ install our bridge and cannot attribute memory spend per Organization.
 The enabled gateway chart requires attribution key hashes. Keep the existing
 cost-sync job (every 15 minutes) and LLM-budget-alerts snapshot job (every
 5 minutes) running. All Organizations need a successful cost sync and a current
-runtime snapshot before retain/reflect become available. The local `./run.sh`
-stack runs cost sync immediately and every 15 minutes through Compose's
-`cost-sync` service. Restart that service after changing its Python code or
-environment. Compose's `budget-snapshots` service refreshes runtime snapshots immediately
-and every five minutes. Restart it after changes to code or environment. Host-run setups also need cost sync
+runtime snapshot before retain/reflect become available. Locally the
+[jobs worker](#job-engine) that `./run.sh` starts runs both on the same schedules
+(`cost-sync` and `llm-budget-alerts`); restart it with `make jobs-up` after changing
+their environment. Host-run setups also need cost sync
 on its schedule (`cd api && uv run python -c "from api.domains.costs.sync import main; main()"`). See
 [Costs](../features/costs.md#organization-llm-budgets) for freshness
 requirements, 429/503 behavior, and the observed-spend limitation. The gateway
@@ -435,8 +453,7 @@ rather than squashed, preserving saved records, grants, and development data.
 Migration `e81c2a97b4f3` also joins the memory team-key history with staging's
 Personal API Keys history. Run migrations before restarting API processes after integrating staging. Both
 `ORGANIZATION_DEFAULT_LLM_BUDGET_USD` and `AGENT_DEFAULT_LLM_BUDGET_USD` are required;
-set them before startup. The new local `budget-snapshots` service uses the same
-`--watch` loop as the budget job entry point, refreshing every five minutes.
+set them before startup.
 
 ## Organization LLM budgets
 
@@ -603,7 +620,7 @@ Agents reachable by email get their own address on a dedicated subdomain, receiv
 - **Both the cluster deploy and the Worker publish fail when an environment's domain is configured but its secret is empty**: the API rejects a blank configured secret outright, so an unset value bounces every inbound message with `401` rather than degrading. Each guard selects its secret with a shell `case` over separately passed values, never `A && B || C`, which yields `C` whenever `B` is empty and would validate the wrong environment's secret. `worker.yml`'s guard exports the resolved value to `$GITHUB_ENV` and the publish step consumes that, so the value checked is provably the value uploaded — a second expression could not express three environments and would reintroduce the drift.
 - **The Worker is built from the commit being deployed.** `deploy-public.yml` passes the resolved release sha to `worker.yml`, so a `workflow_dispatch` of an older tag republishes that tag's Worker rather than whatever the dispatch ref points at.
 - **`EMAIL_INBOUND_SECRET` is written to the Worker and the cluster by the same run**, from one GitHub secret, so the two cannot drift. **Rotating it has a brief window**: the two are updated by consecutive steps, so mail arriving between them bounces `401`. To rotate without that, set the Worker's copy first with `wrangler secret put EMAIL_INBOUND_SECRET --env <env>`, then update the GitHub secret and deploy.
-- **Break-glass manual deploy** (a broken pipeline, or first-time bring-up before the token exists): `cd workers/email-inbound && pnpm install && pnpm exec wrangler deploy --env <staging|prod|cloud>`. Prefer CI — a hand-deployed Worker can drift from the committed source with nothing detecting it.
+- **Break-glass manual deploy** (a broken pipeline, or first-time bring-up before the token exists): `cd workers/email-inbound && bun install --frozen-lockfile && bunx wrangler deploy --env <staging|prod|cloud>`. Prefer CI — a hand-deployed Worker can drift from the committed source with nothing detecting it.
 - **A routing rule names one specific Worker, and CI cannot repoint it.** When an environment's rule was created against a differently-named Worker — a `--env local` one used for tunnel testing, say — publishing through CI creates the correctly-named Worker but leaves the rule pointing at the old one, so mail keeps going to the stale Worker. Cut over in this order: **let CI publish first, then repoint the rule's destination, and only then delete the old Worker.** Deleting first leaves the rule aimed at nothing and bounces every message for that domain.
 - **Delete `--env local` Workers when finished.** They point at a `cloudflared` tunnel that stops existing when the laptop closes, and an account accumulating them is an account where it is easy to point a rule at the wrong one.
 - Deploys publish a **new version of one Worker per environment**, not new Workers; Cloudflare retains ~100 versions for `wrangler rollback`. That is why the deploy is path-filtered: unrelated merges would otherwise consume the rollback history.
@@ -700,8 +717,8 @@ release both start without; each run also stops detection for Organizations no l
 figures it reads are as fresh as they get; it reads them only up to the last completed sync.
 It needs only the API's Secret (the database), no cluster access. An Agent whose check
 fails is logged and the rest are still checked; the Job succeeds and the next run retries
-that Agent. Only a run that cannot check at all (no database) fails the Job. Locally, `./run.sh` runs it as Compose's
-`anomaly-checks` service every 15 minutes; `make run-anomaly-checks` runs one pass from the
+that Agent. Only a run that cannot check at all (no database) fails the Job. Locally the
+[jobs worker](#job-engine) runs it too; `make run-anomaly-checks` runs one pass from the
 host.
 
 ## Activity review
@@ -716,8 +733,7 @@ retried; the next pass carries on from what was recorded. It uses the database a
 LiteLLM only. Its log lines (`Reviewed N agents in M organizations`, counting only Agents with activity) are in
 the worker's log, and its runs in the engine's dashboard. An Agent whose review fails is
 logged and retried next pass; after an hour of failures the review moves past that
-Agent's backlog with a warning. Locally, `./run.sh` runs it as Compose's
-`activity-review` loop service until `make jobs-up` hands it to the worker;
+Agent's backlog with a warning. Locally the [jobs worker](#job-engine) runs it too;
 `make run-activity-review` runs one pass from the host.
 
 ## Connection pooling (PgBouncer)
@@ -758,31 +774,30 @@ sizes and what code may not do behind it;
 
 Periodic jobs are moving onto a self-hosted Hatchet engine
 ([ADR](../adr/2026-12-15-hatchet-runs-platform-jobs.md),
-[delivery state](../features/platform-jobs/CHANGELOG.md)). Locally the engine is opt-in:
+[delivery state](../features/platform-jobs/CHANGELOG.md)). Locally too, the engine is the
+only thing that runs them: `./run.sh` starts it and the jobs worker as its last step, and
+there are no Compose loop services.
 
-```bash
-./run.sh --detach   # the usual stack first
-make jobs-up        # engine + jobs worker; stops the loop services that run the same jobs
-```
+`make jobs-up` (`docker/hatchet/jobs-up.sh`) is that step on its own, and safe to repeat:
+run it to restart the worker or to bring the engine back without the rest of `./run.sh`.
+It creates a `hatchet` database on the app Postgres server, starts `hatchet-lite` (whose
+queries go through [the pooler](#connection-pooling-pgbouncer), with its schema changes
+and pub/sub listeners direct), mints a one-year worker token into `.env` as
+`HATCHET_CLIENT_TOKEN` when none is set, and starts the `jobs` worker. It also removes
+the containers of the retired loop services (`cost-sync`, `anomaly-checks` and the rest)
+left by a stack started before they were removed, so no job runs twice. `./stop.sh`
+stops the engine and the worker with everything else.
 
-`make jobs-up` (`docker/hatchet/jobs-up.sh`) is safe to repeat. It creates a `hatchet`
-database on the app Postgres server, starts `hatchet-lite` (whose queries go through
-[the pooler](#connection-pooling-pgbouncer), with its schema changes and pub/sub
-listeners direct), mints a one-year worker token
-into `.env` as `HATCHET_CLIENT_TOKEN` when none is set, stops the Compose loop services
-(`cost-sync`, `tier-sweep`, `anomaly-checks`, `activity-review`, `workflow-maintenance`,
-`agent-autostop`,
-`restore-point-scheduler`, `restore-point-reconciler`, `budget-snapshots`,
-`artifact-purge`) and starts the `jobs` worker. `./run.sh` starts those loop services
-again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the worker.
+Without the engine, nothing runs the jobs locally. A job's `make run-…` target runs one
+pass from the host.
 
 - **Dashboard:** `http://localhost:8888` (`HATCHET_PORT`), bound to loopback. Sign in as
   `admin@example.com` with `HATCHET_ADMIN_PASSWORD` (default `Admin123!!`, read only when
   the engine first starts). Sign-up is off, so there is one tenant and the worker's token
   belongs to it.
-- **Which jobs run:** all eighteen, including the eight that have no loop service. That
-  includes `agent-autostop`, which stops local Agents nobody has used for the idle
-  window. Set `JOBS_ENABLED` in `.env` to a comma-separated list to run fewer.
+- **Which jobs run:** all eighteen, as in a cluster. That includes `agent-autostop`,
+  which stops local Agents nobody has used for the idle window. Set `JOBS_ENABLED` in
+  `.env` to a comma-separated list to run fewer, then `make jobs-up`.
 - **What a job needs:** whatever its pass reads. `volume-alerts` fails without the k3d
   cluster and `artifact-purge` without Garage, both of which `./run.sh` starts.
 - **Adding a job:** one `Job(...)` line in `api/jobs_app.py` naming the module whose
@@ -821,14 +836,61 @@ run.
   were removed on 2026-12-16. If the engine or the worker is down, no periodic job runs
   until it is back; a single pass can still be run by hand with its `make` target or
   `python -c "from <module> import main; main()"` in an API pod.
-- **Dashboard:** there is no ingress. `kubectl -n <namespace> port-forward svc/hatchet
-  8888:8888`, then `http://localhost:8888` as `admin@agent-barn.com` with the password above.
+- **Alerts when jobs stop:** the engine serves its own Prometheus metrics on the pod's
+  `metrics` port (9090, `SERVER_PROMETHEUS_ENABLED`), which the monitoring chart scrapes
+  as the `hatchet` job. Three critical alerts in its `agent-barn.jobs` group read them,
+  each after five minutes: `JobEngineDown` (the engine cannot be scraped or has no
+  target), `JobsWorkerDown` (the engine is up and no worker named `jobs` holds slots on
+  it: the worker pod is down or its token is refused) and `NoJobSucceeding` (a worker is
+  connected and no run has succeeded in 15 minutes: every pass failing or hanging). A
+  deploy's restart of either pod stays under the five minutes. A fourth, `JobFailing`,
+  is a warning per job: its last finished run failed with its retries spent and it has
+  not succeeded in the ten minutes since. A job that runs every minute or five gets
+  those ten minutes to recover; an hourly or daily one alerts ten minutes after one
+  failed run. It resolves at the job's next success, or 26 hours after its last
+  failure, which is how a job removed from the registry stops alerting. A run a retry
+  rescued is not a failure, and a tick dropped because the last run was still going is
+  not counted. The metrics need no sign-in, so the port is on
+  neither the Service nor the Ingress; anything in the namespace network, Agent pods
+  included, can read the run counts, the worker's name and the tenant ID.
+  `make check-hatchet` holds the port, the scrape job and the worker's name together.
+- **Dashboard:** sign in as `admin@agent-barn.com` with the password above.
+  - **With a host** (`HATCHET_HOST`, optional per environment): open `https://<host>`.
+    `deploy.yml` sets it in its `resolve-env` job, beside each environment's namespace:
+    staging `hatchet.agent-farm-staging.k8s.aai-labs.com`, production
+    `hatchet.agentbarn.k8s.aai-labs.com`. Changing either is a change to that file, not a
+    GitHub variable. The public deploy (`deploy-public.yml`) takes it from the optional
+    `PUBLIC_HATCHET_HOST` variable ([below](#public-github-variables)). The release adds an Ingress for the
+    whole host, Traefik on `websecure` with a `letsencrypt-http01` certificate in the
+    `hatchet-tls` Secret, the engine's URL and session cookie follow the host, and
+    Platform → Environment health shows a **Job engine dashboard** button under
+    Scheduled jobs (the API's `JOB_ENGINE_DASHBOARD_URL`, which Helmfile builds from the
+    host). Under the cluster's wildcard record a `*.k8s.aai-labs.com` name needs no DNS
+    change. It cannot be a path on an AgentBarn host, because the dashboard calls the
+    engine's API at `/api` on its own host. Only the HTTP port is exposed; the worker
+    stays on gRPC inside the namespace.
+  - **Who can reach it:** anyone on the internet who has the host. The dashboard can
+    trigger and cancel that environment's jobs, and only the administrator password
+    guards it (sign-up, tenant creation and invites are off). The chart's
+    `ingress.annotations` value is the place to add a restriction, such as a Traefik
+    IP-allowlist or forward-auth middleware; nothing sets one yet.
+  - **Without one** (the default): `kubectl -n <namespace> port-forward svc/hatchet
+    8888:8888`, then `http://localhost:8888`.
+  - **Setting, changing or clearing the host** changes the engine's URL, and the engine
+    refuses tokens minted under another URL. The token hook finds the worker token
+    refused and mints a new one, and the API release, which syncs after the engine,
+    rolls the worker onto it: the host is also in the API Secret
+    (`JOB_ENGINE_DASHBOARD_URL`), so the worker's `checksum/secret` changes with it, even
+    on a re-run of the same commit. Jobs pause from the engine's restart until the
+    worker's new pod is up.
 - **Worker token:** the `hatchet-worker-token` hook Job keeps it in the
   `hatchet-jobs-token` Secret and mints a new one only when the engine no longer accepts
   it or it expires within 60 days. To force a new one, delete the Secret and deploy.
   Replaced tokens are not revoked; revoke one from the dashboard.
 - **Do not change the administrator password secret** after the first install: the engine
-  keeps the first one, and the token hook would fail to sign in.
+  keeps the first one, and the token hook would fail to sign in. For the same reason an
+  engine with a host refuses password changes from the dashboard
+  (`SERVER_ALLOW_CHANGE_PASSWORD=false`).
 - **The `hatchet-config` volume** holds the keys that sign tokens and survives
   `helm uninstall`. Deleting it invalidates every token; the next deploy mints another.
 
@@ -846,8 +908,8 @@ subscription activations that stopped partway, ends demo subscription periods th
 for longer than the payment grace period (cancelling them at Stripe), applies the Tier Holds
 of Organizations whose choosing time is up, and stops any held Agent still running. It needs the API's Secret and, like cost sync, the
 cluster access to stop and restart Agents and
-the LiteLLM master key to push credit. Locally, `./run.sh` runs it as Compose's
-`tier-sweep` service every five minutes; `make run-tier-sweep` runs one pass from the host.
+the LiteLLM master key to push credit. Locally the [jobs worker](#job-engine) runs it
+too; `make run-tier-sweep` runs one pass from the host.
 A Platform Administrator can end a demo subscription's period immediately from the Platform
 Organization page (**End period now**).
 
@@ -880,8 +942,9 @@ failed, which points at the run itself: cluster access or the database. A failin
 job means idle Agents are not being stopped anywhere; its logs name each failure. Single
 failures are logged and retried by the next day's run without failing the run.
 
-Locally `./run.sh` does not start it, so a development Agent is not stopped under you;
-`docker compose --profile k3d up agent-autostop` runs it once a day and
+Locally the [jobs worker](#job-engine) runs it daily too, so a development Agent nobody
+has used for the idle window (seven days unless Platform settings say otherwise) is
+stopped like anywhere else. To keep yours running, list every other job in `JOBS_ENABLED`;
 `make run-agent-autostop` runs one pass from the host.
 
 ## Staging environment
@@ -947,12 +1010,14 @@ git push origin "$RELEASE_TAG"
 | `PUBLIC_UI_HOST` | `cloud.agentbarn.dev` |
 | `PUBLIC_WEB_APP_URL` | `https://cloud.agentbarn.dev` |
 | `PUBLIC_GRAFANA_HOST` | `grafana-app.agentbarn.dev` |
+| `PUBLIC_HATCHET_HOST` | `jobs-cloud.agentbarn.dev`, the job engine dashboard's host. Unset keeps the dashboard on `kubectl port-forward` |
 | `PUBLIC_SENDER_EMAIL` | `noreply@mail.agentbarn.dev` |
 | `PUBLIC_AGENT_EMAIL_DOMAIN` | `agents.agentbarn.dev`. Unset leaves agent email inert and skips the Worker publish |
 | `PUBLIC_AGENTBARN_TELEGRAM_BOT_USERNAME` | The public deployment's own bot, without `@`. Unset hides Agent Barn Telegram |
 | `PUBLIC_ORGANIZATION_DEFAULT_AGENT_LIMIT` | How many Agents a non-trial Organization may run until a Platform Administrator saves a default on the platform settings page. Unset is 10 |
 | `PUBLIC_STORAGE_CLASS` | `rook-ceph-block-main` (or `local-path` until Ceph OSDs exist) |
 | `PUBLIC_AGENT_STORAGE_CLASS` | Unset: Agents use `PUBLIC_STORAGE_CLASS` |
+| `PUBLIC_GARAGE_DATA_SIZE` | Unset: `10Gi`. Change it only with the [resize procedure](garage.md#resizing-the-data-volume) |
 
 ### Public GitHub secrets
 
@@ -994,6 +1059,9 @@ API and UI images as one deployable bundle. Charts and runtime base images keep
 independent versions:
 
 - Chart `version` is the packaging version. Bump it when chart templates or values change, independently of application code.
+- Add a [runtime change](../architecture/runtime-and-deployment.md#runtime-versions)
+  when changing what the API delivers at pod start. A configuration-only change
+  can signal an update without rebuilding an unchanged runtime image.
 - `hermes-base/VERSION` and `openclaw-base/VERSION` identify immutable runtime
   image contents. Bump the matching file when its Dockerfile, upstream runtime
   pin, resolved `aai-cli` revision or other build dependency, or a file copied
@@ -1050,7 +1118,7 @@ That editorial process does not change tag, image, or deployment rules.
   `.github/workflows/monitoring.yml` for `helm/monitoring/**` changes.
 - Agents that were already running before the monitoring deploy are invisible to Prometheus until stopped and started once: the `/metrics` sidecar script and the Service labels the agent scrape config relies on (`agentbarn.io/component`, `agent-name`, `org-name`) only apply when the API rebuilds the agent's resources in the start flow. When only the scrape label is missing (e.g. agents predating the agentfarm→agentbarn rebrand), no restart is needed — patch the Service labels in place, which does not disturb running pods: `kubectl -n NAMESPACE label svc -l agentfarm.io/component=agent agentbarn.io/component=agent --overwrite`.
 - The product API also queries this Prometheus, for Agent CPU and memory ([`resource-usage.md`](../features/resource-usage.md)). helmfile passes `MONITORING_WEB_PASSWORD` straight to the `agentbarn-api` release (`prometheus.password`), so the API and the monitoring release always share one password, and rotating it rolls the API pods too. It is passed directly, not read from the `monitoring-web-auth` Secret, because the monitoring release deploys after the API. With the password unset, or Prometheus unreachable, the Resource usage views say so and everything else keeps working.
-- Agents report CPU and memory from their healthz script, which ships in the Agent's ConfigMap. After a deploy that changes it, a running Agent shows "Update this agent to start reporting CPU and memory" (and "update available") until it is updated once, which restarts it. Bump `hermes-base/VERSION` and `openclaw-base/VERSION` in the same change when agents must pick it up: the image tags are part of the digest, so the banner shows however the update check is later made. The bump may then be only a signal, with the image contents unchanged.
+- Agents report CPU and memory from their healthz script, which ships in the Agent's ConfigMap. After a deploy that changes it, a running Agent shows "Update this agent to start reporting CPU and memory" (and "update available") until it is updated once, which restarts it. Add a [runtime change](../architecture/runtime-and-deployment.md#runtime-versions) when Agents must pick it up.
 
 ## Operational safety
 
@@ -1115,6 +1183,29 @@ That editorial process does not change tag, image, or deployment rules.
   staging, unprefixed for production (`deploy.yml`), and `PUBLIC_`-prefixed for the public
   deploy (`deploy-public.yml`). Unset leaves the Helmfile default from `.env.deploy.spec`.
   `make check-restore-points` fails if a deploy workflow stops passing one through.
+- **Where archives are stored.** `RESTORE_POINT_STORAGE` decides where new restore point
+  archives go: `pvc` (the default) gives each its own volume, as described above; `garage`
+  streams each into the Agent's restore-point bucket in Garage. Restore points already
+  stored stay readable and restorable after a switch either way. With `garage`, a capture,
+  restore or scheduled snapshot is refused (`409`) when Garage is not configured, when the
+  Agent's bucket would pass its quota, or when Garage would keep less free space than
+  `RESTORE_POINT_GARAGE_MIN_FREE_BYTES`, and answered `503` when Garage can't be reached, as
+  is deleting a restore point stored there; a scheduled run counts all of these as
+  `skipped_storage`, and ends early when Garage does not answer.
+  Each Job gets its own Garage key in a Secret the Job owns, so the API's kubeconfig needs
+  `secrets` `create`, as it already has for Agent Secrets; Kubernetes removes the Secret with
+  its Job. The jobs worker, which runs the restore point passes, loads
+  `artifacts.existingSecret` and `artifacts.provisionerSecret` like the API does; set
+  `artifacts.existingSecret` before switching.
+- **Restore-point buckets in Garage.** `RESTORE_POINT_MAX_BYTES_PER_AGENT` (200 GiB) is each
+  Agent's restore-point bucket quota and the most one capture may upload, and a change reaches
+  an existing bucket at the Agent's next capture or restore;
+  `RESTORE_POINT_GARAGE_MIN_FREE_BYTES` (20 GiB) is the free space Garage must keep after a
+  capture, because artifacts share it; `RESTORE_POINT_S3_JOB_ENDPOINT_URL` (empty: the artifact
+  endpoint) is Garage's S3 address as restore point Job pods reach it. `GARAGE_DATA_SIZE`
+  (10Gi) is Garage's data volume, and changing it on an installed Garage follows the
+  [resize procedure](garage.md#resizing-the-data-volume). These four and
+  `RESTORE_POINT_STORAGE` are optional GitHub Variables with the same naming as above.
 - **Agent storage class.** `AGENT_STORAGE_CLASS` sets the StorageClass of Agent and restore
   point volumes only; the platform's own volumes (Postgres, Garage, Prometheus) keep
   `STORAGE_CLASS`. Unset, Agents use `STORAGE_CLASS` too. It is an optional GitHub Variable with
@@ -1228,6 +1319,14 @@ and sets `K8S_NAMESPACE` to the release namespace and `K8S_KUBECONFIG_PATH` to
 `/etc/kubeconfig/kubeconfig`. `kubeconfigSecretName` selects the Secret, defaulting
 to `<release>-kubeconfig`. Compose mounts the local k3d kubeconfig. Run
 `make check-workflows` to verify the rendered cluster-access wiring.
+The event worker's handlers also start and stop Agents: quarantining a Bot restarts
+its Parent Agent. A start builds the Agent's workload from the API's settings, so
+Helm gives the worker what a start needs (`agentbarn-api.agentStartEnv` and
+`agentbarn-api.agentStartEnvFrom`): the runtime images, namespace, kubeconfig and
+artifact endpoint. Without them the runtime image is empty and the cluster rejects
+the Agent's Deployment. The API's helpers add the memory settings key and the Garage
+management token to these, which the worker does not hold.
+`make check-restore-points` fails if the worker's environment drifts from the API's.
 `WORKFLOW_RUNTIME_BASE_URL` is the callback endpoint Agent pods use for step
 handoff and outcome reports. Helm defaults it to the release's API Service on port
 8000; `workflows.runtimeBaseUrl` can override it and Helmfile maps the environment

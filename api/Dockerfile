@@ -18,6 +18,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-install-project
 
 COPY ./api /app/api
+RUN python /app/api/runtime_manifest.py
 
 EXPOSE 8000
 EXPOSE 8001

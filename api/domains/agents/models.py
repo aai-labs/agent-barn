@@ -89,6 +89,18 @@ class StorageMoveOutcome(str, enum.Enum):
     MOVE_FAILED = "MOVE_FAILED"
 
 
+class RestorePointStorage(str, enum.Enum):
+    """Where a restore point's archive is kept. Each row is read from where it was stored."""
+
+    PVC = "PVC"
+    GARAGE = "GARAGE"
+
+
+class RestorePointArchiveFormat(str, enum.Enum):
+    TAR_GZ = "TAR_GZ"
+    TAR_ZST = "TAR_ZST"
+
+
 class ManagedUpdateOutcome(str, enum.Enum):
     """How an Agent's last managed update ended."""
 
@@ -718,6 +730,11 @@ class Agent(BaseModel, table=True):
         default="",
         sa_column=Column(sa.String(), nullable=False, server_default=""),
     )
+    # Null for stopped Agents and pods started before explicit runtime versions.
+    running_runtime_image: str | None = SqlField(default=None, sa_column=Column(sa.String(), nullable=True))
+    running_runtime_manifest: dict | None = SqlField(default=None, sa_column=Column(JSONB, nullable=True))
+    running_config_version: int | None = SqlField(default=None, nullable=True)
+    # Older writers still stamp this column during a rolling deploy.
     running_config_digest: str = SqlField(
         default="",
         sa_column=Column(sa.String(64), nullable=False, server_default=""),
@@ -799,6 +816,19 @@ class Agent(BaseModel, table=True):
     running_browser: bool | None = SqlField(
         default=None,
         sa_column=Column(sa.Boolean(), nullable=True),
+    )
+    # The tools a listen-in turn may use: None means all of the Agent's tools, a list only
+    # those, plus the tool the Agent posts with. See docs/architecture/runtime-and-deployment.md
+    # (Mention gating).
+    listen_in_allowed_tools: list[str] | None = SqlField(
+        default=None,
+        sa_column=Column(JSONB, nullable=True),
+    )
+    # What the running pod was started with, as {"allowed_tools": None | [...]}; None means
+    # "not running", which a None list alone could not tell apart from "all tools".
+    running_listen_in_tools: dict | None = SqlField(
+        default=None,
+        sa_column=Column(JSONB, nullable=True),
     )
     # The exact runtime image this Agent starts on. Empty means "follow the
     # platform pin" (config.openclaw_image / config.hermes_image). Only a
@@ -1232,7 +1262,39 @@ class AgentRestorePoint(BaseModel, table=True):
         sa_column=Column(Enum(RestorePointOrigin), nullable=False, server_default="MANUAL"),
     )
     agent_type: AgentType = SqlField(sa_column=Column(sa.String(20), nullable=False))
-    pvc_name: str = SqlField(nullable=False, max_length=253)
+    storage_backend: RestorePointStorage = SqlField(
+        default=RestorePointStorage.PVC,
+        sa_column=Column(Enum(RestorePointStorage), nullable=False, server_default="PVC"),
+    )
+    # Set for PVC rows. A row moved into Garage keeps it until its old volume is released.
+    pvc_name: str | None = SqlField(default=None, nullable=True, max_length=253)
+    # The archive's key inside the Agent's restore-point bucket. Set for Garage rows.
+    object_key: str | None = SqlField(default=None, nullable=True, max_length=255)
+    archive_format: RestorePointArchiveFormat | None = SqlField(
+        default=None,
+        sa_column=Column(Enum(RestorePointArchiveFormat), nullable=True),
+    )
+    # Hex SHA-256 of the archive bytes, checked before a restore wipes the volume.
+    archive_sha256: str | None = SqlField(default=None, nullable=True, max_length=64)
+    # The most a capture into Garage was allowed to write. Set aside from Garage's free space
+    # while it runs, which can't show those bytes yet.
+    archive_reserved_bytes: int | None = SqlField(default=None, sa_column=Column(sa.BigInteger(), nullable=True))
+    # When reconciliation last found the archive still in Garage.
+    verified_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
+    # The Job copying this PVC row's archive into Garage, while one runs.
+    transfer_job_name: str | None = SqlField(default=None, nullable=True, max_length=253)
+    transfer_attempts: int = SqlField(default=0, nullable=False, sa_column_kwargs={"server_default": "0"})
+    transfer_error: str | None = SqlField(default=None, nullable=True, max_length=500)
+    # When the old volume of a row moved into Garage was deleted.
+    pvc_released_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
     job_name: str | None = SqlField(default=None, nullable=True, max_length=253)
     archive_bytes: int | None = SqlField(default=None, sa_column=Column(sa.BigInteger(), nullable=True))
     file_count: int | None = SqlField(default=None, nullable=True)
@@ -2121,6 +2183,16 @@ class AgentCreatorRead(PydanticBaseModel):
     email: str
 
 
+RestartReason = Literal["model", "size", "browser", "listen_in_tools", "mcp_servers"]
+
+
+class RuntimeChangeRead(PydanticBaseModel):
+    id: str
+    summary: str
+    category: str
+    priority: Literal["required", "recommended"]
+
+
 class AgentRead(PydanticBaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -2166,6 +2238,12 @@ class AgentRead(PydanticBaseModel):
     #: Browser is on, but the Agent's storage size has less room than a browser needs, so its
     #: next start gives it no browser.
     browser_storage_too_small: bool = False
+    #: The tools a listen-in turn may use: null means all of the Agent's tools, a list only
+    #: those, plus the tool the Agent posts with.
+    listen_in_allowed_tools: list[str] | None = None
+    #: True only when a running Agent's pod started with other listen-in tools, so a restart
+    #: would change them.
+    pending_listen_in_tools: bool = False
     #: The stored storage choice: null means the Agent follows the platform default.
     agent_storage_size_id: UUID | None = None
     #: The storage size it gets now: its chosen one, else the default.
@@ -2181,6 +2259,9 @@ class AgentRead(PydanticBaseModel):
     #: When: for a stopped Agent, the last figure it reported before it stopped.
     volume_measured_at: datetime | None = None
     volume_not_measured: str | None = None
+    runtime_changes: list[RuntimeChangeRead] = Field(default_factory=list)
+    restart_required: bool = False
+    restart_reasons: list[RestartReason] = Field(default_factory=list)
     update_available: bool = False
     #: A managed update is running. Lifecycle and restore point actions are
     #: refused until it ends; a client polls until this goes back to false.

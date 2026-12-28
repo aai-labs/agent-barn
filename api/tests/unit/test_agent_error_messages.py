@@ -1,6 +1,6 @@
 import json
 
-from api.domains.agents.error_messages import friendly_k8s_error
+from api.domains.agents.error_messages import CRASH_MESSAGES, AgentCrashReason, friendly_k8s_error
 
 
 class _ApiException(Exception):
@@ -66,3 +66,11 @@ def test_genuine_rbac_denial_still_points_at_the_service_account() -> None:
     message = friendly_k8s_error(exc)
 
     assert "RBAC" in message
+
+
+def test_bot_startup_notification_explains_what_to_do() -> None:
+    assert CRASH_MESSAGES[AgentCrashReason.BOT_NOT_RUNNING] == (
+        "This Bot isn't running. Try restarting its Parent Agent. "
+        "If the error comes back, contact support with the Bot and Parent Agent names. "
+        "Until it runs, it won't answer messages or run its schedules."
+    )

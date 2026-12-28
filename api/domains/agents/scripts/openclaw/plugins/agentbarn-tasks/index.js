@@ -4,12 +4,13 @@
 // command stays the one client of the Task routes. Each turn starts with the Agent's open
 // Tasks. A run that does real work without touching a Task (three or more tool calls, or
 // any file it writes), or that recorded one without attaching the files it wrote, is
-// reminded in the tool result the model reads next (tool_result_persist) and asked to
+// reminded in the tool result the model reads next (tool-result middleware) and asked to
 // revise before finishing (OpenClaw refuses that revise once a run has side effects). If
 // the run still ends without a Task, the plugin records one itself, named after the
 // request, with origin `automatic`. It also does the bookkeeping that would otherwise cost
 // the model a call each: when a run ends, the files it wrote go to the Task it worked on
-// and a Task it left in progress is marked done, or reopened if the run failed; one it kept
+// and a Task it left in progress is marked done, or reopened if the run failed or ended with
+// the model proxy's notice that a call was refused; one it kept
 // (`keep`, for work that continues in a later turn) stays in progress. Before a Task is
 // marked done the run is reported to Agent Barn, where a decision model can hold it back:
 // in progress when the job is still going, open when it waits on the user. Only a
@@ -21,6 +22,7 @@ import fs from "node:fs";
 import { join as joinPath, resolve as resolvePath } from "node:path";
 
 const TOOL = "agentbarn_task";
+const MODEL_NOTICE_ID = "chatcmpl-agentbarn-notice-";
 const MAIN_AGENT = "main";
 const SECRET_ROOT = process.env.BOT_SECRET_ROOT || "/run/agentbarn/bots";
 const AGENT_NAME = /^[A-Za-z0-9-]+$/;
@@ -142,8 +144,6 @@ const PARAMETERS = {
 const runs = new Map();
 const taskListCache = new Map();
 const identities = new Map();
-// sessionKey -> its current runId; tool_result_persist is not told which run a result belongs to.
-const currentRun = new Map();
 // sessionKey -> the reminder its next turn starts with
 const nextTurnReminders = new Map();
 // sessionKey -> the user's latest request, the title of a Task recorded automatically
@@ -387,7 +387,6 @@ function statusSet(toolName, params) {
 
 function track(event, ctx) {
   const runId = event.runId ?? ctx.runId ?? "";
-  if (ctx.sessionKey) remember(currentRun, ctx.sessionKey, runId);
   let state = runs.get(runId);
   if (!state) {
     state = newState(ctx);
@@ -557,6 +556,15 @@ function recurrenceOf(schedule) {
 }
 
 // Remember a schedule the Agent created or removed with OpenClaw's scheduler tool.
+function countWork(state, event) {
+  if (touchesTasks(event.toolName, event.params)) {
+    if (recordsTask(event.toolName, event.params, event.result, event)) state.recorded = true;
+    return;
+  }
+  if (event.toolCallId) state.work.add(event.toolCallId);
+  if (!failed(event) && (FILE_TOOLS.has(event.toolName) || publishedPaths(event.params).length)) state.wroteFiles = true;
+}
+
 function trackSchedule(state, event) {
   const params = event.params ?? {};
   if (failed(event)) return;
@@ -651,6 +659,11 @@ function lastReply(messages) {
     if (text.trim()) return text;
   }
   return "";
+}
+
+function modelRefused(messages) {
+  const last = Array.isArray(messages) ? messages.findLast((message) => message?.role === "assistant") : undefined;
+  return typeof last?.responseId === "string" && last.responseId.startsWith(MODEL_NOTICE_ID);
 }
 
 // Note a scheduled run on the Task that follows its schedule. False when no Task does.
@@ -847,9 +860,9 @@ export default {
         state.tools.push(toolSummary(event.toolName, event.params));
       }
       if (SCHEDULER_TOOLS.has(event.toolName)) trackSchedule(state, event);
+      countWork(state, event);
       if (touchesTasks(event.toolName, event.params)) {
         if (!recordsTask(event.toolName, event.params, event.result, event)) return;
-        state.recorded = true;
         for (const name of attachedNames(event.toolName, event.params)) state.attached.add(name);
         const taskId = taskIdOf(event.toolName, event.params, event.result);
         if (taskId) {
@@ -863,32 +876,23 @@ export default {
           }
         }
       } else {
-        if (event.toolCallId) state.work.add(event.toolCallId);
         if (FILE_TOOLS.has(event.toolName) && !failed(event)) {
-          state.wroteFiles = true;
           for (const path of writtenPaths(event)) state.written.add(resolvePath(workspace(state.agent), path));
         }
         const published = failed(event) ? [] : publishedPaths(event.params);
-        if (published.length) {
-          state.wroteFiles = true;
-          for (const path of published) state.written.add(resolvePath(workspace(state.agent), path));
-        }
+        for (const path of published) state.written.add(resolvePath(workspace(state.agent), path));
       }
     });
 
-    // Synchronous: OpenClaw ignores a returned promise here.
-    api.on("tool_result_persist", (event, ctx) => {
-      if (event.isSynthetic || sideRun(ctx.sessionKey)) return;
-      const state = runs.get(currentRun.get(ctx.sessionKey ?? "") ?? "");
+    api.registerAgentToolResultMiddleware((event, ctx) => {
+      const state = runs.get(ctx.runId ?? "");
+      if (!state || sideRun(ctx.sessionKey)) return;
+      countWork(state, { ...event, params: event.args, error: event.isError });
       if (!unrecordedWork(state) || state.reminded) return;
       state.reminded = true;
-      const message = event.message ?? {};
       const reminder = { type: "text", text: `[Agent Barn] ${IN_TURN_REMINDER}` };
-      const content = Array.isArray(message.content)
-        ? [...message.content, reminder]
-        : [{ type: "text", text: String(message.content ?? "") }, reminder];
-      return { message: { ...message, content } };
-    });
+      return { result: { ...event.result, content: [...(event.result?.content ?? []), reminder] } };
+    }, { runtimes: ["openclaw"] });
 
     api.on("before_agent_finalize", (event, ctx) => {
       if (sideRun(ctx.sessionKey)) return;
@@ -910,7 +914,6 @@ export default {
       const state = runs.get(runId);
       runs.delete(runId);
       const sessionKey = ctx.sessionKey ?? state?.sessionKey ?? "";
-      if (currentRun.get(sessionKey) === runId) currentRun.delete(sessionKey);
       const jobId = runJobs.get(runId) ?? jobOf(ctx, requests.get(sessionKey));
       runJobs.delete(runId);
       if (ctx.trigger === "heartbeat" || sideRun(sessionKey)) return;
@@ -937,7 +940,7 @@ export default {
     };
     api.on("agent_end", async (event, ctx) => {
       const sessionKey = ctx.sessionKey ?? runs.get(event.runId ?? ctx.runId ?? "")?.sessionKey ?? "";
-      await settleRun(event, ctx);
+      await settleRun(modelRefused(event.messages) ? { ...event, success: false } : event, ctx);
       leaveInFlight(sessionKey, event.success === false);
     });
 
@@ -955,6 +958,7 @@ export default {
       if (ctx.trigger === "heartbeat" || sideRun(ctx.sessionKey)) return;
       const jobId = jobOf(ctx, event.prompt);
       const runId = event.runId ?? ctx.runId;
+      if (runId) track({ runId }, ctx);
       if (jobId && runId) remember(runJobs, runId, jobId);
       if (jobId) startScheduledRun(ctx.sessionKey ?? "", jobId);
       await resumeTasks(event, ctx);

@@ -51,26 +51,50 @@ always rendered, since 0 (schedule off) is a value an `if` would drop.
 - name: RESTORE_POINT_SCHEDULE_MAX_CONCURRENT
   value: "{{ .Values.restorePoints.schedule.maxConcurrent }}"
 {{- end }}
+- name: RESTORE_POINT_STORAGE
+  value: {{ .Values.restorePoints.storage | default "pvc" | quote }}
+{{- /* int64: Helm reads an unquoted byte count in a values file as a float and would render
+       2.147483648e+11. Compared as text, so a reserve of 0 is passed on instead of read as unset. */}}
+{{- if .Values.restorePoints.maxBytesPerAgent }}
+- name: RESTORE_POINT_MAX_BYTES_PER_AGENT
+  value: {{ .Values.restorePoints.maxBytesPerAgent | int64 | quote }}
+{{- end }}
+{{- if not (has (toString .Values.restorePoints.garageMinFreeBytes) (list "" "<nil>")) }}
+- name: RESTORE_POINT_GARAGE_MIN_FREE_BYTES
+  value: {{ .Values.restorePoints.garageMinFreeBytes | int64 | quote }}
+{{- end }}
+{{- if .Values.restorePoints.s3JobEndpointUrl }}
+- name: RESTORE_POINT_S3_JOB_ENDPOINT_URL
+  value: "{{ .Values.restorePoints.s3JobEndpointUrl }}"
+{{- end }}
 {{- end }}
 
 {{/*
-The API's own environment: what serving requests needs, and what starting an Agent needs, since
-that builds the Agent's workload from these settings. The API deployment and the storage move
-resume CronJob, which starts Agents again, both take it.
+What starting an Agent needs, since that builds the Agent's workload from these settings. The
+event worker takes only this: its handlers restart Agents (a Bot's quarantine restarts its Parent
+Agent) but hold no Garage management token and no memory settings key.
 */}}
-{{- define "agentbarn-api.apiEnvFrom" -}}
+{{- define "agentbarn-api.agentStartEnvFrom" -}}
 - secretRef:
     name: {{ .Values.secretName }}
 {{- if .Values.artifacts.existingSecret }}
 - secretRef:
     name: {{ .Values.artifacts.existingSecret }}
 {{- end }}
+- secretRef:
+    name: {{ .Values.litellmApiKeySecretName }}
+{{- end }}
+
+{{/*
+The API's own environment: the Agent start settings, plus the Garage management token and the
+memory settings key. The API deployment and the jobs worker, which starts Agents again, take it.
+*/}}
+{{- define "agentbarn-api.apiEnvFrom" -}}
+{{ include "agentbarn-api.agentStartEnvFrom" . }}
 {{- if .Values.artifacts.existingSecret }}
 - secretRef:
     name: {{ .Values.artifacts.provisionerSecret | required "artifacts.provisionerSecret is required for API provisioning" }}
 {{- end }}
-- secretRef:
-    name: {{ .Values.litellmApiKeySecretName }}
 {{- end }}
 
 {{- define "agentbarn-api.apiEnv" -}}
@@ -81,6 +105,10 @@ resume CronJob, which starts Agents again, both take it.
       name: {{ .Values.memory.hindsightSecretName }}
       key: AGENTBARN_MEMORY_SETTINGS_KEY
 {{- end }}
+{{ include "agentbarn-api.agentStartEnv" . }}
+{{- end }}
+
+{{- define "agentbarn-api.agentStartEnv" -}}
 # The namespace this release runs in — the API creates agent
 # workloads (Deployments/Services/PVCs/Secrets) here. Without it the
 # app falls back to its hardcoded "agent-farm" default, so a staging

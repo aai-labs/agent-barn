@@ -84,6 +84,10 @@ COPY agentbarn-cron-compulsory-tools.js patch-cron-compulsory-tools.mjs /tmp/
 RUN node /tmp/patch-cron-compulsory-tools.mjs "$(npm root -g)/openclaw/dist" /tmp/agentbarn-cron-compulsory-tools.js && \
     rm /tmp/agentbarn-cron-compulsory-tools.js /tmp/patch-cron-compulsory-tools.mjs
 
+# A bot's "stop" and /approve reach the plugin hooks instead of OpenClaw's fast paths.
+COPY patch-bot-fast-commands.mjs /tmp/
+RUN node /tmp/patch-bot-fast-commands.mjs "$(npm root -g)/openclaw/dist" && rm /tmp/patch-bot-fast-commands.mjs
+
 # gog (gogcli) — Google Workspace CLI used by the google_workspace integration. Pinned:
 # the OAuth scopes the API requests mirror this version's service map, and auth-state
 # formats have changed across releases.

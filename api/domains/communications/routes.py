@@ -77,7 +77,7 @@ def list_communication_connections(
 def list_communication_connection_directory(
     agent_id: UUID,
     connection_id: UUID,
-    kind: Literal["guilds", "channels", "users", "roles"],
+    kind: Literal["guilds", "channels", "users", "bots", "roles"],
     context: Annotated[CurrentUserContext, Depends(get_current_user())],
     service: Annotated[CommunicationsService, Injected(CommunicationsService)],
     search: str | None = Query(default=None, max_length=255),

@@ -16,13 +16,6 @@ concurrency:
   group: client-release
   cancel-in-progress: false
 
-env:
-  # Baked into the UI bundle at build time. The bare in-cluster Service name is
-  # portable across any client cluster: the browser hits same-origin /api/*, and
-  # the UI server proxies to this address from inside the agent-farm namespace
-  # (same namespace as the API, so the short name resolves).
-  UI_BACKEND_URL: http://agentbarn-api:8000
-
 jobs:
   release:
     name: Build and push ${{ matrix.name }}
@@ -38,8 +31,8 @@ jobs:
             file: api/Dockerfile
             version_kind: workflow_input
           - name: ui
-            context: ui
-            file: ui/Dockerfile
+            context: web
+            file: web/Dockerfile
             version_kind: workflow_input
           - name: hermes-base
             context: hermes-base
@@ -94,7 +87,6 @@ jobs:
           load: true
           push: false
           tags: ${{ steps.meta.outputs.tags }}
-          build-args: ${{ matrix.name == 'ui' && format('NEXT_PUBLIC_BACKEND_URL={0}', env.UI_BACKEND_URL) || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
@@ -113,5 +105,4 @@ jobs:
           file: ${{ matrix.file }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          build-args: ${{ matrix.name == 'ui' && format('NEXT_PUBLIC_BACKEND_URL={0}', env.UI_BACKEND_URL) || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}

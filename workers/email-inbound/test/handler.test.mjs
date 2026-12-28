@@ -24,6 +24,26 @@ function deliver() {
   return { message, done: worker.email(message, ENV) };
 }
 
+test("a message past the parser's limits is bounced, not failed for a retry that cannot succeed", async () => {
+  let posted = false;
+  globalThis.fetch = async () => {
+    posted = true;
+    return new Response("{}", { status: 202 });
+  };
+  // Multipart nested deeper than the parser reads.
+  const depth = 300;
+  const lines = ["From: a@x.test", "To: b@y.test", "Subject: s", "Message-ID: <deep@x.test>"];
+  for (let level = 0; level < depth; level += 1) lines.push(`Content-Type: multipart/mixed; boundary=b${level}`, "", `--b${level}`);
+  lines.push("Content-Type: text/plain", "", "hi");
+  for (let level = depth - 1; level >= 0; level -= 1) lines.push(`--b${level}--`);
+  const message = inboundMessage(lines.join("\r\n"));
+
+  await worker.email(message, ENV);
+
+  assert.equal(message.rejected, "Message could not be read");
+  assert.equal(posted, false);
+});
+
 test("an accepted message is neither rejected nor failed", async () => {
   apiAnswers(202);
   const { message, done } = deliver();

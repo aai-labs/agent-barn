@@ -21,9 +21,13 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   new Agents. From S3a, emails to the people responsible when an Agent fails or crashes,
   Web Chat saying when the Agent stopped before answering, and a Task whose run died
   failed with the reason.
-- In transition: none.
+- In transition: S3b, progress and failure replies in chat apps. Delivered so far: a tool that
+  posts progress in the requester's thread, with its limits, reminders to use it, and a
+  General Purpose Template that matches. When a model call fails, the Agent says so in plain
+  words in the chat, and the turn counts as failed and reopens its Task. Not yet run in real
+  Slack.
 - Next: S2 follow-ups (OpenClaw approvals, approval tuning).
-- Later: S3b progress and failure replies in chat apps; S4 see schedules; S5 control schedules.
+- Later: S4 see schedules; S5 control schedules.
 - Blockers: none.
 
 ## Results
@@ -40,6 +44,73 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-21 — AF-570 — S3b, silent model service
+
+- Fixed: on OpenClaw, a model service that accepted the call and then went silent, or whose
+  error response was cut off, never got a plain reply. It now does
+  ([model proxy notices](../../architecture/runtime-and-deployment.md#model-proxy-notices)).
+- Fixed: OpenClaw is now told when the connection drops in the middle of a streamed reply.
+- Changed: on both runtimes, the reply about a silent service comes after about 4 minutes.
+  On Hermes it took about 6.
+
+### 2026-12-21 — AF-570 — S3b, plain failure replies in chat apps
+
+- Added: when a model call fails, the Agent replies in the same chat in plain words, on both
+  runtimes, for a rejected key, denied access, a missing model, a provider out of credit, a busy
+  service and one that doesn't respond. The pod's model proxy retries the last two first
+  ([model proxy notices](../../architecture/runtime-and-deployment.md#model-proxy-notices)).
+- Changed: Web Chat and Email use the same words, with three new codes: `MODEL_CREDIT_EXHAUSTED`,
+  `MODEL_NOT_FOUND` and `MODEL_BUSY`.
+- Decision: failure replies cover model calls only. Refused requests (`400`, `422`) and failed
+  scheduled runs are still left to the runtime.
+- Follow-up: scenario 7 in real Slack.
+
+### 2026-12-21 — AF-570 — S3b, Tasks after a refused model call
+
+- Fixed: a Task whose turn ended with a spent-limit reply goes back to `open` instead of `done`,
+  and nothing is recorded automatically for that turn ([Agent Tasks](../agent-tasks.md)).
+- Fixed: OpenClaw's reminder to record a Task reaches the model during the turn. Before, it was
+  only saved to the session history.
+- Follow-up: plain replies in chat apps for the other model failures.
+
+### 2026-12-21 — AF-570 — S3b, spent limits count as failures
+
+- Fixed: a Workflow step whose model call was refused for a spent limit fails with that reason.
+  Before, the notice became the step's result and the run went on.
+- Changed: Web Chat and Email decide by the turn's final text, not by whether a refusal happened
+  during the turn. A turn that recovered keeps its reply, and turns that overlap are told apart
+  ([model proxy notices](../../architecture/runtime-and-deployment.md#model-proxy-notices)).
+- Follow-up: Tasks still count such a turn as completed. Other model failures get plain replies
+  in chat apps later.
+
+### 2026-12-21 — AF-570 — S3b, General Purpose Template
+
+- Changed: a new General Purpose version replaces "update within about three minutes" with one
+  start message for work over about a minute, then updates only for real news and at most every
+  10 minutes ([migration](../templates-and-skills.md#general-purpose-working-agreement)). Agents
+  pinned to an older version keep the old line.
+- Scenario 7 now has a pass rule. Not run yet.
+- Follow-up: failed model calls in Tasks, and plain failure replies in chat apps.
+
+### 2026-12-21 — AF-570 — S3b, progress reminders
+
+- Delivered: during long work an Agent is reminded to post a start message after a minute, and
+  an update when 10 minutes have passed since its last post. Only where the progress tool can
+  post ([progress messages](../../architecture/runtime-and-deployment.md#progress-messages)).
+- Changed: Hermes' own "Working" line is off in every connected chat app. OpenClaw's temporary
+  "Working" card stays.
+- Follow-up: matching the General Purpose Template to these rules.
+
+### 2026-12-21 — AF-570 — S3b, progress tool
+
+- Delivered: Agents and Bots can post a start message and progress updates in the chat they are
+  answering, with the `agentbarn_progress` tool on both runtimes
+  ([progress messages](../../architecture/runtime-and-deployment.md#progress-messages)).
+- Limits, enforced by the plugin: one start message, then at most one update every 10 minutes
+  and 5 in total for each turn. Refused in Web Chat, Email, Workflow steps, scheduled runs,
+  subagents and listening turns, and on Hermes when Verbose mode is on.
+- Follow-up: reminding Agents to use it, and turning off Hermes' own "Working" line.
 
 ### 2026-12-16 — AF-511 — S3a, crash scenario
 

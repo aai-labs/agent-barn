@@ -209,7 +209,7 @@ def test_platform_catalog_lists_the_shipped_plugins() -> None:
                 assert_that("agent_initiated_delivery" in native["capabilities"], equal_to(False))
                 assert_that("interactive_components" in native["capabilities"], equal_to(False))
             slack = next(item for item in catalogue if item["key"] == "slack")
-            assert_that(slack["schema_version"], equal_to(2))
+            assert_that(slack["schema_version"], equal_to(3))
             assert_that(slack["settings_schema"]["properties"], not_(has_key("verbose_mode")))
             discord = next(item for item in catalogue if item["key"] == "discord")
             assert_that(discord["schema_version"], equal_to(2))
@@ -350,6 +350,29 @@ def test_connection_directory_reports_a_provider_outage_as_bad_gateway() -> None
         assert_that(response.json()["detail"], not_(contains_string("connection refused")))
 
 
+def test_slack_bots_can_be_browsed_before_and_after_saving_a_connection() -> None:
+    with given(_GIVEN) as context:
+        created = context.client.post(_base(context), json=_slack_payload(), headers=_auth(context))
+        with patch(
+            "api.infrastructure.slack.client.SlackClient.list_bots",
+            return_value=[{"id": "U0BOT1", "name": "scanner", "real_name": "Security Scanner", "display_name": ""}],
+        ):
+            saved = context.client.get(
+                f"{_base(context)}/{created.json()['id']}/directory/bots", headers=_auth(context)
+            )
+            preview = context.client.post(
+                f"/api/v1/organizations/{context.organization.id}/agents/{context.agent.id}/connection-directory-preview",
+                json={"platform_key": "slack", "kind": "bots", "credentials": _slack_payload()["credentials"]},
+                headers=_auth(context),
+            )
+
+        bots = [{"id": "U0BOT1", "label": "Security Scanner", "detail": "@scanner"}]
+        assert_that(saved.status_code, equal_to(status.HTTP_200_OK))
+        assert_that(saved.json(), equal_to(bots))
+        assert_that(preview.status_code, equal_to(status.HTTP_200_OK))
+        assert_that(preview.json()["entries"], equal_to(bots))
+
+
 def test_slack_connection_directory_lists_safe_channels_and_users() -> None:
     with given(_GIVEN) as context:
         created = context.client.post(_base(context), json=_slack_payload(), headers=_auth(context))
@@ -456,6 +479,81 @@ def test_email_connection_is_refused_when_the_environment_has_no_agent_email_dom
         with then("the connection is refused rather than created with an unroutable address"):
             assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
             assert_that(response.json()["detail"], contains_string("AGENT_EMAIL_DOMAIN"))
+
+
+def test_an_allowed_sender_that_can_never_match_is_refused_when_saved() -> None:
+    with given(_GIVEN_WITH_AGENT_EMAIL) as context:
+        payload = _email_payload()
+        payload["settings"]["allowed_senders"] = ["@acme"]
+
+        with when("I add an Email connection whose allowed sender is a domain with no ending"):
+            refused = context.client.post(_base(context), json=payload, headers=_auth(context))
+
+        with then("it is refused with what an entry must look like"):
+            assert_that(refused.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            assert_that(refused.json()["detail"], contains_string('"@acme" is not a full address'))
+            assert_that(refused.json()["detail"], contains_string("@acme.com"))
+
+        created = context.client.post(_base(context), json=_email_payload(), headers=_auth(context)).json()
+        url = f"{_base(context)}/{created['id']}"
+
+        with when("I change a saved Connection's allowed sender to one"):
+            changed = context.client.patch(
+                url,
+                json={"revision": created["revision"], "settings": payload["settings"]},
+                headers=_auth(context),
+            )
+
+        with then("the change is refused and the saved entry stays"):
+            assert_that(changed.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            listed = context.client.get(_base(context), headers=_auth(context)).json()
+            assert_that(listed[0]["settings"]["allowed_senders"], equal_to(["@acme.test"]))
+
+
+def test_a_connection_saved_with_an_unusable_allowed_sender_can_still_be_renamed_and_disabled() -> None:
+    with given(_GIVEN_WITH_AGENT_EMAIL) as context:
+        created = context.client.post(_base(context), json=_email_payload(), headers=_auth(context)).json()
+        delegate = context.injector.get(PostgresRepositoryDelegate)
+        table = Table("communication_connection", MetaData(), autoload_with=delegate.engine)
+        stored = {"sender_policy": "allowlist", "allowed_senders": ["@acme"]}
+        with delegate.engine.begin() as connection:
+            connection.execute(table.update().where(table.c.id == UUID(created["id"])).values(settings=stored))
+
+        with when("I rename it the way the web form does, sending its settings back unchanged"):
+            renamed = context.client.patch(
+                f"{_base(context)}/{created['id']}",
+                json={"revision": created["revision"], "display_name": "Renamed", "settings": stored},
+                headers=_auth(context),
+            )
+
+        with then("the rename is accepted and the stored entry is left as it was"):
+            assert_that(renamed.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(renamed.json(), has_entries(display_name="Renamed"))
+            assert_that(renamed.json()["settings"]["allowed_senders"], equal_to(["@acme"]))
+
+        with when("I disable it without sending settings"):
+            disabled = context.client.patch(
+                f"{_base(context)}/{created['id']}",
+                json={"revision": renamed.json()["revision"], "enabled": False},
+                headers=_auth(context),
+            )
+
+        with then("it is disabled"):
+            assert_that(disabled.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(disabled.json(), has_entries(enabled=False))
+
+        with when("I change its settings to another entry no sender can match"):
+            changed = context.client.patch(
+                f"{_base(context)}/{created['id']}",
+                json={
+                    "revision": disabled.json()["revision"],
+                    "settings": {"sender_policy": "allowlist", "allowed_senders": ["@acme", "acme.org"]},
+                },
+                headers=_auth(context),
+            )
+
+        with then("the change is refused"):
+            assert_that(changed.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
 
 
 def test_email_connection_is_created_without_any_per_agent_credential() -> None:
@@ -2104,6 +2202,44 @@ def test_custom_slack_server_is_accepted_only_on_a_hermes_agent() -> None:
                 assert_that(refused.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
                 assert_that(refused.json()["detail"], contains_string("Custom Slack server"))
             assert_that(openclaw_slack.status_code, equal_to(status.HTTP_201_CREATED))
+
+
+def test_allowed_slack_bots_are_accepted_on_every_agent_and_bot() -> None:
+    allowed = {**_slack_payload(), "settings": {"bot_policy": "allowlist", "allowed_bot_ids": ["U0BOT1"]}}
+    with given(_GIVEN_WITH_HERMES_AGENT) as context:
+        client: TestClient = context.client
+        hermes_id = context.agent.id
+
+        with when("I allow a Slack bot on a Hermes Agent, its Bot, an OpenClaw Agent and its Bot, then open one"):
+            hermes = client.post(_base(context), json=allowed, headers=_auth(context))
+            there_is_an_agent(name="Bot", agent_type=AgentType.HERMES, parent_agent_id=hermes_id, bot_slot=1)(context)
+            hermes_bot_tokens = {"bot_token": "xoxb-hermes-bot", "app_token": "xapp-hermes-bot"}
+            bot = client.post(
+                _base(context), json={**allowed, "credentials": hermes_bot_tokens}, headers=_auth(context)
+            )
+            there_is_an_agent(name="OpenClaw Agent", agent_type=AgentType.OPENCLAW)(context)
+            openclaw_id = context.agent.id
+            own_tokens = {"bot_token": "xoxb-openclaw-own", "app_token": "xapp-openclaw-own"}
+            openclaw = client.post(_base(context), json={**allowed, "credentials": own_tokens}, headers=_auth(context))
+            opened = client.patch(
+                f"{_base(context)}/{openclaw.json()['id']}",
+                json={"settings": {"bot_policy": "open"}, "revision": openclaw.json()["revision"]},
+                headers=_auth(context),
+            )
+            there_is_an_agent(
+                name="OpenClaw Bot", agent_type=AgentType.OPENCLAW, parent_agent_id=openclaw_id, bot_slot=1
+            )(context)
+            bot_tokens = {"bot_token": "xoxb-openclaw-bot", "app_token": "xapp-openclaw-bot"}
+            openclaw_bot = client.post(
+                _base(context), json={**allowed, "credentials": bot_tokens}, headers=_auth(context)
+            )
+
+        with then("every one keeps it"):
+            for created in (hermes, bot, openclaw, openclaw_bot):
+                assert_that(created.status_code, equal_to(status.HTTP_201_CREATED))
+                assert_that(created.json()["settings"]["allowed_bot_ids"], equal_to(["U0BOT1"]))
+            assert_that(opened.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(opened.json()["settings"]["bot_policy"], equal_to("open"))
 
 
 def _whatsapp_payload() -> dict:

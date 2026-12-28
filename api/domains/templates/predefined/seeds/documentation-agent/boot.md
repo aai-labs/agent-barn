@@ -18,6 +18,8 @@ idempotent):
 - **doc-scan** — daily at 06:00
 - **weekly-digest** — weekly, by default every Monday at 09:00
 
+Before creating any, list every scheduled job, including paused or disabled ones. A paused job already exists: leave it paused and never resume or re-enable it. Never create a job named in `REMOVED-SCHEDULES.md` in your workspace, if that file exists: someone removed it on purpose.
+
 ## 3. Event Handling
 
 - **Named cron job** (doc-scan, weekly-digest): run the corresponding loop in

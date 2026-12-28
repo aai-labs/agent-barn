@@ -585,3 +585,22 @@ def test_set_key_models_raises_without_the_key(key_infos, update, caplog):
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None or raised.value.__suppress_context__ is True
     assert AGENT_KEY not in caplog.text
+
+
+def test_get_model_prices_reads_whether_a_model_accepts_images():
+    priced = {"input_cost_per_token": 1e-06, "output_cost_per_token": 5e-06, "mode": "chat"}
+    body = json.dumps(
+        {
+            "gpt-4o": {**priced, "supports_vision": True},
+            "gpt-3.5": priced,
+            "not-a-boolean": {**priced, "supports_vision": "true"},
+        }
+    )
+
+    prices, _ = _get_model_prices(_price_list_response(body))
+
+    assert {key: price.supports_vision for key, price in prices.items()} == {
+        "gpt-4o": True,
+        "gpt-3.5": False,
+        "not-a-boolean": False,
+    }

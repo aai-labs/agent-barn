@@ -77,6 +77,11 @@ nothing when nothing shipped, and the Jira Task Helper asks one question and sta
 assumptions in the draft instead of sending a list. Their `BOOT.md` names `NO_REPLY` as the
 only silent reply.
 
+Migration `b7d2e4f9a136` does the same for General Purpose: its line about updating "within
+about three minutes" now asks for one start message when work will take more than about a
+minute, then an update only for real news and at most once every 10 minutes, matching the
+[progress messages](../architecture/runtime-and-deployment.md#progress-messages) limits.
+
 The shared defaults (`seeds/_defaults/agents.md` and `DEFAULT_AGENTS_MD`) say never to keep
 credentials, even when asked, and have no heartbeat section. The default `USER.md` leaves
 unclear requests to the platform rules, and the default `BOOT.md` names `NO_REPLY` as the
@@ -258,7 +263,7 @@ publishing. Delivery state is in
 
 Organization managers author templates from Settings -> Templates (`/dashboard/{organization_id}/settings?tab=templates`), which lists every lineage the organization can see with its published version, draft status, source badge, and any available Template Update. Each lineage opens in its own page (`/dashboard/{organization_id}/settings/templates/{template_key}`), which switches between published versions and shows that version's metadata, Markdown artifacts, and required skills read-only. `Start draft` or `Continue editing draft` enters the draft editor; selecting an older published version offers a Template Restore, which seeds the draft from that historical version. New lineages start at `/dashboard/{organization_id}/settings/templates/new` and exist only as a draft until first publish. The editor changes template metadata, all eight Markdown prompt artifacts, and required-skill selections drawn from Platform and Organization Skills. Saving keeps the draft unpublished; publishing creates the next immutable `agent_template` version and clears the draft. Organization Members see the read-only published view without authoring controls. Existing Agent pins remain unchanged until an Agent is explicitly repinned.
 
-The panel, editor and published view are the same components the Platform View uses, parameterized by `ui/src/features/templates/scope.ts`; only the API base path, the hrefs, and the organization-only actions (lineage deletion and Template Update) differ.
+The panel, editor and published view are the same components the Platform View uses, parameterized by `web/src/features/templates/scope.ts`; only the API base path, the hrefs, and the organization-only actions (lineage deletion and Template Update) differ.
 
 ## Source map
 
@@ -267,15 +272,15 @@ The panel, editor and published view are the same components the Platform View u
 | Template model and DTOs             | `../../api/domains/templates/models.py`                                                                                         |
 | Template versioning and seeding     | `../../api/domains/templates/service.py`, `../../api/domains/templates/predefined/`                                                                         |
 | Template persistence                | `../../api/domains/templates/repository.py`                                                                                     |
-| Template Checks                     | `../../api/domains/template_checks/`, `../../ui/src/features/templates/components/template-check-panel.tsx`, `../../api/tests/integration/test_template_checks.py` |
+| Template Checks                     | `../../api/domains/template_checks/`, `../../web/src/features/templates/components/template-check-panel.tsx`, `../../api/tests/integration/test_template_checks.py` |
 | Skill model and DTOs                | `../../api/domains/skills/models.py`                                                                                            |
 | Skill file path rules               | `../../api/domains/skills/files.py`                                                                                             |
 | Skill versioning and CRUD rules     | `../../api/domains/skills/service.py`, `../../api/domains/skills/repository.py`                                                       |
 | Skill manifest and collision check  | `../../api/domains/agents/aai_cli_skills/__init__.py`                                                                           |
 | Built-in skill seeding              | `../../api/domains/skills/skill_seeder.py`, `../../api/domains/agents/aai_cli_skills/bundled/skills/`                         |
 | Assignment enforcement and mounting | `../../api/domains/agents/service.py`, `../../api/domains/agents/scripts/hermes/start.sh`, `../../api/domains/agents/scripts/openclaw/init-openclaw.js` |
-| UI template surface                 | `../../ui/src/features/templates/` (scope-parameterized panel/editor/published view reused by both scopes via `scope.ts`)      |
-| UI skill surface                    | `../../ui/src/features/skills/` (scope-parameterized card-grid/list/detail/new, reused across all three scopes via `scope.ts`), `../../ui/src/features/skills/components/skill-card.tsx` (shared card with optional Agent Add CTA), `../../ui/src/features/agents/components/agent-skills-tab.tsx` (always-visible Agent assignment editor with debounced API search and infinite loading), `../../ui/src/features/agents/components/agent-skill-detail-page.tsx`, `../../ui/src/features/skills/components/platform-skills-page.tsx` |
+| UI template surface                 | `../../web/src/features/templates/` (scope-parameterized panel/editor/published view reused by both scopes via `scope.ts`)      |
+| UI skill surface                    | `../../web/src/features/skills/` (scope-parameterized card-grid/list/detail/new, reused across all three scopes via `scope.ts`), `../../web/src/features/skills/components/skill-card.tsx` (shared card with optional Agent Add CTA), `../../web/src/features/agents/components/agent-skills-tab.tsx` (always-visible Agent assignment editor with debounced API search and infinite loading), `../../web/src/features/agents/components/agent-skill-detail-page.tsx`, `../../web/src/features/skills/components/platform-skills-page.tsx` |
 | Tests                               | `../../api/tests/integration/test_templates.py`, `../../api/tests/integration/test_skills.py`, `../../api/tests/integration/test_agents.py` |
 
 ## Change impact

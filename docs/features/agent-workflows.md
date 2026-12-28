@@ -514,7 +514,7 @@ migration and rollback guidance.
 ## Change impact and deferred slices
 
 Implementation lives in `api/domains/workflows/` and
-`ui/src/features/workflows/`.
+`web/src/features/workflows/`.
 Approval notices live in `api/domains/workflows/approval_notices.py` and
 `approval_notice_repository.py`, with the Slack calls behind
 `api/domains/communications/slack_messaging.py`.
@@ -656,7 +656,7 @@ rejected rather than silently truncated.
 The trigger server starts a new runtime session (`workflow-<attempt id>`): Hermes
 through `/v1/runs` with its event stream, OpenClaw through
 `/v1/chat/completions`. The Agent replies with a JSON summary; plain prose is
-accepted as the summary. Malformed result envelopes receive one correction turn in the same session, instructing the Agent not to repeat work or use tools. If correction fails, the attempt reports a non-retryable failure rather than recording malformed output as successful prose. Machine routes at `/workflow-runtime/v1/attempts/{id}`
+accepted as the summary. A step whose reply is a [model proxy notice](../architecture/runtime-and-deployment.md#model-proxy-notices), such as a spent limit, fails with that notice as the reason. Malformed result envelopes receive one correction turn in the same session, instructing the Agent not to repeat work or use tools. If correction fails, the attempt reports a non-retryable failure rather than recording malformed output as successful prose. Machine routes at `/workflow-runtime/v1/attempts/{id}`
 (`handoff`, `result`, `failure`) are outside the product API and public discovery.
 A derived capability binds one attempt/generation. Handoff and outcome admission
 check current initiator authority, Agent lifecycle, generation, attempt state and
@@ -729,7 +729,9 @@ Hermes command approval; they never widen what its approval mode allows.
 
 - **Coverage.** Hermes only. A command Hermes's policy does not flag (approval mode
   `off`, or `auto` judging it safe) runs unattended. OpenClaw raises no approval
-  events, so its steps stay unattended under its `auto` policy; support is
+  events: its steps run commands unattended in `off`, and in `auto` when the decision
+  model allows them. A command that needs a person is refused, which in `manual` is
+  every command. Support is
   [AF-444](https://aai-labs.atlassian.net/browse/AF-444).
 - **Live window.** On `approval.request` the trigger server reports the verbatim
   command to `POST /workflow-runtime/v1/attempts/{id}/approvals` and polls

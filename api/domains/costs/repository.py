@@ -96,6 +96,35 @@ _REFRESHABLE_COLUMNS = (
 )
 
 
+# LiteLLM call types an Agent's key is billed for that are not the Agent at work: every
+# call to the platform's decision model (`DecisionService`, such as Listen-in screening,
+# bot-conversation checks, a Task's turn-end hold and schedule intent, the activity review
+# and classifying what the anomaly check flags) and model listings.
+# `test_decision_call_type_litellm_contract.py` checks the decision call type against the
+# pinned LiteLLM.
+_NOT_AGENT_WORK_CALL_TYPES = ("asystemone", "/v1/models", "/models")
+
+
+def _memory_spend_predicates(key_hashes: frozenset[str] | None) -> list:
+    """Memory charges, on the given keys when any are named."""
+    predicates = [col(CostRecord.is_memory).is_(True)]
+    if key_hashes is not None:
+        predicates.append(col(CostRecord.litellm_key_hash).in_(key_hashes))
+    return predicates
+
+
+def _healed_spend_predicates(exclude_memory_key_hashes: frozenset[str]) -> list:
+    """Calls whose cost only healing found, less memory charges on the legacy shared
+    keys, which are counted on their own, healed or not."""
+    predicates = [col(CostRecord.healed_at).is_not(None)]
+    if exclude_memory_key_hashes:
+        legacy_memory = sa.and_(
+            col(CostRecord.is_memory).is_(True), col(CostRecord.litellm_key_hash).in_(exclude_memory_key_hashes)
+        )
+        predicates.append(sa.not_(legacy_memory))
+    return predicates
+
+
 @inject
 @singleton
 @dataclass
@@ -116,8 +145,10 @@ class CostRepository:
         """An Agent's LLM calls and tokens per UTC hour of `occurred_at`, for hours with any,
         with failed calls counted apart from the ones that succeeded.
 
-        Memory processing is left out: the platform runs it on the Agent's behalf, so it
-        says nothing about what the Agent itself is doing. Unscoped: only the scheduled
+        Memory processing, decisions and model listings are left out
+        (`_NOT_AGENT_WORK_CALL_TYPES`): the platform runs them on the Agent's behalf, so they
+        say nothing about what the Agent itself is doing, and counting the decisions would
+        let the check's own classifying add to what it checks. Unscoped: only the scheduled
         anomaly check calls this, and no router reaches it.
         """
         hour = sa.func.date_trunc("hour", sa.func.timezone("UTC", col(CostRecord.occurred_at)))
@@ -134,6 +165,10 @@ class CostRepository:
                 col(CostRecord.occurred_at) >= since,
                 col(CostRecord.occurred_at) < until,
                 col(CostRecord.is_memory).is_(False),
+                sa.or_(
+                    col(CostRecord.call_type).is_(None),
+                    col(CostRecord.call_type).not_in(_NOT_AGENT_WORK_CALL_TYPES),
+                ),
             )
             .group_by(hour)
             .order_by(hour)
@@ -212,17 +247,36 @@ class CostRepository:
         if key_hashes is not None and not key_hashes:
             return Decimal(0)
         with Session(self.delegate.engine) as session:
-            predicates = [col(CostRecord.litellm_key_hash).in_(key_hashes)] if key_hashes is not None else []
             value = session.exec(
                 select(sa.func.coalesce(sa.func.sum(col(CostRecord.spend)), 0)).where(
                     col(CostRecord.organization_id) == organization_id,
-                    col(CostRecord.is_memory).is_(True),
                     col(CostRecord.occurred_at) >= start,
                     col(CostRecord.occurred_at) < end,
-                    *predicates,
+                    *_memory_spend_predicates(key_hashes),
                 )
             ).one()
             return Decimal(str(value))
+
+    def memory_spend_since_creation(
+        self, organization_ids: list[UUID], end: datetime, *, key_hashes: frozenset[str]
+    ) -> dict[UUID, Decimal]:
+        """`memory_spend` from each Organization's creation to `end`, for many at once.
+        An Organization with no such charges is absent."""
+        if not organization_ids or not key_hashes:
+            return {}
+        query = (
+            sa.select(col(CostRecord.organization_id), sa.func.sum(col(CostRecord.spend)))
+            .join(Organization, col(Organization.id) == col(CostRecord.organization_id))
+            .where(
+                col(CostRecord.organization_id).in_(organization_ids),
+                col(CostRecord.occurred_at) >= col(Organization.created_at),
+                col(CostRecord.occurred_at) < end,
+                *_memory_spend_predicates(key_hashes),
+            )
+            .group_by(col(CostRecord.organization_id))
+        )
+        with self.delegate.engine.connect() as connection:
+            return {row[0]: Decimal(str(row[1])) for row in connection.execute(query).all()}
 
     def healed_spend(
         self, organization_id: UUID, since: datetime, *, exclude_memory_key_hashes: frozenset[str]
@@ -231,18 +285,34 @@ class CostRepository:
         recorded as free, so its team never counted. Memory charges on the legacy shared
         keys are left out; those are counted on their own, healed or not."""
         with Session(self.delegate.engine) as session:
-            legacy_memory = sa.and_(
-                col(CostRecord.is_memory).is_(True), col(CostRecord.litellm_key_hash).in_(exclude_memory_key_hashes)
-            )
             value = session.exec(
                 select(sa.func.coalesce(sa.func.sum(col(CostRecord.spend)), 0)).where(
                     col(CostRecord.organization_id) == organization_id,
-                    col(CostRecord.healed_at).is_not(None),
                     col(CostRecord.occurred_at) >= since,
-                    sa.not_(legacy_memory) if exclude_memory_key_hashes else sa.true(),
+                    *_healed_spend_predicates(exclude_memory_key_hashes),
                 )
             ).one()
             return Decimal(str(value))
+
+    def healed_spend_since_creation(
+        self, organization_ids: list[UUID], *, exclude_memory_key_hashes: frozenset[str]
+    ) -> dict[UUID, Decimal]:
+        """`healed_spend` since each Organization's creation, for many at once. An
+        Organization healing found nothing for is absent."""
+        if not organization_ids:
+            return {}
+        query = (
+            sa.select(col(CostRecord.organization_id), sa.func.sum(col(CostRecord.spend)))
+            .join(Organization, col(Organization.id) == col(CostRecord.organization_id))
+            .where(
+                col(CostRecord.organization_id).in_(organization_ids),
+                col(CostRecord.occurred_at) >= col(Organization.created_at),
+                *_healed_spend_predicates(exclude_memory_key_hashes),
+            )
+            .group_by(col(CostRecord.organization_id))
+        )
+        with self.delegate.engine.connect() as connection:
+            return {row[0]: Decimal(str(row[1])) for row in connection.execute(query).all()}
 
     def find_heal_candidates(self, limit: int) -> list[CostRecord]:
         """Rows that recorded no money for a call that plainly consumed tokens.

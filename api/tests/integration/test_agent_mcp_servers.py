@@ -276,6 +276,13 @@ def test_attaching_to_a_running_agent_is_pending_until_it_restarts():
         with then("it is saved and reported as pending"):
             assert_that(saved.status_code, equal_to(status.HTTP_200_OK), saved.text)
             assert_that(saved.json()["pending_restart"], is_(True))
+            agent_url = _path(context).removesuffix("/mcp-servers")
+            headers = _auth(context.access_token)
+            detail = context.client.get(agent_url, headers=headers).json()
+            assert detail["restart_required"] and detail["restart_reasons"] == ["mcp_servers"]
+            assert not detail["update_available"]
+            listed = context.client.get(agent_url.rsplit("/", 1)[0], headers=headers).json()["items"]
+            assert next(row for row in listed if row["id"] == detail["id"])["restart_reasons"] == ["mcp_servers"]
 
         with when("the Owner saves again with a restart"):
             restarted = _attach(context, selected, restart=True)
@@ -283,6 +290,8 @@ def test_attaching_to_a_running_agent_is_pending_until_it_restarts():
         with then("the Agent runs with the server, and nothing is pending"):
             assert_that(restarted.status_code, equal_to(status.HTTP_200_OK), restarted.text)
             assert_that(restarted.json()["pending_restart"], is_(False))
+            detail = context.client.get(agent_url, headers=headers).json()
+            assert not detail["restart_required"] and detail["restart_reasons"] == []
             config_map = context.injector.get(KubernetesClient).create_config_map.call_args.args[1].data
             assert_that(json.loads(config_map["openclaw-config-overlay.json"])["mcp"]["servers"], has_key("selected"))
 
@@ -298,6 +307,8 @@ def test_disabling_a_server_a_running_agent_started_with_is_pending_too():
         response = context.client.get(_path(context), headers=_auth(context.access_token))
 
         assert_that(response.json()["pending_restart"], is_(True))
+        detail = context.client.get(_path(context).removesuffix("/mcp-servers"), headers=_auth(context.access_token))
+        assert detail.json()["restart_reasons"] == ["mcp_servers"]
 
 
 def test_a_server_added_while_the_agent_runs_reads_as_needing_a_restart_until_it_does():

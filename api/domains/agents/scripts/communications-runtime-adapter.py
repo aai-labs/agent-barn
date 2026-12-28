@@ -9,12 +9,14 @@ import http.client
 import json
 import os
 import re
+import select
 import socket
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import Callable
 
 COMMUNICATIONS_URL = os.environ["COMMUNICATIONS_URL"].rstrip("/")
@@ -25,9 +27,9 @@ RUNTIME_API_URL = os.environ["RUNTIME_API_URL"].rstrip("/")
 RUNTIME_API_KEY = os.environ["RUNTIME_API_KEY"]
 RUNTIME_MODEL = os.environ["RUNTIME_MODEL"]
 RUNTIME_SESSION_PREFIX = os.environ.get("RUNTIME_SESSION_PREFIX", "")
-# "hermes" drives the async /v1/runs API below; anything else (including unset,
-# for OpenClaw pods which don't set this) keeps the original blocking
-# /v1/chat/completions call, since only Hermes exposes the run/event/approval API.
+# "hermes" drives the async /v1/runs API below; anything else keeps the original
+# blocking /v1/chat/completions call. Only Hermes exposes the run/event/approval API:
+# an OpenClaw plugin asks for approval through this adapter's local listener instead.
 RUNTIME_KIND = os.environ.get("RUNTIME_KIND", "openclaw")
 VERBOSE_MODE = os.environ.get("VERBOSE_MODE", "false").lower() == "true"
 MANUAL_APPROVAL = os.environ.get("APPROVAL_MODE", "").lower() == "manual"
@@ -45,6 +47,7 @@ _PENDING_APPROVALS: dict[str, dict] = {}
 # progress) from starting a second concurrent run against the same session.
 _ACTIVE_RUNS_LOCK = threading.Lock()
 _ACTIVE_RUNS: dict[str, ActiveRun] = {}
+_CLAIM_WAKE = threading.Event()
 
 _LIVE_EVENTS = None
 
@@ -71,6 +74,10 @@ _APPROVAL_COMMAND_MAX_CHARS = 2_500
 _APPROVAL_CHOICES = frozenset({"once", "session", "always", "deny"})
 _APPROVAL_CHOICE_ALIASES = {"approve": "once", "approved": "once", "allow": "once"}
 _MANUAL_APPROVAL_CHOICES = ("once", "deny")
+_OPENCLAW_CHOICE_LABELS = {"once": "Allow once", "session": "Allow for this conversation", "deny": "Deny"}
+_OPENCLAW_ANSWERS = {"once": "approve", "session": "allow for this conversation", "deny": "deny"}
+_OPENCLAW_APPROVAL_MAX_SECONDS = 300
+_APPROVAL_POLL_SECONDS = 0.5
 _APPROVAL_METADATA_KEY = "approval_id"
 _INTERRUPTED_CODE = "AGENT_INTERRUPTED"
 _EMPTY_REPLY_CODE = "EMPTY_REPLY"
@@ -109,6 +116,12 @@ class _EmptyReplyError(RuntimeError):
     pass
 
 
+class _ModelRefusedError(RuntimeError):
+    def __init__(self, code: str, notice: str) -> None:
+        super().__init__(notice)
+        self.code = code
+
+
 class _NotSentError(RuntimeError):
     pass
 
@@ -121,6 +134,8 @@ class InFlightTurn:
         self.aborted = False
         self.lease_deadline = time.monotonic() + _LEASE_SECONDS
         self.renew_now = threading.Event()
+        self.waited_seconds = 0.0
+        self.waiting_since: float | None = None
 
 
 class InFlightDeliveries:
@@ -174,6 +189,28 @@ class InFlightDeliveries:
         with self._lock:
             turn = self._turns.get(delivery_id)
             return turn.lease_deadline - time.monotonic() if turn is not None else None
+
+    def wait_started(self, delivery_id: str) -> None:
+        with self._lock:
+            turn = self._turns.get(delivery_id)
+            if turn is not None:
+                turn.waiting_since = time.monotonic()
+
+    def wait_ended(self, delivery_id: str) -> None:
+        with self._lock:
+            turn = self._turns.get(delivery_id)
+            if turn is not None and turn.waiting_since is not None:
+                turn.waited_seconds += time.monotonic() - turn.waiting_since
+                turn.waiting_since = None
+
+    def waited(self, delivery_id: str) -> float:
+        """Seconds this turn has spent waiting for a person, up to now."""
+        with self._lock:
+            turn = self._turns.get(delivery_id)
+            if turn is None:
+                return 0.0
+            waiting = time.monotonic() - turn.waiting_since if turn.waiting_since is not None else 0.0
+            return turn.waited_seconds + waiting
 
     def renew_signal(self, delivery_id: str) -> threading.Event | None:
         with self._lock:
@@ -289,8 +326,11 @@ def runtime_turn_request(
     payload: dict,
     timeout: float,
     on_connected: Callable[[http.client.HTTPConnection], None],
+    waited: Callable[[], float],
 ) -> dict:
-    """A blocking runtime call whose connection is handed out first, so a cancel can close it."""
+    """A blocking runtime call whose connection is handed out first, so a cancel can close it.
+
+    `waited` is the time spent waiting for a person, which does not count towards `timeout`."""
     parts = urllib.parse.urlsplit(url)
     connection_class = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     connection = connection_class(parts.netloc, timeout=timeout)
@@ -298,6 +338,10 @@ def runtime_turn_request(
         connection.connect()
         on_connected(connection)
         connection.request("POST", parts.path, body=json.dumps(payload).encode(), headers=headers)
+        started = time.monotonic()
+        while not select.select([connection.sock], [], [], _APPROVAL_POLL_SECONDS)[0]:
+            if time.monotonic() - started - waited() >= timeout:
+                raise TimeoutError("timed out")
         response = connection.getresponse()
         body = response.read()
         if response.status >= 400:
@@ -397,36 +441,45 @@ def _terminal_llm_error(delivery_id: str) -> str | None:
         started = _TURN_STARTED.get(delivery_id)
         if started is None or delivery_id in _OVERLAPPED_TURNS:
             return None
+    return _code_since(_llm_error_record(), started)
+
+
+def _llm_error_record() -> dict:
     try:
         with open(_LLM_ERROR_MARKER) as handle:
             recorded = json.load(handle)
     except (OSError, ValueError):
-        return None
-    if not isinstance(recorded, dict):
-        return None
+        return {}
+    return recorded if isinstance(recorded, dict) else {}
+
+
+def _code_since(entry: dict, started: float) -> str | None:
     try:
-        recorded_at = float(recorded.get("at") or 0)
+        recorded_at = float(entry.get("at") or 0)
     except (TypeError, ValueError):
         # Anything the file can hold must leave the turn's own error standing.
         return None
-    if recorded_at < started:
-        return None
-    code = recorded.get("code")
-    return code if isinstance(code, str) and code else None
+    code = entry.get("code")
+    return code if recorded_at >= started and isinstance(code, str) and code else None
 
 
-_SPENT_CODES = frozenset({"SPEND_LIMIT_REACHED", "CREDIT_EXHAUSTED"})
-
-
-def _spend_limit_reached(delivery_id: str) -> bool:
-    """The proxy answers a refused chat completion with the notice as an ordinary reply,
+def _raise_if_model_refused(delivery_id: str, reply: str) -> None:
+    """The proxy answers a refused chat completion with a notice as an ordinary reply,
     so native chat can post it. Web Chat keeps it as a terminal failure instead, shown
-    under the person's message rather than as something the Agent said. On credit the
-    proxy records CREDIT_EXHAUSTED instead."""
-    return _terminal_llm_error(delivery_id) in _SPENT_CODES
-
-
-_SPEND_LIMIT_ERROR = RuntimeError("Model spend limit reached")
+    under the person's message rather than as something the Agent said. OpenClaw joins
+    what the Agent wrote earlier in the turn in front of it."""
+    with _TURNS_LOCK:
+        started = _TURN_STARTED.get(delivery_id)
+    given = _llm_error_record().get("replies")
+    if started is None or not isinstance(given, list):
+        return
+    for entry in given:
+        text = entry.get("text") if isinstance(entry, dict) else None
+        if not isinstance(text, str) or not (reply == text or reply.endswith(f"\n\n{text}")):
+            continue
+        code = _code_since(entry, started)
+        if code is not None:
+            raise _ModelRefusedError(code, text)
 
 
 def _send_while_claimed(delivery_id: str, send: Callable[[], object]) -> None:
@@ -447,6 +500,8 @@ def _send_while_claimed(delivery_id: str, send: Callable[[], object]) -> None:
 def _failure_code(delivery_id: str, error: Exception) -> str:
     if isinstance(error, _AgentInterruptedError):
         return _INTERRUPTED_CODE
+    if isinstance(error, _ModelRefusedError):
+        return error.code
     fallback = _EMPTY_REPLY_CODE if isinstance(error, _EmptyReplyError) else type(error).__name__
     return _terminal_llm_error(delivery_id) or fallback
 
@@ -478,6 +533,7 @@ def complete_delivery(delivery_id: str, *, succeeded: bool, error: Exception | N
     elif error is not None:
         completion = {**_failure(delivery_id, error), "succeeded": succeeded}
     _mark_turn_ended(delivery_id)
+    _free_conversation(delivery_id)
     _send_while_claimed(
         delivery_id,
         functools.partial(
@@ -491,13 +547,17 @@ def complete_delivery(delivery_id: str, *, succeeded: bool, error: Exception | N
 
 
 def renew_delivery_lease(
-    delivery_id: str, *, awaiting_input: bool = False, timeout: float = _REQUEST_TIMEOUT_SECONDS
+    delivery_id: str,
+    *,
+    awaiting_input: bool = False,
+    approval_answered: bool = False,
+    timeout: float = _REQUEST_TIMEOUT_SECONDS,
 ) -> dict | None:
     requested_at = time.monotonic()
     renewal = http_request(
         "POST",
         f"{COMMUNICATIONS_URL}/agents/{AGENT_ID}/deliveries/{delivery_id}/renew"
-        f"?awaiting_input={'true' if awaiting_input else 'false'}",
+        f"?awaiting_input={'true' if awaiting_input else 'false'}{'&approval_answered=true' if approval_answered else ''}",
         headers=communications_headers(),
         timeout=timeout,
     )
@@ -510,7 +570,7 @@ def _is_awaiting_input(session_key: str) -> bool:
         return session_key in _PENDING_APPROVALS
 
 
-def _publish_awaiting_input(delivery_id: str, session_key: str) -> None:
+def _publish_awaiting_input(delivery_id: str, session_key: str, *, answered: bool = False) -> None:
     """Push the session's current parked state without waiting for the next
     heartbeat, which would otherwise hold an answer for up to a full interval.
 
@@ -518,7 +578,7 @@ def _publish_awaiting_input(delivery_id: str, session_key: str) -> None:
     after an approval resolves must not be un-parked by the resolving call.
     """
     try:
-        renew_delivery_lease(delivery_id, awaiting_input=_is_awaiting_input(session_key))
+        renew_delivery_lease(delivery_id, awaiting_input=_is_awaiting_input(session_key), approval_answered=answered)
     except Exception as exc:
         # The heartbeat re-sends this state every interval, so a lost
         # transition costs latency, not correctness.
@@ -645,7 +705,8 @@ def live_events():
         from communications_live_events import LiveEvents
 
         _LIVE_EVENTS = LiveEvents(
-            lambda tool, detail: _progress_line("tool.started", {"tool": tool, "preview": detail})
+            lambda tool, detail: _progress_line("tool.started", {"tool": tool, "preview": detail}),
+            ask_openclaw_approval,
         )
     return _LIVE_EVENTS
 
@@ -677,6 +738,7 @@ def run_delivery_chat_completions(delivery: dict) -> None:
                 headers=runtime_headers(session_key, delivery_id),
                 timeout=_RUNTIME_TURN_TIMEOUT_SECONDS,
                 on_connected=on_connected,
+                waited=functools.partial(IN_FLIGHT.waited, delivery_id),
                 payload={
                     "model": RUNTIME_MODEL,
                     "stream": False,
@@ -691,17 +753,17 @@ def run_delivery_chat_completions(delivery: dict) -> None:
                 live_events().close(session_key, live)
         if IN_FLIGHT.is_cancel_requested(delivery_id):
             completion = _CANCELLED_COMPLETION
-        elif _spend_limit_reached(delivery_id):
-            completion = _failure(delivery_id, _SPEND_LIMIT_ERROR)
         else:
             reply = result["choices"][0]["message"]["content"]
             if not (reply or "").strip() or reply == _OPENCLAW_EMPTY_REPLY:
                 raise _EmptyReplyError("The turn ended without a reply")
+            _raise_if_model_refused(delivery_id, reply)
             post_reply(delivery_id, reply)
             completion = {"succeeded": True}
     except Exception as exc:
         completion = _CANCELLED_COMPLETION if IN_FLIGHT.is_cancel_requested(delivery_id) else _failure(delivery_id, exc)
     _mark_turn_ended(delivery_id)
+    _free_conversation(delivery_id)
     try:
         http_request(
             "POST",
@@ -751,7 +813,8 @@ def resolve_pending_approval(session_key: str, delivery: dict) -> bool:
 
     delivery_id = delivery["delivery_id"]
     envelope = delivery["envelope"]
-    choice = _PROVIDER_MARKUP.sub(" ", envelope.get("text", "")).strip().lower()
+    answer = delivery.get("answer") or envelope.get("text", "")
+    choice = " ".join(_PROVIDER_MARKUP.sub(" ", answer).split()).lower()
     clicked_approval_id = str((envelope.get("provider_metadata") or {}).get(_APPROVAL_METADATA_KEY) or "")
 
     if pending is None:
@@ -768,6 +831,9 @@ def resolve_pending_approval(session_key: str, delivery: dict) -> bool:
         post_reply_best_effort(delivery_id, "That approval is no longer active.")
         complete_delivery(delivery_id, succeeded=True)
         return True
+
+    if "answered" in pending:
+        return _answer_openclaw_approval(session_key, delivery_id, pending, choice)
 
     choice = _APPROVAL_CHOICE_ALIASES.get(choice, choice)
     if choice in _APPROVAL_CHOICES and choice not in pending["choices"]:
@@ -803,12 +869,148 @@ def resolve_pending_approval(session_key: str, delivery: dict) -> bool:
 
     with _PENDING_APPROVALS_LOCK:
         _PENDING_APPROVALS.pop(session_key, None)
-    _publish_awaiting_input(pending["delivery_id"], session_key)
+    _publish_awaiting_input(pending["delivery_id"], session_key, answered=True)
     complete_delivery(delivery_id, succeeded=True)
     return True
 
 
+def _answer_openclaw_approval(session_key: str, delivery_id: str, pending: dict, choice: str) -> bool:
+    typed = {words: value for value, words in _OPENCLAW_ANSWERS.items()}
+    choice = typed.get(choice, _APPROVAL_CHOICE_ALIASES.get(choice, choice))
+    if choice not in pending["choices"]:
+        post_reply(delivery_id, f"Please reply with one of: {_openclaw_answers(pending['choices'])}")
+        complete_delivery(delivery_id, succeeded=True)
+        return True
+    with _PENDING_APPROVALS_LOCK:
+        if _PENDING_APPROVALS.get(session_key) is not pending:
+            answered = False
+        else:
+            del _PENDING_APPROVALS[session_key]
+            pending["choice"] = choice
+            answered = True
+    if not answered:
+        post_reply_best_effort(delivery_id, "That approval is no longer active.")
+        complete_delivery(delivery_id, succeeded=True)
+        return True
+    _publish_awaiting_input(pending["delivery_id"], session_key, answered=True)
+    pending["answered"].set()
+    complete_delivery(delivery_id, succeeded=True)
+    return True
+
+
+def _openclaw_answers(choices: list[str]) -> str:
+    return ", ".join(_OPENCLAW_ANSWERS[choice] for choice in choices)
+
+
+def ask_openclaw_approval(request: dict, hung_up: Callable[[], bool]) -> tuple[int, dict]:
+    """Ask the person in the conversation of the plugin's session, and wait for the answer."""
+    command, choices = request.get("command"), request.get("choices")
+    timeout_ms = request.get("timeout_ms")
+    if (
+        not isinstance(command, str)
+        or not command.strip()
+        or not isinstance(choices, list)
+        or not choices
+        or any(choice not in _OPENCLAW_ANSWERS for choice in choices)
+        or not isinstance(timeout_ms, int)
+    ):
+        return 400, {}
+    with _ACTIVE_RUNS_LOCK:
+        session_key = live_events().own_key(str(request.get("session_key") or ""), _ACTIVE_RUNS)
+        run = _ACTIVE_RUNS.get(session_key) if session_key is not None else None
+    if session_key is None or run is None:
+        return 404, {}
+    delivery_id = run.delivery_id
+    pending = {
+        "approval_id": uuid.uuid4().hex,
+        "delivery_id": delivery_id,
+        "choices": choices,
+        "choice": None,
+        "answered": threading.Event(),
+    }
+    with _PENDING_APPROVALS_LOCK:
+        if session_key in _PENDING_APPROVALS:
+            return 409, {}
+        _PENDING_APPROVALS[session_key] = pending
+    seconds = min(timeout_ms / 1000, _OPENCLAW_APPROVAL_MAX_SECONDS)
+    deadline = time.monotonic() + seconds
+    IN_FLIGHT.wait_started(delivery_id)
+    try:
+        live_events().clear(session_key)
+        _post_openclaw_question(pending, _bounded_command(command), seconds)
+        _publish_awaiting_input(delivery_id, session_key)
+        _CLAIM_WAKE.set()
+        while not pending["answered"].wait(_APPROVAL_POLL_SECONDS):
+            if (
+                time.monotonic() >= deadline
+                or hung_up()
+                or not run.is_alive()
+                or IN_FLIGHT.is_cancel_requested(delivery_id)
+            ):
+                break
+    finally:
+        IN_FLIGHT.wait_ended(delivery_id)
+        with _PENDING_APPROVALS_LOCK:
+            unanswered = _PENDING_APPROVALS.get(session_key) is pending
+            if unanswered:
+                del _PENDING_APPROVALS[session_key]
+        if unanswered and run.is_alive():
+            _publish_awaiting_input(delivery_id, session_key)
+    return 200, {"choice": pending["choice"]}
+
+
+def _post_openclaw_question(pending: dict, command: str, seconds: float) -> None:
+    minutes = max(1, round(seconds / 60))
+    choices = pending["choices"]
+    post_reply(
+        pending["delivery_id"],
+        f"This command needs approval:\n```\n{command}\n```\n"
+        f"Reply with one of: {_openclaw_answers(choices)}. "
+        f"It won't run without an answer within {minutes} {'minute' if minutes == 1 else 'minutes'}.",
+        suffix=f"approval:{pending['approval_id']}",
+        approval={
+            "approval_id": pending["approval_id"],
+            "command": command,
+            "choices": choices,
+            "choice_labels": {choice: _OPENCLAW_CHOICE_LABELS[choice] for choice in choices},
+        },
+    )
+
+
 def run_delivery_hermes(delivery: dict) -> None:
+    _start_turn(delivery, _run_and_drain)
+
+
+def run_delivery_openclaw(delivery: dict) -> None:
+    _start_turn(delivery, _run_openclaw_turn)
+
+
+def _run_openclaw_turn(delivery: dict, session_key: str) -> None:
+    try:
+        run_delivery_chat_completions(delivery)
+    except Exception as exc:
+        print(f"[communications-adapter] the result of {delivery['delivery_id']} was not sent: {exc}", flush=True)
+    finally:
+        _forget_active_run(session_key)
+
+
+def _free_conversation(delivery_id: str) -> None:
+    """Let the next message start a turn. Called before the completion that makes it claimable."""
+    with _ACTIVE_RUNS_LOCK:
+        for session_key, active in list(_ACTIVE_RUNS.items()):
+            if active.delivery_id == delivery_id:
+                del _ACTIVE_RUNS[session_key]
+
+
+def _forget_active_run(session_key: str) -> None:
+    with _ACTIVE_RUNS_LOCK:
+        active = _ACTIVE_RUNS.get(session_key)
+        if active is not None and active.thread is threading.current_thread():
+            del _ACTIVE_RUNS[session_key]
+    _CLAIM_WAKE.set()
+
+
+def _start_turn(delivery: dict, run: Callable[[dict, str], None]) -> None:
     session_key = session_key_for(delivery)
     if resolve_pending_approval(session_key, delivery):
         return
@@ -822,7 +1024,7 @@ def run_delivery_hermes(delivery: dict) -> None:
                 return
             active_delivery_id = existing.delivery_id
         else:
-            thread = threading.Thread(target=_run_and_drain, args=(delivery, session_key), daemon=True)
+            thread = threading.Thread(target=run, args=(delivery, session_key), daemon=True)
             _ACTIVE_RUNS[session_key] = ActiveRun(delivery_id=delivery["delivery_id"], thread=thread)
     if active_delivery_id is not None:
         # A later message is a distinct durable delivery, not a reclaim.
@@ -880,10 +1082,7 @@ def _run_and_drain(delivery: dict, session_key: str) -> None:
         heartbeat_stopped.set()
         IN_FLIGHT.clear(delivery_id)
         _forget_run_session(run_id)
-        with _ACTIVE_RUNS_LOCK:
-            active = _ACTIVE_RUNS.get(session_key)
-            if active is not None and active.thread is threading.current_thread():
-                del _ACTIVE_RUNS[session_key]
+        _forget_active_run(session_key)
 
 
 # Hermes's tool.started "preview" is a bare argument (a search query, a
@@ -988,10 +1187,6 @@ def _drain_run(
                         "delivery_id": delivery_id,
                         "choices": choices,
                     }
-                # Release this delivery's hold on the thread: the answer can
-                # only arrive as the next message here, and it cannot be
-                # claimed while this run counts as blocking.
-                _publish_awaiting_input(delivery_id, session_key)
                 description = payload.get("command") or payload.get("description") or "A command needs approval"
                 command = _bounded_command(description)
                 post_reply_best_effort(
@@ -1000,6 +1195,11 @@ def _drain_run(
                     suffix=f"approval:{approval_id}",
                     approval={"approval_id": approval_id, "command": command, "choices": choices},
                 )
+                # Release this delivery's hold on the thread: the answer can
+                # only arrive as the next message here, and it cannot be
+                # claimed while this run counts as blocking.
+                _publish_awaiting_input(delivery_id, session_key)
+                _CLAIM_WAKE.set()
                 continue
 
             # reasoning.available is deliberately not relayed here: it's a
@@ -1028,12 +1228,10 @@ def _drain_run(
                     _PENDING_APPROVALS.pop(session_key, None)
                 if _take_interrupted_turn(session_key):
                     raise _AgentInterruptedError("The runtime stopped during the turn")
-                if _spend_limit_reached(delivery_id):
-                    complete_delivery(delivery_id, succeeded=False, error=_SPEND_LIMIT_ERROR)
-                    return
                 reply = payload.get("text") or payload.get("output") or ""
                 if not reply.strip():
                     raise _EmptyReplyError("The turn ended without a reply")
+                _raise_if_model_refused(delivery_id, reply)
                 _send_while_claimed(
                     delivery_id, functools.partial(post_reply, delivery_id, reply, suffix=str(sequence))
                 )
@@ -1064,7 +1262,7 @@ def run_delivery(delivery: dict) -> None:
     if RUNTIME_KIND == "hermes":
         run_delivery_hermes(delivery)
     else:
-        run_delivery_chat_completions(delivery)
+        run_delivery_openclaw(delivery)
 
 
 def wait_for_runtime() -> None:
@@ -1099,7 +1297,7 @@ class DeliveryWorker:
     """Drain durable claims on signals, with a bounded lost-wakeup fallback."""
 
     def __init__(self) -> None:
-        self._wake = threading.Event()
+        self._wake = _CLAIM_WAKE
         self._thread = threading.Thread(target=self._run, name="communications-delivery", daemon=True)
 
     def start(self) -> None:

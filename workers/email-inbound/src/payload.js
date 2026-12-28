@@ -8,12 +8,22 @@ export const PARSE_OPTIONS = { rfc822Attachments: true };
 // normalize_inbound. Both sides are pinned to contract/inbound-payload.json;
 // changing a key here without changing that file fails the tests on both sides.
 export function buildPayload(parsed, envelopeTo, headers) {
-  const sender = parsed.from ?? {};
+  // A message with more than one From header names no sender, and the API drops a
+  // message without one. Which of the headers a mail check or a mail client reads is
+  // not the same everywhere, so none of them is taken as the address to admit.
+  const fromHeaders = (parsed.headers ?? []).filter((entry) => entry.key === "from").length;
+  const sender = fromHeaders > 1 ? {} : (parsed.from ?? {});
   return {
     to: envelopeTo,
     from: sender.address ?? "",
     from_name: sender.name ?? "",
-    subject: parsed.subject ?? "",
+    // Who else the sender addressed, so a reply can copy them. The API decides
+    // which of them are allowed; the Worker only reports what the headers say.
+    header_to: addressList(parsed.to),
+    cc: addressList(parsed.cc),
+    // A subject folded over several lines keeps the whitespace it was folded on, which
+    // can be a tab or a run of spaces. It is read as one line with single spaces.
+    subject: (parsed.subject ?? "").replace(/\s+/g, " ").trim(),
     text: (parsed.text || parsed.html || "").slice(0, MAX_BODY_CHARS),
     message_id: parsed.messageId ?? "",
     in_reply_to: parsed.inReplyTo ?? "",
@@ -75,6 +85,15 @@ export function chunkedBase64(bytes) {
     pieces.push(btoa(String.fromCharCode.apply(null, bytes.subarray(offset, offset + BASE64_CHUNK_BYTES))));
   }
   return pieces.join("");
+}
+
+// postal-mime gives `{name, address}` entries, or `{name, group: [...]}` for a
+// named group, so groups are unfolded into their members.
+function addressList(raw) {
+  return (raw ?? [])
+    .flatMap((entry) => entry.group ?? [entry])
+    .map((entry) => entry.address ?? "")
+    .filter(Boolean);
 }
 
 function referenceList(raw) {

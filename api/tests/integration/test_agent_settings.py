@@ -544,6 +544,8 @@ def test_a_running_agent_keeps_reporting_the_model_it_started_on():
                 assert_that(agent["running_model"], equal_to("litellm/openrouter/qwen/qwen3.6-plus"))
                 assert_that(agent["effective_model"], equal_to("litellm/openrouter/openai/gpt-5-mini"))
                 assert_that(agent["pending_model"], equal_to("litellm/openrouter/openai/gpt-5-mini"))
+                assert agent["restart_required"] and agent["restart_reasons"] == ["model"]
+                assert not agent["update_available"]
 
 
 def test_a_pinned_agent_reports_nothing_pending_when_the_default_moves():

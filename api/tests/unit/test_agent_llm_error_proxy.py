@@ -5,6 +5,7 @@ A budget rejection arrives as a 400 whose error type is `budget_exceeded`, and i
 upstream text names an internal team id — replacing it is the point.
 """
 
+import http.client
 import itertools
 import json
 import os
@@ -20,11 +21,13 @@ import urllib.request
 from collections.abc import Callable
 from contextlib import contextmanager
 from enum import StrEnum
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 from hamcrest import assert_that, contains_string, equal_to, not_, starts_with
+
+from api.domains.communications.error_details import normalize_communication_error
 
 _SCRIPTS = Path(__file__).resolve().parents[2] / "domains" / "agents" / "scripts"
 _HERMES = _SCRIPTS / "hermes" / "healthz-server.py"
@@ -67,6 +70,22 @@ PROVIDER_OUT_OF_CREDIT_MESSAGE = (
     "The model provider's account has run out of credit. Ask a Platform Administrator to add credit."
 )
 PROVIDER_OUT_OF_CREDIT_BODY = {"error": {"message": "Insufficient credits", "type": "insufficient_quota"}}
+_SHORT_DELAYS = {
+    "hermes": {
+        "(2, 5)": "(0.1, 0.1)",
+        "(5, 10, 15)": "(0.1, 0.1, 0.1)",
+        "_SILENCE_SECONDS = 120": "_SILENCE_SECONDS = 1",
+        "_ANSWER_WITHIN_SECONDS = 280": "_ANSWER_WITHIN_SECONDS = 2.9",
+    },
+    "openclaw": {
+        "[2_000, 5_000]": "[100, 100]",
+        "[5_000, 10_000, 15_000]": "[100, 100, 100]",
+        "SILENCE_MS = 120_000": "SILENCE_MS = 1_000",
+        "ANSWER_WITHIN_MS = 280_000": "ANSWER_WITHIN_MS = 2_900",
+    },
+}
+UPSTREAM_BODY = {"error": {"message": "upstream text", "type": "upstream"}}
+WITH_TOOLS = {"model": "litellm/m", "tools": [{"type": "function"}], "messages": [{"role": "user", "content": "hi"}]}
 UNKNOWN_MODEL_BODY = {"error": {"message": "model 'nope' not found", "type": "invalid_request_error"}}
 
 _COUNT_START = """
@@ -126,16 +145,21 @@ def _free_port() -> int:
 
 
 @contextmanager
-def _upstream(status: int, payload: dict):
+def _upstream(status: int, payload: dict, *later: tuple[int, dict], calls: list[bytes] | None = None):
     """Stands in for the proxy that would answer the Agent's model call."""
+    answers = [(status, payload), *later]
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
             pass
 
         def do_POST(self) -> None:
-            body = json.dumps(payload).encode()
-            self.send_response(status)
+            received = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if calls is not None:
+                calls.append(received)
+            answer_status, answer = answers.pop(0) if len(answers) > 1 else answers[0]
+            body = json.dumps(answer).encode()
+            self.send_response(answer_status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -148,6 +172,65 @@ def _upstream(status: int, payload: dict):
         yield f"http://127.0.0.1:{server.server_address[1]}"
     finally:
         server.shutdown()
+
+
+@contextmanager
+def _faulty_upstream(answer: Callable[[BaseHTTPRequestHandler, threading.Event], None], calls: list[bytes]):
+    over = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            calls.append(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            answer(self, over)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        over.set()
+        server.shutdown()
+        server.server_close()
+
+
+def _begin(handler: BaseHTTPRequestHandler, status: int, length: int, text: bytes) -> None:
+    handler.send_response(status)
+    handler.send_header("Content-Type", "text/event-stream")
+    handler.send_header("Content-Length", str(length))
+    handler.end_headers()
+    handler.wfile.write(text)
+    handler.wfile.flush()
+
+
+def _silent(_handler: BaseHTTPRequestHandler, over: threading.Event) -> None:
+    over.wait(20)
+
+
+def _error_cut_off(handler: BaseHTTPRequestHandler, _over: threading.Event) -> None:
+    _begin(handler, 503, 100, b"part")
+
+
+def _error_stalled(handler: BaseHTTPRequestHandler, over: threading.Event) -> None:
+    _begin(handler, 503, 100, b"part")
+    over.wait(20)
+
+
+def _stream_cut_off(handler: BaseHTTPRequestHandler, _over: threading.Event) -> None:
+    _begin(handler, 200, 100, b"data: a\n\n")
+
+
+def _stream_paused(handler: BaseHTTPRequestHandler, over: threading.Event) -> None:
+    _begin(handler, 200, 18, b"data: a\n\n")
+    over.wait(1.6)
+    handler.wfile.write(b"data: b\n\n")
+
+
+def _slow_answer(handler: BaseHTTPRequestHandler, over: threading.Event) -> None:
+    over.wait(1.6)
+    _begin(handler, 200, 2, b"{}")
 
 
 class _Start(StrEnum):
@@ -217,15 +300,26 @@ def _launch(command: list[str], env_for: Callable[[], tuple[dict[str, str], int]
         raise RuntimeError(f"{command[-1]} did not start after {_START_ATTEMPTS} taken ports: {stderr}")
 
 
+def _with_short_delays(runtime: str, folder: Path) -> Path:
+    source = _HERMES if runtime == "hermes" else _OPENCLAW
+    text = source.read_text(encoding="utf-8")
+    for delay, short in _SHORT_DELAYS[runtime].items():
+        assert_that(text.count(delay), equal_to(1), delay)
+        text = text.replace(delay, short)
+    script = folder / source.name
+    script.write_text(text, encoding="utf-8")
+    return script
+
+
 @contextmanager
-def _proxy(runtime: str, target: str, extra_env: dict[str, str] | None = None):
+def _proxy(runtime: str, target: str, extra_env: dict[str, str] | None = None, script: Path | None = None):
     if runtime == "hermes":
-        command = [sys.executable, str(_HERMES)]
+        command = [sys.executable, str(script or _HERMES)]
     else:
         node = shutil.which("node")
         if node is None:
             pytest.skip("node is required to exercise the OpenClaw proxy")
-        command = [node, str(_OPENCLAW)]
+        command = [node, str(script or _OPENCLAW)]
 
     def env_for() -> tuple[dict[str, str], int]:
         proxy_port = _free_port()
@@ -251,10 +345,10 @@ def _post(base: str, path: str = "/chat/completions", payload: bytes = b"{}") ->
         return error.code, json.loads(error.read())
 
 
-def _post_stream(base: str) -> tuple[int, str, list[str]]:
+def _post_stream(base: str, **fields) -> tuple[int, str, list[str]]:
     request = urllib.request.Request(
         f"{base}/chat/completions",
-        data=json.dumps({"model": "litellm/m", "stream": True, "messages": []}).encode(),
+        data=json.dumps({"model": "litellm/m", "stream": True, "messages": [], **fields}).encode(),
         headers={"Content-Type": "application/json"},
     )
     with urllib.request.urlopen(request, timeout=10) as response:
@@ -290,6 +384,8 @@ def test_a_budget_rejection_is_rewritten_for_the_user(runtime, upstream_status):
     message = body["choices"][0]["message"]["content"]
     assert_that(message, equal_to(SPEND_LIMIT_MESSAGE))
     assert_that(body["choices"][0]["finish_reason"], equal_to("stop"))
+    assert_that(body["model"], equal_to("agentbarn-notice"))
+    assert_that(body["id"], starts_with("chatcmpl-agentbarn-notice-"))
     # The upstream text names the Organization's internal team id; it must not reach
     # whoever is talking to the Agent.
     assert_that(message, not_(contains_string("01a0a4cc")))
@@ -319,6 +415,33 @@ def test_a_spent_limit_is_recorded_as_such_off_credit(runtime, tmp_path):
         _post(proxy)
         recorded = json.loads(marker.read_text())
     assert_that(recorded["code"], equal_to("SPEND_LIMIT_REACHED"))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_a_later_error_keeps_the_sentence_the_relay_gave_as_a_reply(runtime, tmp_path):
+    marker = tmp_path / "marker.json"
+    extra = {"AGENTBARN_LLM_ERROR_MARKER": str(marker)}
+    with (
+        _upstream(400, BUDGET_BODY, (401, {"error": {"message": "upstream text"}})) as target,
+        _proxy(runtime, target, extra) as proxy,
+    ):
+        _post(proxy)
+        _post(proxy)
+        recorded = json.loads(marker.read_text())
+    assert_that(recorded["code"], equal_to("MODEL_KEY_REJECTED"))
+    (reply,) = recorded["replies"]
+    assert_that((reply["code"], reply["text"]), equal_to(("SPEND_LIMIT_REACHED", SPEND_LIMIT_MESSAGE)))
+    assert_that(reply["at"] <= recorded["at"], equal_to(True))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_a_refusal_outside_chat_completions_records_no_reply(runtime, tmp_path):
+    marker = tmp_path / "marker.json"
+    extra = {"AGENTBARN_LLM_ERROR_MARKER": str(marker)}
+    with _upstream(400, BUDGET_BODY) as target, _proxy(runtime, target, extra) as proxy:
+        _post(proxy, "/embeddings")
+        recorded = json.loads(marker.read_text())
+    assert_that(recorded["replies"], equal_to([]))
 
 
 @pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
@@ -390,7 +513,8 @@ def test_a_streamed_completion_gets_the_notice_as_a_stream(runtime):
     text = "".join(chunk["choices"][0]["delta"].get("content") or "" for chunk in chunks)
     assert_that(text, equal_to(SPEND_LIMIT_MESSAGE))
     assert_that(chunks[-1]["choices"][0]["finish_reason"], equal_to("stop"))
-    assert_that(chunks[0]["model"], equal_to("litellm/m"))
+    assert_that(chunks[0]["model"], equal_to("agentbarn-notice"))
+    assert_that(chunks[0]["id"], starts_with("chatcmpl-agentbarn-notice-"))
 
 
 @pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
@@ -437,6 +561,177 @@ def test_a_successful_call_passes_through_untouched(runtime):
         status, body = _post(proxy)
     assert_that(status, equal_to(200))
     assert_that(body["choices"][0]["message"]["content"], equal_to("hi"))
+
+
+_REFUSALS = [
+    (401, "MODEL_KEY_REJECTED", 1),
+    (402, "MODEL_CREDIT_EXHAUSTED", 1),
+    (403, "MODEL_ACCESS_DENIED", 1),
+    (404, "MODEL_NOT_FOUND", 1),
+    (408, "MODEL_UNAVAILABLE", 3),
+    (500, "MODEL_UNAVAILABLE", 3),
+    (503, "MODEL_UNAVAILABLE", 3),
+    (429, "MODEL_BUSY", 4),
+]
+
+
+def _notice(code: str) -> str:
+    summary = normalize_communication_error(error_code=code).summary
+    assert summary is not None
+    return summary
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+@pytest.mark.parametrize(("upstream_status", "code", "model_calls"), _REFUSALS)
+def test_a_failed_model_call_is_answered_in_plain_words(runtime, upstream_status, code, model_calls, tmp_path):
+    marker = tmp_path / "marker.json"
+    extra = {"AGENTBARN_LLM_ERROR_MARKER": str(marker)}
+    calls: list[bytes] = []
+    payload = json.dumps(WITH_TOOLS).encode()
+    with (
+        _upstream(upstream_status, UPSTREAM_BODY, calls=calls) as target,
+        _proxy(runtime, target, extra, _with_short_delays(runtime, tmp_path)) as proxy,
+    ):
+        status, body = _post(proxy, payload=payload)
+        recorded = json.loads(marker.read_text())
+    assert_that((status, body["model"]), equal_to((200, "agentbarn-notice")))
+    assert_that(body["choices"][0]["message"]["content"], equal_to(_notice(code)))
+    assert_that(calls, equal_to([payload] * model_calls))
+    assert_that(recorded["code"], equal_to(code))
+    assert_that([reply["code"] for reply in recorded["replies"]], equal_to([code]))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_an_unreachable_model_service_is_answered_in_plain_words(runtime, tmp_path):
+    target = f"http://127.0.0.1:{_free_port()}"
+    with _proxy(runtime, target, script=_with_short_delays(runtime, tmp_path)) as proxy:
+        status, _, events = _post_stream(proxy, tools=WITH_TOOLS["tools"])
+    text = "".join(json.loads(event)["choices"][0]["delta"].get("content") or "" for event in events[:-1])
+    assert_that((status, text), equal_to((200, _notice("MODEL_UNAVAILABLE"))))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+@pytest.mark.parametrize(("fault", "model_calls"), [(_silent, 2), (_error_cut_off, 3), (_error_stalled, 2)])
+def test_a_model_service_that_stops_talking_is_answered_in_plain_words(runtime, fault, model_calls, tmp_path):
+    calls: list[bytes] = []
+    payload = json.dumps(WITH_TOOLS).encode()
+    with (
+        _faulty_upstream(fault, calls) as target,
+        _proxy(runtime, target, script=_with_short_delays(runtime, tmp_path)) as proxy,
+    ):
+        status, body = _post(proxy, payload=payload)
+    assert_that((status, body["model"]), equal_to((200, "agentbarn-notice")))
+    assert_that(body["choices"][0]["message"]["content"], equal_to(_notice("MODEL_UNAVAILABLE")))
+    assert_that(calls, equal_to([payload] * model_calls))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_the_runtime_is_told_when_a_streamed_answer_is_cut_off(runtime, tmp_path):
+    calls: list[bytes] = []
+    with (
+        _faulty_upstream(_stream_cut_off, calls) as target,
+        _proxy(runtime, target, script=_with_short_delays(runtime, tmp_path)) as proxy,
+        pytest.raises((http.client.IncompleteRead, ConnectionError)),
+    ):
+        _post_stream(proxy, tools=WITH_TOOLS["tools"])
+    assert_that(len(calls), equal_to(1))
+
+
+def test_openclaws_streamed_answer_may_pause(tmp_path):
+    calls: list[bytes] = []
+    with (
+        _faulty_upstream(_stream_paused, calls) as target,
+        _proxy("openclaw", target, script=_with_short_delays("openclaw", tmp_path)) as proxy,
+    ):
+        status, _, events = _post_stream(proxy, tools=WITH_TOOLS["tools"])
+    assert_that((status, events, len(calls)), equal_to((200, ["a", "b"], 1)))
+
+
+def test_a_slow_helper_call_is_left_to_openclaw(tmp_path):
+    calls: list[bytes] = []
+    with (
+        _faulty_upstream(_slow_answer, calls) as target,
+        _proxy("openclaw", target, script=_with_short_delays("openclaw", tmp_path)) as proxy,
+    ):
+        status, body = _post(proxy, payload=json.dumps({**WITH_TOOLS, "tools": []}).encode())
+    assert_that((status, body, len(calls)), equal_to((200, {}, 1)))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+@pytest.mark.parametrize("failure", [(503, UPSTREAM_BODY), (429, UPSTREAM_BODY)])
+def test_a_model_call_that_works_on_a_retry_gives_the_models_reply(runtime, failure, tmp_path):
+    marker = tmp_path / "marker.json"
+    extra = {"AGENTBARN_LLM_ERROR_MARKER": str(marker)}
+    answer = (200, {"choices": [{"message": {"content": "hi"}}]})
+    with (
+        _upstream(*failure, failure, answer) as target,
+        _proxy(runtime, target, extra, _with_short_delays(runtime, tmp_path)) as proxy,
+    ):
+        status, body = _post(proxy, payload=json.dumps(WITH_TOOLS).encode())
+        replies = json.loads(marker.read_text())["replies"] if marker.exists() else []
+    assert_that((status, body, replies), equal_to((*answer, [])))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_a_limit_spent_during_a_retry_gives_the_spend_limit_notice(runtime, tmp_path):
+    with (
+        _upstream(503, UPSTREAM_BODY, (429, BUDGET_BODY)) as target,
+        _proxy(runtime, target, script=_with_short_delays(runtime, tmp_path)) as proxy,
+    ):
+        _, body = _post(proxy, payload=json.dumps(WITH_TOOLS).encode())
+    assert_that(body["choices"][0]["message"]["content"], equal_to(SPEND_LIMIT_MESSAGE))
+
+
+_HERMES_SCHEDULED = "[IMPORTANT: You are running as a scheduled cron job. DELIVERY: automatic]\n\nMake the report"
+
+
+@pytest.mark.parametrize(
+    ("runtime", "changes"),
+    [
+        ("hermes", {"tools": []}),
+        ("openclaw", {"tools": []}),
+        ("hermes", {"messages": [{"role": "user", "content": _HERMES_SCHEDULED}]}),
+        ("hermes", {"messages": [{"role": "user", "content": [{"type": "text", "text": _HERMES_SCHEDULED}]}]}),
+        ("openclaw", {"messages": [{"role": "user", "content": "[cron:1f-2 daily] Make the report"}]}),
+        (
+            "openclaw",
+            {"messages": [{"role": "user", "content": [{"type": "text", "text": "Now\n[cron:1f-2 daily] Go"}]}]},
+        ),
+    ],
+)
+@pytest.mark.parametrize("upstream_status", [404, 429, 503])
+def test_helper_calls_and_scheduled_runs_keep_their_error(runtime, changes, upstream_status):
+    calls: list[bytes] = []
+    with _upstream(upstream_status, UPSTREAM_BODY, calls=calls) as target, _proxy(runtime, target) as proxy:
+        status, body = _post(proxy, payload=json.dumps({**WITH_TOOLS, **changes}).encode())
+    assert_that((status, body, len(calls)), equal_to((upstream_status, UPSTREAM_BODY, 1)))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+@pytest.mark.parametrize("upstream_status", [400, 422])
+def test_a_request_the_runtime_can_repair_keeps_its_error(runtime, upstream_status):
+    with _upstream(upstream_status, UNKNOWN_MODEL_BODY) as target, _proxy(runtime, target) as proxy:
+        answer = _post(proxy, payload=json.dumps(WITH_TOOLS).encode())
+    assert_that(answer, equal_to((upstream_status, UNKNOWN_MODEL_BODY)))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_no_retry_once_the_runtime_hung_up(runtime, tmp_path):
+    script = _with_short_delays(runtime, tmp_path)
+    script.write_text(script.read_text(encoding="utf-8").replace("0.1, 0.1", "1, 1").replace("100, 100", "1000, 1000"))
+    calls: list[bytes] = []
+    payload = json.dumps(WITH_TOOLS).encode()
+    with _upstream(503, UPSTREAM_BODY, calls=calls) as target, _proxy(runtime, target, script=script) as proxy:
+        port = int(proxy.rsplit(":", 1)[1])
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+            head = f"POST /chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: {len(payload)}\r\n\r\n"
+            client.sendall(head.encode() + payload)
+            deadline = time.monotonic() + 5
+            while not calls and time.monotonic() < deadline:
+                time.sleep(0.02)
+            time.sleep(0.2)
+        time.sleep(1.5)
+    assert_that(len(calls), equal_to(1))
 
 
 def _stand_in_env(starts: Path):
