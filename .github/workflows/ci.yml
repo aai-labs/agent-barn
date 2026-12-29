@@ -51,7 +51,9 @@ jobs:
           if [ -z "$range" ] || ! git diff --name-only $range > /tmp/changed.txt 2>/dev/null; then
             api=true; ui=true; hermes=true; openclaw=true; worker=true
           else
-            if grep -qE '^(api/|helm/agentbarn-api/|helm/hatchet/|helm/hindsight/|helm/pgbouncer/|helmfile\.yaml\.gotmpl$|\.github/workflows/deploy(-public)?\.yml$|Makefile$)' /tmp/changed.txt; then api=true; fi
+            # LiteLLM's and Firecrawl's charts too: check-agent-egress matches the
+            # Agent egress policy against their Services.
+            if grep -qE '^(api/|helm/agentbarn-api/|helm/firecrawl/|helm/hatchet/|helm/hindsight/|helm/litellm/|helm/pgbouncer/|helmfile\.yaml\.gotmpl$|\.github/workflows/deploy(-public)?\.yml$|Makefile$)' /tmp/changed.txt; then api=true; fi
             if grep -qE '^(web/|Makefile$)' /tmp/changed.txt; then ui=true; fi
             # The base-image workflows verify the runtime-facing builder,
             # startup, Skill-discovery, PVC, and telemetry contracts, so
