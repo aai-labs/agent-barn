@@ -1,5 +1,6 @@
 """The leftover report's rules: which objects are an Agent's, and the verdict on each Agent."""
 
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -93,6 +94,15 @@ def test_a_deletion_too_new_waits_for_a_later_pass():
     assert_that(verdict, equal_to(Verdict.TOO_NEW))
 
 
+@pytest.mark.parametrize(
+    ("object_minutes", "proof_minutes", "verdict"),
+    [(30, 15, Verdict.LEFTOVER), (29.9, 15, Verdict.TOO_NEW), (30, 14.9, Verdict.TOO_NEW)],
+)
+def test_objects_and_proof_count_from_exactly_their_minimum_age(object_minutes, proof_minutes, verdict):
+    row = _row(deleted_minutes_ago=proof_minutes)
+    assert_that(classify(_objects(object_minutes), row, None, None, NOW), equal_to(verdict))
+
+
 def test_no_row_but_a_deletion_event_is_proof():
     assert_that(classify(_objects(60), None, None, _ago(20), NOW), equal_to(Verdict.LEFTOVER))
     assert_that(classify(_objects(60), None, None, _ago(10), NOW), equal_to(Verdict.TOO_NEW))
@@ -130,11 +140,13 @@ def test_the_summary_counts_each_verdict_and_each_leftover_kind():
             leftover: AgentObjects(leftover, {ObjectKind.DEPLOYMENT: _ago(60), ObjectKind.VOLUME: _ago(60)}),
             no_proof: AgentObjects(no_proof, {ObjectKind.SERVICE: _ago(60)}),
         },
+        being_deleted=Counter({ObjectKind.VOLUME: 2}),
     )
     summary = report.summary()
     assert_that(summary, contains_string("3 agents with objects"))
     assert_that(summary, contains_string("live=1, bot_of_running_parent=0, too_new=0, leftover=1, no_proof=1"))
     assert_that(summary, contains_string("deployment=1, service=0, volume=1, config_map=0, secret=0"))
+    assert_that(summary, contains_string("objects being deleted: deployment=0, service=0, volume=2"))
     assert_that(summary, contains_string(f"leftover agents: [{leftover}]"))
     assert_that(summary, contains_string(f"agents without proof: [{no_proof}]"))
 

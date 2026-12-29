@@ -671,3 +671,27 @@ def test_resize_pvc_propagates_a_refusal():
     k8s = _make_client(core_api=core)
 
     assert_that(calling(k8s.resize_pvc).with_args("agent-x", "agent-farm", "20Gi"), raises(ApiException))
+
+
+def test_metadata_reads_by_name_time_out_and_answer_none_when_missing():
+    core = MagicMock()
+    core.read_namespaced_config_map.return_value = SimpleNamespace(metadata=V1ObjectMeta(name="agent-x"))
+    core.read_namespaced_secret.side_effect = ApiException(status=404)
+    k8s = _make_client(core_api=core)
+
+    with when("a ConfigMap that exists and a Secret that does not are read by name"):
+        config_map = k8s.get_config_map_metadata("agent-x", "agent-farm")
+        secret = k8s.get_secret_metadata("agent-x", "agent-farm")
+
+    with then("the ConfigMap's metadata comes back, the Secret is None, and both reads had a timeout"):
+        assert_that(config_map.name if config_map else None, equal_to("agent-x"))
+        assert_that(secret, none())
+        for read in (core.read_namespaced_config_map, core.read_namespaced_secret):
+            assert_that(read.call_args.kwargs["_request_timeout"], equal_to(10))
+
+
+def test_metadata_reads_by_name_raise_any_other_error():
+    core = MagicMock()
+    core.read_namespaced_secret.side_effect = ApiException(status=403)
+    k8s = _make_client(core_api=core)
+    assert_that(calling(k8s.get_secret_metadata).with_args("agent-x", "agent-farm"), raises(ApiException))

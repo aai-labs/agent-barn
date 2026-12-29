@@ -6,7 +6,8 @@ from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 from fastapi import status
-from hamcrest import assert_that, contains_inanyorder, equal_to, has_entries
+from hamcrest import assert_that, calling, contains_inanyorder, equal_to, raises
+from kubernetes.client.exceptions import ApiException
 
 from api.domains.agents.leftover_report import LeftoverReportService, ObjectKind, Verdict
 from api.domains.agents.models import AgentStatus, AgentType
@@ -51,16 +52,34 @@ _LATER = timedelta(hours=1)
 _CREATED = datetime.now(UTC) - timedelta(hours=2)
 
 
-def _object(agent_id: UUID, **labels: str) -> SimpleNamespace:
+def _object(agent_id: UUID, labels: dict[str, str] | None = None, *, deleting: bool = False) -> SimpleNamespace:
     name = f"agent-{agent_id}"
     return SimpleNamespace(
-        metadata=SimpleNamespace(name=name, labels={"app": name, **labels}, creation_timestamp=_CREATED)
+        metadata=SimpleNamespace(
+            name=name,
+            labels={"app": name, **(labels or {})},
+            creation_timestamp=_CREATED,
+            deletion_timestamp=datetime.now(UTC) if deleting else None,
+        )
     )
 
 
 def _by_name(*agent_ids: UUID):
     names = {f"agent-{agent_id}" for agent_id in agent_ids}
-    return lambda name, namespace: _object(UUID(name.removeprefix("agent-"))) if name in names else None
+    return lambda name, namespace: _object(UUID(name.removeprefix("agent-"))).metadata if name in names else None
+
+
+def _report(context) -> LeftoverReportService:
+    return LeftoverReportService(
+        context.injector.get(AgentRepository), context.injector.get(KubernetesClient), "agent-farm"
+    )
+
+
+def _cluster_with_nothing_listed(context) -> MagicMock:
+    k8s: MagicMock = context.injector.get(KubernetesClient)
+    k8s.list_deployments.return_value = k8s.list_services.return_value = k8s.list_pvcs.return_value = []
+    k8s.get_config_map_metadata.return_value = k8s.get_secret_metadata.return_value = None
+    return k8s
 
 
 def _delete(context, agent_id: UUID) -> None:
@@ -92,14 +111,15 @@ def test_the_report_proves_each_agent_gone_by_its_row_or_its_deletion_event():
         k8s.list_deployments.return_value = [_object(live.id), _object(deleted.id), _object(unknown)]
         k8s.list_services.return_value = [_object(gone.id)]
         k8s.list_pvcs.return_value = [
-            _object(deleted.id, **{"agentfarm.io/component": "agent"}),
-            _object(uuid4(), **{"agentbarn.io/component": "restore-point"}),
+            _object(deleted.id, {"agentfarm.io/component": "agent"}),
+            _object(uuid4(), {"agentbarn.io/component": "restore-point"}),
+            _object(uuid4(), deleting=True),
         ]
-        k8s.get_config_map.side_effect = _by_name(live.id, deleted.id, bot.id)
-        k8s.get_secret.side_effect = _by_name(bot.id)
+        k8s.get_config_map_metadata.side_effect = _by_name(live.id, deleted.id, bot.id)
+        k8s.get_secret_metadata.side_effect = _by_name(bot.id)
 
         with when("the report runs"):
-            report = context.injector.get(LeftoverReportService).run(datetime.now(UTC) + _LATER)
+            report = _report(context).run(datetime.now(UTC) + _LATER)
 
         with then("each Agent with objects has its verdict, and a restore point's volume is not one"):
             assert_that(
@@ -116,14 +136,19 @@ def test_the_report_proves_each_agent_gone_by_its_row_or_its_deletion_event():
             )
             assert_that(
                 report.objects[deleted.id].created,
-                has_entries({ObjectKind.DEPLOYMENT: _CREATED, ObjectKind.VOLUME: _CREATED}),
+                equal_to(
+                    {ObjectKind.DEPLOYMENT: _CREATED, ObjectKind.VOLUME: _CREATED, ObjectKind.CONFIG_MAP: _CREATED}
+                ),
             )
             assert_that(
                 list(report.objects[bot.id].created), contains_inanyorder(ObjectKind.CONFIG_MAP, ObjectKind.SECRET)
             )
 
+        with then("a volume the cluster is already removing is counted apart, with no verdict"):
+            assert_that(report.being_deleted[ObjectKind.VOLUME], equal_to(1))
+
         with then("a live Agent's ConfigMap is never read, and nothing is removed"):
-            read = [call.args[0] for call in k8s.get_config_map.call_args_list]
+            read = [call.args[0] for call in k8s.get_config_map_metadata.call_args_list]
             assert f"agent-{live.id}" not in read
             assert_that(
                 [name for name, _, _ in k8s.mock_calls if name.startswith(("delete", "patch", "create"))],
@@ -139,12 +164,48 @@ def test_a_deleted_bot_of_a_stopped_parent_is_a_leftover():
             context
         )
         bot = context.agent
-        k8s: MagicMock = context.injector.get(KubernetesClient)
-        k8s.list_deployments.return_value = k8s.list_services.return_value = k8s.list_pvcs.return_value = []
-        k8s.get_config_map.side_effect = k8s.get_secret.side_effect = _by_name(bot.id)
+        k8s = _cluster_with_nothing_listed(context)
+        k8s.get_config_map_metadata.side_effect = k8s.get_secret_metadata.side_effect = _by_name(bot.id)
 
         with when("the report runs"):
-            report = context.injector.get(LeftoverReportService).run(datetime.now(UTC) + _LATER)
+            report = _report(context).run(datetime.now(UTC) + _LATER)
 
         with then("the Bot's ConfigMap and Secret are leftovers"):
             assert_that(report.verdicts, equal_to({bot.id: Verdict.LEFTOVER}))
+
+
+def test_a_bot_deleted_long_ago_is_still_looked_at():
+    with given(_GIVEN) as context:
+        there_is_an_agent(name="Parent", agent_type=AgentType.HERMES)(context)
+        parent = context.agent
+        there_is_an_agent(name="Bot", agent_type=AgentType.HERMES, parent_agent_id=parent.id, bot_slot=1)(context)
+        bot = context.agent
+        there_is_an_agent(name="Old agent")(context)
+        old_agent = context.agent
+        repository: AgentRepository = context.injector.get(AgentRepository)
+        for row in (bot, old_agent):
+            row.deleted_at = datetime.now(UTC) - timedelta(days=90)
+            repository.save(row)
+        k8s = _cluster_with_nothing_listed(context)
+        k8s.get_config_map_metadata.side_effect = k8s.get_secret_metadata.side_effect = _by_name(bot.id, old_agent.id)
+
+        with when("the report runs long after both were deleted"):
+            report = _report(context).run(datetime.now(UTC) + _LATER)
+
+        with then("the Bot's ConfigMap and Secret are found; the Agent's, past the lookback, are not looked for"):
+            assert_that(report.verdicts, equal_to({bot.id: Verdict.LEFTOVER}))
+            read = [call.args[0] for call in k8s.get_secret_metadata.call_args_list]
+            assert f"agent-{old_agent.id}" not in read
+
+
+def test_a_refused_read_fails_the_pass():
+    with given(_GIVEN) as context:
+        there_is_an_agent(name="Deleted", deleted=True)(context)
+        k8s = _cluster_with_nothing_listed(context)
+        k8s.get_secret_metadata.side_effect = ApiException(status=403)
+
+        with when("the cluster refuses to read a Secret"):
+            run = calling(_report(context).run).with_args()
+
+        with then("the pass fails instead of reporting less"):
+            assert_that(run, raises(ApiException))

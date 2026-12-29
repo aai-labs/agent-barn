@@ -951,7 +951,10 @@ one line counting the Kubernetes objects of Agents that no longer exist
 ([Agents](../features/agents.md#leftover-report)). It only reads, through the API's
 kubeconfig: list on Deployments, Services and PersistentVolumeClaims, as environment health
 does, and get on ConfigMaps and Secrets. It never lists ConfigMaps or Secrets, and logs no
-Secret's contents.
+Secret's contents. It reads the ConfigMap and Secret of every deleted Bot on every run, two
+reads of up to 10 seconds each, however old the deletion, so the run grows with the number of
+deleted Bots. That number has not been measured; a run that reaches its 900-second limit is
+stopped and fails, which shows as a failing job.
 `agentLeftoverReport.enabled: false` takes it out of the worker.
 
 Find the line by `Leftover report (read only)` in the jobs worker's log. `leftover` counts

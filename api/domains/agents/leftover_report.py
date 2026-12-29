@@ -5,7 +5,8 @@ one summary line. Nothing here deletes. See docs/features/agents.md#leftover-rep
 
 An Agent's objects are named `agent-<id>`. Deployments, Services and volumes are listed; a
 ConfigMap or Secret is only read by that name, for an Agent the report already suspects, so the
-job needs no right to list them. Each Agent with objects gets one verdict:
+job needs no right to list them. Objects already being deleted are counted apart. Each Agent with
+objects gets one verdict:
 
 - its row is live: kept;
 - a deleted Bot whose Parent Agent is running: kept, as its material stays until that stop;
@@ -22,9 +23,10 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from typing import Any, Protocol
 from uuid import UUID
 
-from injector import inject, singleton
+from kubernetes.client import V1ObjectMeta
 
 from api.core.config import Config
 from api.domains.agents.builders.restore_point import COMPONENT_LABEL as RESTORE_POINT_COMPONENT
@@ -38,11 +40,13 @@ logger = logging.getLogger(__name__)
 # A start creates its objects before it records the Agent RUNNING; an object younger than this
 # may belong to a start still under way.
 OBJECT_MIN_AGE = timedelta(minutes=30)
-# A delete records the row, then removes the objects; proof younger than this may belong to a
-# delete still under way.
+# A delete removes the objects before it records the row, but some outlive that write for a while:
+# a start running beside the delete removes what it made only once its save finds the row
+# deleted. Proof younger than this may belong to such a delete.
 PROOF_MIN_AGE = timedelta(minutes=15)
-# How far back a deleted Agent's ConfigMap and Secret are looked for when nothing listed points
-# at it: those of a deleted Bot are its only objects. A daily pass sees each deletion seven times.
+# How far back a deleted Agent's ConfigMap and Secret are looked for when nothing listed points at
+# it. A daily pass sees each deletion seven times. Deleted Bots are looked at however old: their
+# ConfigMap and Secret are their only objects, so nothing listed ever points at them.
 DELETED_LOOKBACK = timedelta(days=7)
 # The most Agent ids each list of the summary line carries.
 MAX_LOGGED_IDS = 50
@@ -66,6 +70,20 @@ class Verdict(StrEnum):
     NO_PROOF = "no_proof"
 
 
+class LeftoverReportCluster(Protocol):
+    """The cluster reads the report makes, and nothing that could change the cluster."""
+
+    def list_deployments(self, namespace: str) -> list[Any]: ...
+
+    def list_services(self, namespace: str) -> list[Any]: ...
+
+    def list_pvcs(self, namespace: str) -> list[Any]: ...
+
+    def get_config_map_metadata(self, name: str, namespace: str) -> V1ObjectMeta | None: ...
+
+    def get_secret_metadata(self, name: str, namespace: str) -> V1ObjectMeta | None: ...
+
+
 @dataclass(frozen=True)
 class AgentObjects:
     """What one Agent has in the cluster: each kind, with when it was created (None unknown)."""
@@ -84,6 +102,8 @@ class AgentObjects:
 class LeftoverReport:
     verdicts: dict[UUID, Verdict] = field(default_factory=dict)
     objects: dict[UUID, AgentObjects] = field(default_factory=dict)
+    # Objects of Agents that already carry a deletion time, by kind: the cluster is removing them.
+    being_deleted: Counter[ObjectKind] = field(default_factory=Counter)
 
     def ids(self, verdict: Verdict) -> list[UUID]:
         return sorted(agent_id for agent_id, found in self.verdicts.items() if found == verdict)
@@ -100,6 +120,8 @@ class LeftoverReport:
             + ", ".join(f"{verdict.value}={counts[verdict]}" for verdict in Verdict)
             + "; leftover objects: "
             + ", ".join(f"{kind.value}={kinds[kind]}" for kind in ObjectKind)
+            + "; objects being deleted: "
+            + ", ".join(f"{kind.value}={self.being_deleted[kind]}" for kind in ObjectKind)
             + f"; leftover agents: {_logged(leftover)}; agents without proof: {_logged(no_proof)}"
         )
 
@@ -153,49 +175,53 @@ def classify(
     return Verdict.TOO_NEW if now - proof < PROOF_MIN_AGE else Verdict.LEFTOVER
 
 
-@inject
-@singleton
 @dataclass
 class LeftoverReportService:
     repository: AgentRepository
-    k8s: KubernetesClient
-    config: Config
+    k8s: LeftoverReportCluster
+    namespace: str
 
     def run(self, now: datetime | None = None) -> LeftoverReport:
         now = now or datetime.now(UTC)
-        namespace = self.config.k8s_namespace
+        report = LeftoverReport()
         created: dict[UUID, dict[ObjectKind, datetime | None]] = defaultdict(dict)
+
+        def found(agent_id: UUID, kind: ObjectKind, metadata: V1ObjectMeta) -> None:
+            if metadata.deletion_timestamp is not None:
+                report.being_deleted[kind] += 1
+            else:
+                created[agent_id][kind] = metadata.creation_timestamp
+
         for kind, listed in (
-            (ObjectKind.DEPLOYMENT, self.k8s.list_deployments(namespace)),
-            (ObjectKind.SERVICE, self.k8s.list_services(namespace)),
-            (ObjectKind.VOLUME, self.k8s.list_pvcs(namespace)),
+            (ObjectKind.DEPLOYMENT, self.k8s.list_deployments(self.namespace)),
+            (ObjectKind.SERVICE, self.k8s.list_services(self.namespace)),
+            (ObjectKind.VOLUME, self.k8s.list_pvcs(self.namespace)),
         ):
             for item in listed:
-                metadata = item.metadata
-                agent_id = agent_id_of(metadata.name, metadata.labels)
+                agent_id = agent_id_of(item.metadata.name, item.metadata.labels)
                 if agent_id is not None:
-                    created[agent_id][kind] = metadata.creation_timestamp
+                    found(agent_id, kind, item.metadata)
 
         rows = {row.id: row for row in self.repository.find_including_deleted(set(created))}
         rows.update({row.id: row for row in self.repository.find_deleted_since(now - DELETED_LOOKBACK)})
+        rows.update({row.id: row for row in self.repository.find_all_deleted_bots()})
         suspects = {agent_id for agent_id in created if not _live(rows.get(agent_id))}
         suspects |= {agent_id for agent_id, row in rows.items() if row.deleted_at is not None}
         for agent_id in sorted(suspects):
             name = f"agent-{agent_id}"
             for kind, read in (
-                (ObjectKind.CONFIG_MAP, self.k8s.get_config_map),
-                (ObjectKind.SECRET, self.k8s.get_secret),
+                (ObjectKind.CONFIG_MAP, self.k8s.get_config_map_metadata),
+                (ObjectKind.SECRET, self.k8s.get_secret_metadata),
             ):
-                found = read(name, namespace)
-                if found is not None:
-                    created[agent_id][kind] = found.metadata.creation_timestamp
+                metadata = read(name, self.namespace)
+                if metadata is not None:
+                    found(agent_id, kind, metadata)
 
         parent_ids = {row.parent_agent_id for row in rows.values() if row.parent_agent_id is not None}
         missing_parents = parent_ids - set(rows)
         rows.update({row.id: row for row in self.repository.find_including_deleted(missing_parents)})
         deletion_events = self.repository.deletion_events([agent_id for agent_id in created if agent_id not in rows])
 
-        report = LeftoverReport()
         for agent_id, kinds in created.items():
             objects = AgentObjects(agent_id, kinds)
             row = rows.get(agent_id)
@@ -214,4 +240,8 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO)
     from api.core.utils import create_injector
 
-    logger.info(create_injector().get(LeftoverReportService).run().summary())
+    injector = create_injector()
+    service = LeftoverReportService(
+        injector.get(AgentRepository), injector.get(KubernetesClient), injector.get(Config).k8s_namespace
+    )
+    logger.info(service.run().summary())

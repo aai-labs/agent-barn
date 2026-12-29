@@ -316,15 +316,15 @@ Stop snapshots logs before removing active runtime resources and marking the Age
 
 ### Leftover report
 
-The `agent-leftover-report` job (daily, 04:37 UTC) finds the Kubernetes objects of Agents that no longer exist and logs one summary line. It only reads: nothing removes what it finds yet. It lists Deployments, Services and volumes named `agent-<id>` that carry the same `app` label, leaving out restore point objects, and reads a ConfigMap or Secret only by that name, for an Agent whose row is deleted or missing, or that was deleted in the last 7 days. Each Agent with objects gets one verdict:
+The `agent-leftover-report` job (daily, 04:37 UTC) finds the Kubernetes objects of Agents that no longer exist and logs one summary line. It only reads: nothing removes what it finds yet. It lists Deployments, Services and volumes named `agent-<id>` that carry the same `app` label, leaving out restore point objects, and reads a ConfigMap or Secret only by that name, for an Agent whose row is deleted or missing, an Agent deleted in the last 7 days, or any deleted Bot however long ago, since a Bot's ConfigMap and Secret are its only objects. An object the cluster is already removing (it has a deletion time) gets no verdict and is counted apart. Each Agent with objects gets one verdict:
 
 - `live`: its row is live.
 - `bot_of_running_parent`: a deleted Bot whose Parent Agent is running. Its ConfigMap and Secret stay until that Parent Agent stops.
-- `too_new`: an object is younger than 30 minutes or of unknown age, or the deletion is younger than 15 minutes, so a start or a delete may still be under way. A later pass decides.
+- `too_new`: an object is younger than 30 minutes or of unknown age, so a start may still be under way, or the deletion is younger than 15 minutes, so a start running beside that delete may not have removed what it made yet. A later pass decides.
 - `leftover`: its row is deleted, or it has no row but an `agent.deleted` event.
 - `no_proof`: no row and no `agent.deleted` event. Nothing shows the Agent is gone, so these are reported apart and are never to be removed.
 
-The line counts each verdict and each kind of leftover object, and lists the ids of leftover Agents and of Agents without proof, 50 of each at most. A database or cluster error fails the pass; leftovers and objects without proof do not.
+The line counts each verdict, each kind of leftover object and each kind of object being removed, and lists the ids of leftover Agents and of Agents without proof, 50 of each at most. A database or cluster error fails the pass; leftovers and objects without proof do not.
 
 ### Idle autostop
 
