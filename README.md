@@ -330,7 +330,7 @@ Agents run as pods, one per agent, from a pinned base image:
 
 | Runtime  | Base image                         | Notes                                                                  |
 | -------- | ---------------------------------- | ---------------------------------------------------------------------- |
-| OpenClaw | [`openclaw-base/`](openclaw-base/) | Default runtime; per-agent command-approval mode, asks everywhere but Workflows |
+| OpenClaw | [`openclaw-base/`](openclaw-base/) | Default runtime; per-agent command-approval mode; can ask a person to approve a command |
 | Hermes   | [`hermes-base/`](hermes-base/)     | Per-agent command-approval mode; can ask a person to approve a command |
 
 Both consume the same runtime-neutral communications protocol, so every platform

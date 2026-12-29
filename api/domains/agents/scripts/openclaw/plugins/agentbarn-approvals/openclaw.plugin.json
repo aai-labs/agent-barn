@@ -14,6 +14,10 @@
       "agentPorts": {
         "type": "object",
         "additionalProperties": { "type": "integer" }
+      },
+      "stepPorts": {
+        "type": "object",
+        "additionalProperties": { "type": "integer" }
       }
     }
   }

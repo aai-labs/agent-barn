@@ -21,7 +21,13 @@ _PLUGIN = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "opencl
 _BOT = "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 _WEB = {"channel": "webchat"}
 _SESSION = "agent:main:connection:c1:u1:main"
-_ENV = {"INGEST_URL": "http://ingest.test/v1", "AGENT_ID": "parent-id", "INGEST_API_KEY": "parent-key"}
+_STEP = "workflow-018f0f6d-2d51-7d82-a8ef-1b646c15bd8e"
+_ENV = {
+    "INGEST_URL": "http://ingest.test/v1",
+    "AGENT_ID": "parent-id",
+    "INGEST_API_KEY": "parent-key",
+    "OPENCLAW_GATEWAY_TOKEN": "gateway-key",
+}
 _DRIVE = """
 import http from "node:http";
 const { default: plugin } = await import(process.argv[1]);
@@ -36,7 +42,7 @@ const server = http.createServer((request, response) => {
   let body = "";
   request.on("data", (chunk) => { body += chunk; });
   request.on("end", () => {
-    asked.push({ path: request.url, ...JSON.parse(body) });
+    asked.push({ path: request.url, key: request.headers.authorization, ...JSON.parse(body) });
     const reply = replies.shift();
     if (reply === "hang") return;
     response.writeHead(reply.status ?? 200, { "content-type": "application/json" });
@@ -45,10 +51,11 @@ const server = http.createServer((request, response) => {
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const agentPorts = { [agent]: server.address().port };
+const stepPorts = agentPorts;
 const hooks = {};
 const limits = {};
 plugin.register({
-  pluginConfig: { modes: { [agent]: mode }, agentPorts },
+  pluginConfig: { modes: { [agent]: mode }, agentPorts, stepPorts },
   logger: { warn() {} },
   registerInteractiveHandler() {}, on: (name, handler, given) => { hooks[name] = handler; limits[name] = given?.timeoutMs; },
 });
@@ -135,7 +142,7 @@ def test_auto_asks_only_about_what_the_check_does_not_clear() -> None:
         ({"choice": "deny"}, "denied"),
         ({"choice": None}, "nobody answered in time"),
         ({"choice": "always"}, "nobody answered in time"),
-        ({"status": 404}, "can't ask for it here yet"),
+        ({"status": 404}, "can't ask for it here"),
         ({"status": 500}, "could not be asked for"),
     ],
     ids=["denied", "expired", "not-offered", "no-conversation", "broken"],
@@ -233,14 +240,81 @@ def test_a_bot_asks_through_its_own_adapter() -> None:
     assert_that((result["results"], result["asked"][0]["session_key"]), equal_to(([{}], session)))
 
 
-def test_a_chat_app_cannot_be_asked_yet() -> None:
+def _step_call(command: str = "rm notes.md", agent: str = "main", **params) -> dict:
+    session = f"agent:{agent}:{_STEP}"
+    return _call(params={"command": command, **params}, ctx={"requester": _WEB, "sessionKey": session})
+
+
+@pytest.mark.parametrize("agent", ["main", _BOT])
+@pytest.mark.parametrize("mode", ["auto", "manual"])
+def test_a_workflow_step_asks_through_its_trigger_server(mode: str, agent: str) -> None:
+    result = _ask(mode, [{"choice": "once"}], [_step_call(agent=agent)], agent=agent)
+
+    assert_that(result["results"], equal_to([{}]))
+    assert_that(
+        result["asked"],
+        contains_exactly(
+            has_entries(
+                path="/agent-triggers/v1/workflow-steps/approvals",
+                key="Bearer gateway-key",
+                session_key=f"agent:{agent}:{_STEP}",
+                run_id="r1",
+                command="rm notes.md",
+                age_seconds=less_than_or_equal_to(5),
+            )
+        ),
+    )
+
+
+def test_a_workflow_step_shows_the_whole_command_and_how_it_runs() -> None:
+    command = "echo " + "x" * 5_000 + "\u202e"
+    result = _ask("manual", [{"choice": "once"}], [_step_call(command, workdir="/srv", env={"TOKEN": "s3cret"})])
+
+    shown = "echo " + "x" * 5_000 + "\\u{202e}\nFolder: /srv\nSets: TOKEN"
+    assert_that(result["asked"][0]["command"], equal_to(shown))
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason"),
+    [
+        ({"choice": "deny"}, "the user denied it"),
+        ({"choice": "session"}, "nobody answered in time"),
+        ({"status": 409}, "could not be asked for"),
+        ({"status": 404}, "can't ask for it here"),
+    ],
+)
+def test_a_workflow_step_command_runs_only_on_a_single_yes(reply: dict, reason: str) -> None:
+    result = _ask("manual", [reply], [_step_call()])
+
+    assert_that(result["results"][0], _refused(reason))
+
+
+def test_a_step_of_an_agent_without_bots_is_recognised_by_its_bare_session_name() -> None:
+    call = _call(ctx={"requester": _WEB, "sessionKey": _STEP})
+
+    result = _ask("manual", [{"choice": "once"}], [call])
+
+    assert_that(result["results"], equal_to([{}]))
+    assert_that(result["asked"][0]["path"], equal_to("/agent-triggers/v1/workflow-steps/approvals"))
+
+
+def test_a_sub_agent_of_a_workflow_step_is_not_asked_about() -> None:
+    call = _call(ctx={"requester": _WEB, "sessionKey": f"agent:main:subagent:{_STEP}"})
+
+    result = _ask("manual", [], [call])
+
+    assert_that(result["results"][0], _refused("nobody is here to give it"))
+    assert_that(result["asked"], equal_to([]))
+
+
+def test_an_unsupported_chat_app_cannot_be_asked() -> None:
     call = _call(
         ctx={"requester": {"channel": "signal", "senderId": "7"}, "sessionKey": "agent:main:telegram:direct:7"}
     )
 
     result = _ask("manual", [], [call])
 
-    assert_that(result["results"][0], _refused("can't ask for it here yet"))
+    assert_that(result["results"][0], _refused("can't ask for it here"))
     assert_that(result["asked"], equal_to([]))
 
 

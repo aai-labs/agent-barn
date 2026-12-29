@@ -104,7 +104,7 @@ export function WorkflowApproval({ agentName, run }: { agentName: string; run: W
               Step {approval.stepIndex + 1} · {step.name}
             </span>
           )}
-          <span>The runtime supplies no target, parameters or reason beyond the command</span>
+          <span>This is everything the runtime reports about the command</span>
         </p>
         {!live && (
           <ol className="grid gap-3 sm:grid-cols-3">

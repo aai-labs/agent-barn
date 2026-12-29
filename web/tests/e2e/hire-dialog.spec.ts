@@ -830,7 +830,6 @@ test.describe("Hire Dialog", () => {
   test("offers Command approval, starting on Automatic, for both runtimes", async ({ page }) => {
     await dashboardPage.gotoHireDialog();
     const approval = page.getByRole("combobox", { name: "Command approval", exact: true });
-    const hint = page.getByText("For now OpenClaw can't ask in Workflows");
     await expect(approval).toHaveText("Automatic");
 
     await page
@@ -839,12 +838,10 @@ test.describe("Hire Dialog", () => {
       .click();
 
     await expect(approval).toHaveText("Automatic");
-    await expect(hint).toHaveCount(0);
     await approval.click();
     await page.getByRole("option", { name: "Manual" }).click();
-    await expect(hint).toBeVisible();
-    await page.getByRole("radiogroup", { name: "Runtime" }).getByRole("radio", { name: "Hermes", exact: true }).click();
-    await expect(hint).toHaveCount(0);
+    await expect(approval).toHaveText("Manual");
+    await expect(page.getByText("can't ask in Workflows")).toHaveCount(0);
   });
 
   test("keeps hire disabled until a template is selected", async ({ page }) => {

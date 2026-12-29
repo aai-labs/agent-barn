@@ -148,6 +148,7 @@ def test_a_live_decline_carries_the_verbatim_guidance_back_to_the_session() -> N
         status = _status(context, row, token, request_id).json()
         assert_that(status["state"], equal_to("DECLINED"))
         assert "Write to ./tmp, never ./out" in status["prompt"] and "Do not run it" in status["prompt"]
+        assert "may not have run, even if they were approved" in status["prompt"]
         assert_that(_run(context, row.run_id)["state"], equal_to("RUNNING"))
 
 
@@ -164,6 +165,7 @@ def test_an_unanswered_request_parks_and_a_late_approval_continues_the_same_sess
         handoff = context.injector.get(WorkflowRuntimeService).handoff(continued.id, repository.token(continued.id))
         assert_that((handoff["session_id"], handoff["resume"]), equal_to((f"workflow-{row.id}", True)))
         assert "approved" in handoff["prompt"] and COMMAND in handoff["prompt"]
+        assert "may not have run, even if they were approved" in handoff["prompt"]
         # The Agent asks again in the continued session: a new live request in the original session.
         again = _raise(context, continued, repository.token(continued.id))
         assert again != request_id

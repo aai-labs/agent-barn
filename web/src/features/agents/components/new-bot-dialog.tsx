@@ -5,7 +5,7 @@ import { useHireAgentForm, type HiredAgent } from "../hooks/use-hire-agent-form"
 import type { Agent } from "../schemas";
 import { formatMemory } from "@/features/agent-sizes/utils";
 
-import { approvalHint, canAgent } from "../utils";
+import { canAgent } from "../utils";
 import { AgentErrorBanner } from "./agent-error-banner";
 import { BotTrustNotice } from "./bot-trust-notice";
 import { CredentialErrorAlert } from "./credential-error-alert";
@@ -128,11 +128,7 @@ export function NewBotDialog({
         </FormField>
         <FormField
           label="Command approval"
-          hint={
-            sharesManual
-              ? `Manual must be on for ${parent.name} and every bot in it, or none of them.`
-              : approvalHint(parent.agentType, approvalMode)
-          }
+          hint={sharesManual ? `Manual must be on for ${parent.name} and every bot in it, or none of them.` : undefined}
         >
           {(control) => (
             <Select

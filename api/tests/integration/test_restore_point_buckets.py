@@ -139,7 +139,7 @@ def test_a_job_key_reaches_its_own_agents_bucket_and_nothing_else(storage):
         assert_that((stored.size, stored.etag), equal_to((len(data), uploaded.etag)))
         assert_that(provider.key(key.access_key)["name"], equal_to(f"{JOB_KEY_PREFIX}rp-cap-{restore_point_id}"))
         for target in (other.name, other.provider_id):
-            assert_denied(lambda target=target: client.put_object(Bucket=target, Key="x", Body=b"x"))
+            assert_denied(lambda target=target: job_client(env, key).put_object(Bucket=target, Key="x", Body=b"x"))
             assert_denied(lambda target=target: client.list_objects_v2(Bucket=target))
         assert_denied(lambda: client.create_bucket(Bucket="job-cannot-create"))
 

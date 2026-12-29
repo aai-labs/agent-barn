@@ -9,15 +9,26 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
 - Delivered: OpenClaw Agents and Bots have the Auto, Manual and Off modes. Off runs commands. An always-blocked list applies in every mode. Existing OpenClaw Agents are on Off.
 - Delivered: on Auto the decision model checks each command, and a confident yes runs it. On Manual it does so only when nobody can answer, such as in a scheduled run.
 - Delivered: in Web Chat, Email, Slack, Telegram, Discord, Teams and WhatsApp a command that needs a person is asked about and waits up to five minutes.
-- In transition: in Workflow steps such a command is refused with a reason, because the Agent cannot ask there yet. On Manual that is every command there.
+- Delivered: in Workflow steps such a command is asked about on the run page, like a Hermes Agent's. Unanswered, the run waits as Awaiting Approval.
 - Delivered: on Auto and Manual an Agent cannot change OpenClaw's own files, or create or start a scheduled job whose command skips the check. Typing into an open shell needs a person. Such jobs are paused before OpenClaw starts and resume when the Agent returns to Off.
-- Next:
-  1. Workflow steps.
+- Next: none. This was the epic's last planned slice.
 - Known gap: in Discord, Teams and WhatsApp, a message sent while the Agent works, before it asks, holds up later messages. A typed answer or a Teams button press then does not arrive, and the command is refused after five minutes. A Discord button press arrives, but in the trial OpenClaw then skipped the command in favour of the newer message.
 - Known gap: Bots share one container and one OpenClaw config with their Parent Agent. An Agent on Off can change files the others depend on, so approvals protect a pod fully only when none of its Agents is on Off.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-28 — AF-604 — Review fixes
+
+- Changed (both runtimes): the prompt that continues a step after a decision says that other commands of the same reply may not have run, even if approved. OpenClaw starts the commands of one reply only after each has been decided, so declining or parking one also stops those approved before it.
+- Added: tests for cancelling an OpenClaw step while the Agent works, and before its turn connects.
+
+### 2026-12-28 — AF-604 — Asking in Workflow steps
+
+- Delivered: a held command goes to the existing Workflow Approval Requests: live approval, decline with guidance, parking and late decisions. No schema or API change.
+- Delivered: cancelling a run now stops an OpenClaw Agent's turn and its running command. Before, only a Hermes run was stopped.
+- Learned: OpenClaw stops a turn when its HTTP connection closes, and keeps the session, so a new turn continues it. An unknown session starts afresh without an error, so the trigger server checks the history first.
+- Removed (UI): the hint that OpenClaw cannot ask in Workflows.
 
 ### 2026-12-28 — AF-603 — Review fixes
 
