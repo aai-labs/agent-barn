@@ -69,7 +69,7 @@ def completions(calls):
 
 
 def stub_openclaw_turn(monkeypatch, adapter, fake_http_request):
-    def fake_turn(url, *, headers, payload, timeout, on_connected):
+    def fake_turn(url, *, headers, payload, timeout, on_connected, waited):
         return fake_http_request("POST", url, headers=headers, payload=payload, timeout=timeout)
 
     monkeypatch.setattr(adapter, "http_request", fake_http_request)

@@ -26,7 +26,7 @@ export function ContextPanel() {
   return (
     <aside
       aria-label={`${panel.title} navigation`}
-      className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-[248px] flex-shrink-0 flex-col overflow-y-auto px-3 pb-4 pt-4 lg:flex"
+      className="hidden h-[calc(100vh-3.5rem)] w-[248px] flex-shrink-0 flex-col overflow-y-auto px-3 pb-4 pt-4 lg:flex"
       style={{ background: "var(--bg-elev)", borderRight: "1px solid var(--line)" }}
     >
       {panel.agent && overview && listTab ? (

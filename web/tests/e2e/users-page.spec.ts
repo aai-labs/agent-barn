@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { DataSupport } from "../pages/data-support/data-support.po";
+import { scrollPage } from "../pages/page-scroll";
 
 const USERS_URL = "/dashboard/platform/users";
 
@@ -47,7 +48,7 @@ test.describe("Users Page — bounded platform authority", () => {
     await page.goto(USERS_URL);
     await expect(page.getByText("User 0")).toBeVisible();
 
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await scrollPage(page, "bottom");
 
     await expect(page.getByText("User 20")).toBeVisible();
   });

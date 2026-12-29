@@ -10,7 +10,7 @@ from hamcrest import assert_that, contains_string, equal_to, has_entries, less_t
 
 _PLUGIN = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "openclaw" / "plugins" / "agentbarn-approvals"
 _BOT = "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee"
-_PERSON = {"channel": "telegram", "senderId": "7"}
+_PERSON = {"channel": "signal", "senderId": "7"}
 _WEB = {"channel": "webchat"}
 _SUB_AGENT = {"channel": "telegram"}
 _MAX_CHECK_SECONDS = 5
@@ -25,7 +25,7 @@ globalThis.fetch = async (url, options) => {
   return { ok: answer.status === 200, status: answer.status, json: async () => answer.body };
 };
 const hooks = {};
-plugin.register({ pluginConfig: { modes }, logger: { warn() {} }, on: (name, handler) => { hooks[name] = handler; } });
+plugin.register({ pluginConfig: { modes }, logger: { warn() {} }, registerInteractiveHandler() {}, on: (name, handler) => { hooks[name] = handler; } });
 if (run) hooks.before_agent_run(run, { runId: "r1" });
 const result = await hooks.before_tool_call({ toolName: "exec", params }, { runId: "r1", ...ctx });
 console.log(JSON.stringify({ sent, result: result ?? {} }));
@@ -35,7 +35,7 @@ _TIMED = """
 import fs from "node:fs";
 const { default: plugin } = await import(process.argv[2]);
 const hooks = {};
-plugin.register({ pluginConfig: { modes: { main: process.argv[3] } }, on: (name, handler) => { hooks[name] = handler; } });
+plugin.register({ pluginConfig: { modes: { main: process.argv[3] } }, registerInteractiveHandler() {}, on: (name, handler) => { hooks[name] = handler; } });
 const params = { command: fs.readFileSync(process.argv[4], "utf8") };
 await hooks.before_tool_call({ toolName: "exec", params }, { agentId: "main" });
 """
@@ -111,7 +111,7 @@ def test_a_blocked_command_says_why(mode: str) -> None:
     ids=["ask", "unknown", "empty", "error", "down"],
 )
 def test_anything_but_a_clear_yes_needs_a_person(answer: dict | None) -> None:
-    assert_that(_check("auto", answer, _PERSON)["result"], _refused("can't ask for it yet"))
+    assert_that(_check("auto", answer, _PERSON)["result"], _refused("can't ask for it here yet"))
     assert_that(_check("auto", answer, _PERSON)["result"], _refused("a reply or /approve can't approve it"))
     assert_that(_check("auto", answer)["result"], _refused("nobody is here"))
 
@@ -120,7 +120,7 @@ def test_anything_but_a_clear_yes_needs_a_person(answer: dict | None) -> None:
 def test_manual_leaves_the_decision_to_the_person(requester: dict) -> None:
     result = _check("manual", _verdict("run"), requester)
 
-    assert_that(result["result"], _refused("can't ask for it yet"))
+    assert_that(result["result"], _refused("can't ask for it here yet"))
     assert_that(result["sent"], equal_to([]))
 
 
@@ -206,6 +206,17 @@ def test_a_bot_without_its_own_key_never_uses_the_parents(tmp_path: Path) -> Non
         "echo \\ # 'x'; rm -rf /",
         "echo a#b; rm -rf /",
         "echo " + "x " * 5_000 + "\nrm -rf /",
+        "bash -lc 'rm -rf /'",
+        "sh -x -c 'rm -rf /'",
+        "/bin/sh -c 'rm -rf /'",
+        "-sh " * 1_000 + "; sh -c 'rm -rf /'",
+        "su node --shell=/bin/bash -c 'rm -rf /'",
+        "su -s/bin/bash -c 'rm -rf ~' node",
+        "env -S\"bash -c 'rm -rf /'\"",
+        "bash " + "-x " * 3_000 + "-c 'rm -rf /'",
+        "bash -o pipefail -c 'rm -rf /'",
+        'bash -euo pipefail -c "rm -rf /"',
+        "sh \"bash -c 'rm -rf /'\"",
     ],
 )
 def test_common_forms_of_a_blocked_command_never_run(command: str) -> None:
@@ -225,6 +236,8 @@ def test_common_forms_of_a_blocked_command_never_run(command: str) -> None:
         "/bin/rm -rf ./build",
         "echo " + "a" * 7_984 + "; rm -rf /tmp/build",
         "echo " + "a" * 6_994 + " rm -rf /",
+        "bash -c 'ls'",
+        "grep -c 'rm -rf /' system.log",
     ],
 )
 def test_ordinary_commands_are_not_mistaken_for_blocked_ones(command: str) -> None:
@@ -241,6 +254,11 @@ def test_ordinary_commands_are_not_mistaken_for_blocked_ones(command: str) -> No
         "dd " * 33_000,
         "sudo -a " * 12_000,
         "x " + "/../" * 25_000,
+        "-sh " * 25_000,
+        "sh -c " * 16_000,
+        "sh -c ' sh -c \" " * 6_000,
+        "sh " + "-o a " * 20_000,
+        "sh -c" + " " * 100_000 + "x",
         "A=/env " * 1_000,
         "env " + "-/env " * 1_000,
     ],
@@ -252,6 +270,11 @@ def test_ordinary_commands_are_not_mistaken_for_blocked_ones(command: str) -> No
         "dd",
         "sudo-flags",
         "path",
+        "sh-flags",
+        "sh-calls",
+        "sh-quotes",
+        "sh-options",
+        "sh-spaces",
         "assigned-wrappers",
         "wrapper-flags",
     ],

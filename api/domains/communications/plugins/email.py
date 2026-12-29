@@ -218,6 +218,11 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
             ),
         )
 
+    def approval_answer(self, envelope: NormalizedCommunicationEnvelope) -> str:
+        """The first line written, without the punctuation or signature a mail reply comes with."""
+        first = next((line.strip() for line in envelope.text.splitlines() if line.strip()), "")
+        return first.rstrip(".!,")
+
     def runtime_prompt(self, envelope: NormalizedCommunicationEnvelope) -> str:
         message = _readable_message(
             envelope.sender.id or "",

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 // Tailwind's `lg` breakpoint, where the navigation panel and the top bar appear.
-const DESKTOP_QUERY = "(min-width: 1024px)";
+export const DESKTOP_QUERY = "(min-width: 1024px)";
 
 function subscribe(onChange: () => void) {
   const query = window.matchMedia(DESKTOP_QUERY);

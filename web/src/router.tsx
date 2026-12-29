@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 
+import { PAGE_SCROLL_SELECTOR } from "@/features/navigation/page-scroll";
 import { queryClient } from "@/shared/query-client";
 
 import { routeTree } from "./routeTree.gen";
@@ -44,6 +45,8 @@ export const router = createRouter({
   // Server data belongs to TanStack Query, which decides its own freshness.
   defaultPreloadStaleTime: 0,
   scrollRestoration: true,
+  // On desktop the page column scrolls, not the window; a new page starts at its top.
+  scrollToTopSelectors: [PAGE_SCROLL_SELECTOR],
   // A page starts fresh when its address names another thing (another Agent, another
   // skill): pages keep per-thing state in component state. Layouts, such as the
   // dashboard shell, stay mounted.

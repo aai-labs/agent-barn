@@ -15,7 +15,7 @@ export function SkillDetailSidebar({
   onSectionChange: (section: SkillDetailSection) => void;
 }) {
   return (
-    <aside className="w-full flex-shrink-0 lg:sticky lg:top-[77px] lg:w-56">
+    <aside className="w-full flex-shrink-0 lg:sticky lg:top-[21px] lg:w-56">
       <div
         className="mb-3 px-3 text-[0.7rem] font-semibold uppercase tracking-[0.1em]"
         style={{ color: "var(--ink-4)" }}

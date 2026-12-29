@@ -1,0 +1,6 @@
+{
+  "runtimes": ["hermes"],
+  "category": "improvement",
+  "priority": "passive",
+  "summary": "A command approval asked for by email can be answered by replying with a choice, and a message queued behind a turn starts as soon as that turn ends."
+}

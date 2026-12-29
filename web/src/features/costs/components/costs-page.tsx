@@ -2,6 +2,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 import { RefreshCw } from "lucide-react";
 
+import { scrollPageToTop } from "@/features/navigation/page-scroll";
 import { LlmBudgetBanner } from "@/features/organizations/components/llm-budget-banner";
 import { SpendLimitStatus } from "@/features/organizations/components/spend-limit-status";
 
@@ -99,7 +100,7 @@ export function CostsPage() {
     void refetchSummary();
     void refetchMonthly();
     void refetch();
-    window.scrollTo({ top: 0 });
+    scrollPageToTop();
   }, [refetchSummary, refetchMonthly, refetch]);
 
   return (

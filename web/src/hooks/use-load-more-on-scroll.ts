@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 
+import { pageScrollRoot } from "@/features/navigation/page-scroll";
+
 export function useLoadMoreOnScroll({
   hasNextPage,
   isFetchingNextPage,
@@ -27,7 +29,7 @@ export function useLoadMoreOnScroll({
           current.fetchNextPage();
         }
       },
-      { rootMargin: "300px" },
+      { root: pageScrollRoot(sentinel), rootMargin: "300px" },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();

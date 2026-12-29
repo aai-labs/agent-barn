@@ -39,7 +39,7 @@ def _run_turn(monkeypatch, adapter, turn) -> tuple[list[str], list[dict]]:
 
     monkeypatch.setattr(adapter, "http_request", fake_http_request)
     monkeypatch.setattr(adapter, "runtime_turn_request", lambda url, **_: turn())
-    adapter.run_delivery(_delivery())
+    adapter.run_delivery_chat_completions(_delivery())
     return replies, completions
 
 

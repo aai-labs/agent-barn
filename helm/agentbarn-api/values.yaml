@@ -439,12 +439,15 @@ memory:
       memory: 512Mi
       cpu: 500m
 
+# The API pod runs three servers (api/start.sh) that each load the app: about 650MB
+# before any traffic. On prod it reached 91% of 1Gi after 40 hours (2026-12-28), with
+# the main server holding 473MB of the 938MB.
 resources:
   requests:
     memory: 512Mi
     cpu: 100m
   limits:
-    memory: 1Gi
+    memory: 1536Mi
     cpu: 500m
 
 # Private per-Agent storage. No installation-wide data credentials.

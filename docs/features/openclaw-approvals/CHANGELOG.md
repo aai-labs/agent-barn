@@ -8,15 +8,54 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
 
 - Delivered: OpenClaw Agents and Bots have the Auto, Manual and Off modes. Off runs commands. An always-blocked list applies in every mode. Existing OpenClaw Agents are on Off.
 - Delivered: on Auto the decision model checks each command, and a confident yes runs it. On Manual it does so only when nobody can answer, such as in a scheduled run.
-- In transition: a command that needs a person is refused with a reason, because the Agent cannot ask yet. On Manual that is every command in a conversation or a Workflow step.
-- Delivered: on Auto and Manual an Agent cannot change OpenClaw's own files, create or start a scheduled job whose command skips the check, or type into an open shell. Such jobs are paused before OpenClaw starts and resume when the Agent returns to Off.
+- Delivered: in Web Chat, Email, Slack, Telegram, Discord, Teams and WhatsApp a command that needs a person is asked about and waits up to five minutes.
+- In transition: in Workflow steps such a command is refused with a reason, because the Agent cannot ask there yet. On Manual that is every command there.
+- Delivered: on Auto and Manual an Agent cannot change OpenClaw's own files, or create or start a scheduled job whose command skips the check. Typing into an open shell needs a person. Such jobs are paused before OpenClaw starts and resume when the Agent returns to Off.
 - Next:
-  1. Asking in Web Chat and Email, then Telegram, Slack and Discord, then Teams and WhatsApp.
-  2. Workflow steps.
+  1. Workflow steps.
+- Known gap: in Discord, Teams and WhatsApp, a message sent while the Agent works, before it asks, holds up later messages. A typed answer or a Teams button press then does not arrive, and the command is refused after five minutes. A Discord button press arrives, but in the trial OpenClaw then skipped the command in favour of the newer message.
 - Known gap: Bots share one container and one OpenClaw config with their Parent Agent. An Agent on Off can change files the others depend on, so approvals protect a pod fully only when none of its Agents is on Off.
-- Blockers: answering while a turn waits has not been tried live in Slack, Discord, Teams or WhatsApp.
+- Blockers: none.
 
 ## Changes
+
+### 2026-12-28 — AF-603 — Review fixes
+
+- Fixed: the change that made the `-sh` check fast let some always-blocked commands run, such as `su node --shell=/bin/bash -c 'rm -rf /'`. A shell's flags are now read once, without a limit on their number. Commands behind `-o pipefail` are read too, which they never were.
+- Fixed (Web Chat and Email, both runtimes): a message sent before a question could count as its answer, or be used up as a wrong one. Only a message accepted after the latest question can answer it. Earlier ones wait for their own turn.
+- Fixed (adapter, both runtimes): a message claimed while a turn was ending was turned away with "I'm still working on your previous message". The next message is now also claimed at once instead of within five seconds.
+- Changed: the question shows the command first, keeps room for its details, and makes invisible and text-direction characters visible. Web Chat and Email show at most 1,500 characters, like the chat apps.
+- Changed: in Discord, Teams and WhatsApp rooms each person is told once per question which answers count.
+
+### 2026-12-28 — AF-603 — Asking in Teams and WhatsApp
+
+- Delivered: Teams shows a card with the command as plain text and buttons, and also takes typed answers. WhatsApp takes typed answers.
+- Learned: OpenClaw drops a Teams button press in a channel or group chat, because a press mentions nobody. The API relay now adds the mention to presses of approval buttons.
+- Fixed: in Discord, Teams and WhatsApp OpenClaw lets one message through while a turn runs and holds the rest, so after a wrong word, or for a second command in the same turn, a typed answer never arrived. The plugin takes the asking conversation out of OpenClaw's reply order, and in rooms of these apps keeps messages that are not answers from the Agent while a question is open. That order is an OpenClaw internal, so check it when the OpenClaw version changes.
+- Learned: in WhatsApp the hooks name the Agent's own number as the conversation. The plugin takes the chat from the sender, or in a group from the session.
+- Checked: the published Teams and WhatsApp plugins ran in a container against stand-ins for Teams' and WhatsApp's servers: channel, group and direct chats, presses and typed answers by a second person, a wrong word before the answer, two commands in one turn, an old button, and WhatsApp's own-chat mode. Not tried in the real apps.
+- Changed (UI): the Manual hint names only Workflows.
+
+### 2026-12-23 — AF-603 — Asking in Slack, Telegram and Discord
+
+- Delivered: the plugin asks in the conversation and thread the message came from, with buttons and typed answers. Anyone the Connection lets talk to the Agent may answer.
+- Decision: a bot let into Slack cannot approve. When Slack does not confirm the sender is a person, a typed answer does not count; buttons still work.
+- Decision: in a room, a message that is not an answer goes to the Agent, so people can keep talking while a question is open.
+- Learned: a text a `before_dispatch` hook returns is held back until the running turn ends, and in Slack it also blocks the next message of that conversation. The plugin sends its own reminder instead.
+- Learned: OpenClaw leaves out Telegram buttons whose data is longer than 64 bytes, and passes `<!channel>` in a command on to Slack as it is. Button ids are short, and the plugin defuses such text.
+- Checked: the published Slack and Discord plugins and the bundled Telegram channel ran in a container against stand-ins for each provider's API, with presses by a second person, typed answers, threads, old buttons and a restricted Slack list.
+- Changed (UI): the Manual hint names the places where an OpenClaw Agent still cannot ask.
+
+### 2026-12-23 — AF-444 — Asking in Web Chat and Email
+
+- Delivered: the plugin asks through the runtime adapter and waits. Auto offers "Allow once" and "Deny". Manual also offers "Allow for this conversation", which lasts until the Agent restarts.
+- Decision: one five-minute window covers all commands of one model reply, because OpenClaw asks about them one after another and ends a turn that makes no progress for about six minutes. The plugin also raises its own hook limit, because OpenClaw otherwise drops the question after 15 seconds. After a question nobody answered, the turn asks no more.
+- Changed (adapter): OpenClaw turns run on their own threads, so conversations no longer wait for each other. A turn that overlapped another can lose the specific reason of a failed model call, as on Hermes.
+- Fixed (Email, both runtimes): a mailed answer never matched, because the adapter compared the text framed for the model. The API now sends the first line of the email as the answer.
+- Changed (Journal): Web Chat and Email approvals are recorded as `approval_requested` and `approval_answered`, on both runtimes.
+- Changed: a sub-agent started from Web Chat counts as nobody being there, so Manual uses the decision model for it.
+- Fixed: a long command repeating `-sh` could hold up the Gateway for seconds, in every mode.
+- Changed (UI): the Manual hint now says where an OpenClaw Agent can ask.
 
 ### 2026-12-22 — AF-444 — Review fixes
 

@@ -3,6 +3,7 @@ import { useCallback, useMemo } from "react";
 import { RefreshCw } from "lucide-react";
 
 import { OrganizationCombobox } from "@/components/organization-combobox";
+import { scrollPageToTop } from "@/features/navigation/page-scroll";
 
 import { formatSpend } from "../format";
 import {
@@ -142,7 +143,7 @@ export function PlatformCostsPage() {
     void refetchSummary();
     void refetchMonthly();
     void refetch();
-    window.scrollTo({ top: 0 });
+    scrollPageToTop();
   }, [refetchSummary, refetchMonthly, refetch]);
 
   return (

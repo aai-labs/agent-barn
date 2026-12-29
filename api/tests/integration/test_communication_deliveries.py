@@ -31,10 +31,12 @@ from api.domains.communications.delivery_repository import (
 from api.domains.communications.error_details import normalize_communication_error
 from api.domains.communications.gateway_service import CommunicationsGatewayService
 from api.domains.communications.models import (
+    ApprovalRequest,
     CommunicationConnection,
     CommunicationDelivery,
     CommunicationDeliveryStatus,
     CommunicationJournalEntry,
+    CommunicationJournalStage,
     CommunicationSender,
     ConnectionObservedStatus,
     ConversationLocation,
@@ -533,17 +535,97 @@ def test_non_retryable_runtime_failure_dead_letters_without_a_retry() -> None:
             assert_that(delivery.last_error_message, equal_to(normalized_error.summary))
 
 
+def _ask(context, delivery_id: UUID, approval_id: str = "a1") -> None:
+    repository = context.injector.get(CommunicationDeliveryRepository)
+    repository.enqueue_runtime_reply(
+        agent_id=context.agent.id,
+        source_delivery_id=delivery_id,
+        reply=RuntimeReplyCreate(
+            idempotency_key=f"approval-{approval_id}",
+            text="This command needs approval",
+            approval=ApprovalRequest(approval_id=approval_id, command="rm notes.md", choices=["once", "deny"]),
+        ),
+    )
+    repository.renew_runtime_delivery_lease(delivery_id, agent_id=context.agent.id, awaiting_input=True)
+
+
+def _claimed_message(context) -> str | None:
+    claimed = context.injector.get(CommunicationDeliveryRepository).claim_next_inbound(agent_id=context.agent.id)
+    return claimed.envelope.provider_message_id if claimed is not None else None
+
+
+def test_only_a_message_sent_after_the_question_can_answer_it() -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        connection_id = _create_connection(context, platform_key="email")
+        repository = context.injector.get(CommunicationDeliveryRepository)
+        asking = repository.accept_inbound(connection_id=connection_id, envelope=_envelope("request")).delivery_id
+        repository.claim_next_inbound(agent_id=context.agent.id)
+        repository.accept_inbound(connection_id=connection_id, envelope=_envelope("before"))
+
+        with when("the run asks, and a message from before the question is waiting"):
+            _ask(context, asking)
+            before_an_answer = _claimed_message(context)
+            repository.accept_inbound(connection_id=connection_id, envelope=_envelope("answer"))
+            answer = repository.claim_next_inbound(agent_id=context.agent.id)
+            assert answer is not None
+            repository.complete_runtime_delivery(answer.delivery_id, agent_id=context.agent.id, succeeded=True)
+
+        with then("only the later one is released, and the earlier one runs after the turn"):
+            assert_that(before_an_answer, none())
+            assert_that(answer.envelope.provider_message_id, equal_to("answer"))
+            assert_that(_claimed_message(context), none())
+            repository.complete_runtime_delivery(asking, agent_id=context.agent.id, succeeded=True)
+            assert_that(_claimed_message(context), equal_to("before"))
+
+
+def test_a_message_sent_between_two_questions_does_not_answer_the_second() -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        connection_id = _create_connection(context)
+        repository = context.injector.get(CommunicationDeliveryRepository)
+        asking = repository.accept_inbound(connection_id=connection_id, envelope=_envelope("request")).delivery_id
+        repository.claim_next_inbound(agent_id=context.agent.id)
+
+        _ask(context, asking, "first")
+        repository.accept_inbound(connection_id=connection_id, envelope=_envelope("between"))
+        _ask(context, asking, "second")
+        between = _claimed_message(context)
+        repository.accept_inbound(connection_id=connection_id, envelope=_envelope("answer"))
+
+        assert_that(between, none())
+        assert_that(_claimed_message(context), equal_to("answer"))
+
+
+def test_a_waiting_run_that_has_not_asked_releases_nothing() -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        connection_id = _create_connection(context)
+        repository = context.injector.get(CommunicationDeliveryRepository)
+        asking = repository.accept_inbound(connection_id=connection_id, envelope=_envelope("request")).delivery_id
+        repository.claim_next_inbound(agent_id=context.agent.id)
+        repository.enqueue_runtime_reply(
+            agent_id=context.agent.id,
+            source_delivery_id=asking,
+            reply=RuntimeReplyCreate(idempotency_key="progress", text="Working on it"),
+        )
+        repository.accept_inbound(connection_id=connection_id, envelope=_envelope("later"))
+
+        repository.renew_runtime_delivery_lease(asking, agent_id=context.agent.id, awaiting_input=True)
+
+        assert_that(_claimed_message(context), none())
+
+
 def test_runtime_claim_releases_one_answer_to_a_run_awaiting_input() -> None:
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
         connection_id = _create_connection(context)
         repository = context.injector.get(CommunicationDeliveryRepository)
         repository.accept_inbound(connection_id=connection_id, envelope=_envelope("provider-1"))
-        repository.accept_inbound(connection_id=connection_id, envelope=_envelope("provider-2"))
-        repository.accept_inbound(connection_id=connection_id, envelope=_envelope("provider-3"))
 
         with when("the claimed run parks awaiting a human answer it can only receive on this thread"):
             parked = repository.claim_next_inbound(agent_id=context.agent.id)
             assert parked is not None
+            _ask(context, parked.delivery_id)
+            repository.renew_runtime_delivery_lease(parked.delivery_id, agent_id=context.agent.id)
+            repository.accept_inbound(connection_id=connection_id, envelope=_envelope("provider-2"))
+            repository.accept_inbound(connection_id=connection_id, envelope=_envelope("provider-3"))
             blocked_while_running = repository.claim_next_inbound(agent_id=context.agent.id)
             repository.renew_runtime_delivery_lease(
                 parked.delivery_id,
@@ -693,6 +775,42 @@ def test_runtime_can_renew_its_live_inbound_delivery_lease() -> None:
             delivery = _delivery(context, accepted.delivery_id)
             assert_that(delivery.status, equal_to(CommunicationDeliveryStatus.PROCESSING))
             assert_that(delivery.lease_expires_at, greater_than(datetime.now(UTC) + timedelta(seconds=100)))
+
+
+def test_an_approval_and_its_answer_join_the_journal_of_the_message_that_caused_them() -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        connection_id = _create_connection(context)
+        repository = context.injector.get(CommunicationDeliveryRepository)
+        accepted = repository.accept_inbound(connection_id=connection_id, envelope=_envelope("provider-1"))
+        repository.claim_next_inbound(agent_id=context.agent.id)
+
+        with when("the runtime asks about a command and later reports the answer"):
+            repository.enqueue_runtime_reply(
+                agent_id=context.agent.id,
+                source_delivery_id=accepted.delivery_id,
+                reply=RuntimeReplyCreate(
+                    idempotency_key="approval-1",
+                    text="This command needs approval",
+                    approval=ApprovalRequest(approval_id="a1", command="rm notes.md", choices=["once", "deny"]),
+                ),
+            )
+            repository.renew_runtime_delivery_lease(
+                accepted.delivery_id, agent_id=context.agent.id, awaiting_input=True
+            )
+            repository.renew_runtime_delivery_lease(
+                accepted.delivery_id, agent_id=context.agent.id, approval_answered=True
+            )
+
+        with then("each is recorded once"):
+            stages = {CommunicationJournalStage.APPROVAL_REQUESTED, CommunicationJournalStage.APPROVAL_ANSWERED}
+            delegate = context.injector.get(PostgresRepositoryDelegate)
+            with Session(delegate.engine) as session:
+                entries = session.exec(
+                    select(CommunicationJournalEntry).where(
+                        col(CommunicationJournalEntry.delivery_id) == accepted.delivery_id
+                    )
+                ).all()
+            assert_that([entry.stage for entry in entries if entry.stage in stages], contains_inanyorder(*stages))
 
 
 def test_renewing_a_cancelled_claim_tells_the_runtime_to_stop() -> None:

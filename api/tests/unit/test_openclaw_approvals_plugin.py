@@ -15,7 +15,7 @@ const { default: plugin } = await import(process.argv[1]);
 const { config, calls } = JSON.parse(process.argv[2]);
 let hook;
 let options;
-plugin.register({ pluginConfig: config, on: (name, handler, given) => {
+plugin.register({ pluginConfig: config, registerInteractiveHandler() {}, on: (name, handler, given) => {
   if (name === "before_tool_call") { hook = handler; options = given; }
 } });
 const results = [];

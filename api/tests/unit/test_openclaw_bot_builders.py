@@ -234,7 +234,15 @@ def test_each_agent_and_bot_keeps_its_own_approval_mode():
 
     entry = multi_agent_gateway_config(parent, bots)["plugins"]["entries"]["agentbarn-approvals"]
 
-    assert entry["config"] == {"modes": {"main": "off", str(BOT_A): "manual", str(BOT_B): "auto"}}
+    assert entry["config"]["modes"] == {"main": "off", str(BOT_A): "manual", str(BOT_B): "auto"}
+
+
+def test_the_approvals_plugin_asks_each_bots_own_adapter():
+    entries = multi_agent_gateway_config(_parent(), _bots())["plugins"]["entries"]
+
+    ports = entries["agentbarn-approvals"]["config"]["agentPorts"]
+    assert ports == entries["agentbarn-live"]["config"]["agentPorts"]
+    assert set(ports) == {str(BOT_A), str(BOT_B)}
 
 
 def test_bot_sessions_stay_out_of_the_parents_memory_bank():
