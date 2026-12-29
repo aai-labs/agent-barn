@@ -948,20 +948,22 @@ stopped like anywhere else. To keep yours running, list every other job in `JOBS
 
 The API chart's `agentbarn-api-agent-egress` NetworkPolicy limits Agent pods to DNS, the
 platform services they call and the internet ([what it allows](../architecture/runtime-and-deployment.md#agent-network-egress);
-[why](../adr/2026-12-16-agent-egress-is-declared-in-the-app-chart.md)). Two deploy
-variables set it per environment; Helmfile passes them to the `agentbarn-api` release:
+[why](../adr/2026-12-16-agent-egress-is-declared-in-the-app-chart.md)). A GitHub
+secret and a GitHub variable set it per environment; Helmfile passes them to the
+`agentbarn-api` release. The addresses are a secret because this repository's workflow
+logs are public and print variables:
 
-| Helmfile environment value | k3s variable (staging) | Public variable | Meaning |
+| Helmfile environment value | k3s setting (staging) | Public setting | Meaning |
 | --- | --- | --- | --- |
-| `AGENT_EGRESS_NODE_ADDRESSES` | `AGENT_EGRESS_NODE_ADDRESSES` (`STAGING_AGENT_EGRESS_NODE_ADDRESSES`) | `PUBLIC_AGENT_EGRESS_NODE_ADDRESSES` | The nodes' own IPv4 addresses outside the private ranges, usually their public IPs, control plane included, comma-separated; a bare address means `/32`. Agents may not reach them. Unset leaves the nodes' public addresses reachable as internet. Anything but an IPv4 address or a CIDR with a prefix of 1 to 32 fails the render. |
-| `AGENT_EGRESS_POLICY_ENABLED` | `AGENT_EGRESS_POLICY_ENABLED` (`STAGING_AGENT_EGRESS_POLICY_ENABLED`) | `PUBLIC_AGENT_EGRESS_POLICY_ENABLED` | `false` leaves the policy out. Unset or anything else renders it. |
+| `AGENT_EGRESS_NODE_ADDRESSES` | `AGENT_EGRESS_NODE_ADDRESSES` (`STAGING_AGENT_EGRESS_NODE_ADDRESSES`) | `PUBLIC_AGENT_EGRESS_NODE_ADDRESSES` | Secret. The nodes' own IPv4 addresses outside the private ranges, usually their public IPs, control plane included, comma-separated; a bare address means `/32`. Agents may not reach them. Unset leaves the nodes' public addresses reachable as internet. Anything but an IPv4 address or a CIDR with a prefix of 1 to 32 fails the render. |
+| `AGENT_EGRESS_POLICY_ENABLED` | `AGENT_EGRESS_POLICY_ENABLED` (`STAGING_AGENT_EGRESS_POLICY_ENABLED`) | `PUBLIC_AGENT_EGRESS_POLICY_ENABLED` | Variable. `false` leaves the policy out. Unset or anything else renders it. |
 
 The policy restricts Agents only where no other policy gives them wider egress. On k3s the
 tenant release (`tenant-<namespace>`, owned by infra, outside this repository) has
 `allow-all-egress` selecting every pod, so the policy has no effect there until infra
 narrows it. Roll out per environment in this order:
 
-1. Set the environment's `AGENT_EGRESS_NODE_ADDRESSES`, then deploy this release.
+1. Set the environment's `AGENT_EGRESS_NODE_ADDRESSES` secret, then deploy this release.
    `kubectl -n <namespace> get networkpolicy agentbarn-api-agent-egress` shows the
    policy; Agents behave as before.
 2. Confirm the cluster's network plugin enforces NetworkPolicies. k3s's embedded
@@ -1062,7 +1064,6 @@ git push origin "$RELEASE_TAG"
 | `PUBLIC_ORGANIZATION_DEFAULT_AGENT_LIMIT` | How many Agents a non-trial Organization may run until a Platform Administrator saves a default on the platform settings page. Unset is 10 |
 | `PUBLIC_STORAGE_CLASS` | `rook-ceph-block-main` (or `local-path` until Ceph OSDs exist) |
 | `PUBLIC_AGENT_STORAGE_CLASS` | Unset: Agents use `PUBLIC_STORAGE_CLASS` |
-| `PUBLIC_AGENT_EGRESS_NODE_ADDRESSES` | The Talos nodes' public IPv4 addresses, comma-separated; see [Agent egress](#agent-egress) |
 | `PUBLIC_AGENT_EGRESS_POLICY_ENABLED` | Unset (the policy is rendered); `false` leaves it out. See [Agent egress](#agent-egress) |
 | `PUBLIC_GARAGE_DATA_SIZE` | Unset: `10Gi`. Change it only with the [resize procedure](garage.md#resizing-the-data-volume) |
 
@@ -1083,6 +1084,7 @@ kubeconfig portably with
 | `PUBLIC_LITELLM_MASTER_KEY` | New (`sk-` + random) |
 | `PUBLIC_LITELLM_SALT_KEY` | New (`openssl rand -hex 32`). Never change it once set |
 | `PUBLIC_SECRET_SIGNING_KEY` | New |
+| `PUBLIC_AGENT_EGRESS_NODE_ADDRESSES` | Optional. The Talos nodes' public IPv4 addresses, comma-separated; see [Agent egress](#agent-egress) |
 | `PUBLIC_AGENT_TOKEN_ENCRYPTION_KEY` | New Fernet key |
 | `PUBLIC_PLATFORM_ADMIN_CREDENTIALS` | `email:password` (API policy: 8+, upper, lower, digit; `openssl rand -hex` is not enough) |
 | `PUBLIC_GRAFANA_ADMIN_PASSWORD` | Product Grafana (not cluster Grafana) |

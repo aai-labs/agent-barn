@@ -325,9 +325,9 @@ jobs:
           RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES: ${{ vars.PUBLIC_RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES }}
           RESTORE_POINT_SCHEDULED_MAX_PER_AGENT: ${{ vars.PUBLIC_RESTORE_POINT_SCHEDULED_MAX_PER_AGENT }}
           RESTORE_POINT_SCHEDULE_MAX_CONCURRENT: ${{ vars.PUBLIC_RESTORE_POINT_SCHEDULE_MAX_CONCURRENT }}
-          # Agent pods' egress policy: the nodes' public addresses Agents must not reach,
-          # and "false" to leave the policy out.
-          AGENT_EGRESS_NODE_ADDRESSES: ${{ vars.PUBLIC_AGENT_EGRESS_NODE_ADDRESSES }}
+          # Agent pods' egress policy: the nodes' public addresses Agents must not reach
+          # (a secret, since this log is public), and "false" to leave the policy out.
+          AGENT_EGRESS_NODE_ADDRESSES: ${{ secrets.PUBLIC_AGENT_EGRESS_NODE_ADDRESSES }}
           AGENT_EGRESS_POLICY_ENABLED: ${{ vars.PUBLIC_AGENT_EGRESS_POLICY_ENABLED }}
           RESTORE_POINT_STORAGE: ${{ vars.PUBLIC_RESTORE_POINT_STORAGE }}
           RESTORE_POINT_MAX_BYTES_PER_AGENT: ${{ vars.PUBLIC_RESTORE_POINT_MAX_BYTES_PER_AGENT }}
@@ -386,6 +386,11 @@ jobs:
           MEMORY_LITELLM_KEY_HASHES: ${{ vars.PUBLIC_MEMORY_LITELLM_KEY_HASHES }}
         run: |
           set -euo pipefail
+          # GitHub masks a secret only as a whole. Mask each address too: a failed
+          # Helm command or render can print them one by one in this public log.
+          for address in ${AGENT_EGRESS_NODE_ADDRESSES//,/ }; do
+            echo "::add-mask::$address"
+          done
           credentials_file="$(mktemp)"
           trap 'rm -f "$credentials_file"' EXIT
           # Validate required GitHub Secrets before Helmfile renders the releases.
