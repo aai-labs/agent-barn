@@ -452,6 +452,13 @@ releases:
       # would be refused by every node.
       - name: kubeletStats.enabled
         value: {{ if env "KUBELET_STATS_SERVICE_ACCOUNT" }}true{{ else }}false{{ end }}
+      # Agent pods' egress policy: on unless AGENT_EGRESS_POLICY_ENABLED is "false".
+      # AGENT_EGRESS_NODE_ADDRESSES lists the nodes' public addresses (comma-separated),
+      # which Agents must not reach as internet. See docs/guidelines/operations.md#agent-egress.
+      - name: agentEgress.enabled
+        value: {{ if eq (env "AGENT_EGRESS_POLICY_ENABLED") "false" }}false{{ else }}true{{ end }}
+      - name: agentEgress.nodeAddresses
+        value: {{ env "AGENT_EGRESS_NODE_ADDRESSES" | default "" | quote }}
     needs:
       - {{ env "NAMESPACE" | default "agent-farm" }}/hatchet
       - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app

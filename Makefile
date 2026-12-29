@@ -6,6 +6,7 @@ RUNTIME ?= hermes
 	check-workflows \
 	check-restore-points \
 	check-agent-models \
+	check-agent-egress \
 	reconcile-workflows \
 	setup run stop stop-clean test-api-runtime test-integration-isolation \
 	restart-ui \
@@ -104,6 +105,9 @@ check-restore-points:
 
 check-agent-models:
 	cd api && uv run --frozen python scripts/check_agent_model_charts.py
+
+check-agent-egress:
+	cd api && uv run --frozen python scripts/check_agent_egress_charts.py
 
 check-hatchet:
 	cd api && uv run --frozen python scripts/check_hatchet_chart.py

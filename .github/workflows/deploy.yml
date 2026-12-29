@@ -443,6 +443,11 @@ jobs:
           RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES: ${{ vars[format('{0}RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           RESTORE_POINT_SCHEDULED_MAX_PER_AGENT: ${{ vars[format('{0}RESTORE_POINT_SCHEDULED_MAX_PER_AGENT', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           RESTORE_POINT_SCHEDULE_MAX_CONCURRENT: ${{ vars[format('{0}RESTORE_POINT_SCHEDULE_MAX_CONCURRENT', github.ref_name == 'staging' && 'STAGING_' || '')] }}
+          # Agent pods' egress policy, per environment (STAGING_ prefix on staging): the
+          # nodes' public addresses Agents must not reach (a secret, since this log is
+          # public; staging never falls back to production's), and "false" to leave it out.
+          AGENT_EGRESS_NODE_ADDRESSES: ${{ github.ref_name == 'staging' && secrets.STAGING_AGENT_EGRESS_NODE_ADDRESSES || github.ref_name != 'staging' && secrets.AGENT_EGRESS_NODE_ADDRESSES || '' }}
+          AGENT_EGRESS_POLICY_ENABLED: ${{ vars[format('{0}AGENT_EGRESS_POLICY_ENABLED', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           RESTORE_POINT_STORAGE: ${{ vars[format('{0}RESTORE_POINT_STORAGE', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           RESTORE_POINT_MAX_BYTES_PER_AGENT: ${{ vars[format('{0}RESTORE_POINT_MAX_BYTES_PER_AGENT', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           RESTORE_POINT_GARAGE_MIN_FREE_BYTES: ${{ vars[format('{0}RESTORE_POINT_GARAGE_MIN_FREE_BYTES', github.ref_name == 'staging' && 'STAGING_' || '')] }}
@@ -483,6 +488,11 @@ jobs:
           HATCHET_HOST: ${{ needs.resolve-env.outputs.hatchet_host }}
         run: |
           set -euo pipefail
+          # GitHub masks a secret only as a whole. Mask each address too: a failed
+          # Helm command or render can print them one by one in this public log.
+          for address in ${AGENT_EGRESS_NODE_ADDRESSES//,/ }; do
+            echo "::add-mask::$address"
+          done
           credentials_file="$(mktemp)"
           rendered="$(mktemp)"
           trap 'rm -f "$credentials_file" "$rendered"' EXIT
