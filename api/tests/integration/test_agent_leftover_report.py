@@ -1,17 +1,23 @@
 """The leftover report against the database: which Agents it finds, and how it proves them gone."""
 
+import logging
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
 from fastapi import status
-from hamcrest import assert_that, calling, contains_inanyorder, equal_to, raises
+from hamcrest import assert_that, calling, contains_inanyorder, contains_string, equal_to, raises
 from kubernetes.client.exceptions import ApiException
+from pydantic import BaseModel, ConfigDict
 
-from api.domains.agents.leftover_report import LeftoverReportService, ObjectKind, Verdict
+from api.domains.agents.leftover_report import LeftoverReportService, ObjectKind, Verdict, main
 from api.domains.agents.models import AgentStatus, AgentType
 from api.domains.agents.repository import AgentRepository
+from api.domains.events.catalog import AGENT_DELETED, AGENT_STARTED
+from api.domains.events.models import ActorIdentity, ActorIdentityType, SubjectIdentity, SubjectIdentityType
+from api.domains.events.registry import DomainEventDefinition, DomainEventRegistry
+from api.domains.events.repository import OutboxMessageRepository
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector, set_env_variable
@@ -209,3 +215,60 @@ def test_a_refused_read_fails_the_pass():
 
         with then("the pass fails instead of reporting less"):
             assert_that(run, raises(ApiException))
+
+
+class _AnyPayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+def _record(repository: OutboxMessageRepository, event_name: str, subject_id: UUID, occurred_at: datetime) -> None:
+    registry = DomainEventRegistry()
+    registry.register(
+        DomainEventDefinition(event_name=event_name, schema_version=1, payload_model=_AnyPayload, handler_names=())
+    )
+    organization_id = uuid4()
+    repository.create(
+        registry.build_event(
+            event_name=event_name,
+            schema_version=1,
+            occurred_at=occurred_at,
+            organization_id=organization_id,
+            actor=ActorIdentity(type=ActorIdentityType.SYSTEM, id="test"),
+            subject=SubjectIdentity(type=SubjectIdentityType.AGENT, id=subject_id, organization_id=organization_id),
+            correlation_id=uuid4(),
+            payload={},
+        ),
+        registry,
+    )
+
+
+def test_the_proof_by_event_is_the_first_agent_deleted_of_each_agent():
+    with given(_GIVEN) as context:
+        repository: OutboxMessageRepository = context.injector.get(OutboxMessageRepository)
+        twice, once, never = uuid4(), uuid4(), uuid4()
+        first = datetime(2026, 12, 1, tzinfo=UTC)
+        _record(repository, AGENT_DELETED, twice, first + timedelta(days=2))
+        _record(repository, AGENT_DELETED, twice, first)
+        _record(repository, AGENT_DELETED, once, first + timedelta(days=1))
+        _record(repository, AGENT_STARTED, never, first)
+
+        with when("the deletion events of three Agents are looked up"):
+            found = context.injector.get(AgentRepository).deletion_events([twice, once, never])
+
+        with then("each deleted Agent has its earliest deletion, and one never deleted has none"):
+            assert_that(found, equal_to({twice: first, once: first + timedelta(days=1)}))
+
+
+def test_one_pass_of_the_job_logs_its_summary(caplog):
+    with given(_GIVEN) as context:
+        _cluster_with_nothing_listed(context)
+
+        with when("the job's entry point runs one pass"):
+            with (
+                patch("api.core.utils.create_injector", return_value=context.injector),
+                caplog.at_level(logging.INFO, logger="api.domains.agents.leftover_report"),
+            ):
+                main()
+
+        with then("it logs the one summary line"):
+            assert_that(caplog.text, contains_string("Leftover report (read only): 0 agents with objects"))
