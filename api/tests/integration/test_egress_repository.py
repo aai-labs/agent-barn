@@ -1,15 +1,32 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 from uuid import UUID, uuid7
 
 import pytest
-from hamcrest import assert_that, calling, contains_exactly, empty, equal_to, has_properties, none, not_none, raises
+from hamcrest import (
+    assert_that,
+    calling,
+    contains_exactly,
+    empty,
+    equal_to,
+    has_entries,
+    has_properties,
+    none,
+    not_none,
+    raises,
+)
 from sqlalchemy.exc import IntegrityError
 
 from api.domains.agents.models import AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.egress.models import EgressOutcome, EgressRoute, NetworkAccessMode
 from api.domains.egress.repository import EgressRepository
+from api.domains.events import ActorIdentity, ActorIdentityType, OutboxMessage
+from api.domains.events.processor import EventDeliveryProcessor
+from api.domains.events.repository import OutboxMessageRepository
+from api.domains.events.security_audit import SecurityAuditRecord
 from api.domains.integrations.repository import IntegrationRepository
+from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given
 from api.tests.core.modules import prepare_injector, set_env_variable
 from api.tests.steps.agent import (
@@ -24,6 +41,7 @@ from api.tests.steps.organization import there_is_an_organization
 
 NOON = datetime(2026, 12, 29, 12, 10, tzinfo=UTC)
 LONG_AGO = NOON - timedelta(days=30)
+ACTOR = ActorIdentity(type=ActorIdentityType.USER, id=uuid7())
 
 _GIVEN = [
     set_env_variable({"AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY}),
@@ -52,18 +70,66 @@ def _record(context, host="api.github.com", *, agent=None, organization_id: UUID
     )
 
 
+def _set_mode(context, mode: NetworkAccessMode) -> list[UUID]:
+    return context.injector.get(EgressRepository).set_mode_with_event(
+        context.organization.id, mode, actor=ACTOR, actor_display="Olivia Owner", subject_display="Acme"
+    )
+
+
 def test_the_mode_is_off_until_set_and_belongs_to_one_organization():
     with given([*_GIVEN, there_is_an_agent_in_another_org()]) as context:
         repository = context.injector.get(EgressRepository)
         organization_id = context.organization.id
         assert_that(repository.mode(organization_id), equal_to(NetworkAccessMode.OFF))
 
-        assert_that(repository.set_mode(organization_id, NetworkAccessMode.WATCH), equal_to(NetworkAccessMode.OFF))
+        _set_mode(context, NetworkAccessMode.WATCH)
         assert_that(repository.mode(organization_id), equal_to(NetworkAccessMode.WATCH))
         assert_that(repository.mode(context.other_org_agent.organization_id), equal_to(NetworkAccessMode.OFF))
 
-        assert_that(repository.set_mode(organization_id, NetworkAccessMode.OFF), equal_to(NetworkAccessMode.WATCH))
+        _set_mode(context, NetworkAccessMode.OFF)
         assert_that(repository.mode(organization_id), equal_to(NetworkAccessMode.OFF))
+
+
+def test_a_mode_change_reaches_the_security_audit():
+    with given(_GIVEN) as context:
+        (delivery_id,) = _set_mode(context, NetworkAccessMode.WATCH)
+
+        context.injector.get(OutboxMessageRepository).mark_delivery_enqueued(delivery_id)
+        context.injector.get(EventDeliveryProcessor).process(delivery_id)
+
+        (record,) = context.injector.get(PostgresRepositoryDelegate).find_all(SecurityAuditRecord)
+        assert_that(
+            record,
+            has_properties(
+                organization_id=context.organization.id,
+                action="organization.network_access.changed",
+                actor_id=str(ACTOR.id),
+                actor_display="Olivia Owner",
+                subject_id=str(context.organization.id),
+                subject_display="Acme",
+                details=has_entries(mode="WATCH", previous_mode="OFF"),
+            ),
+        )
+
+
+def test_saving_the_same_mode_leaves_no_event():
+    with given(_GIVEN) as context:
+        assert_that(_set_mode(context, NetworkAccessMode.OFF), empty())
+        _set_mode(context, NetworkAccessMode.WATCH)
+        assert_that(_set_mode(context, NetworkAccessMode.WATCH), empty())
+
+        messages = context.injector.get(PostgresRepositoryDelegate).find_all(OutboxMessage)
+        assert_that([message.payload["mode"] for message in messages], equal_to(["WATCH"]))
+
+
+def test_the_mode_stays_when_its_event_cannot_be_recorded():
+    with given(_GIVEN) as context:
+        with patch.object(OutboxMessageRepository, "stage", side_effect=RuntimeError("database went away")):
+            assert_that(calling(_set_mode).with_args(context, NetworkAccessMode.WATCH), raises(RuntimeError))
+
+        assert_that(
+            context.injector.get(EgressRepository).mode(context.organization.id), equal_to(NetworkAccessMode.OFF)
+        )
 
 
 @pytest.mark.parametrize("state", ["preparing", "provisioned", "ready", "stopping"])
@@ -136,7 +202,7 @@ def test_only_running_agents_started_in_another_mode_need_a_restart():
             return [agent.name for agent in repository.agents_to_restart(context.organization.id)]
 
         assert_that(names(), equal_to(["Started watched"]))
-        repository.set_mode(context.organization.id, NetworkAccessMode.WATCH)
+        _set_mode(context, NetworkAccessMode.WATCH)
         assert_that(names(), equal_to(["Before the feature", "Started off"]))
 
         _start(context, agents["Started watched"], None)

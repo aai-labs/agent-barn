@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from uuid import UUID, uuid7
+from uuid import UUID, uuid4, uuid7
 
 import sqlalchemy as sa
 from injector import inject, singleton
@@ -16,6 +16,9 @@ from api.domains.egress.models import (
     NetworkAccessMode,
     OrganizationEgressSettings,
 )
+from api.domains.events import ActorIdentity, EventDelivery, SubjectIdentity, SubjectIdentityType
+from api.domains.events.catalog import EVENT_REGISTRY, ORGANIZATION_NETWORK_ACCESS_CHANGED
+from api.domains.events.repository import OutboxMessageRepository
 from api.domains.integrations.models import AgentIntegrationRuntime
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
@@ -46,13 +49,22 @@ class DestinationSummary:
 @dataclass
 class EgressRepository:
     delegate: PostgresRepositoryDelegate
+    outbox_repository: OutboxMessageRepository
 
     def mode(self, organization_id: UUID) -> NetworkAccessMode:
         with Session(self.delegate.engine) as session:
             return _mode(session, organization_id)
 
-    def set_mode(self, organization_id: UUID, mode: NetworkAccessMode) -> NetworkAccessMode:
-        """Returns the mode it replaced."""
+    def set_mode_with_event(
+        self,
+        organization_id: UUID,
+        mode: NetworkAccessMode,
+        *,
+        actor: ActorIdentity,
+        actor_display: str,
+        subject_display: str,
+    ) -> list[UUID]:
+        """Returns the Event's deliveries to enqueue, none when the mode was already set."""
         now = datetime.now(UTC)
         with Session(self.delegate.engine) as session:
             session.exec(
@@ -72,10 +84,32 @@ class EgressRepository:
                 .with_for_update()
             ).one()
             previous = NetworkAccessMode(settings.mode)
+            if previous == mode:
+                return []
             settings.mode = mode.value
             session.add(settings)
+            event = EVENT_REGISTRY.build_event(
+                event_name=ORGANIZATION_NETWORK_ACCESS_CHANGED,
+                schema_version=1,
+                occurred_at=now,
+                organization_id=organization_id,
+                actor=actor,
+                subject=SubjectIdentity(
+                    type=SubjectIdentityType.ORGANIZATION, id=organization_id, organization_id=organization_id
+                ),
+                correlation_id=uuid4(),
+                payload={
+                    "organization_id": organization_id,
+                    "mode": mode.value,
+                    "previous_mode": previous.value,
+                    "actor_display": actor_display,
+                    "subject_display": subject_display,
+                },
+            )
+            self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+            delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
             session.commit()
-            return previous
+            return delivery_ids
 
     def set_token(
         self, agent_id: UUID, organization_id: UUID, token_hash: str, generation: UUID, mode: NetworkAccessMode

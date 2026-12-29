@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from api.domains.communications.models import CommunicationErrorDetails
+from api.domains.egress.models import NetworkAccessMode
 from api.domains.events.models import EventScope
 from api.domains.events.registry import DomainEventDefinition, DomainEventRegistry
 from api.domains.llm_providers.models import MAX_MODEL_ID_LENGTH, OrganizationAccess
@@ -51,6 +52,7 @@ ORGANIZATION_MODEL_ALLOWLIST_CHANGED = "organization.model_allowlist.changed"
 ORGANIZATION_AGENT_SETTINGS_CHANGED = "organization.agent_settings.changed"
 ORGANIZATION_ANOMALY_DETECTION_CHANGED = "organization.anomaly_detection.changed"
 ORGANIZATION_ANOMALY_ALERTS_CHANGED = "organization.anomaly_alerts.changed"
+ORGANIZATION_NETWORK_ACCESS_CHANGED = "organization.network_access.changed"
 ORGANIZATION_VALUE_SETTINGS_CHANGED = "organization.value_settings.changed"
 ORGANIZATION_CREATED = "organization.created"
 ORGANIZATION_UPDATED = "organization.updated"
@@ -981,6 +983,18 @@ class OrganizationAnomalyAlertsChangedPayload(BaseModel):
     subject_display: str
 
 
+class OrganizationNetworkAccessChangedPayload(BaseModel):
+    """An Organization's network access mode changed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    mode: NetworkAccessMode
+    previous_mode: NetworkAccessMode
+    actor_display: str
+    subject_display: str
+
+
 class AgentAnomalyAcknowledgedPayload(BaseModel):
     """An Owner or Admin acknowledged an Agent's flagged activity."""
 
@@ -1535,6 +1549,7 @@ def build_default_event_registry() -> DomainEventRegistry:
         (ORGANIZATION_AGENT_SETTINGS_CHANGED, OrganizationAgentSettingsChangedPayload),
         (ORGANIZATION_ANOMALY_DETECTION_CHANGED, OrganizationAnomalyDetectionChangedPayload),
         (ORGANIZATION_ANOMALY_ALERTS_CHANGED, OrganizationAnomalyAlertsChangedPayload),
+        (ORGANIZATION_NETWORK_ACCESS_CHANGED, OrganizationNetworkAccessChangedPayload),
         (AGENT_ANOMALY_OVERRIDE_CHANGED, AgentAnomalyOverrideChangedPayload),
         (AGENT_ANOMALY_ACKNOWLEDGED, AgentAnomalyAcknowledgedPayload),
         (AGENT_ANOMALY_RESOLVED, AgentAnomalyResolvedPayload),
