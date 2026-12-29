@@ -4,9 +4,11 @@ The policy allows pods by label and container port, while Agents are configured 
 Service URLs. A port or label that drifts from its Service would refuse an Agent's
 calls only once the policy is enforced, so each allowed target is matched against the
 Service behind the URL the API gives Agents, in this chart and in the LiteLLM and
-Firecrawl charts.
+Firecrawl charts. The URLs are read from the API's rendered environment, not rebuilt
+here, so one that no longer names its Service's port fails too.
 """
 
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -28,7 +30,6 @@ REQUIRED_API_VALUES = [
     "agentTokenEncryptionKey=test",
     "environment=test",
     "webAppUrl=http://ui.test",
-    "ingestBaseUrl=http://agentbarn-api:8001/ingest/v1",
     "organizationLlmBudgets.defaultOrganizationUsd=100",
     "organizationLlmBudgets.defaultAgentUsd=25",
     "registry.server=registry.test",
@@ -37,6 +38,10 @@ REQUIRED_API_VALUES = [
     "kubeconfigB64=Zml4dHVyZQ==",
     "image.tag=test",
 ]
+# The API settings holding the addresses Agents get, by the chart that serves them
+# (api/domains/agents/service.py writes them into the Agent's Secret).
+API_URLS = ["ARTIFACT_RUNTIME_BASE_URL", "WORKFLOW_RUNTIME_BASE_URL", "INGEST_BASE_URL"]
+COMPONENT_URLS = ["CREDENTIAL_GATEWAY_BASE_URL", "MEMORY_BASE_URL", "COMMUNICATIONS_BASE_URL"]
 MEMORY_ON = ["memory.enabled=true", "memory.litellmKeyHashes=test", "memory.litellmActiveKeyHash=test"]
 
 
@@ -93,12 +98,26 @@ def allows(found: dict[str, Any], pod_labels: dict[str, str], port: int) -> bool
     return any(labels.items() <= pod_labels.items() and ("TCP", port) in ports for labels, ports in pod_rules(found))
 
 
+def api_environment(documents: list[dict[str, Any]]) -> dict[str, str]:
+    """The API container's settings: the chart's Secret, then the variables that override it."""
+    deployment = find(documents, "Deployment", RELEASE)
+    assert deployment is not None, f"no Deployment {RELEASE}"
+    (container,) = [c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == "api"]
+    environment: dict[str, str] = {}
+    for source in container.get("envFrom", []):
+        secret = find(documents, "Secret", source.get("secretRef", {}).get("name", ""))
+        environment |= (secret or {}).get("stringData", {})
+    return environment | {entry["name"]: entry["value"] for entry in container["env"] if "value" in entry}
+
+
 def service_target(documents: list[dict[str, Any]], url: str) -> tuple[dict[str, str], int]:
     """The selector and container port of the Service an in-namespace URL names."""
     parts = urlsplit(url)
     service = find(documents, "Service", parts.hostname or "")
     assert service is not None, f"no Service named by {url}"
-    (port,) = [port for port in service["spec"]["ports"] if port["port"] == parts.port]
+    ports = [port for port in service["spec"]["ports"] if port["port"] == parts.port]
+    assert ports, f"{url} names a port Service {parts.hostname} does not serve"
+    (port,) = ports
     selector = service["spec"]["selector"]
     target = port.get("targetPort", port["port"])
     if isinstance(target, str):
@@ -134,20 +153,20 @@ def check_selection_and_dns(found: dict[str, Any]) -> None:
 
 def check_platform_services(documents: list[dict[str, Any]], found: dict[str, Any]) -> None:
     """Every URL the API hands Agents for this chart's services is allowed, and nothing else."""
-    urls = [
-        f"http://{RELEASE}:8000/api/v1/agent-artifacts/runtime",  # ARTIFACT_URL, workflow callbacks
-        f"http://{RELEASE}:{API_VALUES['service']['ingestPort']}/ingest/v1",  # INGEST_URL
-        f"http://{RELEASE}-gateway:{API_VALUES['gateway']['service']['port']}/gateway/v1",
-        f"http://{RELEASE}-memory:8003/memory/v1",
-        f"http://{RELEASE}-communications:{API_VALUES['communications']['service']['port']}/communications/v1",
-    ]
+    environment = api_environment(documents)
+    # The API image listens on fixed ports, whatever the chart's values say.
+    listening = {int(port) for port in re.findall(r"--port (\d+)", (ROOT / "api/start.sh").read_text())}
     allowed = set()
-    for url in urls:
+    for name in [*API_URLS, *COMPONENT_URLS]:
+        url = environment[name]
         selector, port = service_target(documents, url)
-        assert allows(found, selector, port), f"Agents cannot reach {url} (pods {selector}, port {port})"
+        assert allows(found, selector, port), f"Agents cannot reach {name} {url} (pods {selector}, port {port})"
+        assert name not in API_URLS or port in listening, (
+            f"{name} {url} reaches port {port}, not served by api/start.sh"
+        )
         allowed.add((frozenset(selector.items()), port))
     # Only Hindsight calls the memory runtime settings listener.
-    api_selector, _ = service_target(documents, urls[0])
+    api_selector, _ = service_target(documents, environment["ARTIFACT_RUNTIME_BASE_URL"])
     assert not allows(found, api_selector, 8004), "Agents must not reach the API's port 8004"
     for labels, ports in pod_rules(found):
         if labels.get("app.kubernetes.io/name") != "agentbarn-api":
@@ -156,7 +175,7 @@ def check_platform_services(documents: list[dict[str, Any]], found: dict[str, An
             assert (frozenset(labels.items()), port) in allowed, f"unexpected rule for {labels} port {port}"
 
 
-def check_other_charts(found: dict[str, Any]) -> None:
+def check_other_charts(environment: dict[str, str], found: dict[str, Any]) -> None:
     """LiteLLM and Firecrawl, from their own charts, behind the URLs Agents get."""
     litellm = render("litellm", "helm/litellm", ["masterKey=test", "saltKey=test", "databaseUrl=postgresql://t"])
     firecrawl = render(
@@ -165,8 +184,8 @@ def check_other_charts(found: dict[str, Any]) -> None:
         ["testApiKey=test", "postgres.user=test", "postgres.password=test", "postgres.db=test"],
     )
     for documents, url, values in (
-        (litellm, API_VALUES["agentLitellmBaseUrl"], API_VALUES["agentEgress"]["litellm"]),
-        (firecrawl, API_VALUES["agentFirecrawlBaseUrl"], API_VALUES["agentEgress"]["firecrawl"]),
+        (litellm, environment["AGENT_LITELLM_BASE_URL"], API_VALUES["agentEgress"]["litellm"]),
+        (firecrawl, environment["AGENT_FIRECRAWL_BASE_URL"], API_VALUES["agentEgress"]["firecrawl"]),
     ):
         selector, port = service_target(documents, url)
         assert port == values["port"], f"{url} reaches port {port}, agentEgress allows {values['port']}"
@@ -192,7 +211,23 @@ def check_node_addresses() -> None:
         ["88.198.35.47/32", "46.4.0.0/16"],
     )
     check_internet(policy(render_api("agentEgress.nodeAddresses={138.201.9.251}")), ["138.201.9.251/32"])
-    for invalid in ("fe80::1", "node-1"):
+    check_internet(
+        policy(render_api(r"agentEgress.nodeAddresses=255.249.199.99/32\,1.0.0.0/8\,203.0.113.0/29")),
+        ["255.249.199.99/32", "1.0.0.0/8", "203.0.113.0/29"],
+    )
+    for invalid in (
+        "fe80::1",
+        "node-1",
+        "999.0.0.1",
+        "256.0.0.1",
+        "203.0.113.256",
+        "203.0.113.01",
+        "203.0.113",
+        "203.0.113.1/33",
+        "203.0.113.1/99",
+        "203.0.113.1/0",
+        "203.0.113.1/",
+    ):
         result = helm_template(
             RELEASE, "helm/agentbarn-api", [*REQUIRED_API_VALUES, f"agentEgress.nodeAddresses={invalid}"]
         )
@@ -204,7 +239,7 @@ def main() -> None:
     found = policy(documents)
     check_selection_and_dns(found)
     check_platform_services(documents, found)
-    check_other_charts(found)
+    check_other_charts(api_environment(documents), found)
     check_internet(found, [])
     check_switches()
     check_node_addresses()

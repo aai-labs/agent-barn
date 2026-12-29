@@ -953,7 +953,7 @@ variables set it per environment; Helmfile passes them to the `agentbarn-api` re
 
 | Helmfile environment value | k3s variable (staging) | Public variable | Meaning |
 | --- | --- | --- | --- |
-| `AGENT_EGRESS_NODE_ADDRESSES` | `AGENT_EGRESS_NODE_ADDRESSES` (`STAGING_AGENT_EGRESS_NODE_ADDRESSES`) | `PUBLIC_AGENT_EGRESS_NODE_ADDRESSES` | The nodes' own IPv4 addresses outside the private ranges, usually their public IPs, control plane included, comma-separated; a bare address means `/32`. Agents may not reach them. Unset leaves the nodes' public addresses reachable as internet. An address that is not IPv4 fails the render. |
+| `AGENT_EGRESS_NODE_ADDRESSES` | `AGENT_EGRESS_NODE_ADDRESSES` (`STAGING_AGENT_EGRESS_NODE_ADDRESSES`) | `PUBLIC_AGENT_EGRESS_NODE_ADDRESSES` | The nodes' own IPv4 addresses outside the private ranges, usually their public IPs, control plane included, comma-separated; a bare address means `/32`. Agents may not reach them. Unset leaves the nodes' public addresses reachable as internet. Anything but an IPv4 address or a CIDR with a prefix of 1 to 32 fails the render. |
 | `AGENT_EGRESS_POLICY_ENABLED` | `AGENT_EGRESS_POLICY_ENABLED` (`STAGING_AGENT_EGRESS_POLICY_ENABLED`) | `PUBLIC_AGENT_EGRESS_POLICY_ENABLED` | `false` leaves the policy out. Unset or anything else renders it. |
 
 The policy restricts Agents only where no other policy gives them wider egress. On k3s the
