@@ -205,6 +205,7 @@ def test_an_email_claim_disables_progress_updates_and_frames_the_runtime_prompt(
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             delivery = response.json()
             assert_that(delivery["progress_updates"], is_(False))
+            assert_that(delivery["answer"], equal_to("What does the team plan cost?"))
             assert_that(
                 delivery["envelope"]["text"],
                 equal_to(

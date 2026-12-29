@@ -60,6 +60,7 @@ class LiteLLMModelPrice:
     supports_function_calling: bool = False
     supports_response_schema: bool = False
     supports_decisions: bool = False
+    supports_vision: bool = False
 
 
 def _price(value: object) -> Decimal | None:
@@ -98,6 +99,7 @@ def _model_price(key: str, entry: object) -> LiteLLMModelPrice | None:
         supports_function_calling=entry.get("supports_function_calling") is True,
         supports_response_schema=entry.get("supports_response_schema") is True,
         supports_decisions=isinstance(endpoints, list) and DECISIONS_ENDPOINT in endpoints,
+        supports_vision=entry.get("supports_vision") is True,
     )
 
 

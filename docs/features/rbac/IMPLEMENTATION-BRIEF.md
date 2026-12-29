@@ -20,7 +20,7 @@ Related context:
 
 Authorization combines three independent sources:
 
-1. **Platform authority** — a Platform Administrator may act through platform routes only.
+1. **Platform authority** — a Platform Administrator may act through platform routes only. A Platform Viewer may only read the Platform Usage page (`require_platform_viewer`); see [Platform Usage](../platform-usage.md).
 2. **Organization authority** — each Membership has exactly one fixed Organization Role: Owner, Admin, or Member.
 3. **Agent authority** — Organization Owner/Admin have implicit Agent Owner authority; an accepted Organization Member may receive additive authority from explicit Agent Access, Agent General Access, or both.
 
@@ -241,6 +241,15 @@ workloads never do. Maintenance validates Organization/Agent/bucket identity and
 retains data keys until all bytes have been purged. Product paths retain current
 human/runtime checks. See
 [Artifact retention and recovery](../agent-artifacts.md#retention-deletion-and-recovery).
+
+The restore-point bucket journal, `RestorePointBucketRepository`, is reachable from no
+router. `ensure` and `credentials` take an Agent and Organization the restore point
+service has already authorized, never IDs from a request. `due` and `operation` use the
+background exception for the reconciliation pass on the jobs worker and read their targets from
+persisted rows only. The journal has no foreign keys, so a deleted Agent's bucket can
+still be emptied and removed; reclamation refuses a bucket that any key other than the
+journal's own and restore point Job keys can reach. A restore point Job's Garage key is
+allowed only on its own Agent's bucket, so it can never reach another Agent's archives.
 
 HTTP semantics remain deliberate:
 

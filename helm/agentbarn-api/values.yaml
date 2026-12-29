@@ -168,14 +168,16 @@ storageEnforcesSize: false
 restorePoints:
   size: "1Gi"
   maxPerAgent: 5
-  captureTimeoutSeconds: 900
-  restoreTimeoutSeconds: 1800
+  # A large Agent (about 110k files, 4 GB) takes 10 to 15 minutes to capture, so
+  # 900 seconds cut its scheduled snapshots off. A restore captures a safety net
+  # first and then extracts, so it gets longer.
+  captureTimeoutSeconds: 1800
+  restoreTimeoutSeconds: 2700
   reconciliation:
     # Every 10 minutes. A row's status is otherwise only resolved when someone reads
-    # it, so a capture nobody watches holds its volume indefinitely. The staleness
-    # threshold (RESTORE_POINT_RECONCILIATION_STALE_SECONDS) is longer than the
-    # capture timeout above, so a row is only swept once its Job has genuinely had
-    # time to finish.
+    # it, so a capture nobody watches holds its volume indefinitely. A row idle for
+    # RESTORE_POINT_RECONCILIATION_STALE_SECONDS is swept even while its Job runs;
+    # sweeping leaves a running Job's row as it is, so the Job keeps its full deadline.
     enabled: true
   # Scheduled snapshots of running Agents. The job checks often; each Agent gets a
   # snapshot once its newest is older than intervalMinutes (0 turns the schedule off).
@@ -187,6 +189,17 @@ restorePoints:
     intervalMinutes: 360
     maxPerAgent: 4
     maxConcurrent: 2
+  # Where new restore point archives go: "pvc" (a volume each) or "garage" (the
+  # Agent's bucket). Archives already stored stay readable either way.
+  storage: "pvc"
+  # Garage bucket quota per Agent, and the most a capture may upload (bytes).
+  # Empty keeps the API default (200 GiB).
+  maxBytesPerAgent: ""
+  # Free space Garage must keep after a capture (bytes). Empty keeps 20 GiB.
+  garageMinFreeBytes: ""
+  # Garage's S3 endpoint as restore point Job pods reach it. Empty uses the
+  # artifact endpoint.
+  s3JobEndpointUrl: ""
 
 # Managed updates (the Update button): how long the new pod has to report ready
 # before the update rolls back. Covers pulling an image the node has not seen.
@@ -426,12 +439,15 @@ memory:
       memory: 512Mi
       cpu: 500m
 
+# The API pod runs three servers (api/start.sh) that each load the app: about 650MB
+# before any traffic. On prod it reached 91% of 1Gi after 40 hours (2026-12-28), with
+# the main server holding 473MB of the 938MB.
 resources:
   requests:
     memory: 512Mi
     cpu: 100m
   limits:
-    memory: 1Gi
+    memory: 1536Mi
     cpu: 500m
 
 # Private per-Agent storage. No installation-wide data credentials.

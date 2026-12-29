@@ -141,48 +141,104 @@ else
   yellow "      --from-literal=LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}"
 fi
 
-# ── host alias for in-cluster pods (native Linux) ─────────────────────────────
+# ── Garage S3 for restore point Jobs ──────────────────────────────────────────
+# Restore point Jobs run in k3d and read and write archives in the Compose Garage,
+# which pods cannot reach: `garage` resolves only on the Compose network and the
+# host publishes its ports on 127.0.0.1 only. A forwarder container on both
+# networks passes Garage's S3 port, and nothing else, so pods never reach the
+# admin port or the rest of the Compose stack. Pods find it as
+# garage-s3.k3d.internal through the CoreDNS entry below.
+
+GARAGE_FORWARDER="k3d-${CLUSTER}-garage-s3"
+GARAGE_FORWARDER_IMAGE="alpine/socat:1.8.0.3"
+garage_forwarder_ip=""
+
+step "Letting k3d pods reach Garage's S3 port"
+garage_container="$(${COMPOSE} ps -q garage 2>/dev/null | head -n1 || true)"
+if [[ -z "${garage_container}" ]]; then
+  yellow "  Garage is not running — restore points stored in Garage won't work in k3d."
+  yellow "  ./run.sh starts Garage before this script; run it again once Garage is up."
+else
+  garage_network="$(docker inspect "${garage_container}" \
+    -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' | awk '{print $1}')"
+  if ! docker container inspect "${GARAGE_FORWARDER}" >/dev/null 2>&1; then
+    docker run -d --name "${GARAGE_FORWARDER}" --network "k3d-${CLUSTER}" --restart unless-stopped \
+      "${GARAGE_FORWARDER_IMAGE}" TCP-LISTEN:3900,fork,reuseaddr TCP:garage:3900 >/dev/null
+  else
+    docker start "${GARAGE_FORWARDER}" >/dev/null
+  fi
+  if ! docker inspect "${GARAGE_FORWARDER}" -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' \
+      | tr ' ' '\n' | grep -qx "${garage_network}"; then
+    docker network connect "${garage_network}" "${GARAGE_FORWARDER}"
+  fi
+  garage_forwarder_ip="$(docker inspect "${GARAGE_FORWARDER}" \
+    -f "{{(index .NetworkSettings.Networks \"k3d-${CLUSTER}\").IPAddress}}")"
+  green "  ${GARAGE_FORWARDER} → garage:3900 (${garage_forwarder_ip} on k3d-${CLUSTER})"
+fi
+
+# ── DNS names for in-cluster pods ─────────────────────────────────────────────
 # Agent pods reach the host (LiteLLM on :7070, etc.) via host.docker.internal.
 # On Docker Desktop that name already resolves inside pods through Docker's
 # embedded DNS. A native Linux docker engine injects nothing, so map it to the
 # cluster network's gateway (the host) via the k3s coredns-custom mechanism.
+# Restore point Jobs reach Garage as garage-s3.k3d.internal on every engine.
 
-step "Ensuring pods can reach the host (host.docker.internal)"
+step "Adding DNS names for pods (host.docker.internal, garage-s3.k3d.internal)"
 docker_os="$(docker info -f '{{.OperatingSystem}}' 2>/dev/null || true)"
-if [[ "${docker_os}" == *"Docker Desktop"* ]]; then
-  green "  Docker Desktop resolves host.docker.internal in-cluster — nothing to do"
-elif ! command -v kubectl >/dev/null 2>&1; then
-  yellow "  kubectl not found — on native Linux, agents can't resolve"
-  yellow "  host.docker.internal until a CoreDNS entry is added for it."
+if ! command -v kubectl >/dev/null 2>&1; then
+  yellow "  kubectl not found — pods can't resolve garage-s3.k3d.internal, and on"
+  yellow "  native Linux not host.docker.internal either, until CoreDNS entries are added."
 else
-  host_ip="$(docker network inspect "k3d-${CLUSTER}" \
-    -f '{{range .IPAM.Config}}{{if .Gateway}}{{.Gateway}} {{end}}{{end}}' 2>/dev/null \
-    | awk '{print $1}' || true)"
-  [[ -n "${host_ip}" ]] || red "could not determine the host IP for network 'k3d-${CLUSTER}'"
-  export KUBECONFIG="${KUBECONFIG_HOST}"
-  kubectl -n kube-system apply -f - >/dev/null <<COREDNS
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: coredns-custom
-data:
+  coredns_entries=""
+  if [[ "${docker_os}" == *"Docker Desktop"* ]]; then
+    green "  Docker Desktop resolves host.docker.internal in-cluster — nothing to add for it"
+  else
+    host_ip="$(docker network inspect "k3d-${CLUSTER}" \
+      -f '{{range .IPAM.Config}}{{if .Gateway}}{{.Gateway}} {{end}}{{end}}' 2>/dev/null \
+      | awk '{print $1}' || true)"
+    [[ -n "${host_ip}" ]] || red "could not determine the host IP for network 'k3d-${CLUSTER}'"
+    coredns_entries+="
   host-docker-internal.server: |
     host.docker.internal:53 {
       hosts {
         ${host_ip} host.docker.internal
       }
-    }
+    }"
+  fi
+  if [[ -n "${garage_forwarder_ip}" ]]; then
+    coredns_entries+="
+  garage-s3.server: |
+    garage-s3.k3d.internal:53 {
+      hosts {
+        ${garage_forwarder_ip} garage-s3.k3d.internal
+      }
+    }"
+  fi
+  export KUBECONFIG="${KUBECONFIG_HOST}"
+  if [[ -n "${coredns_entries}" ]]; then
+    kubectl -n kube-system apply -f - >/dev/null <<COREDNS
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+data:${coredns_entries}
 COREDNS
-  # Wait for the restart to actually finish rather than printing "ready"
-  # immediately after triggering it — a probe run right after this script
-  # exits can otherwise hit CoreDNS mid-restart and look like a real failure.
-  # `|| true` on restart alone previously hid genuine rollout failures too.
-  kubectl -n kube-system rollout restart deployment coredns >/dev/null
-  if kubectl -n kube-system rollout status deployment coredns --timeout=60s >/dev/null 2>&1; then
-    green "  host.docker.internal → ${host_ip} (CoreDNS entry added for Linux)"
-  else
-    yellow "  CoreDNS restart didn't report ready within 60s — host.docker.internal"
-    yellow "  resolution inside pods may be stale for a bit; check 'kubectl -n kube-system rollout status deployment coredns'"
+    # Wait for the restart to actually finish rather than printing "ready"
+    # immediately after triggering it — a probe run right after this script
+    # exits can otherwise hit CoreDNS mid-restart and look like a real failure.
+    # `|| true` on restart alone previously hid genuine rollout failures too.
+    kubectl -n kube-system rollout restart deployment coredns >/dev/null
+    if kubectl -n kube-system rollout status deployment coredns --timeout=60s >/dev/null 2>&1; then
+      if [[ -n "${host_ip:-}" ]]; then
+        green "  host.docker.internal → ${host_ip} (CoreDNS entry added for Linux)"
+      fi
+      if [[ -n "${garage_forwarder_ip}" ]]; then
+        green "  garage-s3.k3d.internal → ${garage_forwarder_ip}"
+      fi
+    else
+      yellow "  CoreDNS restart didn't report ready within 60s — names inside pods may"
+      yellow "  be stale for a bit; check 'kubectl -n kube-system rollout status deployment coredns'"
+    fi
   fi
 fi
 

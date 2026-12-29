@@ -50,6 +50,7 @@ SCHEDULES_PATH = "/agent-triggers/v1/schedules"
 SKILLS_PATH = "/agent-triggers/v1/skills"
 TOOLS_PATH = "/agent-triggers/v1/tools"
 _UNREACHABLE = "The Agent couldn't be reached. Try again in a moment."
+_NEEDS_APPROVALS_OFF = "This schedule runs a command without a check. Turn command approval off to resume it."
 _RESTART_FOR_CHOICES = "Restart the agent to choose skills or tools for its schedules."
 _CHOICES_CHANGED = "This agent's skills or tools have changed. Cancel and edit the schedule again."
 
@@ -138,6 +139,8 @@ class AgentScheduleService:
             code, _ = self._call(agent, "POST", f"{SCHEDULES_PATH}/{schedule_id}/{action.value}")
         if code == status.HTTP_404_NOT_FOUND:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "This schedule no longer exists.")
+        if code == status.HTTP_423_LOCKED:
+            raise HTTPException(status.HTTP_409_CONFLICT, _NEEDS_APPROVALS_OFF)
         if code == status.HTTP_409_CONFLICT:
             raise HTTPException(status.HTTP_409_CONFLICT, "This schedule can't be changed from here.")
         if code != status.HTTP_204_NO_CONTENT:

@@ -86,10 +86,11 @@ from api.domains.agents.builders import (
 )
 from api.domains.agents.builders.openclaw import (
     OpenClawBot,
+    declare_image_input,
     multi_agent_gateway_config,
     multi_agent_runtime_env,
 )
-from api.domains.agents.error_messages import friendly_pod_reason
+from api.domains.agents.error_messages import BOT_STARTUP_MESSAGE, friendly_pod_reason
 from api.domains.agents.exceptions import (
     STORAGE_MOVING_DETAIL,
     AgentLimitReached,
@@ -202,7 +203,6 @@ from api.domains.agents.runtime_versions import pending_changes
 from api.domains.agents.runtime_versions import snapshot as runtime_snapshot
 from api.domains.agents.selection import (
     SelectionValidator,
-    ensure_approval_mode_supported,
     ensure_max_turns_supported,
     ensure_verbose_mode_supported,
     is_model_allowed,
@@ -254,6 +254,7 @@ from api.domains.integrations.runtime import (
 )
 from api.domains.llm_providers.access import NO_LLM_PROVIDER
 from api.domains.llm_providers.lookup import LlmProviderAccessLookup
+from api.domains.llm_providers.model_images import ModelImageLookup
 from api.domains.llm_providers.models import OPENROUTER_SLUG
 from api.domains.mcp_servers import runtime as mcp_runtime
 from api.domains.mcp_servers.repository import McpServerRepository
@@ -506,6 +507,10 @@ def _refuse_during_managed_update(agent: Agent) -> None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MANAGED_UPDATE_IN_FLIGHT_DETAIL)
 
 
+class _AgentDeletedDuringStart(Exception):
+    """The start's save found no live row: the Agent was deleted while it was starting."""
+
+
 def _size_unavailable() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
@@ -741,6 +746,7 @@ class AgentService:
     artifact_buckets: ArtifactBucketRepository
     usage: UsageGuard
     llm_provider_access: LlmProviderAccessLookup
+    model_images: ModelImageLookup
     key_models: AgentKeyModelService
     checks: TemplateCheckService
 
@@ -871,10 +877,6 @@ class AgentService:
         if size is None:
             raise _storage_size_unavailable()
         return None if size.is_default else size.id
-
-    @staticmethod
-    def _ensure_approval_mode_supported(agent_type: AgentType, approval_mode: CommandApprovalMode | None) -> None:
-        ensure_approval_mode_supported(agent_type, approval_mode)
 
     @staticmethod
     def _ensure_verbose_mode_supported(agent_type: AgentType, verbose_mode: bool | None) -> None:
@@ -1192,12 +1194,9 @@ class AgentService:
             ),
             agents_md_over_limit=_agents_md_over_limit(agent),
             storage_move=self._storage_move_read(agent, storage_size_catalog),
-            # OpenClaw ignores approval_mode; report the effective AUTO default
-            # instead of a stored value from before this became enforced, so
-            # reads stay truthful even for agents persisted prior to this check.
-            approval_mode=(agent.approval_mode if agent.agent_type == AgentType.HERMES else CommandApprovalMode.AUTO),
-            # OpenClaw ignores verbose_mode for the same reason; report the
-            # effective no-op default rather than a stored value.
+            approval_mode=agent.approval_mode,
+            # OpenClaw ignores verbose_mode; report the effective no-op default
+            # rather than a stored value.
             verbose_mode=agent.verbose_mode if agent.agent_type == AgentType.HERMES else False,
             # Same for max_turns: only the Hermes builder reads it.
             max_turns=agent.max_turns if agent.agent_type == AgentType.HERMES else None,
@@ -1505,7 +1504,6 @@ class AgentService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=NO_LLM_PROVIDER)
         self._require_pool(org_id, lambda: self.llm_provider_access.check_models(run_models, org_id))
         self._ensure_model_allowed(data.model, org_id)
-        self._ensure_approval_mode_supported(data.agent_type, data.approval_mode)
         self._ensure_verbose_mode_supported(data.agent_type, data.verbose_mode)
         self._ensure_max_turns_supported(data.agent_type, data.max_turns)
         # Omitted means the default, which anyone who may create an Agent gets.
@@ -2950,9 +2948,6 @@ class AgentService:
         if SecretProvider.SHAREPOINT in (data.removed_secret_providers or []):
             self._refuse_forgetting_granted_sites(agent.id)
 
-        if "approval_mode" in updated:
-            self._ensure_approval_mode_supported(agent.agent_type, updated["approval_mode"])
-
         if "verbose_mode" in updated:
             self._ensure_verbose_mode_supported(agent.agent_type, updated["verbose_mode"])
 
@@ -3386,6 +3381,9 @@ class AgentService:
         except AgentProvisioningPrecondition:
             self._undo_start(agent)
             raise
+        except _AgentDeletedDuringStart:
+            self._remove_start_of_deleted_agent(agent)
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent.id} not found") from None
         self._sync_started_key_models(started)
         # A suspension or quarantine recorded while it started couldn't stop it, since this
         # start held the lifecycle lock; the row read under the start's write has it, so stop
@@ -3416,6 +3414,50 @@ class AgentService:
             self.integrations.set_state(agent.id, "stopped")
         except Exception:
             logger.exception("Could not remove the runtime of agent %s after its start was refused", agent.id)
+
+    def _remove_start_of_deleted_agent(self, agent: Agent) -> None:
+        """Remove everything a start made for an Agent deleted while it started.
+
+        Every removal is tried even when an earlier one fails. The volume holds the Agent's
+        data, so it goes only once a second read confirms the row is deleted or absent; a
+        failed read, or a live row, keeps it.
+        """
+        name = f"agent-{agent.id}"
+        ns = self.config.k8s_namespace
+
+        def attempt(what: str, action: Callable[..., object], *args: object) -> None:
+            try:
+                action(*args)
+            except Exception:
+                logger.exception("Could not remove the %s of deleted agent %s after its start", what, agent.id)
+
+        attempt("Deployment", self.k8s.delete_deployment, name, ns)
+        attempt("Service", self.k8s.delete_service, name, ns)
+        attempt("ConfigMap", self.k8s.delete_config_map, name, ns)
+        attempt("Secret", self.k8s.delete_secret, name, ns)
+        attempt("gateway credentials", self.credential_gateway.revoke_for_agent, agent.id, agent.organization_id)
+        if agent.parent_agent_id is None:
+            bots: list[Agent] = []
+            try:
+                bots = [*self.repository.find_live_bots(agent.id), *self.repository.find_deleted_bots(agent.id)]
+            except Exception:
+                logger.exception("Could not list the bots of deleted agent %s after its start", agent.id)
+            for bot in bots:
+                attempt("bot ConfigMap", self.k8s.delete_config_map, f"agent-{bot.id}", ns)
+                attempt("bot Secret", self.k8s.delete_secret, f"agent-{bot.id}", ns)
+                attempt(
+                    "bot gateway credentials", self.credential_gateway.revoke_for_agent, bot.id, bot.organization_id
+                )
+
+        try:
+            gone = self.repository.get_by_id(agent.id) is None
+        except Exception:
+            logger.exception("Could not confirm that agent %s is deleted; its volume is kept", agent.id)
+            return
+        if not gone:
+            logger.warning("Agent %s is still live after its start found it deleted; its volume is kept", agent.id)
+            return
+        attempt("volume", self.k8s.delete_pvc, name, ns)
 
     def _save_failure(self, agent: Agent) -> None:
         pod = self.repository.get_by_id(pod_agent_id(agent))
@@ -3832,6 +3874,7 @@ class AgentService:
                 memory_enabled=agent.memory_enabled,
                 listen_in_allowed_tools=listen_in_allowed_tools,
                 slack_bot_access=slack_bot_access,
+                approval_mode=CommandApprovalMode(agent.approval_mode).value,
             )
             hermes_cfg = None
             secret = build_secret_runtime(
@@ -4020,6 +4063,8 @@ class AgentService:
         secret.string_data.update(custom_artifacts.env)
         secret.string_data.update(artifacts.env)
         if overlay is not None:
+            if self.model_images.accepts_images(effective_model, org_id):
+                declare_image_input(overlay)
             # Always present, even empty: init-openclaw.js replaces mcp.servers wholesale, so a
             # server removed since the last start does not survive on the volume.
             overlay["mcp"] = {
@@ -4342,6 +4387,8 @@ class AgentService:
             new_status=AgentStatus.RUNNING.value,
             in_transaction=require_models,
         )
+        if not result.persisted:
+            raise _AgentDeletedDuringStart(agent.id)
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return result.agent
 
@@ -5373,7 +5420,9 @@ class AgentService:
                 self.k8s.delete_pvc(name, ns)
                 self.k8s.delete_secret(name, ns)
                 self.k8s.delete_config_map(name, ns)
-                for bot in bots:
+                # A Bot deleted while its Parent ran keeps its ConfigMap and Secret until the
+                # Parent stops. A deleted Parent never stops again, so they go now.
+                for bot in [*bots, *self.repository.find_deleted_bots(current.id)]:
                     self.k8s.delete_secret(f"agent-{bot.id}", ns)
                     self.k8s.delete_config_map(f"agent-{bot.id}", ns)
                 self.restore_points.purge_agent(current.id)
@@ -5716,10 +5765,7 @@ class AgentService:
             if "served_bots" not in data:
                 return AgentHealthRead(status="initializing")
             if str(agent.id) not in data["served_bots"]:
-                return AgentHealthRead(
-                    status="error",
-                    reason="This Bot could not start. Fix its settings, then restart its Parent Agent.",
-                )
+                return AgentHealthRead(status="error", reason=BOT_STARTUP_MESSAGE)
         return AgentHealthRead.model_validate(data)
 
     def runtime_restarts(self, agent: Agent) -> AgentRuntimeDiagnosticsRead | None:

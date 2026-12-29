@@ -93,3 +93,35 @@ def test_refuses_to_replace_missing_credentials_for_retained_storage(monkeypatch
     with pytest.raises(ValueError, match="PVCs exist"):
         bootstrap.main()
     assert not any(args[0] == "helm" or "apply" in args for args in calls)
+
+
+@pytest.mark.parametrize(("data_size", "expected"), [("", None), ("50Gi", "dataSize=50Gi")])
+def test_the_data_size_reaches_the_garage_chart_only_when_given(monkeypatch, tmp_path, data_size, expected):
+    rpc, admin = "a" * 64, "b" * 64
+    monkeypatch.setenv("GARAGE_RPC_SECRET_INPUT", rpc)
+    monkeypatch.setenv("GARAGE_ADMIN_TOKEN_INPUT", admin)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["bootstrap", "--namespace", "fixture", "--kubeconfig", str(tmp_path / "kube"), "--data-size", data_size],
+    )
+    helm_calls = []
+
+    def command(args, *, data=None, check=True):
+        if args[0] == "helm":
+            helm_calls.append(args)
+        if "pvc" in args:
+            return subprocess.CompletedProcess(args, 0, json.dumps({"items": []}), "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def init(args):
+        for name in ("application-secret.json", "provisioner-secret.json"):
+            (args.state_dir / name).write_text("{}")
+
+    monkeypatch.setattr(bootstrap, "command", command)
+    monkeypatch.setattr(bootstrap, "cluster_init", init)
+    bootstrap.main()
+
+    (helm,) = helm_calls
+    settings = [helm[i + 1] for i, arg in enumerate(helm) if arg == "--set-string"]
+    assert [value for value in settings if value.startswith("dataSize=")] == ([expected] if expected else [])

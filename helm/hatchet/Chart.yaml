@@ -1,4 +1,4 @@
 apiVersion: v2
 name: hatchet
 description: Hatchet job engine (hatchet-lite) for Agent Barn's periodic platform jobs
-version: 0.2.0
+version: 0.2.1

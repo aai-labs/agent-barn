@@ -20,6 +20,7 @@ from api.domains.organizations.repository import OrganizationRepository
 from api.domains.users.exceptions import (
     LastPlatformAdministrator,
     PlatformPrivilegeAlreadySet,
+    PlatformViewerAlreadySet,
 )
 from api.domains.users.models import (
     PlatformUserCreate,
@@ -238,6 +239,34 @@ class UserService:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="The final Platform Administrator cannot be revoked",
+            ) from error
+        if changed is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"User with ID {user_id} not found",
+            )
+        self.event_delivery_dispatcher.enqueue_immediate(changed.delivery_ids)
+        return PlatformUserRead(**changed.user.model_dump())
+
+    def change_platform_viewer(
+        self,
+        *,
+        actor: CurrentUserContext,
+        user_id: UUID,
+        is_platform_viewer: bool,
+        reason: str,
+    ) -> PlatformUserRead:
+        try:
+            changed = self.user_repository.change_platform_viewer(
+                actor_id=actor.user.id,
+                subject_id=user_id,
+                is_platform_viewer=is_platform_viewer,
+                reason=reason,
+            )
+        except PlatformViewerAlreadySet as error:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Platform Viewer is already in the requested state",
             ) from error
         if changed is None:
             raise HTTPException(

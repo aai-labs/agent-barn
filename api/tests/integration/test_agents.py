@@ -26,6 +26,7 @@ from hamcrest import (
     is_not,
     none,
 )
+from kubernetes.client.exceptions import ApiException
 from sqlmodel import Session
 from starlette.testclient import TestClient
 
@@ -34,6 +35,7 @@ from api.domains.agent_settings.models import OrganizationAgentSettings
 from api.domains.agents.builders import HERMES_DEFAULT_MAX_TURNS, OPENCLAW_BOOTSTRAP_MAX_CHARS
 from api.domains.agents.key_models import AgentKeyModelService
 from api.domains.agents.models import (
+    Agent,
     AgentSecret,
     AgentStatus,
     AgentTemplateOverrideSourceType,
@@ -85,6 +87,7 @@ from api.infrastructure.google.gmail_imap import MailSignInFailed
 from api.infrastructure.integration_validators.result import IntegrationValidationResult
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError
+from api.infrastructure.openrouter.client import OpenRouterClient, OpenRouterError
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import (
@@ -553,38 +556,18 @@ def test_create_agent_rejects_a_turn_limit_outside_its_bounds():
                 assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY))
 
 
-def test_create_openclaw_agent_with_approval_mode_off_returns_400():
+@pytest.mark.parametrize("mode", ["manual", "auto", "off"])
+def test_create_openclaw_agent_keeps_the_chosen_approval_mode(mode: str):
     with given(_GIVEN) as context:
         client: TestClient = context.client
 
-        with when("I create an OpenClaw agent with approval_mode off"):
-            response = client.post(
-                _BASE,
-                json={**_VALID_CREATE, "approval_mode": "off"},
-                headers=_auth(context),
-            )
+        with when(f"I create an OpenClaw agent with approval_mode {mode}"):
+            created = client.post(_BASE, json={**_VALID_CREATE, "approval_mode": mode}, headers=_auth(context))
 
-        with then("it returns 400 because OpenClaw does not support command approval"):
-            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(response.json()["detail"], contains_string("OpenClaw"))
-
-
-def test_create_openclaw_agent_with_approval_mode_manual_returns_400_and_does_not_persist_agent():
-    with given(_GIVEN) as context:
-        client: TestClient = context.client
-
-        with when("I create an OpenClaw agent with approval_mode manual"):
-            response = client.post(
-                _BASE,
-                json={**_VALID_CREATE, "approval_mode": "manual"},
-                headers=_auth(context),
-            )
-
-        with then("it returns 400 and no agent is persisted"):
-            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(response.json()["detail"], contains_string("OpenClaw"))
-            agents = client.get(_BASE, headers=_auth(context)).json()["items"]
-            assert_that(len(agents), equal_to(0))
+        with then("it is created and read back with that mode"):
+            assert_that(created.status_code, equal_to(status.HTTP_201_CREATED), created.text)
+            read = client.get(f"{_BASE}/{created.json()['id']}", headers=_auth(context)).json()
+            assert_that(read["approval_mode"], equal_to(mode))
 
 
 def test_create_hermes_agent_with_approval_mode_manual():
@@ -925,41 +908,18 @@ def test_patch_hermes_agent_approval_mode_to_off():
             assert_that(response.json()["approval_mode"], equal_to("off"))
 
 
-def test_patch_openclaw_agent_approval_mode_manual_returns_400_and_leaves_agent_unchanged():
+@pytest.mark.parametrize("mode", ["manual", "off"])
+def test_patch_openclaw_agent_approval_mode(mode: str):
     with given([*_GIVEN, there_is_an_agent()]) as context:
         client: TestClient = context.client
-        agent_id = str(context.agent.id)
-        original = client.get(f"{_BASE}/{agent_id}", headers=_auth(context)).json()
+        url = f"{_BASE}/{context.agent.id}"
 
-        with when("I update the OpenClaw agent's approval_mode to manual"):
-            response = client.patch(
-                f"{_BASE}/{agent_id}",
-                json={"approval_mode": "manual"},
-                headers=_auth(context),
-            )
+        with when(f"I update the OpenClaw agent's approval_mode to {mode}"):
+            response = client.patch(url, json={"approval_mode": mode}, headers=_auth(context))
 
-        with then("it returns 400 and the agent is unchanged"):
-            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(response.json()["detail"], contains_string("OpenClaw"))
-            current = client.get(f"{_BASE}/{agent_id}", headers=_auth(context)).json()
-            assert_that(current["approval_mode"], equal_to(original["approval_mode"]))
-
-
-def test_patch_openclaw_agent_approval_mode_off_returns_400():
-    with given([*_GIVEN, there_is_an_agent()]) as context:
-        client: TestClient = context.client
-        agent_id = str(context.agent.id)
-
-        with when("I update the OpenClaw agent's approval_mode to off"):
-            response = client.patch(
-                f"{_BASE}/{agent_id}",
-                json={"approval_mode": "off"},
-                headers=_auth(context),
-            )
-
-        with then("it returns 400"):
-            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(response.json()["detail"], contains_string("OpenClaw"))
+        with then("the agent reads back with that mode"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            assert_that(client.get(url, headers=_auth(context)).json()["approval_mode"], equal_to(mode))
 
 
 def test_patch_agent_approval_mode_null_returns_422_and_leaves_agent_unchanged():
@@ -1761,6 +1721,115 @@ def test_concurrent_delete_while_starting_is_rejected_as_conflict():
             assert_that(responses["start"].status_code, equal_to(status.HTTP_200_OK))
 
 
+def _mark_deleted(context, *agent_ids: UUID) -> None:
+    repository: AgentRepository = context.injector.get(AgentRepository)
+    with Session(repository.delegate.engine) as session:
+        for agent_id in agent_ids:
+            row = session.get(Agent, agent_id)
+            assert row is not None
+            row.deleted_at = datetime.now(UTC)
+            session.add(row)
+        session.commit()
+
+
+def _parent_and_bot_deleted_mid_start(context) -> tuple[MagicMock, Agent, Agent]:
+    """A Parent Agent with a Bot whose rows are soft-deleted while the start creates the
+    Deployment, its last create, so the start's save finds no live row. The calls made
+    until then are forgotten, so the test sees only what happens after."""
+    there_is_an_agent(name="Parent", agent_type=AgentType.HERMES)(context)
+    parent = context.agent
+    there_is_an_agent(name="Bot", agent_type=AgentType.HERMES, parent_agent_id=parent.id, bot_slot=1)(context)
+    bot = context.agent
+    context.agent = parent
+    k8s: MagicMock = context.injector.get(KubernetesClient)
+
+    def create_deployment(*args, **kwargs):
+        _mark_deleted(context, parent.id, bot.id)
+        k8s.reset_mock()
+
+    k8s.create_deployment.side_effect = create_deployment
+    return k8s, parent, bot
+
+
+def _names(method: MagicMock) -> list[str]:
+    return [call.args[0] for call in method.call_args_list]
+
+
+def test_start_whose_agent_is_deleted_before_its_save_removes_everything_it_made():
+    with given(_GIVEN) as context:
+        k8s, parent, bot = _parent_and_bot_deleted_mid_start(context)
+
+        with when("the Agent and its Bot are deleted while the start creates their runtime"):
+            response = context.client.post(f"{_BASE}/{parent.id}/start", headers=_auth(context))
+
+        with then("the start answers as it does for a deleted Agent"):
+            assert_that(response.status_code, equal_to(status.HTTP_404_NOT_FOUND))
+
+        with then("everything the start made is removed, the volume included"):
+            name = f"agent-{parent.id}"
+            for method in (k8s.delete_deployment, k8s.delete_service, k8s.delete_pvc):
+                assert_that(_names(method), equal_to([name]))
+            assert_that(_names(k8s.delete_config_map), contains_inanyorder(name, f"agent-{bot.id}"))
+            assert_that(_names(k8s.delete_secret), contains_inanyorder(name, f"agent-{bot.id}"))
+
+
+def test_start_whose_save_misses_a_live_agent_keeps_its_volume():
+    with given(_GIVEN) as context:
+        k8s, parent, _ = _parent_and_bot_deleted_mid_start(context)
+        repository: AgentRepository = context.injector.get(AgentRepository)
+        original_get_by_id = repository.get_by_id
+
+        def second_read_finds_it_live(agent_id: UUID):
+            return original_get_by_id(agent_id) or (parent if agent_id == parent.id else None)
+
+        with when("the save misses the Agent but a second read still finds it live"):
+            with patch.object(repository, "get_by_id", side_effect=second_read_finds_it_live):
+                response = context.client.post(f"{_BASE}/{parent.id}/start", headers=_auth(context))
+
+        with then("the start fails and its runtime is removed, but not the volume"):
+            assert_that(response.status_code, equal_to(status.HTTP_404_NOT_FOUND))
+            assert_that(_names(k8s.delete_deployment), equal_to([f"agent-{parent.id}"]))
+            k8s.delete_pvc.assert_not_called()
+
+
+def test_start_whose_agent_is_deleted_keeps_the_volume_when_the_database_fails():
+    with given(_GIVEN) as context:
+        k8s, parent, _ = _parent_and_bot_deleted_mid_start(context)
+        repository: AgentRepository = context.injector.get(AgentRepository)
+        original_get_by_id = repository.get_by_id
+
+        def database_fails_after_the_save(agent_id: UUID):
+            if k8s.delete_deployment.called:
+                raise RuntimeError("database unavailable")
+            return original_get_by_id(agent_id)
+
+        with when("the Agent is deleted mid-start and the database fails when it is read again"):
+            with patch.object(repository, "get_by_id", side_effect=database_fails_after_the_save):
+                response = context.client.post(f"{_BASE}/{parent.id}/start", headers=_auth(context))
+
+        with then("the start answers 404 and removes the runtime, but keeps the volume"):
+            assert_that(response.status_code, equal_to(status.HTTP_404_NOT_FOUND))
+            assert_that(_names(k8s.delete_deployment), equal_to([f"agent-{parent.id}"]))
+            k8s.delete_pvc.assert_not_called()
+
+
+def test_start_whose_agent_is_deleted_still_removes_the_rest_when_one_removal_fails():
+    with given(_GIVEN) as context:
+        k8s, parent, bot = _parent_and_bot_deleted_mid_start(context)
+        k8s.delete_service.side_effect = ApiException(status=500)
+
+        with when("the Agent is deleted mid-start and removing its Service fails"):
+            response = context.client.post(f"{_BASE}/{parent.id}/start", headers=_auth(context))
+
+        with then("the start still answers 404 and every other removal runs"):
+            name = f"agent-{parent.id}"
+            assert_that(response.status_code, equal_to(status.HTTP_404_NOT_FOUND))
+            assert_that(_names(k8s.delete_deployment), equal_to([name]))
+            assert_that(_names(k8s.delete_pvc), equal_to([name]))
+            assert_that(_names(k8s.delete_config_map), contains_inanyorder(name, f"agent-{bot.id}"))
+            assert_that(_names(k8s.delete_secret), contains_inanyorder(name, f"agent-{bot.id}"))
+
+
 def test_start_agent_rejects_model_removed_from_allowlist():
     with given(
         [
@@ -2112,6 +2181,27 @@ def test_delete_agent_removes_all_k8s_resources():
             k8s.delete_config_map.assert_called_once()
 
 
+def test_delete_agent_removes_the_runtime_material_of_its_deleted_bots():
+    with given([*_GIVEN, there_is_an_agent(name="Parent", agent_type=AgentType.HERMES)]) as context:
+        parent = context.agent
+        there_is_an_agent(name="Live bot", agent_type=AgentType.HERMES, parent_agent_id=parent.id, bot_slot=1)(context)
+        live_bot = context.agent
+        there_is_an_agent(
+            name="Deleted bot", agent_type=AgentType.HERMES, parent_agent_id=parent.id, bot_slot=2, deleted=True
+        )(context)
+        deleted_bot = context.agent
+        k8s: MagicMock = context.injector.get(KubernetesClient)
+
+        with when("I delete a Parent Agent that has a live Bot and a deleted one"):
+            response = context.client.delete(f"{_BASE}/{parent.id}", headers=_auth(context))
+
+        with then("the ConfigMap and Secret of both Bots are removed with the Parent's"):
+            assert_that(response.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            names = [f"agent-{parent.id}", f"agent-{live_bot.id}", f"agent-{deleted_bot.id}"]
+            assert_that(_names(k8s.delete_config_map), contains_inanyorder(*names))
+            assert_that(_names(k8s.delete_secret), contains_inanyorder(*names))
+
+
 def test_delete_stopped_agent_still_removes_deployment():
     with given(
         [
@@ -2439,6 +2529,35 @@ def test_start_agent_configmap_has_overlay():
                 overlay["models"]["providers"]["litellm"]["baseUrl"],
                 equal_to("http://localhost:8090"),
             )
+
+
+def _started_model_entry(context) -> dict:
+    response = context.client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+    assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+    config_map = context.injector.get(KubernetesClient).create_config_map.call_args.args[1]
+    overlay = json.loads(config_map.data["openclaw-config-overlay.json"])
+    [model] = overlay["models"]["providers"]["litellm"]["models"]
+    return model
+
+
+@pytest.mark.parametrize(
+    ("catalogue", "declared"),
+    [
+        ([{"id": "openai/gpt-4o", "input_modalities": ["text", "image"]}], ["text", "image"]),
+        ([{"id": "openai/gpt-4o", "input_modalities": ["text"]}], ["text"]),
+        (OpenRouterError("down"), ["text"]),
+    ],
+)
+def test_an_openclaw_agent_starts_with_image_input_only_when_its_model_is_known_to_accept_it(catalogue, declared):
+    with given([*_GIVEN, there_is_an_agent(model="litellm/openrouter/openai/gpt-4o")]) as context:
+        openrouter = context.injector.get(OpenRouterClient)
+        reply = {"side_effect": catalogue} if isinstance(catalogue, Exception) else {"return_value": catalogue}
+
+        with patch.object(openrouter, "list_models", **reply), when("I start the agent"):
+            model = _started_model_entry(context)
+
+        with then("the model entry declares what OpenRouter says the model takes"):
+            assert_that(model["input"], equal_to(declared))
 
 
 def test_start_agent_configmap_has_init_script():
@@ -3591,6 +3710,19 @@ def test_start_hermes_agent_carries_the_chosen_approval_mode_to_the_runtime(appr
             assert_that(cfg["approvals"]["mode"], equal_to(runtime_mode))
             _, secret = k8s.create_secret.call_args.args
             assert_that(secret.string_data["APPROVAL_MODE"], equal_to(approval_mode.value))
+
+
+def test_start_openclaw_agent_gives_the_approvals_plugin_the_chosen_mode():
+    with given([*_GIVEN, there_is_an_agent(approval_mode=CommandApprovalMode.MANUAL)]) as context:
+        k8s: MagicMock = context.injector.get(KubernetesClient)
+
+        response = context.client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        overlay = json.loads(k8s.create_config_map.call_args.args[1].data["openclaw-config-overlay.json"])
+        assert_that(
+            overlay["plugins"]["entries"]["agentbarn-approvals"]["config"], equal_to({"modes": {"main": "manual"}})
+        )
 
 
 def test_start_hermes_agent_deployment_has_workspace_volume():

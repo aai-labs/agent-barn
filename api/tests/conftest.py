@@ -22,6 +22,7 @@ from api.tests.helpers.abandoned_garage import remove_abandoned_garage_projects
 from api.tests.helpers.artifacts import SHARED_GARAGE_ADMIN_ENV, SHARED_GARAGE_S3_ENV, running_garage
 from api.tests.helpers.scratch_database import TEMPLATE_URL_ENV
 from api.tests.mocks.email import make_email_blocking_post
+from api.tests.mocks.openrouter import make_openrouter_blocking_get
 from api.tests.mocks.posthog import make_posthog_blocking_post
 
 logger = logging.getLogger(__name__)
@@ -237,6 +238,16 @@ def clear_openrouter_models_cache():
     """OpenRouter catalogue cache is process-global; reset it between tests."""
     clear_models_cache()
     yield
+
+
+@pytest.fixture(autouse=True)
+def block_outbound_openrouter():
+    """Keeps tests off OpenRouter's live catalogue; tests that need models patch this target or list_models."""
+    with patch(
+        "api.infrastructure.openrouter.client.httpx.get",
+        new=make_openrouter_blocking_get(httpx.get),
+    ):
+        yield
 
 
 @pytest.fixture(autouse=True)

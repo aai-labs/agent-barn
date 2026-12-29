@@ -26,6 +26,8 @@ x-api-env: &api-env
   # Agent pods in k3d report workflow step outcomes to the API through the host.
   ARTIFACT_RUNTIME_BASE_URL: ${ARTIFACT_RUNTIME_BASE_URL:-http://host.docker.internal:${API_PORT:?API_PORT is required}/api/v1/agent-artifacts/runtime}
   WORKFLOW_RUNTIME_BASE_URL: ${WORKFLOW_RUNTIME_BASE_URL:-http://host.docker.internal:${API_PORT:?API_PORT is required}/workflow-runtime/v1}
+  # Restore point Jobs in k3d reach Garage's S3 port through the forwarder k3d-up.sh starts.
+  RESTORE_POINT_S3_JOB_ENDPOINT_URL: ${RESTORE_POINT_S3_JOB_ENDPOINT_URL:-http://garage-s3.k3d.internal:3900}
   # Unprivileged processes override these; API/cleanup load the private management file.
   ARTIFACT_S3_ACCESS_KEY: ""
   ARTIFACT_S3_SECRET_KEY: ""
@@ -443,26 +445,20 @@ services:
 
   ui:
     build:
-      context: ./ui
+      context: ./web
       dockerfile: Dockerfile
       target: deps
     container_name: aai_ui
     restart: unless-stopped
-    command: sh -c "pnpm install && pnpm exec next dev --hostname 0.0.0.0 --port 3000"
+    command: sh -c "bun install && bun --bun vite --host 0.0.0.0 --port 3000"
     depends_on:
       api:
         condition: service_started
     environment:
-      NEXT_PUBLIC_BACKEND_URL: http://api:8000
-      # Non-interactive: without this, pnpm prompts before pruning node_modules
-      # when the lockfile changes, which hangs forever with no TTY in the container.
-      CI: "true"
+      BACKEND_URL: http://api:8000
     volumes:
-      - ./ui:/app
+      - ./web:/app
       - aai_ui_node_modules:/app/node_modules
-      # Next's dev cache is thousands of small files; keeping it off the bind
-      # mount avoids Docker Desktop's slow bind-mount I/O on macOS/Windows.
-      - aai_ui_next_cache:/app/.next
     ports:
       - "${UI_PORT:-3000}:3000"
 
@@ -531,7 +527,6 @@ volumes:
   aai_litellm_db_data:
   aai_redis_data:
   aai_ui_node_modules:
-  aai_ui_next_cache:
   hindsight_postgres_data:
   hatchet_lite_config:
 

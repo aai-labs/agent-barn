@@ -102,7 +102,7 @@ class TeamsRuntimeWebhookRelay:
                 "POST",
                 target,
                 headers={"Authorization": authorization, "Content-Type": "application/json"},
-                content=json.dumps(payload, separators=(",", ":")).encode(),
+                content=json.dumps(plugin.runtime_relay_payload(payload), separators=(",", ":")).encode(),
                 timeout=10,
                 max_retries=0,
                 label="Teams runtime webhook relay",

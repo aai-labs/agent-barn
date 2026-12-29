@@ -4,7 +4,8 @@
 // Usage: node openclaw_hook_driver.mjs <plugin-index.js> <steps.json>
 // where steps.json is [{ "hook": ..., "event": {...}, "ctx": {...} }, ...]. A step with
 // "global" instead of "hook" calls the function the plugin put on globalThis under
-// Symbol.for(global), with the step's event. A step with "advanceMs" moves Date.now on.
+// Symbol.for(global), with the step's event. A step with "call" returns the tool's params
+// after the hook. A step with "advanceMs" moves Date.now on.
 // An optional third file gives { "pluginConfig": {...}, "slack": {...} }. "slack"
 // maps a Slack API method to its reply, or to { "throw": message }. "ingest" is the
 // HTTP status every other request gets, or { "throw": message }, or a list of JSON
@@ -83,7 +84,8 @@ for (const step of JSON.parse(readFileSync(stepsPath, "utf8"))) {
     process.exit(2);
   }
   const result = await handler(step.event ?? {}, step.ctx ?? {});
-  results.push(result ?? null);
+  // "call" gives the params the tool would run with: OpenClaw merges a hook's over the call's.
+  results.push(step.call ? { ...step.event.params, ...result?.params } : (result ?? null));
 }
 // Let work a hook started without awaiting, such as a report, finish first.
 await new Promise((resolve) => setTimeout(resolve, 20));

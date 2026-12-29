@@ -1,7 +1,7 @@
 {
   "id": "agentbarn-slack-access",
   "name": "Agent Barn Slack access",
-  "description": "Decide which Slack bots each agent answers",
+  "description": "Decide which Slack bots each agent answers, and let it open files from its conversation",
   "activation": { "onStartup": true },
   "configSchema": {
     "type": "object",

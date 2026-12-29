@@ -199,6 +199,19 @@ RESTORE_POINT_MAX_PER_AGENT=5
 RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES=360
 RESTORE_POINT_SCHEDULED_MAX_PER_AGENT=4
 RESTORE_POINT_SCHEDULE_MAX_CONCURRENT=2
+# Where new restore point archives go: pvc (a volume each) or garage (the Agent's
+# bucket). Archives already stored stay readable either way.
+RESTORE_POINT_STORAGE=pvc
+# Restore-point buckets in Garage: each Agent's bucket quota and the most one
+# capture may upload, and the free space Garage must keep after a capture, in
+# bytes (200 GiB, 20 GiB).
+RESTORE_POINT_MAX_BYTES_PER_AGENT=214748364800
+RESTORE_POINT_GARAGE_MIN_FREE_BYTES=21474836480
+# Garage's S3 endpoint as Job pods reach it. Empty uses the artifact endpoint.
+RESTORE_POINT_S3_JOB_ENDPOINT_URL=
+# Garage's data volume, shared by artifacts and restore point archives. Changing it
+# on an installed Garage needs the resize procedure in docs/guidelines/garage.md.
+GARAGE_DATA_SIZE=10Gi
 # The deploy workflows read each of these from an optional GitHub Variable of the
 # same name, prefixed STAGING_ on staging and PUBLIC_ on the public deploy (e.g.
 # STAGING_RESTORE_POINT_SCHEDULED_MAX_PER_AGENT). Unset means the value above.

@@ -68,11 +68,11 @@ RECEIVED ── native scheduler accepts ──> SUBMITTED
 | Product and public HTTP contracts | `../../api/domains/agent_webhooks/routes.py` |
 | Native Hermes/OpenClaw job admission | `../../api/domains/agents/scripts/agent-trigger-server.py` |
 | Runtime packaging and private Service (local: `make forward-triggers AGENT=<id>`) | `../../api/domains/agents/builders/`, `../../api/domains/agents/scripts/hermes/start.sh`, `../../api/domains/agents/scripts/openclaw/start.sh` |
-| UI schemas, hooks, and components | `../../ui/src/features/agent-webhooks/` |
+| UI schemas, hooks, and components | `../../web/src/features/agent-webhooks/` |
 | Schema migrations | `../../api/migrations/versions/7a9c2e4f6b81_add_agent_webhooks_and_invocations.py`, `../../api/migrations/versions/95f22af4c8b3_agent_webhook_auth_mode.py` (authentication mode; its downgrade refuses while `token` rows exist), `../../api/migrations/versions/674049c8fbbd_agent_webhook_optional_delivery.py` (nullable delivery platform; its downgrade refuses while No channel post rows exist) |
 | Backend coverage | `../../api/tests/integration/test_agent_webhooks.py`, `../../api/tests/integration/test_agent_webhook_migrations.py`, `../../api/tests/unit/test_agent_trigger_server.py` |
 | Runtime contracts for No channel post | `../../api/runtime_tests/webhook_delivery_contract.py`, `../../api/runtime_tests/test_hermes_webhook_delivery.py`, `../../api/runtime_tests/test_openclaw_webhook_delivery.py` |
-| UI coverage | `../../ui/tests/e2e/agent-webhooks.spec.ts`, `../../ui/tests/pages/agent-webhooks-page.po.ts`, `../../ui/tests/pages/data-support/agent-webhook-data-support.po.ts` |
+| UI coverage | `../../web/tests/e2e/agent-webhooks.spec.ts`, `../../web/tests/pages/agent-webhooks-page.po.ts`, `../../web/tests/pages/data-support/agent-webhook-data-support.po.ts` |
 
 ## Change impact
 

@@ -86,7 +86,7 @@ The UI holds no rule of its own; it renders `can_connect` and `blocked_reason`.
 
 ## Organization settings
 
-Settings → **Sync** (`?tab=sync`) is visible to every Organization Member. It reads the provider list and shows one row per offered provider (`ui/src/features/sync-provider/`). The UI has no provider-specific branches: every text it shows about a provider comes from the provider's entry.
+Settings → **Sync** (`?tab=sync`) is visible to every Organization Member. It reads the provider list and shows one row per offered provider (`web/src/features/sync-provider/`). The UI has no provider-specific branches: every text it shows about a provider comes from the provider's entry.
 
 - A provider not set up on this server (`available: false`) shows "{provider} is not configured for the platform." and no buttons, the same for every role.
 - No providers at all: "No sync providers are available on this server."
@@ -123,7 +123,7 @@ A new provider is a plugin, its provider client, and tests. No route, table, mig
 4. **Guards.** A check owned by another domain is declared as a `SyncLocationGuard` member and bound in `SyncProviderService._guard`. The plugin never imports that domain.
 5. **Register it.** Add it to `shipped_plugins` in `plugins/providers.py`. The contract sweep in `api/tests/unit/test_sync_provider_plugins.py` then covers it. Add unit tests for its provider requests and failure mapping.
 6. **Redirect URI.** Register `<WEB_APP_URL>/api/v1/integrations/sync-provider/<key>/callback` with the provider.
-7. **Optional brand mark.** Add ui/public/brand/<key>.svg and a case in syncProviderIcon (ui/src/components/brand-icons.tsx); until then the UI shows a letter tile.
+7. **Optional brand mark.** Add web/public/brand/<key>.svg and a case in syncProviderIcon (web/src/components/brand-icons.tsx); until then the UI shows a letter tile.
 
 ## Agent file sync
 
@@ -295,7 +295,7 @@ The 10 minutes outlast an Agent's start and a managed update's readiness wait (6
 
 ### Agent page
 
-An Agent's **File sync** tab (`?tab=file-sync`, in the panel's Work group) shows [the status](#status) to anyone with `activity.read` on the Agent; without it the tab isn't offered (`ui/src/features/file-sync/`).
+An Agent's **File sync** tab (`?tab=file-sync`, in the panel's Work group) shows [the status](#status) to anyone with `activity.read` on the Agent; without it the tab isn't offered (`web/src/features/file-sync/`).
 - **The card** names the state in plain words, with the provider's name from the status:
   - "Synced", with the last check time; for a stopped Agent, also that edits made at the provider are applied when it starts;
   - "Starts syncing after the next restart";
@@ -406,12 +406,12 @@ When either setting is blank, OneDrive is listed as "OneDrive is not configured 
 | Routes | `../../../api/domains/sync_provider/routes.py` |
 | Folder location for other domains | `../../../api/domains/sync_provider/lookup.py`, used by `../../../api/domains/agents/sharepoint_service.py` |
 | Microsoft identity and Graph calls | `../../../api/domains/agents/microsoft_identity.py`, `microsoft_graph_sites.py` |
-| UI | `../../../ui/src/features/sync-provider/`, registered as `sync` in `../../../ui/src/features/organizations/components/organization-settings-utils.ts` and `../../../ui/src/app/dashboard/[orgId]/settings/page.tsx` |
+| UI | `../../../web/src/features/sync-provider/`, registered as `sync` in `../../../web/src/features/organizations/components/organization-settings-utils.ts` and `../../../web/src/routes/_app/dashboard/$orgId/settings/index.tsx` |
 | Agent file sync: rules, models, engine pass, Ingest service and routes, folder removal on disconnect, the per-Agent switch | `../../../api/domains/file_sync/` (`rules.py`, `models.py`, `engine.py`, `repository.py`; `ingest_service.py` and `ingest_routes.py` for the pod, registered in `../../../api/ingest_app.py`; `service.py` and `routes.py` for folder removal and the switch, registered in `../../../api/api_app.py`) |
 | Pod helper and its start | `../../../api/domains/agents/scripts/file-sync.py`, shipped by `../../../api/domains/agents/builders/hermes.py` and `openclaw.py`, started by both runtimes' `start.sh` |
 | Sync Engine process and deployment | `../../../api/sync_engine_main.py`, `../../../helm/agentbarn-api/templates/sync-engine-deployment.yaml` |
 | Microsoft file calls and app-only tokens | `../../../api/domains/agents/microsoft_graph_files.py`, `MicrosoftAppTokens` in `microsoft_identity.py` |
-| Tests | `../../../api/tests/unit/test_sync_provider_plugins.py`, `../../../api/tests/integration/test_sync_provider_connection.py`, `test_sync_provider_repository.py`, `../../../api/tests/steps/sync_provider.py` (test-only second provider), `../../../ui/tests/e2e/sync-provider.spec.ts`; file sync: `../../../api/tests/integration/test_file_sync_*.py`, `../../../api/tests/unit/test_file_sync_rules.py`, `test_file_sync_helper.py`, `test_microsoft_graph_files.py`, `test_test_drive_file_sync.py`, `test_sync_engine_main.py`, `../../../api/tests/steps/file_sync_provider.py` (test-only `file_sync` provider), `../../../api/runtime_tests/test_hermes_file_sync.py` and `test_openclaw_file_sync.py` (pinned images) |
+| Tests | `../../../api/tests/unit/test_sync_provider_plugins.py`, `../../../api/tests/integration/test_sync_provider_connection.py`, `test_sync_provider_repository.py`, `../../../api/tests/steps/sync_provider.py` (test-only second provider), `../../../web/tests/e2e/sync-provider.spec.ts`; file sync: `../../../api/tests/integration/test_file_sync_*.py`, `../../../api/tests/unit/test_file_sync_rules.py`, `test_file_sync_helper.py`, `test_microsoft_graph_files.py`, `test_test_drive_file_sync.py`, `test_sync_engine_main.py`, `../../../api/tests/steps/file_sync_provider.py` (test-only `file_sync` provider), `../../../api/runtime_tests/test_hermes_file_sync.py` and `test_openclaw_file_sync.py` (pinned images) |
 
 ## Change impact
 

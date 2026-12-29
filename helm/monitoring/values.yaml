@@ -279,6 +279,23 @@ prometheus:
             - source_labels: [__meta_kubernetes_pod_node_name]
               target_label: node
 
+        # The job engine's own metrics (helm/hatchet, SERVER_PROMETHEUS_ENABLED): runs
+        # finished and failed, and the slots of each connected worker. Found by the
+        # pod's `metrics` port; the engine has no Service port for them.
+        - job_name: hatchet
+          kubernetes_sd_configs:
+            - role: pod
+              namespaces:
+                own_namespace: true
+          relabel_configs:
+            - source_labels:
+                [
+                  __meta_kubernetes_pod_label_app_kubernetes_io_name,
+                  __meta_kubernetes_pod_container_port_name,
+                ]
+              regex: hatchet;metrics
+              action: keep
+
         # Garage reports its disks' free and total space on the admin port's
         # /metrics, without a token (its NetworkPolicy admits this server).
         # Only those series are kept, each named for its claim, the
@@ -544,6 +561,107 @@ prometheus:
               annotations:
                 summary: OpenRouter credits cannot be polled.
                 description: The credits probe is failing — no valid OpenRouter key (saved in Platform Admin settings, or OPENROUTER_API_KEY on the API while none is saved) or the OpenRouter API is unreachable.
+
+        # --- periodic jobs (AF-573) ---
+        # Every periodic job runs on the job engine (the `hatchet` release) in one
+        # worker (`agentbarn-api-jobs`), and nothing else runs them, so these are the
+        # only word that they stopped. All of them read the engine's own metrics.
+        - name: agent-barn.jobs
+          rules:
+            # When each job last finished a run each way, by job name. The engine
+            # counts a run once, by how it ended: a run a retry rescued counts as
+            # completed only, and a tick dropped because the last run was still going
+            # is not counted. A count that moved in the last 3m, or one that has just
+            # appeared (the engine makes a job's series at its first run and loses them
+            # all when it restarts), sets the time to now; otherwise the rule carries
+            # its own last value forward, so the time outlives the engine's restarts.
+            - record: job:last_failure:timestamp
+              expr: >-
+                (
+                  max by (workflow_name) (
+                    (increase(hatchet_tenant_workflow_duration_milliseconds_count{status="FAILED"}[3m]) > 0)
+                    or
+                    (
+                      hatchet_tenant_workflow_duration_milliseconds_count{status="FAILED"}
+                      unless hatchet_tenant_workflow_duration_milliseconds_count{status="FAILED"} offset 3m
+                    )
+                  ) * 0 + time()
+                )
+                or job:last_failure:timestamp
+            - record: job:last_success:timestamp
+              expr: >-
+                (
+                  max by (workflow_name) (
+                    (increase(hatchet_tenant_workflow_duration_milliseconds_count{status="COMPLETED"}[3m]) > 0)
+                    or
+                    (
+                      hatchet_tenant_workflow_duration_milliseconds_count{status="COMPLETED"}
+                      unless hatchet_tenant_workflow_duration_milliseconds_count{status="COMPLETED"} offset 3m
+                    )
+                  ) * 0 + time()
+                )
+                or job:last_success:timestamp
+
+            - alert: JobEngineDown
+              expr: up{job="hatchet"} == 0 or absent(up{job="hatchet"})
+              for: 5m
+              labels:
+                severity: critical
+              annotations:
+                summary: The job engine is not responding to scrapes.
+                description: The hatchet pod is down or gone — no periodic job runs until it is back.
+
+            # The engine drops a worker's series within seconds of losing it, so a
+            # missing series is a missing worker. `worker_name` is the adapter's
+            # WORKER_NAME (api/infrastructure/hatchet.py). Silent while the engine
+            # itself is down: JobEngineDown says that.
+            - alert: JobsWorkerDown
+              expr: >-
+                absent(hatchet_tenant_worker_slots{worker_name="jobs"})
+                and on() max(up{job="hatchet"}) == 1
+              for: 5m
+              labels:
+                severity: critical
+              annotations:
+                summary: The jobs worker is not connected to the job engine.
+                description: No worker named "jobs" holds slots on the engine — the agentbarn-api-jobs pod is down or its token is refused, and no periodic job runs until it reconnects.
+
+            # A worker that is connected but finishes nothing: every pass failing or
+            # hanging, or the engine not scheduling. Two jobs run every minute on every
+            # deployment, so 15 minutes without one success is never normal.
+            # increase() rides over the counter's reset when the engine restarts.
+            - alert: NoJobSucceeding
+              expr: >-
+                increase(hatchet_succeeded_tasks_total[15m]) == 0
+                and on() count(hatchet_tenant_worker_slots{worker_name="jobs"}) > 0
+              for: 5m
+              labels:
+                severity: critical
+              annotations:
+                summary: No periodic job has succeeded in 15 minutes.
+                description: The jobs worker is connected but no run has finished successfully — see the job engine dashboard for failing or stuck runs.
+
+            # One job failing while the others run: its last finished run failed, with
+            # its retries spent, and nothing has succeeded since. The 10m lets a job
+            # that runs every minute or five recover by itself; a job that runs hourly
+            # or daily alerts ten minutes after one failed run. It resolves at the
+            # job's next success, or 26 hours after its last failure, so a job taken
+            # out of the registry does not alert for ever while a daily one that keeps
+            # failing does.
+            - alert: JobFailing
+              expr: >-
+                (
+                  job:last_failure:timestamp > job:last_success:timestamp
+                  or
+                  (job:last_failure:timestamp unless job:last_success:timestamp)
+                )
+                and job:last_failure:timestamp > time() - 93600
+              for: 10m
+              labels:
+                severity: warning
+              annotations:
+                summary: "The periodic job {{ $labels.workflow_name }} is failing."
+                description: "Its last run failed after its retries and it has not succeeded since — see the job engine dashboard for the run's error."
 
         # --- volumes (AF-544) ---
         # Recording rules first: a group evaluates in order, so the alerts read

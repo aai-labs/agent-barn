@@ -16,6 +16,17 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ## Changes
 
+### 2026-12-23 — Rules for newly saved settings; refused senders named plainly — PR #619
+
+- Added: `PlatformPlugin.validate_submitted_settings`, a hook for a rule that must apply to settings being saved but never to stored Connections. Creating a Connection calls it; updating one calls it only when the settings differ from the stored ones. The settings model and `validate_external` also run on stored Connections, so a rule added there after Connections exist would stop their messages or mark them broken. Email is the first user: see its [changelog](../email-communications/CHANGELOG.md).
+- Changed: Connection diagnostics and the Journal show the `user_denied` admission outcome as "Sender not allowed" on every Platform (an Email sender outside the allowlist, a Teams DM from someone not chosen). The API, the Journal rows and the diagnostics export keep `user_denied`.
+
+### 2026-12-22 — Images and earlier files on OpenClaw — PR pending
+
+- Fixed: OpenClaw Agents never saw images, from any chat platform, because the generated config didn't say their model accepts them. Now it does for models OpenRouter's catalogue or LiteLLM's model map says accept images. See [Runtime and Deployment](../../architecture/runtime-and-deployment.md#agent-runtime-assembly).
+- Fixed: an OpenClaw Agent can open a file from an earlier message in its Slack channel or direct message. OpenClaw refused every such download. A file from another conversation is still refused.
+- Restart an affected Agent to apply both.
+
 ### 2026-12-21 — Slack Bot access open by default — PR pending
 
 - Changed: Open is the default Bot access for a Slack Connection, and the policy is always stored, Off included. An Agent answers any Slack bot that @mentions it in a channel it may use, unless its Connection says Off or Allowlist.

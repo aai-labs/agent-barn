@@ -357,6 +357,7 @@ class CommunicationsService:
             credentials,
             organization_id=agent.organization_id,
             agent_id=agent.id,
+            stored_settings=connection.settings,
         )
         enabled = connection.enabled if data.enabled is None else data.enabled
         self._require_openclaw_mention_rule(
@@ -722,14 +723,24 @@ class CommunicationsService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_OPENCLAW_MENTION_CONFLICT)
 
     @staticmethod
-    def _validate(plugin, settings, credentials, *, organization_id, agent_id):
+    def _validate(plugin, settings, credentials, *, organization_id, agent_id, stored_settings=None):
+        """Validate what is about to be saved; ``stored_settings`` is what the Connection holds now.
+
+        Rules for newly submitted settings are skipped when the settings are the stored
+        ones, whether the edit left them out or sent them back unchanged (the web form
+        sends them with every save). A Connection saved before such a rule existed can
+        then still be renamed or disabled.
+        """
         try:
-            return plugin.validate_configuration(
+            validated = plugin.validate_configuration(
                 settings,
                 credentials,
                 organization_id=organization_id,
                 agent_id=agent_id,
             )
+            if stored_settings is None or validated.settings != plugin.validate_stored_settings(stored_settings):
+                plugin.validate_submitted_settings(plugin.settings_model.model_validate(validated.settings))
+            return validated
         except (ValidationError, ValueError, PermissionError) as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_problem(exc, plugin)) from exc
 

@@ -617,7 +617,7 @@ Agents reachable by email get their own address on a dedicated subdomain, receiv
 - **Both the cluster deploy and the Worker publish fail when an environment's domain is configured but its secret is empty**: the API rejects a blank configured secret outright, so an unset value bounces every inbound message with `401` rather than degrading. Each guard selects its secret with a shell `case` over separately passed values, never `A && B || C`, which yields `C` whenever `B` is empty and would validate the wrong environment's secret. `worker.yml`'s guard exports the resolved value to `$GITHUB_ENV` and the publish step consumes that, so the value checked is provably the value uploaded — a second expression could not express three environments and would reintroduce the drift.
 - **The Worker is built from the commit being deployed.** `deploy-public.yml` passes the resolved release sha to `worker.yml`, so a `workflow_dispatch` of an older tag republishes that tag's Worker rather than whatever the dispatch ref points at.
 - **`EMAIL_INBOUND_SECRET` is written to the Worker and the cluster by the same run**, from one GitHub secret, so the two cannot drift. **Rotating it has a brief window**: the two are updated by consecutive steps, so mail arriving between them bounces `401`. To rotate without that, set the Worker's copy first with `wrangler secret put EMAIL_INBOUND_SECRET --env <env>`, then update the GitHub secret and deploy.
-- **Break-glass manual deploy** (a broken pipeline, or first-time bring-up before the token exists): `cd workers/email-inbound && pnpm install && pnpm exec wrangler deploy --env <staging|prod|cloud>`. Prefer CI — a hand-deployed Worker can drift from the committed source with nothing detecting it.
+- **Break-glass manual deploy** (a broken pipeline, or first-time bring-up before the token exists): `cd workers/email-inbound && bun install --frozen-lockfile && bunx wrangler deploy --env <staging|prod|cloud>`. Prefer CI — a hand-deployed Worker can drift from the committed source with nothing detecting it.
 - **A routing rule names one specific Worker, and CI cannot repoint it.** When an environment's rule was created against a differently-named Worker — a `--env local` one used for tunnel testing, say — publishing through CI creates the correctly-named Worker but leaves the rule pointing at the old one, so mail keeps going to the stale Worker. Cut over in this order: **let CI publish first, then repoint the rule's destination, and only then delete the old Worker.** Deleting first leaves the rule aimed at nothing and bounces every message for that domain.
 - **Delete `--env local` Workers when finished.** They point at a `cloudflared` tunnel that stops existing when the laptop closes, and an account accumulating them is an account where it is easy to point a rule at the wrong one.
 - Deploys publish a **new version of one Worker per environment**, not new Workers; Cloudflare retains ~100 versions for `wrangler rollback`. That is why the deploy is path-filtered: unrelated merges would otherwise consume the rollback history.
@@ -838,6 +838,24 @@ run.
   were removed on 2026-12-16. If the engine or the worker is down, no periodic job runs
   until it is back; a single pass can still be run by hand with its `make` target or
   `python -c "from <module> import main; main()"` in an API pod.
+- **Alerts when jobs stop:** the engine serves its own Prometheus metrics on the pod's
+  `metrics` port (9090, `SERVER_PROMETHEUS_ENABLED`), which the monitoring chart scrapes
+  as the `hatchet` job. Three critical alerts in its `agent-barn.jobs` group read them,
+  each after five minutes: `JobEngineDown` (the engine cannot be scraped or has no
+  target), `JobsWorkerDown` (the engine is up and no worker named `jobs` holds slots on
+  it: the worker pod is down or its token is refused) and `NoJobSucceeding` (a worker is
+  connected and no run has succeeded in 15 minutes: every pass failing or hanging). A
+  deploy's restart of either pod stays under the five minutes. A fourth, `JobFailing`,
+  is a warning per job: its last finished run failed with its retries spent and it has
+  not succeeded in the ten minutes since. A job that runs every minute or five gets
+  those ten minutes to recover; an hourly or daily one alerts ten minutes after one
+  failed run. It resolves at the job's next success, or 26 hours after its last
+  failure, which is how a job removed from the registry stops alerting. A run a retry
+  rescued is not a failure, and a tick dropped because the last run was still going is
+  not counted. The metrics need no sign-in, so the port is on
+  neither the Service nor the Ingress; anything in the namespace network, Agent pods
+  included, can read the run counts, the worker's name and the tenant ID.
+  `make check-hatchet` holds the port, the scrape job and the worker's name together.
 - **Dashboard:** sign in as `admin@agent-barn.com` with the password above.
   - **With a host** (`HATCHET_HOST`, optional per environment): open `https://<host>`.
     `deploy.yml` sets it in its `resolve-env` job, beside each environment's namespace:
@@ -1001,6 +1019,7 @@ git push origin "$RELEASE_TAG"
 | `PUBLIC_ORGANIZATION_DEFAULT_AGENT_LIMIT` | How many Agents a non-trial Organization may run until a Platform Administrator saves a default on the platform settings page. Unset is 10 |
 | `PUBLIC_STORAGE_CLASS` | `rook-ceph-block-main` (or `local-path` until Ceph OSDs exist) |
 | `PUBLIC_AGENT_STORAGE_CLASS` | Unset: Agents use `PUBLIC_STORAGE_CLASS` |
+| `PUBLIC_GARAGE_DATA_SIZE` | Unset: `10Gi`. Change it only with the [resize procedure](garage.md#resizing-the-data-volume) |
 
 ### Public GitHub secrets
 
@@ -1166,6 +1185,29 @@ That editorial process does not change tag, image, or deployment rules.
   staging, unprefixed for production (`deploy.yml`), and `PUBLIC_`-prefixed for the public
   deploy (`deploy-public.yml`). Unset leaves the Helmfile default from `.env.deploy.spec`.
   `make check-restore-points` fails if a deploy workflow stops passing one through.
+- **Where archives are stored.** `RESTORE_POINT_STORAGE` decides where new restore point
+  archives go: `pvc` (the default) gives each its own volume, as described above; `garage`
+  streams each into the Agent's restore-point bucket in Garage. Restore points already
+  stored stay readable and restorable after a switch either way. With `garage`, a capture,
+  restore or scheduled snapshot is refused (`409`) when Garage is not configured, when the
+  Agent's bucket would pass its quota, or when Garage would keep less free space than
+  `RESTORE_POINT_GARAGE_MIN_FREE_BYTES`, and answered `503` when Garage can't be reached, as
+  is deleting a restore point stored there; a scheduled run counts all of these as
+  `skipped_storage`, and ends early when Garage does not answer.
+  Each Job gets its own Garage key in a Secret the Job owns, so the API's kubeconfig needs
+  `secrets` `create`, as it already has for Agent Secrets; Kubernetes removes the Secret with
+  its Job. The jobs worker, which runs the restore point passes, loads
+  `artifacts.existingSecret` and `artifacts.provisionerSecret` like the API does; set
+  `artifacts.existingSecret` before switching.
+- **Restore-point buckets in Garage.** `RESTORE_POINT_MAX_BYTES_PER_AGENT` (200 GiB) is each
+  Agent's restore-point bucket quota and the most one capture may upload, and a change reaches
+  an existing bucket at the Agent's next capture or restore;
+  `RESTORE_POINT_GARAGE_MIN_FREE_BYTES` (20 GiB) is the free space Garage must keep after a
+  capture, because artifacts share it; `RESTORE_POINT_S3_JOB_ENDPOINT_URL` (empty: the artifact
+  endpoint) is Garage's S3 address as restore point Job pods reach it. `GARAGE_DATA_SIZE`
+  (10Gi) is Garage's data volume, and changing it on an installed Garage follows the
+  [resize procedure](garage.md#resizing-the-data-volume). These four and
+  `RESTORE_POINT_STORAGE` are optional GitHub Variables with the same naming as above.
 - **Agent storage class.** `AGENT_STORAGE_CLASS` sets the StorageClass of Agent and restore
   point volumes only; the platform's own volumes (Postgres, Garage, Prometheus) keep
   `STORAGE_CLASS`. Unset, Agents use `STORAGE_CLASS` too. It is an optional GitHub Variable with

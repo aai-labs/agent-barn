@@ -44,9 +44,9 @@ Costs owns the record, its attribution to an Agent, healing and the money. Conve
 | Wake grouping and queries   | `../../api/domains/activity/repository.py`                |
 | Authorization and assembly  | `../../api/domains/activity/service.py`                   |
 | HTTP routes                 | `../../api/domains/activity/routes.py`                    |
-| UI tab                      | `../../ui/src/features/agents/components/activity-tab.tsx`, `../../ui/src/features/agents/components/activity-tables.tsx` |
-| UI hooks and schemas        | `../../ui/src/features/agents/hooks/use-agent-activity.ts`, `../../ui/src/features/agents/schemas.ts` |
-| Tests                       | `../../api/tests/integration/test_agent_activity.py`, `../../ui/tests/e2e/agent-activity.spec.ts` |
+| UI tab                      | `../../web/src/features/agents/components/activity-tab.tsx`, `../../web/src/features/agents/components/activity-tables.tsx` |
+| UI hooks and schemas        | `../../web/src/features/agents/hooks/use-agent-activity.ts`, `../../web/src/features/agents/schemas.ts` |
+| Tests                       | `../../api/tests/integration/test_agent_activity.py`, `../../web/tests/e2e/agent-activity.spec.ts` |
 
 ## Change impact
 

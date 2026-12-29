@@ -60,6 +60,11 @@ service:
   http: 8888
   grpc: 7077
 
+# The engine's Prometheus metrics, on the pod only: no Service port and no Ingress, since
+# the engine serves them without a sign-in. Anything in the namespace network can read
+# them, Agent pods included: run counts, the worker's name and the tenant ID above.
+metricsPort: 9090
+
 # The dashboard's own hostname, such as hatchet.agent-farm-staging.k8s.aai-labs.com. Empty: no
 # Ingress, and the dashboard is reached with `kubectl port-forward` on localhost. Set: an
 # Ingress sends the whole host (the dashboard and the engine's /api, which must stay at

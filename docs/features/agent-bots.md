@@ -20,7 +20,7 @@ The pod belongs to the Parent Agent.
 - Start, stop, restart, Agent Size, image updates and Restore Points act on the Parent Agent and are refused on a Bot. There is no way to stop one Bot.
 - A Bot's status mirrors its Parent Agent's, except that a Bot whose own setup fails is in error while the others run; a Bot whose model its Organization can no longer use fails this way, recorded as `MODEL_UNAVAILABLE` ([Agents](agents.md#state-model)). When the Parent Agent fails to start or its runtime exits, its Bots go into error with it and their runtime keys are revoked.
 - Changing a Bot restarts the Parent Agent and all its Bots (Apply & Restart), also when the Bot is in error while its Parent Agent runs.
-- Deleting a Bot takes effect at the Parent Agent's next restart. Deleting the Parent Agent deletes its Bots.
+- Deleting a Bot takes effect at the Parent Agent's next restart; its ConfigMap and Secret stay until the Parent Agent stops. Deleting the Parent Agent deletes its Bots and removes the ConfigMap and Secret of every Bot, live or deleted.
 - A Bot on a tier hold is not served. Holding a running Bot, or switching off one of its Slack, Telegram or Discord Connections, restarts its Parent Agent without it. A held Bot keeps its data and is served again once released and the Parent Agent restarts.
 - Every start issues each Bot fresh runtime keys. The LiteLLM key is created once per Agent and kept across starts.
 - On Hermes, every start prunes each served Bot's ended sessions as Hermes's gateway prunes the Parent Agent's: those inactive for 30 days, at most once a day, under the Bot's own `sessions` settings. The gateway prunes only the Parent Agent's `state.db`, so `bot-setup.py` runs the same Hermes call in each Bot profile. A prune that fails is logged and the Bot is still served. Ended cron sessions are kept for 7 days only, in the Parent Agent's and every Bot's `state.db`: `session-prune.py` prunes them at every start and then daily (see [runtime and deployment](../architecture/runtime-and-deployment.md)).
@@ -83,7 +83,7 @@ Each Bot keeps its own SOUL and instructions, sessions, model and LiteLLM key, s
 - Logs, diagnostics, resource usage, Restore Points and File Sync belong to the Parent Agent and cover every Bot. Logs cannot be split per Bot.
 - A Parent Agent's Restore Point captures every Bot's sessions, memory and scheduled jobs, but not its secrets or generated files. On OpenClaw that keeps each Bot's `agents/<id>` sessions, its own `USER.md` and work in `workspace-<id>`, and its trigger receipts, and leaves out the instructions and skills `bot-setup.py` rewrites and the credential and config folders (`.config`, `.local`, `aai-cli`) in `bots/<id>`. A Bot's database row isn't rolled back: a Bot deleted after the capture stays deleted and its restored files are removed at the next start, and a Bot created after the capture starts with no history.
 - A Bot's tool calls, activity, costs, conversations and memory are its own.
-- Health shows the Parent Agent's pod, and for each Bot whether the pod is serving it.
+- Health shows the Parent Agent's pod, and for each Bot whether the pod is serving it. If a Bot isn't running, the message suggests restarting its Parent Agent and contacting support with both names if the error returns. Members without restart access can ask someone who can manage the Parent Agent's lifecycle.
 
 ## Access
 
@@ -98,7 +98,7 @@ Each Bot keeps its own SOUL and instructions, sessions, model and LiteLLM key, s
 - An "Agent" menu group holds Logs, Resource usage, File sync, Restore points and Size, and always acts on the Parent Agent. Every Agent on either runtime shows it, with or without Bots.
 - Home shows the Parent Agent with its Bot count.
 - The UI states that Bots share one trust boundary wherever Bots are created or shared.
-- The UI is the same on both runtimes, except that the New bot dialog and a Bot's settings offer no command approval on OpenClaw.
+- The UI is the same on both runtimes, except that the New bot dialog offers Manual under an OpenClaw Parent Agent whatever the Parent Agent uses, because each OpenClaw Bot has its own command approval mode.
 
 ## Runtime upgrades
 

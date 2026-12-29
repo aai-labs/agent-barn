@@ -135,6 +135,18 @@ RESTORE_POINT_RESTORE_TIMEOUT_SECONDS=1800
 RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES=360
 RESTORE_POINT_SCHEDULED_MAX_PER_AGENT=4
 RESTORE_POINT_SCHEDULE_MAX_CONCURRENT=2
+# Where new restore point archives go: pvc (a volume each) or garage (the Agent's
+# bucket). Archives already stored stay readable either way.
+RESTORE_POINT_STORAGE=pvc
+# Restore-point buckets in Garage: each Agent's bucket quota and the most one
+# capture may upload, and the free space Garage must keep after a capture, both in
+# bytes (200 GiB, 20 GiB).
+RESTORE_POINT_MAX_BYTES_PER_AGENT=214748364800
+RESTORE_POINT_GARAGE_MIN_FREE_BYTES=21474836480
+# Garage's S3 endpoint as restore point Job pods reach it. Locally the Jobs run in
+# k3d, which reaches the Compose Garage only through the forwarder that
+# docker/k3d/k3d-up.sh starts. Empty uses ARTIFACT_S3_ENDPOINT_URL.
+RESTORE_POINT_S3_JOB_ENDPOINT_URL=http://garage-s3.k3d.internal:3900
 # Managed updates: how long the new pod has to report ready before the update
 # rolls back to the captured restore point, and how often it is checked. The
 # window includes pulling the new image. Defaults to 600 and 5 when unset.

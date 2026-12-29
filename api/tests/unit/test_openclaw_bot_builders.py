@@ -28,7 +28,7 @@ from api.domains.agents.builders.openclaw import (
     multi_agent_gateway_config,
     multi_agent_runtime_env,
 )
-from api.domains.agents.models import BOT_LIVE_BASE_PORT
+from api.domains.agents.models import BOT_LIVE_BASE_PORT, BOT_TRIGGER_BASE_PORT
 
 PARENT_ID = UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 ORG_ID = UUID("11111111-2222-3333-4444-555555555555")
@@ -129,7 +129,7 @@ def test_each_bot_bills_its_own_key_read_from_a_private_file():
         "api": "openai-completions",
         "auth": "api-key",
         "apiKey": {"source": "file", "provider": "bot1", "id": "/LITELLM_API_KEY"},
-        "models": [{"id": "gpt-5-mini", "name": "gpt-5-mini"}],
+        "models": [{"id": "gpt-5-mini", "name": "gpt-5-mini", "input": ["text"]}],
     }
     assert config["secrets"]["providers"] == {
         "bot1": {"source": "file", "path": f"/tmp/agentbarn-keys/{BOT_A}.json", "mode": "json"},
@@ -222,6 +222,35 @@ def test_each_bots_tool_status_goes_to_its_own_adapter_port():
     assert entry == {
         "enabled": True,
         "config": {"agentPorts": {str(BOT_A): BOT_LIVE_BASE_PORT + 1, str(BOT_B): BOT_LIVE_BASE_PORT + 2}},
+    }
+
+
+def test_each_agent_and_bot_keeps_its_own_approval_mode():
+    parent = build_openclaw_gateway_config("litellm/gpt-5", PROXY, approval_mode="off")
+    bots = [
+        OpenClawBot(BOT_A, 1, build_openclaw_gateway_config("litellm/gpt-5", PROXY, approval_mode="manual")),
+        OpenClawBot(BOT_B, 2, build_openclaw_gateway_config("litellm/gpt-5", PROXY, approval_mode="auto")),
+    ]
+
+    entry = multi_agent_gateway_config(parent, bots)["plugins"]["entries"]["agentbarn-approvals"]
+
+    assert entry["config"]["modes"] == {"main": "off", str(BOT_A): "manual", str(BOT_B): "auto"}
+
+
+def test_the_approvals_plugin_asks_each_bots_own_adapter():
+    entries = multi_agent_gateway_config(_parent(), _bots())["plugins"]["entries"]
+
+    ports = entries["agentbarn-approvals"]["config"]["agentPorts"]
+    assert ports == entries["agentbarn-live"]["config"]["agentPorts"]
+    assert set(ports) == {str(BOT_A), str(BOT_B)}
+
+
+def test_the_approvals_plugin_asks_about_a_workflow_step_at_each_bots_own_trigger_server():
+    entry = multi_agent_gateway_config(_parent(), _bots())["plugins"]["entries"]["agentbarn-approvals"]
+
+    assert entry["config"]["stepPorts"] == {
+        str(BOT_A): BOT_TRIGGER_BASE_PORT + 1,
+        str(BOT_B): BOT_TRIGGER_BASE_PORT + 2,
     }
 
 

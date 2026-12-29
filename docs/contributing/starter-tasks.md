@@ -58,8 +58,8 @@ or provider data.
 - Record the source commit, fixture/test used, and reproducible capture steps.
 - Explain that displayed spend is imported, can lag, and is not a provider invoice.
 
-**Starting points:** [Agent detail browser tests](../../ui/tests/e2e/agent-detail-page.spec.ts),
-[Costs fixtures](../../ui/tests/pages/data-support/cost-data-support.po.ts),
+**Starting points:** [Agent detail browser tests](../../web/tests/e2e/agent-detail-page.spec.ts),
+[Costs fixtures](../../web/tests/pages/data-support/cost-data-support.po.ts),
 [Costs contract](../features/costs.md), and
 [testing prerequisites](../guidelines/testing.md).
 **Verification:** Open the captured image, check its data and caption, and validate

@@ -36,6 +36,11 @@ PLAIN_ADDRESS = re.compile(
     r"^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
     r"@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
 )
+# An allowlist entry in a form a sender can match: a full address, or a whole domain
+# written as @acme.com. The domain is letters, digits and hyphens in dotted labels, in
+# any script, so `@*.acme.com` is refused: an entry is compared whole and never as a
+# pattern. Looser than PLAIN_ADDRESS, because an entry is never written to a header.
+USABLE_SENDER_ENTRY = re.compile(r"^[^@\s]*@(?:[^\W_]|-)+(?:\.(?:[^\W_]|-)+)+$")
 DISPLAY_NAME_LIMIT = 255
 SUBJECT_LIMIT = 998
 REFERENCES_HEADER_BYTE_LIMIT = 2048
@@ -146,6 +151,17 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
             )
         return None
 
+    def validate_submitted_settings(self, settings: PlatformSettings) -> None:
+        assert isinstance(settings, EmailSettings)
+        for raw_entry in settings.allowed_senders:
+            entry = raw_entry.strip()
+            if entry and (len(entry) > ADDRESS_LIMIT or not USABLE_SENDER_ENTRY.fullmatch(entry)):
+                raise ValueError(
+                    f'Allowed senders: "{entry[:ADDRESS_LIMIT]}" is not a full address such as jane@acme.com '
+                    "or a whole domain written as @acme.com. A domain entry covers that domain only, "
+                    "not its subdomains."
+                )
+
     def normalize_inbound(
         self,
         settings: PlatformSettings,
@@ -201,6 +217,11 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
                 ),
             ),
         )
+
+    def approval_answer(self, envelope: NormalizedCommunicationEnvelope) -> str:
+        """The first line written, without the punctuation or signature a mail reply comes with."""
+        first = next((line.strip() for line in envelope.text.splitlines() if line.strip()), "")
+        return first.rstrip(".!,")
 
     def runtime_prompt(self, envelope: NormalizedCommunicationEnvelope) -> str:
         message = _readable_message(

@@ -412,6 +412,49 @@ def test_a_domain_entry_does_not_match_a_lookalike_suffix() -> None:
     assert plugin.normalize_inbound(settings, _inbound()) == []
 
 
+@pytest.mark.parametrize(
+    "entry", ["jane@acme.com", "@acme.com", "@ACME.co.uk", "  @acme.com  ", "", "@mail.acme-corp.com", "@münchen.de"]
+)
+def test_an_allowlist_entry_a_sender_can_match_may_be_saved(entry: str) -> None:
+    plugin = _plugin()
+
+    plugin.validate_submitted_settings(_settings(plugin, sender_policy="allowlist", allowed_senders=[entry]))
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "@acme",
+        "acme.com",
+        "jane@acme",
+        "jane",
+        "@acme.",
+        "@.com",
+        "a@b@acme.com",
+        "@ac me.com",
+        "@*.acme.com",
+        "<jane@acme.com>",
+        "jane@acme.com;",
+        "@acme.com/",
+        "@acme.com\u200b",
+        "@" + "a" * 250 + ".com",
+    ],
+)
+def test_an_allowlist_entry_no_sender_can_match_is_refused_on_save(entry: str) -> None:
+    plugin = _plugin()
+
+    with pytest.raises(ValueError, match="is not a full address"):
+        plugin.validate_submitted_settings(_settings(plugin, sender_policy="allowlist", allowed_senders=[entry]))
+
+
+def test_a_stored_entry_that_can_never_match_still_parses_and_admits_the_other_entries() -> None:
+    plugin = _plugin()
+    settings = _settings(plugin, sender_policy="allowlist", allowed_senders=["@acme", CUSTOMER])
+
+    assert len(plugin.normalize_inbound(settings, _inbound())) == 1
+    assert plugin.validate_external(settings, _credentials(plugin)) is None
+
+
 def test_the_default_settings_admit_nobody_until_an_operator_opts_in() -> None:
     plugin = _plugin()
 
@@ -673,3 +716,20 @@ def test_an_overlong_agent_name_is_trimmed_for_the_display_name() -> None:
 
     assert sent.from_name is not None
     assert len(sent.from_name) <= DISPLAY_NAME_LIMIT
+
+
+@pytest.mark.parametrize(
+    ("body", "answer"),
+    [
+        ("approve", "approve"),
+        ("Approve.\n\nBest,\nJane", "Approve"),
+        ("\n  deny  \n--\nJane Doe", "deny"),
+        ("deny\n\nOn Mon, Tommy wrote:\n> approve", "deny"),
+        ("", ""),
+    ],
+)
+def test_an_approval_is_answered_by_the_first_line_of_an_email(body: str, answer: str) -> None:
+    plugin = _plugin()
+    [envelope] = plugin.normalize_inbound(_settings(plugin), _inbound(text=body))
+
+    assert plugin.approval_answer(envelope) == answer

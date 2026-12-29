@@ -46,7 +46,8 @@ def continuation_prompt(state: str, command: str, guidance: str | None) -> str:
             "Do not run it. Their guidance: " + (guidance or "none given") + "\nFollow the guidance."
         )
     return (
-        decided + "\nContinue this workflow step where you left off. Do not repeat actions you already "
+        decided + "\nOther commands you asked for in the same reply may not have run, even if they were approved: "
+        "check before you rely on them.\nContinue this workflow step where you left off. Do not repeat actions you already "
         "completed in this conversation. When you are done, reply with ONLY the JSON result object as instructed.\n"
     )
 

@@ -159,6 +159,8 @@ class PodSchedule(PydanticBaseModel):
     # Skills attached to a Hermes job; the tools an OpenClaw job is limited to, None for every tool.
     skills: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, max_length=500)
     tools: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, max_length=500)
+    # An OpenClaw job whose command skips the approval check, on an Agent that uses it: it stays paused.
+    needs_approvals_off: bool = False
     runs: list[PodScheduleRun] = Field(default_factory=list, max_length=MAX_RUNS)
 
 
@@ -202,6 +204,7 @@ class AgentScheduleRead(PydanticBaseModel):
     prompt: str | None
     skills: list[str] | None
     tools: list[str] | None
+    needs_approvals_off: bool
     # Over NOISY_WINDOW: how often it ran, how many of those runs failed, how many finished
     # but said nothing, and the background wakes found at its run times. Spend is null
     # without `cost.read`.

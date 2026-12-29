@@ -109,6 +109,8 @@ _HEALTH_STATE_COLUMNS = frozenset({"exits_seen_until", "unready_since", "crashed
 class AgentLifecycleEventResult:
     agent: Agent
     delivery_ids: list[UUID]
+    # False when no live row was there to write, so nothing was saved: the Agent was deleted.
+    persisted: bool = True
 
 
 class AgentSizeUnavailable(Exception):
@@ -1851,7 +1853,7 @@ class AgentRepository:
                 .with_for_update()
             ).first()
             if persisted is None:
-                return AgentLifecycleEventResult(agent=agent, delivery_ids=[])
+                return AgentLifecycleEventResult(agent=agent, delivery_ids=[], persisted=False)
             if in_transaction is not None:
                 in_transaction(session)
             self._copy_lifecycle_fields(persisted, agent)
