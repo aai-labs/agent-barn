@@ -46,7 +46,7 @@ import {
   CONNECTION_LINK_DATA_PART,
   ConnectionLinkChatCardRenderer,
 } from "@/features/custom-api/components/connection-link-chat-card";
-import { workflowLinksIn } from "@/features/workflows/chat-links";
+import { proposalLinkKey, repeatedProposalLinks, workflowLinksIn } from "@/features/workflows/chat-links";
 import { WORKFLOW_LINK_DATA_PART, WorkflowChatCardRenderer } from "@/features/workflows/components/workflow-chat-cards";
 
 import type { Agent, WebChatAttachment, WebChatMessage } from "../schemas";
@@ -73,12 +73,13 @@ const WebChatAgentIdContext = createContext("");
 /**
  * Each workflow or run page, and each of this Agent's connection pages, that the Agent's message
  * links to becomes a card under it. A connection link on a line of its own is left out of the
- * text, since its card stands in for it.
+ * text, since its card stands in for it. The proposal links in `repeatedProposals` stay plain links.
  */
-function convertMessageIn(organizationId: string, agentId: string) {
+function convertMessageIn(organizationId: string, agentId: string, repeatedProposals: ReadonlySet<string>) {
   // The Agent's connection link names this web app's own address; any other host is not the page.
   const host = typeof window === "undefined" ? "" : window.location.host;
-  return (message: WebChatMessage): ThreadMessageLike => convertMessage(message, organizationId, agentId, host);
+  return (message: WebChatMessage): ThreadMessageLike =>
+    convertMessage(message, organizationId, agentId, host, repeatedProposals);
 }
 
 function convertMessage(
@@ -86,12 +87,17 @@ function convertMessage(
   organizationId: string,
   agentId: string,
   host: string,
+  repeatedProposals: ReadonlySet<string>,
 ): ThreadMessageLike {
   const failureMessage = ["DEAD_LETTERED", "UNAVAILABLE"].includes(message.deliveryStatus)
     ? message.errorMessage || WEB_CHAT_FAILURE_FALLBACK
     : null;
   const assistant = message.direction === "OUTBOUND";
-  const cards = assistant ? workflowLinksIn(message.content, organizationId) : [];
+  const cards = assistant
+    ? workflowLinksIn(message.content, organizationId).filter(
+        (link) => link.kind !== "proposal" || !repeatedProposals.has(proposalLinkKey(message.id, link.id)),
+      )
+    : [];
   const connectionLinks = assistant && host ? connectionLinksIn(message.content, organizationId, agentId, host) : [];
   return {
     id: message.id,
@@ -224,11 +230,23 @@ function ChatThread({
   const attachments = useWebChatAttachments(agentId);
   const threadRef = useRef<HTMLDivElement>(null);
   const prompts = useMemo(() => promptsIn(messages), [messages]);
+  // Joined, so the messages are converted again only when a repeated link comes or goes, not on every poll.
+  const repeatedProposals = useMemo(
+    () =>
+      repeatedProposalLinks(
+        messages.filter((message) => message.direction === "OUTBOUND"),
+        organizationId,
+      ).join(" "),
+    [messages, organizationId],
+  );
   const runtime = useExternalStoreRuntime<WebChatMessage>({
     messages,
     isDisabled: !isAgentWorking || !canSend,
     isRunning: isAgentWorking && isAwaitingReply,
-    convertMessage: useMemo(() => convertMessageIn(organizationId, agentId), [organizationId, agentId]),
+    convertMessage: useMemo(
+      () => convertMessageIn(organizationId, agentId, new Set(repeatedProposals.split(" "))),
+      [organizationId, agentId, repeatedProposals],
+    ),
     onNew: async (message) => {
       const part = message.content.find((candidate) => candidate.type === "text");
       const text = part?.type === "text" ? part.text : "";

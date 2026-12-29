@@ -1,0 +1,6 @@
+{
+  "runtimes": ["hermes", "openclaw"],
+  "category": "fix",
+  "priority": "passive",
+  "summary": "The Agent no longer repeats the link of a workflow proposal that Agent Barn already posted."
+}
