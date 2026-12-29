@@ -357,6 +357,25 @@ services:
     ports:
       - "${GATEWAY_PORT:-8004}:8003"
 
+  egress-proxy:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    container_name: aai_egress_proxy
+    restart: unless-stopped
+    command: ["python", "-m", "api.egress_main"]
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      <<: *unprivileged-env
+    volumes:
+      - ./api:/app/api
+    ports:
+      - "${EGRESS_PROXY_PORT:-3128}:3128"
+
   # Job engine (docs/adr/2026-12-15-hatchet-runs-platform-jobs.md). ./run.sh starts it
   # through `make jobs-up` (docker/hatchet/jobs-up.sh), which creates its `hatchet`
   # database on the app Postgres server and mints the worker's token.
