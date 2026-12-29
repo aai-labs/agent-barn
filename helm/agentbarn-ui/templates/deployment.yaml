@@ -35,6 +35,12 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          env:
+            # Where the web server fetches /llms.txt and the Share Link page from. A full
+            # service name: nginx looks it up itself and does not apply the pod's DNS
+            # search domains.
+            - name: BACKEND_URL
+              value: "http://{{ required "apiBackend.serviceName is required" .Values.apiBackend.serviceName }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.apiBackend.port }}"
           readinessProbe:
             httpGet:
               path: /

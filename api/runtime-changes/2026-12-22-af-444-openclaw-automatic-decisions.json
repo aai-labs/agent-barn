@@ -1,0 +1,6 @@
+{
+  "runtimes": ["openclaw"],
+  "category": "feature",
+  "priority": "recommended",
+  "summary": "With command approval on Auto, safe commands run on their own. Commands that need a person are still refused, with a reason."
+}

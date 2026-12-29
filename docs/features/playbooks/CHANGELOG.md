@@ -75,7 +75,7 @@ Story: as a partner, I want to capture how I trained my best Agent and clone tha
 
 ### 2026-10-13 — slice 5
 
-- Delivered: `ui/src/features/playbooks/` and the Agent page tab, the Skill page banner, and the Platform Settings section; Platform Settings now switches sections with `?section=`.
+- Delivered: `web/src/features/playbooks/` and the Agent page tab, the Skill page banner, and the Platform Settings section; Platform Settings now switches sections with `?section=`.
 - Changed: the Agent Memory model card moved into the shared `ModelSettingCard`, unchanged for users; run reads carry `source_agent_name`.
 - Verified: Playwright for the tab, run states, Member hiding, the Platform setting, and the banner; the existing Platform memory, Agent detail, Agent memory, RBAC, and Skill specs still pass.
 - Follow-up: slice 6, install shortcuts.

@@ -144,7 +144,7 @@ journal row and uses bounded exponential retry after uncertainty, reusing exact
 key identity and private alias. Post-response tasks accelerate progress but are
 not the durability boundary: a crash between commit and task execution is recovered
 by maintenance. Local Compose checks every ten seconds; Kubernetes' enabled
-maintenance CronJob checks every ten minutes. Operators must enable that schedule
+maintenance job checks every ten minutes. Operators must enable that schedule
 for unattended recovery. There is no separate provisioner process or queue.
 
 `artifact_bucket` retains Organization/Agent IDs, provider identity, state and

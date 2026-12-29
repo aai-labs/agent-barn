@@ -83,18 +83,18 @@ The common set is `source`, `installation_id`, `installation_name`, `installatio
 
 ## Message counts
 
-An hourly CronJob (`analytics-message-counts`, at minute 15) sends one `agent.messages.counted` event for each Agent, platform and direction that had messages in the previous closed hour. It sends counts only and never content.
+An hourly job (`analytics-message-counts`, at minute 15) sends one `agent.messages.counted` event for each Agent, platform and direction that had messages in the previous closed hour. It sends counts only and never content.
 
 - **Source:** `ConversationRepository.hourly_message_counts`. It buckets by `agent_chat_message.created_at`, which is when Agent Barn stored the message. That time is never changed later, so a closed hour's count is final, including late native-runtime transcripts. Messages of soft-deleted Agents are included.
 - **Properties:** `agent_id`, `platform` (the Connection's platform key), `direction` (`INBOUND` from people, `OUTBOUND` from the Agent), `count`, `organization_id`, `installation_id`, both groups, `source`, `$geoip_disable` and `$lib`.
 - **Person:** `distinct_id` is `installation:<Installation id>`, a pseudo-person marked `$set: {kind: "installation"}`. Exclude it from "unique users" insights by filtering on that property.
 - **Ids:** `uuid` is `uuid5(Installation id, "<agent>:<platform>:<direction>:<hour>")` and `timestamp` is the hour start. A re-run of the same hour resends identical ids, which PostHog de-duplicates eventually.
-- **Gating:** the CronJob exists only when the chart's `analyticsEnabled` is `"true"`. The code also sends nothing unless analytics is enabled.
+- **Gating:** the job runs only when the chart's `analyticsEnabled` is `"true"`. The code also sends nothing unless analytics is enabled.
 - **Known gap:** a missed run loses that hour. There is no backfill.
 
 ## First runs and activation
 
-The same CronJob, after the counts, sends activation events from `ConversationRepository.first_replies`:
+The same job, after the counts, sends activation events from `ConversationRepository.first_replies`:
 
 - **`agent.first_run.completed`**: an Agent's first successful end-to-end run, meaning the first reply (`OUTBOUND` message) Agent Barn stored for it, on any channel including Web Chat. Sent once per Agent, in the hour that reply was stored.
 - **`user.activation.completed`**: the activation criterion is that an Agent the user created has completed its first run. Sent once per user, with the first such Agent, and never again for their later Agents.

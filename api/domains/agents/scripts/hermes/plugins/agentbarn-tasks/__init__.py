@@ -8,7 +8,8 @@ next; a turn that wrote files is also held back once before it finishes (`pre_ve
 If it still ends without a Task, the plugin records one itself, named after the request,
 with origin `automatic`. It also does the bookkeeping that would otherwise cost the model
 a call each: when a turn ends, the files it wrote go to the Task it worked on and a Task
-it left in progress is marked done, or reopened if the turn did not finish; one it kept
+it left in progress is marked done, or reopened if the turn did not finish or ended with the
+model proxy's notice that a call was refused; one it kept
 (`keep`, for work that continues in a later turn) stays in progress. Before a Task is
 marked done the turn is reported to Agent Barn, where a decision model can hold it back:
 in progress when the job is still going, open when it waits on the user. Only a Task
@@ -30,6 +31,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 _TOOL = "agentbarn_task"
+_MODEL_NOTICE = "agentbarn-notice"
 _STATUSES = ["open", "in_progress", "done", "failed"]
 # A Task the Agent left in_progress with keep: work that continues in a later turn. Only a turn
 # that did not complete moves it (to open); otherwise it stays in_progress.
@@ -243,6 +245,7 @@ _requests: dict[str, str] = {}
 _side_runs: dict[tuple[str, str], bool] = {}
 # (session_id, turn_id) -> the Agent's final reply, noted on a scheduled run's Task
 _replies: dict[tuple[str, str], str] = {}
+_refused_turns: dict[tuple[str, str], bool] = {}
 # Scheduled runs already noted on their Task; Hermes can report the end of one run more than once.
 _noted_runs: dict[str, bool] = {}
 
@@ -988,8 +991,18 @@ def _on_post_llm_call(session_id="", turn_id="", assistant_response="", **_):
             _remember(_replies, (session_id, turn_id), assistant_response[:_TURN_TEXT_CHARS])
 
 
+def _on_post_api_request(session_id="", turn_id="", response_model=None, **_):
+    with _lock:
+        if response_model == _MODEL_NOTICE:
+            _remember(_refused_turns, (session_id, turn_id), True)
+        else:
+            _refused_turns.pop((session_id, turn_id), None)
+
+
 def _on_session_end(session_id="", turn_id="", completed=False, interrupted=False, **_):
-    _settle_turn(session_id, turn_id, completed and not interrupted, interrupted)
+    with _lock:
+        failed = _refused_turns.pop((session_id, turn_id), False) or interrupted
+    _settle_turn(session_id, turn_id, completed and not failed, failed)
     _leave_in_flight(session_id, interrupted)
 
 
@@ -1044,8 +1057,9 @@ def _on_pre_verify(session_id="", **_):
     if session_id == _BOOT_SESSION_ID:
         return None
     with _lock:
-        turn = _turns.get((session_id, _current_turn.get(session_id, "")))
-        if turn is None or turn["held"] or not _unrecorded_work(turn):
+        key = (session_id, _current_turn.get(session_id, ""))
+        turn = _turns.get(key)
+        if turn is None or turn["held"] or key in _refused_turns or not _unrecorded_work(turn):
             return None
         turn["held"] = True
     return {"action": "continue", "message": _BEFORE_FINISHING_REMINDER}
@@ -1140,6 +1154,7 @@ def register(ctx):
     ctx.register_hook("pre_llm_call", _on_pre_llm_call)
     ctx.register_hook("post_tool_call", _on_post_tool_call)
     ctx.register_hook("transform_tool_result", _on_transform_tool_result)
+    ctx.register_hook("post_api_request", _on_post_api_request)
     ctx.register_hook("post_llm_call", _on_post_llm_call)
     ctx.register_hook("on_session_end", _on_session_end)
     ctx.register_hook("pre_verify", _on_pre_verify)

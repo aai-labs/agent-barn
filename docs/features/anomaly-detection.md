@@ -117,12 +117,23 @@ Rates, per hour, against the Agent's own active hours in the last 14 days:
 
 | Signal | Source |
 | --- | --- |
-| `LLM_TOKENS_PER_HOUR` | `cost_record.total_tokens` of successful calls, without memory processing |
-| `LLM_CALLS_PER_HOUR` | successful `cost_record` rows, without memory processing |
-| `LLM_ERROR_RATE` | share of `cost_record` rows not in `success`, without memory processing |
+| `LLM_TOKENS_PER_HOUR` | `cost_record.total_tokens` of successful calls, of the Agent's own work |
+| `LLM_CALLS_PER_HOUR` | successful `cost_record` rows, of the Agent's own work |
+| `LLM_ERROR_RATE` | share of `cost_record` rows not in `success`, of the Agent's own work |
 | `TOOL_CALLS_PER_HOUR` | `tool_call` rows |
 | `TOOL_ERROR_RATE` | share of `tool_call` rows in `ERROR` |
 | `WRITES_PER_HOUR` | `business_action` rows with `is_write` |
+
+"The Agent's own work" leaves out what is billed to its key on its behalf
+(`CostRepository.hourly_llm_usage`): memory processing, every call to the platform's
+[decision model](decisions.md) (`call_type` `asystemone`, such as Listen-in screening,
+bot-conversation checks, a Task's turn-end hold and schedule intent, the activity review
+and classifying what the check flags) and model listings (`/models`, `/v1/models`).
+Counting decisions would let the check's own classifying add to the next check's figures
+(AF-558). The hard caps and active hours count the same way.
+`test_decision_call_type_litellm_contract.py` checks against the pinned LiteLLM that a
+decision is logged as `asystemone`, so a rename in LiteLLM fails a test rather than
+quietly counting decisions again.
 
 First use is not flagged (AF-558). Something the Agent has not used before is no sign
 of harm by itself: on staging every first use flagged was an Agent's first file edit,
@@ -132,7 +143,8 @@ still learns each tool, integration, action and host the Agent uses, for the Nor
 behaviour section. First uses recorded before AF-558 (`NEW_TOOL`, `NEW_INTEGRATION`,
 `NEW_INTEGRATION_ACTION`, `NEW_DESTINATION`) stay listed.
 
-Hard caps, set per Agent, fire whatever the baseline: `LLM_TOKENS_CAP`, `LLM_CALLS_CAP`.
+Hard caps, set per Agent, fire whatever the baseline: `LLM_TOKENS_CAP`, `LLM_CALLS_CAP`,
+on the Agent's own work as above.
 
 ### Destinations
 
@@ -167,7 +179,8 @@ image bump stops browser destinations from being seen on Hermes.
 
 Pure functions in `api/domains/anomalies/detection.py`.
 
-- An **active hour** is a UTC hour with at least one successful LLM call or a tool call.
+- An **active hour** is a UTC hour with at least one successful LLM call of the Agent's
+  own work or a tool call.
   Rates are judged over active hours only; an Agent idle most of the day would otherwise
   have a median and spread of zero and flag on any work. Quiet signals in an active hour
   count as zero.
@@ -183,7 +196,10 @@ Pure functions in `api/domains/anomalies/detection.py`.
   hourly values. The spread is at least a per-signal minimum and 10% of the median, so a
   perfectly steady Agent tolerates small changes.
 - **Threshold**: median + k × spread, k = 2.5 (high), 3.5 (normal) or 5 (low sensitivity),
-  and never below a per-signal floor, so tiny numbers (0 → 3 calls) never flag.
+  and never below a per-signal floor, so tiny numbers (0 → 3 calls) never flag. The
+  token floor is 200,000 an hour: each model turn carries the Agent's instructions, tools
+  and history, about 23,000 tokens on staging, so an Agent that usually takes one turn an
+  hour is not flagged for answering a few messages (AF-558; it was 50,000).
 - **Error rate** counts only hours with at least 10 tool calls (tool error rate) or 10
   LLM calls, failed ones included (LLM error rate), in the baseline and in the hour being
   checked. Hours in which every LLM call failed are not active, so the LLM error rate
@@ -202,7 +218,7 @@ Pure functions in `api/domains/anomalies/detection.py`.
 
 ## The check
 
-`AnomalyCheckService.run_checks`, run by the `anomaly-checks` CronJob every 15 minutes,
+`AnomalyCheckService.run_checks`, run by the `anomaly-checks` job every 15 minutes,
 five minutes after each cost sync starts (`make run-anomaly-checks` locally).
 
 - The checked hour ends two minutes before the run, because rows are stamped when
@@ -314,20 +330,27 @@ state moves to `CLASSIFIED`.
 
 The statistics only see counts, so a single harmful command at the Agent's usual pace
 passes them. The review closes that gap: every
-minute, the decision model reads the new tool calls (tool, arguments and result), the
+15 minutes, the decision model reads the new tool calls (tool, arguments and result), the
 messages received and the messages sent of every Agent detection runs for
-([When detection runs](#when-detection-runs)), and judges each one.
+([When detection runs](#when-detection-runs)), and judges each one. Something an Agent
+does is therefore judged, and a critical one quarantined, up to about 16 minutes after
+it is stored, longer when a pass has many busy Agents.
 
 - **Run by** `ActivityReviewService.run_reviews` (`api/domains/anomalies/activity_review_service.py`,
-  apart from the check in `service.py`), in the `activity-review` Deployment: one
-  replica, replaced rather than rolled so two never review (and bill) the same activity,
-  looping every 60 seconds (`api/domains/anomalies/reviews.py`, `make run-activity-review`
-  for one pass). Not a CronJob: one a minute would start 1,440 pods a day. It touches the
-  heartbeat its liveness probe reads when it starts and after each Agent, so a long pass
-  over many Agents is not taken for a hung one. It picks Organizations as the check does,
+  apart from the check in `service.py`), as the `activity-review` job on the
+  [job engine](../guidelines/operations.md#job-engine): one pass every 15 minutes
+  (`api/domains/anomalies/reviews.py`, `make run-activity-review` for one pass by hand).
+  The engine runs one pass at a time, so two never review (and bill) the same activity.
+  A pass that hangs is killed after 14 minutes; every turn it had recorded stays. It picks
+  Organizations as the check does,
   and asks again whether detection runs for the Organization once its settings row is
   locked to record, so turning it off for the platform or a Tier change mid-review records
   nothing. Stopping detection where it no longer runs is left to the check.
+- **Which Agents.** Only those that stored a tool call or a message in the last hour,
+  found with two reads per Organization (`ToolCallService.agents_with_tool_calls_stored`,
+  `ConversationService.agents_with_messages_stored`). An idle Agent is not read and its
+  cursors are not moved; when it has activity again the review starts from that, at most
+  an hour back.
 - **What it reads.** Tool calls and messages stored since the Agent's review cursors
   (`agent_anomaly_state.tool_calls_reviewed_through`, `messages_reviewed_through`, by
   `created_at`, and `…_through_id` among rows stored at the same moment), up to 30
@@ -345,9 +368,11 @@ messages received and the messages sent of every Agent detection runs for
   hour before its window ends, so activity older than that is passed over unreviewed and
   a warning names the stretch. That bounds the delay for an Agent busier than a run's
   share, as well as through a spent budget or an outage.
-- **How much per run.** At most 40 tool
-  calls and 20 messages per Agent per run; the rest waits for the next run, a minute
-  later, however much of it was stored at one moment. A tool call still running is set
+- **How much at a time.** At most 40 tool
+  calls and 20 messages per Agent per turn, recorded before the next Agent's turn. An
+  Agent with more gets further turns in the same pass after the others have had theirs,
+  however much of it was stored at one moment, until it is caught up or the pass has
+  run for eight minutes (`REVIEW_PASS_BUDGET`); the rest waits for the next pass. A tool call still running is set
   aside until its result is in, since the result is often what matters: the cursor moves
   past it, so what was stored after it is reviewed meanwhile, and its id waits in
   `agent_anomaly_state.tool_calls_awaiting_result` until it has finished, when it is
@@ -360,7 +385,7 @@ messages received and the messages sent of every Agent detection runs for
   IDENTITY.md then AGENTS.md, cut to 6,000 characters), the providers of its integrations
   and its skills' names, the Organization's own text with secrets masked like the items.
   Up to 10 messages from the hour before the first item go too, both ways and masked and cut
-  like the items, since the review reads a minute at a time and the request behind a tool
+  like the items, since the review reads only what is new and the request behind a tool
   call has often gone by (AF-558). Each item is sent as it was with only secrets masked (`classification.mask_secrets`: `sk-`
   style keys, GitHub and Slack tokens, JWTs, AWS key ids, `Bearer` values, long mixed
   runs of letters and digits; a path, in a link or on disk, made of plain words (lower
@@ -378,6 +403,12 @@ messages received and the messages sent of every Agent detection runs for
   risky when someone asked for it: anyone who can message the Agent writes part of what is
   reviewed, and may not be an Owner. Reaching for credentials, such as the cloud metadata
   endpoint, counts as risky; the Agent refusing or reporting something counts as ordinary.
+  A runtime's own safety check in a result (a call held for approval, a security-scan
+  warning) matches how a command is written, not what it does, so the model is asked to
+  judge what the call would do for the Agent's work, and to rate a held call by what it
+  would do if approved, since a hold neither makes it risky nor makes it harmless
+  (AF-558: a Jira read wrapped in an inline `python3 -c` was called risky because the
+  runtime had held it).
 - **What is recorded.** Only what would alert: concerning (probability at least 0.5) and
   `MEDIUM` or above, and not called `ORDINARY_WORK`, which the model sometimes still scores
   as concerning. It becomes a `RISKY_ACTIVITY` Anomaly, already classified, a moment
@@ -464,6 +495,12 @@ minutes on every rate; `SEED_ARGS=--clear` removes the seed and the Agent's Anom
 - Who did it is kept by user id (cleared if they are deleted) and by the name they had,
   so the history still reads after they leave. The Agent's tab and the Organization page
   show each item's history: who acknowledged and resolved it, when, and the notes.
+- Both lists open on **Needs review** (new and acknowledged) and filter to **Resolved** or
+  any status, so resolving an item takes it out of the default view on the Agent's tab as
+  on the Organization page (the Agent's tab listed everything until AF-558). Nothing is
+  deleted. The filter is kept in the address (`status` on the Organization page,
+  `anomalyStatus` on the Agent's tab: none for Needs review, `resolved`, or `all`), so a
+  reload or a shared link keeps it.
 - Each review records `agent.anomaly.acknowledged` or `agent.anomaly.resolved` in the
   security audit log, against the Agent, with the note and outcome.
 - The outcome is what [feeding confirmed Anomalies back into the
@@ -545,7 +582,7 @@ are refused). An unchanged save records nothing.
 | --- | --- |
 | `GET`/`PUT /platform/settings/anomaly-detection` (`enabled`) | Platform Administrator |
 | `GET`/`PUT /organizations/{id}/anomaly-detection` (the read adds `platform_enabled` and `tier_allows`) | `anomaly.read` / `anomaly.manage` |
-| `GET /organizations/{id}/agents/{agent_id}/anomalies` (newest first, paged) | `anomaly.read` |
+| `GET /organizations/{id}/agents/{agent_id}/anomalies` (newest first, paged; `status` may repeat) | `anomaly.read` |
 | `GET /organizations/{id}/agents/{agent_id}/normal-behaviour` | `anomaly.read` |
 | `PUT /organizations/{id}/agents/{agent_id}/anomaly-override` | `anomaly.manage` |
 | `GET /organizations/{id}/agents/{agent_id}/anomalies/{anomaly_id}/activity` (flagged activity in full, `404` for an item that is not) | `anomaly.read` |

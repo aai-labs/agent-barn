@@ -61,6 +61,11 @@
   ],
   [
     "DELETE",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}",
+    "remove_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__delete"
+  ],
+  [
+    "DELETE",
     "/organizations/{organization_id}/agents/{agent_id}/skills/{skill_id}",
     "delete_agent_skill_organizations__organization_id__agents__agent_id__skills__skill_id__delete"
   ],
@@ -596,6 +601,21 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules",
+    "list_agent_schedules_organizations__organization_id__agents__agent_id__schedules_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/skills",
+    "list_agent_schedule_skills_organizations__organization_id__agents__agent_id__schedules_skills_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/tools",
+    "list_agent_schedule_tools_organizations__organization_id__agents__agent_id__schedules_tools_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/share",
     "get_agent_share_settings_organizations__organization_id__agents__agent_id__share_get"
   ],
@@ -1061,6 +1081,26 @@
   ],
   [
     "GET",
+    "/platform/environment-health/agents",
+    "get_agents_health_platform_environment_health_agents_get"
+  ],
+  [
+    "GET",
+    "/platform/environment-health/status",
+    "get_environment_status_platform_environment_health_status_get"
+  ],
+  [
+    "GET",
+    "/platform/environment-health/storage",
+    "get_storage_health_platform_environment_health_storage_get"
+  ],
+  [
+    "GET",
+    "/platform/environment-health/workloads",
+    "get_workloads_health_platform_environment_health_workloads_get"
+  ],
+  [
+    "GET",
     "/platform/event-deliveries",
     "get_event_deliveries_platform_event_deliveries_get"
   ],
@@ -1261,6 +1301,21 @@
   ],
   [
     "GET",
+    "/platform/usage",
+    "get_platform_usage_platform_usage_get"
+  ],
+  [
+    "GET",
+    "/platform/usage/monthly",
+    "get_platform_monthly_usage_platform_usage_monthly_get"
+  ],
+  [
+    "GET",
+    "/platform/usage/organizations/{organization_id}",
+    "get_platform_organization_usage_platform_usage_organizations__organization_id__get"
+  ],
+  [
+    "GET",
     "/platform/users",
     "list_users_platform_users_get"
   ],
@@ -1308,6 +1363,11 @@
     "PATCH",
     "/organizations/{organization_id}/agents/{agent_id}/mcp-servers/{server_id}",
     "update_agent_own_mcp_server_organizations__organization_id__agents__agent_id__mcp_servers__server_id__patch"
+  ],
+  [
+    "PATCH",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}",
+    "edit_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__patch"
   ],
   [
     "PATCH",
@@ -1403,6 +1463,11 @@
     "PATCH",
     "/platform/users/{user_id}/platform-privilege",
     "change_platform_privilege_platform_users__user_id__platform_privilege_patch"
+  ],
+  [
+    "PATCH",
+    "/platform/users/{user_id}/platform-viewer",
+    "change_platform_viewer_platform_users__user_id__platform_viewer_patch"
   ],
   [
     "POST",
@@ -1663,6 +1728,16 @@
     "POST",
     "/organizations/{organization_id}/agents/{agent_id}/restore-points/{restore_point_id}/restore",
     "restore_restore_point_organizations__organization_id__agents__agent_id__restore_points__restore_point_id__restore_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}/pause",
+    "pause_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__pause_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}/resume",
+    "resume_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__resume_post"
   ],
   [
     "POST",
@@ -2108,6 +2183,11 @@
     "PUT",
     "/organizations/{organization_id}/agents/{agent_id}/integrations/{provider}/isolation",
     "apply_integration_isolation_organizations__organization_id__agents__agent_id__integrations__provider__isolation_put"
+  ],
+  [
+    "PUT",
+    "/organizations/{organization_id}/agents/{agent_id}/listen-in-tools",
+    "set_agent_listen_in_tools_organizations__organization_id__agents__agent_id__listen_in_tools_put"
   ],
   [
     "PUT",

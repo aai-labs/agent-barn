@@ -407,42 +407,92 @@ class IdleAgentRead(PydanticBaseModel):
     restore_point_bytes: int = 0
 
 
-class ListTotalsRead(PydanticBaseModel):
-    """How many rows each list has. A list carries at most `LIST_LIMIT` of them, worst first."""
+class HealthSection(str, enum.Enum):
+    """The parts of the page beside its overview, each read by its own request."""
 
-    failed_agents: int = 0
-    unhealthy_runtimes: int = 0
-    pod_issues: int = 0
-    idle_agents: int = 0
-    volume_claims: int = 0
-    volume_usage: int = 0
-    events: int = 0
+    AGENTS = "agents"
+    WORKLOADS = "workloads"
+    STORAGE = "storage"
 
 
-class EnvironmentHealthRead(PydanticBaseModel):
+class SectionRead(PydanticBaseModel):
+    """What every part of the page says about itself."""
+
     observed_at: datetime
     namespace: str
+    # Only the sources this part read.
+    sources: list[EnvironmentSourceRead] = Field(default_factory=list)
+
+
+class EnvironmentStatusRead(SectionRead):
+    """Whether the environment is healthy, and where to look when it is not.
+
+    The worst of every part, so it reads what they all read; it has its own request so the
+    overview never waits for it.
+    """
+
     level: HealthLevel
+    # The other parts that hold something behind the level.
+    attention: list[HealthSection] = Field(default_factory=list)
+
+
+class EnvironmentHealthRead(SectionRead):
+    """The overview: the namespace's capacity, the platform's services and the alerts firing."""
+
     # The window each capacity line's `peak` covers.
     peak_window_hours: int
-    # The window a pod's `restarts_in_window` and `oom_killed` cover.
-    restart_window_days: int
-    sources: list[EnvironmentSourceRead] = Field(default_factory=list)
     # The build the platform's services run, when their Deployments carry one.
     deployed: DeployedVersionRead | None = None
     # The quota ceilings as entered, so the page can edit them whichever source `capacity` used.
     ceilings: ResourceLimitsRead = Field(default_factory=ResourceLimitsRead)
     services: list[CoreServiceRead] = Field(default_factory=list)
-    cron_jobs: list[CronJobRead] = Field(default_factory=list)
-    backups: ScheduledBackupsRead = Field(default_factory=ScheduledBackupsRead)
     alerts: list[FiringAlertRead] = Field(default_factory=list)
     capacity: list[CapacityLineRead] = Field(default_factory=list)
-    volumes: VolumeAllocationRead = Field(default_factory=VolumeAllocationRead)
-    workloads: WorkloadsRead = Field(default_factory=WorkloadsRead)
+
+
+# A list in the parts below carries at most `LIST_LIMIT` rows, worst first; the totals say how
+# many there are.
+
+
+class AgentTotalsRead(PydanticBaseModel):
+    failed_agents: int = 0
+    unhealthy_runtimes: int = 0
+    idle_agents: int = 0
+
+
+class AgentsHealthRead(SectionRead):
     unhealthy_runtimes: list[UnhealthyRuntimeRead] = Field(default_factory=list)
     failed_agents: list[FailedAgentRead] = Field(default_factory=list)
+    backups: ScheduledBackupsRead = Field(default_factory=ScheduledBackupsRead)
     idle_agents: list[IdleAgentRead] = Field(default_factory=list)
     # How long without a user message before an Agent is listed in `idle_agents`.
     idle_after_days: int = 14
+    totals: AgentTotalsRead = Field(default_factory=AgentTotalsRead)
+
+
+class WorkloadTotalsRead(PydanticBaseModel):
+    pod_issues: int = 0
+    events: int = 0
+
+
+class WorkloadsHealthRead(SectionRead):
+    # The window a pod's `restarts_in_window` and `oom_killed` cover.
+    restart_window_days: int
+    workloads: WorkloadsRead = Field(default_factory=WorkloadsRead)
+    cron_jobs: list[CronJobRead] = Field(default_factory=list)
+    # The job engine's dashboard, where the platform's own jobs and their runs are, since the
+    # cluster's CronJobs no longer show them. Deployment configuration, not read from the
+    # cluster; null where the environment gives it no address.
+    job_engine_dashboard_url: str | None = None
     events: list[WarningEventRead] = Field(default_factory=list)
-    totals: ListTotalsRead = Field(default_factory=ListTotalsRead)
+    totals: WorkloadTotalsRead = Field(default_factory=WorkloadTotalsRead)
+
+
+class StorageTotalsRead(PydanticBaseModel):
+    volume_claims: int = 0
+    volume_usage: int = 0
+
+
+class StorageHealthRead(SectionRead):
+    volumes: VolumeAllocationRead = Field(default_factory=VolumeAllocationRead)
+    totals: StorageTotalsRead = Field(default_factory=StorageTotalsRead)

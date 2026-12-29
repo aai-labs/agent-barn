@@ -26,38 +26,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v5
+      - uses: oven-sh/setup-bun@v2
         with:
-          package_json_file: ui/package.json
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "24"
-          cache: pnpm
-          cache-dependency-path: ui/pnpm-lock.yaml
+          bun-version-file: web/package.json
       - name: Install dependencies
-        working-directory: ui
-        run: pnpm install --frozen-lockfile
-      # From scratch, ESLint and tsc re-check every file: ~55s of this job. Both caches
-      # key results by file content, so a warm one re-checks only what changed. PRs
-      # start from the cache ui-lint-cache.yml saves on staging. The lockfile is in the
-      # key because ESLint's cache does not notice a plugin upgrade on its own.
-      - name: Restore lint caches
-        uses: actions/cache/restore@v5
-        with:
-          path: ui/.ci-cache
-          key: ui-lint-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}-${{ github.sha }}
-          restore-keys: ui-lint-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}-
-      - run: make lint-ui ESLINT_ARGS="--cache --cache-strategy content --cache-location .ci-cache/eslint"
-      - run: make check-ui TSC_ARGS="--tsBuildInfoFile .ci-cache/tsc.tsbuildinfo"
-      - name: Save lint caches
-        if: ${{ !cancelled() }}
-        uses: actions/cache/save@v5
-        with:
-          path: ui/.ci-cache
-          key: ui-lint-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}-${{ github.sha }}
+        working-directory: web
+        run: bun install --frozen-lockfile
+      - run: make lint-ui
+      - run: make fmt-check-ui
+      - run: make check-ui
 
-  # Checks run alongside lint rather than after it: lint takes ~80s, and gating on
-  # it put that on every run's critical path. A lint failure still fails the
+  # Checks run alongside lint rather than after it. A lint failure still fails the
   # workflow (and ci-gate), and `push` still waits for every check.
   test:
     if: inputs.run_checks
@@ -71,27 +50,21 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     container:
-      image: mcr.microsoft.com/playwright:v1.62.0-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v5
+      # setup-bun unpacks a zip, and the Playwright image has no unzip.
+      - name: Install unzip
+        run: apt-get update && apt-get install -y --no-install-recommends unzip
+      - uses: oven-sh/setup-bun@v2
         with:
-          package_json_file: ui/package.json
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
-      - uses: actions/cache@v5
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}
-          restore-keys: |
-            pnpm-store-${{ runner.os }}-
+          bun-version-file: web/package.json
       - name: Install dependencies
-        working-directory: ui
-        run: pnpm install --frozen-lockfile
+        working-directory: web
+        run: bun install --frozen-lockfile
       - name: Run e2e tests
-        working-directory: ui
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/8
+        working-directory: web
+        run: bun run test:e2e --shard=${{ matrix.shard }}/8
 
   build:
     if: inputs.run_checks
@@ -102,12 +75,16 @@ jobs:
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:
-          context: ui
-          file: ui/Dockerfile
+          context: web
+          file: web/Dockerfile
           push: false
+          # Into the runner's Docker, for the smoke test below.
+          load: true
           tags: agentbarn-ui:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Smoke-test nginx
+        run: web/nginx/smoke-test.sh agentbarn-ui:ci
 
   push:
     name: Push
@@ -130,19 +107,15 @@ jobs:
         run: |
           if [ "${{ github.ref_name }}" = "staging" ]; then
             echo "value=latest-staging" >> "$GITHUB_OUTPUT"
-            echo "api_host=$(echo '${{ vars.STAGING_API_HOST }}' | cut -d',' -f1 | tr -d ' ')" >> "$GITHUB_OUTPUT"
           else
             echo "value=latest" >> "$GITHUB_OUTPUT"
-            echo "api_host=$(echo '${{ vars.API_HOST }}' | cut -d',' -f1 | tr -d ' ')" >> "$GITHUB_OUTPUT"
           fi
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
-          context: ui
-          file: ui/Dockerfile
+          context: web
+          file: web/Dockerfile
           push: true
           tags: ${{ vars.REGISTRY_URL }}/agentbarn-ui:${{ steps.tag.outputs.value }}
-          build-args: |
-            NEXT_PUBLIC_BACKEND_URL=https://${{ steps.tag.outputs.api_host }}
           cache-from: type=gha
 

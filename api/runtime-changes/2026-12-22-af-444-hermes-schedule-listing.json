@@ -1,0 +1,6 @@
+{
+  "runtimes": ["hermes"],
+  "category": "improvement",
+  "priority": "passive",
+  "summary": "Shared schedule listing changed for OpenClaw. Hermes Agents behave as before."
+}

@@ -10,7 +10,7 @@ Every application process reaches the application database through PgBouncer in 
 
 | Who connects | How | Why |
 | --- | --- | --- |
-| API, Ingest, Memory runtime, Communications, credential gateway, Memory gateway, event worker, Sync Engine, activity review, every periodic job | PgBouncer (`DB_CONNECTION_URL`) | Ordinary short transactions |
+| API, Ingest, Memory runtime, Communications, credential gateway, Memory gateway, event worker, Sync Engine, every periodic job | PgBouncer (`DB_CONNECTION_URL`) | Ordinary short transactions |
 | Alembic: the API chart's migration hook, `./run.sh`, `make migrate` | PostgreSQL directly | Migrations are not written for a pooler and run rarely; `api/migrations/env.py` uses `ALEMBIC_DB_URL` when it is set |
 | Job engine (Hatchet) | PgBouncer for its queries (`DATABASE_PGBOUNCER_URL`); PostgreSQL directly for its schema changes and pub/sub listeners (`DATABASE_URL`) | The engine's own split; see its [PgBouncer page](https://docs.hatchet.run/self-hosting/using-pgbouncer) |
 | API test suite | PostgreSQL directly (Testcontainers) | It creates and drops databases |

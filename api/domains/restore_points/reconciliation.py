@@ -1,4 +1,3 @@
-import argparse
 import logging
 import time
 from dataclasses import dataclass, replace
@@ -21,6 +20,7 @@ from api.domains.restore_points.constants import (
     RESTORE_POINT_RECONCILIATION_MISSING_VOLUME_LIMIT,
     RESTORE_POINT_RECONCILIATION_STALE_SECONDS,
 )
+from api.domains.restore_points.garage_maintenance import GarageMaintenanceResult
 from api.domains.restore_points.models import TERMINAL_STATUSES
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,11 @@ class RestorePointReconciliationResult:
     orphans_deleted: int = 0
     orphans_unidentified: int = 0
     trimmed_agents: int = 0
+    archives_missing: int = 0
+    orphan_objects_deleted: int = 0
+    uploads_aborted: int = 0
+    keys_revoked: int = 0
+    bucket_operations: int = 0
     failed: int = 0
 
 
@@ -70,6 +75,10 @@ class RestorePointReconciliationService(Protocol):
     def apply_owed_replay(self, row: AgentRestorePoint) -> None: ...
 
     def trim_over_retention(self) -> int: ...
+
+
+class RestorePointReconciliationGarage(Protocol):
+    def run(self, live_job_names: set[str] | None, expired: Any) -> GarageMaintenanceResult: ...
 
 
 class RestorePointReconciliationCluster(Protocol):
@@ -106,6 +115,11 @@ def _restore_point_id(item: Any) -> UUID | None:
     return _as_uuid(labels.get(RESTORE_POINT_ID_LABEL_KEY)) or restore_point_id_from_name(_object_name(item))
 
 
+def _finished(job: Any) -> bool:
+    status = getattr(job, "status", None)
+    return bool(getattr(status, "succeeded", None) or getattr(status, "failed", None))
+
+
 def _created_before(item: Any, cutoff: datetime) -> bool:
     metadata = getattr(item, "metadata", None)
     created = getattr(metadata, "creation_timestamp", None)
@@ -120,6 +134,7 @@ class RestorePointReconciler:
     service: RestorePointReconciliationService
     k8s: RestorePointReconciliationCluster
     namespace: str
+    garage: RestorePointReconciliationGarage | None = None
 
     def run_once(self) -> RestorePointReconciliationResult:
         started = time.monotonic()
@@ -129,8 +144,33 @@ class RestorePointReconciler:
         if objects is not None:
             result = self._fail_rows_without_volumes(objects, started, result)
             result = self._reclaim_orphans(objects, started, result)
+        result = self._maintain_garage(objects, started, result)
         self._log_summary(result)
         return result
+
+    def _maintain_garage(
+        self,
+        objects: _ClusterObjects | None,
+        started: float,
+        result: RestorePointReconciliationResult,
+    ) -> RestorePointReconciliationResult:
+        if self.garage is None or self._expired(started):
+            return result
+        live = None if objects is None else {_object_name(job) for job in objects.jobs if not _finished(job)}
+        try:
+            done = self.garage.run(live, lambda: self._expired(started))
+        except Exception:
+            logger.warning("Could not maintain restore point archives in Garage", exc_info=True)
+            return replace(result, failed=result.failed + 1)
+        return replace(
+            result,
+            archives_missing=done.archives_missing,
+            orphan_objects_deleted=done.orphan_objects_deleted,
+            uploads_aborted=done.uploads_aborted,
+            keys_revoked=done.keys_revoked,
+            bucket_operations=done.bucket_operations,
+            failed=result.failed + done.failed,
+        )
 
     def _expired(self, started: float) -> bool:
         return time.monotonic() - started >= RESTORE_POINT_RECONCILIATION_MAX_RUNTIME_SECONDS
@@ -284,7 +324,9 @@ class RestorePointReconciler:
     def _log_summary(self, result: RestorePointReconciliationResult) -> None:
         logger.info(
             "Restore point reconciliation summary: claimed=%s resolved=%s replays_attempted=%s "
-            "volumes_missing=%s orphans_deleted=%s orphans_unidentified=%s trimmed_agents=%s failed=%s",
+            "volumes_missing=%s orphans_deleted=%s orphans_unidentified=%s trimmed_agents=%s "
+            "archives_missing=%s orphan_objects_deleted=%s uploads_aborted=%s keys_revoked=%s "
+            "bucket_operations=%s failed=%s",
             result.claimed,
             result.resolved,
             result.replays_attempted,
@@ -292,6 +334,11 @@ class RestorePointReconciler:
             result.orphans_deleted,
             result.orphans_unidentified,
             result.trimmed_agents,
+            result.archives_missing,
+            result.orphan_objects_deleted,
+            result.uploads_aborted,
+            result.keys_revoked,
+            result.bucket_operations,
             result.failed,
         )
 
@@ -303,27 +350,9 @@ def build_reconciler() -> RestorePointReconciler:
     return injector.get(RestorePointReconciler)
 
 
-WATCH_INTERVAL_SECONDS = 600
-
-
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Resolve stranded restore points and reclaim orphaned resources.")
-    parser.add_argument(
-        "--watch", action="store_true", help="Run immediately and every 10 minutes for local development."
-    )
-    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
-    while True:
-        started = time.monotonic()
-        try:
-            build_reconciler().run_once()
-        except Exception:
-            if not args.watch:
-                raise
-            logger.exception("Restore point reconciliation failed; retrying on the next interval.")
-        if not args.watch:
-            return
-        time.sleep(max(0, WATCH_INTERVAL_SECONDS - (time.monotonic() - started)))
+    build_reconciler().run_once()
 
 
 if __name__ == "__main__":

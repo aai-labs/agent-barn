@@ -524,6 +524,10 @@ class WebChatService:
         thread_id: str,
         from_id: UUID | None = None,
     ) -> AsyncIterator[str]:
+        # Open with a comment at once: the API's GZip middleware holds the
+        # response headers until the first body chunk, and a chat with nothing
+        # to replay would otherwise stay "connecting" until the first keep-alive.
+        yield ": connected\n\n"
         async for message in self._message_updates(
             agent_id=agent_id,
             connection_id=connection_id,

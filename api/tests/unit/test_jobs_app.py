@@ -2,76 +2,42 @@
 
 import re
 from pathlib import Path
-from typing import Any
 
 import pytest
-import yaml
 
-from api.core.jobs import Job
+from api.domains.restore_points.constants import RESTORE_POINT_RECONCILIATION_MAX_RUNTIME_SECONDS
 from api.jobs_app import JOBS, enabled_jobs
 
 API = Path(__file__).resolve().parents[2]
 TEMPLATES = Path(__file__).resolve().parents[3] / "helm" / "agentbarn-api" / "templates"
-VALUES = Path(__file__).resolve().parents[3] / "helm" / "agentbarn-api" / "values.yaml"
+# Two jobs run every minute, so this allows two more on any one minute. Each pass that
+# overlaps another is one more Python process in the worker's memory and CPU limits.
+MAX_JOBS_STARTING_PER_MINUTE = 4
 
 
-def _cronjob_templates() -> dict[str, str]:
-    return {path.name.removesuffix("-cronjob.yaml"): path.read_text() for path in TEMPLATES.glob("*-cronjob.yaml")}
+def _start_minutes(cron: str) -> set[int]:
+    minute, hour, *rest = cron.split()
+    # A daily job fixes its hour too; it is counted on its minute in every hour, which can
+    # only overstate the load on that minute.
+    assert (hour == "*" or hour.isdigit()) and rest == ["*"] * 3, f"unsupported schedule {cron!r}"
+    match = re.fullmatch(r"(\*|\d+)(?:-(\d+))?(?:/(\d+))?", minute)
+    assert match, f"unsupported minute field in {cron!r}"
+    start, end, step = match.groups()
+    first = 0 if start == "*" else int(start)
+    # A bare start with a step ("5/10") runs to the end of the hour, as in cron.
+    last = 59 if start == "*" or (step and not end) else int(end or start)
+    return set(range(first, last + 1, int(step or 1)))
 
 
-def _value(path: str) -> Any:
-    node: Any = yaml.safe_load(VALUES.read_text())
-    for key in path.split("."):
-        node = node[key]
-    return node
+def _interval_seconds(cron: str) -> int:
+    match = re.fullmatch(r"(?:\*|\d+-59)/(\d+) \* \* \* \*", cron)
+    assert match, f"expected an every-N-minutes schedule, got {cron!r}"
+    return int(match.group(1)) * 60
 
 
-def _schedule(template: str) -> str:
-    raw = re.search(r"^\s*schedule:\s*(.+)$", template, re.MULTILINE)
-    assert raw is not None
-    literal = raw.group(1).strip()
-    from_values = re.fullmatch(r"\{\{\s*\.Values\.([\w.]+)\s*\|\s*quote\s*\}\}", literal)
-    return str(_value(from_values.group(1))) if from_values else literal.strip('"')
-
-
-def _entry_module(template: str) -> str:
-    imported = re.search(r"from (api\.[\w.]+) import main", template)
-    as_module = re.search(r'"python", "-m", "(api\.[\w.]+)"', template)
-    found = imported or as_module
-    assert found is not None
-    return found.group(1)
-
-
-def test_every_cronjob_is_in_the_registry_once() -> None:
-    assert sorted(job.name for job in JOBS) == sorted(_cronjob_templates())
-
-
-@pytest.mark.parametrize("job", JOBS, ids=lambda job: job.name)
-def test_a_job_keeps_its_cronjobs_schedule_and_time_limit(job: Job) -> None:
-    template = _cronjob_templates()[job.name]
-    deadline = re.search(r"activeDeadlineSeconds:\s*(\d+)", template)
-    assert deadline is not None
-    assert (job.cron, job.timeout_seconds) == (_schedule(template), int(deadline.group(1)))
-
-
-@pytest.mark.parametrize("job", JOBS, ids=lambda job: job.name)
-def test_a_job_runs_its_cronjobs_entry_point(job: Job) -> None:
-    assert job.module == _entry_module(_cronjob_templates()[job.name])
-
-
-@pytest.mark.parametrize("job", JOBS, ids=lambda job: job.name)
-def test_a_job_is_attempted_as_often_as_its_cronjob(job: Job) -> None:
-    template = _cronjob_templates()[job.name]
-    limit = re.search(r"backoffLimit:\s*(\d+)", template)
-    if limit is None:
-        # Kubernetes' default, which only applies when the pod may be restarted.
-        assert "restartPolicy: OnFailure" in template
-    assert job.retries == (int(limit.group(1)) if limit else 6)
-
-
-def test_the_chart_can_move_exactly_the_registrys_jobs_to_the_engine() -> None:
-    # `agentbarn-api.jobSwitches` decides, per job, CronJob or engine; a job missing there
-    # could not be moved, and one only there would be a name the worker refuses.
+def test_the_chart_switches_exactly_the_registrys_jobs() -> None:
+    # `agentbarn-api.jobSwitches` names the jobs the worker is told to run; a job missing
+    # there would never run in a cluster, and one only there is a name the worker refuses.
     helpers = (TEMPLATES / "_helpers.tpl").read_text()
     switches = re.search(r'define "agentbarn-api\.jobSwitches" -\}\}\n(.*?)\{\{- end \}\}', helpers, re.DOTALL)
     assert switches is not None
@@ -79,11 +45,29 @@ def test_the_chart_can_move_exactly_the_registrys_jobs_to_the_engine() -> None:
     assert sorted(names) == sorted(job.name for job in JOBS)
 
 
-@pytest.mark.parametrize("job", JOBS, ids=lambda job: job.name)
-def test_a_cronjob_gives_way_when_its_job_moves_to_the_engine(job: Job) -> None:
-    template = _cronjob_templates()[job.name]
-    gate = '{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "' + job.name + '") }}\n'
-    assert template.startswith(gate)
+def test_no_job_has_a_cronjob_of_its_own() -> None:
+    # A job that also ran as a CronJob would run twice.
+    assert not [path.name for path in TEMPLATES.iterdir() if "kind: CronJob" in path.read_text()]
+
+
+def test_no_minute_starts_more_jobs_than_the_worker_is_sized_for() -> None:
+    starts = {job.name: _start_minutes(job.cron) for job in JOBS}
+    for minute in range(60):
+        starting = sorted(name for name, minutes in starts.items() if minute in minutes)
+        assert len(starting) <= MAX_JOBS_STARTING_PER_MINUTE, f"minute {minute} starts {starting}"
+
+
+@pytest.mark.parametrize("name", ["restore-point-schedule", "restore-point-reconciliation"])
+def test_a_restore_point_pass_is_stopped_inside_its_own_window(name: str) -> None:
+    # The engine drops a tick that finds a run in flight, so a pass that never finishes
+    # (a hung call) would skip every later one unless it is stopped before the next tick.
+    job = next(job for job in JOBS if job.name == name)
+    assert 0 < job.timeout_seconds < _interval_seconds(job.cron)
+
+
+def test_the_restore_point_reconciliation_has_room_for_its_own_time_budget() -> None:
+    job = next(job for job in JOBS if job.name == "restore-point-reconciliation")
+    assert job.timeout_seconds > RESTORE_POINT_RECONCILIATION_MAX_RUNTIME_SECONDS
 
 
 def test_no_setting_means_the_worker_owns_every_job() -> None:

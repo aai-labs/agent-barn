@@ -1,0 +1,6 @@
+{
+  "runtimes": ["hermes"],
+  "category": "improvement",
+  "priority": "passive",
+  "summary": "Shared start-up code changed for OpenClaw command approval. Hermes Agents behave as before."
+}

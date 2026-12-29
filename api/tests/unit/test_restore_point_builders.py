@@ -1,7 +1,7 @@
 from typing import Any
 from uuid import UUID
 
-from hamcrest import assert_that, empty, equal_to, has_entries, has_key, is_not, none
+from hamcrest import assert_that, calling, empty, equal_to, has_entries, has_key, is_not, none, raises
 
 from api.domains.agents import restore_point_job
 from api.domains.agents.builders.restore_point import (
@@ -10,15 +10,38 @@ from api.domains.agents.builders.restore_point import (
     DEST_MOUNT_PATH,
     SOURCE_MOUNT_PATH,
     TARGET_MOUNT_PATH,
+    GarageAccess,
+    JobCredentials,
     build_capture_job,
+    build_job_secret,
     build_restore_job,
     build_restore_point_pvc,
     capture_job_name,
+    job_secret_name,
     restore_job_name,
     restore_point_id_from_name,
     restore_point_resource_name,
 )
-from api.domains.agents.restore_point_job import ARCHIVE_NAME, capture, main
+from api.domains.agents.restore_point_job import (
+    ARCHIVE_NAME,
+    ENV_ARCHIVE,
+    ENV_ARCHIVE_CONTENT_BYTES,
+    ENV_ARCHIVE_FORMAT,
+    ENV_ARCHIVE_LIMITED_BY,
+    ENV_ARCHIVE_OBJECT,
+    ENV_ARCHIVE_SHA256,
+    ENV_BACKUP_OBJECT,
+    ENV_DEST,
+    ENV_DEST_OBJECT,
+    ENV_MAX_ARCHIVE_BYTES,
+    ENV_S3_ACCESS_KEY_ID,
+    ENV_S3_BUCKET,
+    ENV_S3_ENDPOINT,
+    ENV_S3_SECRET_ACCESS_KEY,
+    LIMITED_BY_GARAGE,
+    capture,
+    main,
+)
 
 _RESTORE_POINT_ID = UUID("11111111-1111-1111-1111-111111111111")
 _AGENT_ID = UUID("22222222-2222-2222-2222-222222222222")
@@ -322,3 +345,124 @@ def test_a_capture_beside_the_running_agent_is_placed_on_the_agent_pods_node():
 
 def test_an_ordinary_capture_has_no_placement_rule():
     assert_that(_capture_job().spec.template.spec.affinity, none())
+
+
+_GARAGE = GarageAccess(endpoint="http://garage:3900", bucket="agent-restore-points-x", secret_name=_JOB)
+
+
+def test_a_capture_into_garage_mounts_only_the_agent_volume_and_reads_its_key_from_the_job_secret():
+    job = _capture_job(
+        dest_pvc=None, garage=_GARAGE, dest_object=f"{_RESTORE_POINT_ID}/archive.tar.zst", max_archive_bytes=5000
+    )
+
+    container = job.spec.template.spec.containers[0]
+    assert_that(_mounts(job), equal_to({SOURCE_MOUNT_PATH: (_AGENT_PVC, True)}))
+    assert_that(
+        _env(job),
+        has_entries(
+            {
+                ENV_DEST_OBJECT: f"{_RESTORE_POINT_ID}/archive.tar.zst",
+                ENV_MAX_ARCHIVE_BYTES: "5000",
+                ENV_S3_ENDPOINT: "http://garage:3900",
+                ENV_S3_BUCKET: "agent-restore-points-x",
+            }
+        ),
+    )
+    assert_that(_env(job), is_not(has_key(ENV_DEST)))
+    assert_that(_env(job), is_not(has_key(ENV_ARCHIVE_LIMITED_BY)))
+    assert_that([source.secret_ref.name for source in container.env_from], equal_to([_JOB]))
+    assert_that(container.resources.limits, equal_to({"memory": "768Mi", "cpu": "2"}))
+
+
+def test_a_capture_held_back_by_garages_free_space_is_told_so():
+    job = _capture_job(
+        dest_pvc=None, garage=_GARAGE, dest_object="x/archive", max_archive_bytes=5000, limited_by_agent=False
+    )
+
+    assert_that(_env(job), has_entries({ENV_ARCHIVE_LIMITED_BY: LIMITED_BY_GARAGE}))
+
+
+def test_a_capture_into_garage_without_a_byte_budget_is_refused():
+    assert_that(
+        calling(_capture_job).with_args(dest_pvc=None, garage=_GARAGE, dest_object="x/archive.tar.zst"),
+        raises(ValueError),
+    )
+
+
+def test_a_restore_from_garage_with_a_safety_copy_into_garage_mounts_only_the_target():
+    job = build_restore_job(
+        job_name="rp-res-x",
+        restore_point_id=_RESTORE_POINT_ID,
+        agent_id=_AGENT_ID,
+        org_id=_ORG_ID,
+        namespace=_NS,
+        image=_IMAGE,
+        runtime="hermes",
+        agent_pvc=_AGENT_PVC,
+        timeout_seconds=600,
+        garage=_GARAGE,
+        backup_object="backup/archive.tar.zst",
+        max_archive_bytes=7000,
+        archive_object="old/archive.tar.zst",
+        archive_format="TAR_ZST",
+        archive_sha256="ab" * 32,
+        archive_content_bytes=123456,
+    )
+
+    assert_that(_mounts(job), equal_to({TARGET_MOUNT_PATH: (_AGENT_PVC, False)}))
+    assert_that(
+        _env(job),
+        has_entries(
+            {
+                ENV_BACKUP_OBJECT: "backup/archive.tar.zst",
+                ENV_ARCHIVE_OBJECT: "old/archive.tar.zst",
+                ENV_ARCHIVE_FORMAT: "TAR_ZST",
+                ENV_ARCHIVE_SHA256: "ab" * 32,
+                # The fit check reads what the capture measured instead of the whole object.
+                ENV_ARCHIVE_CONTENT_BYTES: "123456",
+            }
+        ),
+    )
+
+
+def test_a_restore_can_read_a_volume_archive_while_its_safety_copy_goes_to_garage():
+    job = build_restore_job(
+        job_name="rp-res-x",
+        restore_point_id=_RESTORE_POINT_ID,
+        agent_id=_AGENT_ID,
+        org_id=_ORG_ID,
+        namespace=_NS,
+        image=_IMAGE,
+        runtime="hermes",
+        agent_pvc=_AGENT_PVC,
+        timeout_seconds=600,
+        archive_pvc="restore-point-old",
+        garage=_GARAGE,
+        backup_object="backup/archive.tar.zst",
+        max_archive_bytes=7000,
+    )
+
+    assert_that(
+        _mounts(job),
+        equal_to({TARGET_MOUNT_PATH: (_AGENT_PVC, False), ARCHIVE_MOUNT_PATH: ("restore-point-old", True)}),
+    )
+    assert_that(_env(job), has_entries({ENV_BACKUP_OBJECT: "backup/archive.tar.zst", ENV_ARCHIVE: ARCHIVE_MOUNT_PATH}))
+
+
+def test_the_job_secret_is_owned_by_its_job_and_holds_only_the_key():
+    job = _capture_job(dest_pvc=None, garage=_GARAGE, dest_object="x/archive.tar.zst", max_archive_bytes=1)
+    job.metadata.uid = "job-uid"
+
+    secret = build_job_secret(job, JobCredentials(access_key="GKjob", secret_key="shh"))
+
+    owner = secret.metadata.owner_references[0]
+    assert_that((owner.kind, owner.name, owner.uid), equal_to(("Job", _JOB, "job-uid")))
+    assert_that(secret.metadata.name, equal_to(job_secret_name(_JOB)))
+    assert_that(secret.metadata.labels, equal_to(job.metadata.labels))
+    assert_that(secret.string_data, equal_to({ENV_S3_ACCESS_KEY_ID: "GKjob", ENV_S3_SECRET_ACCESS_KEY: "shh"}))
+
+
+def test_a_secret_needs_a_job_that_exists():
+    job = _capture_job(dest_pvc=None, garage=_GARAGE, dest_object="x/archive.tar.zst", max_archive_bytes=1)
+
+    assert_that(calling(build_job_secret).with_args(job, JobCredentials("GKjob", "shh")), raises(ValueError))

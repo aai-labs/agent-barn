@@ -263,6 +263,27 @@ class ToolCallRepository:
             for stored, occurred, name, arguments in rows
         ]
 
+    def agents_stored_for_review(
+        self, agent_ids: Collection[UUID], *, after: datetime.datetime, until: datetime.datetime
+    ) -> set[UUID]:
+        """Those of `agent_ids` that `stored_for_review` would return a tool call for in
+        (`after`, `until`]. Unscoped, like it: only the scheduled activity review calls
+        this."""
+        if not agent_ids:
+            return set()
+        query = (
+            select(col(ToolCall.agent_id))
+            .where(
+                col(ToolCall.agent_id).in_(agent_ids),
+                col(ToolCall.occurred_at) >= after - REVIEW_LOOKBACK,
+                col(ToolCall.created_at) > after,
+                col(ToolCall.created_at) <= until,
+            )
+            .distinct()
+        )
+        with self.get_session() as session:
+            return set(session.exec(query).all())
+
     def stored_for_review(
         self,
         agent_id: UUID,

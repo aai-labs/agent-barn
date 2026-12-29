@@ -518,7 +518,12 @@ def test_a_running_agent_gets_its_browser_at_its_next_start():
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             assert_that(
                 response.json(),
-                has_entries(status=AgentStatus.RUNNING.value, browser_enabled=True, pending_browser=True),
+                has_entries(
+                    status=AgentStatus.RUNNING.value,
+                    browser_enabled=True,
+                    pending_browser=True,
+                    restart_reasons=["browser"],
+                ),
             )
             k8s = context.injector.get(KubernetesClient)
             assert_that(k8s.delete_deployment.called or k8s.create_deployment.called, equal_to(False))

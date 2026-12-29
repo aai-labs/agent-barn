@@ -4,6 +4,7 @@ charges, and, on credit, calls whose cost only healing found."""
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from injector import inject
 
@@ -23,6 +24,28 @@ class MemoryBudgetAccounting:
         """What the Organization spent that its team's own spend leaves out, so limits
         pushed to the team are lowered by it and spend read from the team is raised."""
         return self.legacy_spend(organization) + self.healed_spend(organization)
+
+    def spend_outside_team_on_credit(self, organizations: list[Organization]) -> dict[UUID, float]:
+        """`spend_outside_team` for every Organization on credit among these, read in two
+        queries rather than two per Organization. Organizations not on credit are absent."""
+        on_credit = [
+            organization.id
+            for organization in organizations
+            if organization.llm_budget_duration == ONE_OFF_BUDGET_WINDOW and organization.id is not None
+        ]
+        excluded = self.config.memory_cost_key_hashes or frozenset()
+        healed = self.costs.healed_spend_since_creation(on_credit, exclude_memory_key_hashes=excluded)
+        legacy = (
+            self.costs.memory_spend_since_creation(
+                on_credit, datetime.now(UTC), key_hashes=self.config.memory_cost_key_hashes
+            )
+            if self.config.memory_cost_key_hashes
+            else {}
+        )
+        return {
+            organization_id: float(legacy.get(organization_id, 0)) + float(healed.get(organization_id, 0))
+            for organization_id in on_credit
+        }
 
     def healed_spend(self, organization: Organization) -> float:
         """On credit only: everything granted is spent down once, so a cost the team never

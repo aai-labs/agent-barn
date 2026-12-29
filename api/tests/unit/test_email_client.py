@@ -177,6 +177,22 @@ def test_build_payload_includes_text_reply_to_and_headers_when_supplied():
     )
 
 
+def test_build_payload_copies_cc_when_supplied():
+    email = Email(to_email=RECIPIENT, subject="Hi", html_part="", text_part="body", cc=["boss@example.com"])
+
+    payload = _client()._build_payload(email, SENDER)
+
+    assert_that(payload["cc"], equal_to(["boss@example.com"]))
+
+
+def test_build_payload_omits_cc_when_there_is_nobody_to_copy():
+    email = Email(to_email=RECIPIENT, subject="Hi", html_part="", text_part="body", cc=[])
+
+    payload = _client()._build_payload(email, SENDER)
+
+    assert_that("cc" in payload, equal_to(False))
+
+
 def test_build_payload_omits_html_when_the_message_is_plain_text_only():
     email = Email(to_email=RECIPIENT, subject="Hi", html_part="", text_part="plain body")
 
@@ -255,6 +271,19 @@ def test_send_raises_terminal_when_recipient_permanently_bounced():
             calling(_client().send).with_args(_email()),
             raises(TerminalEmailSendingException),
         )
+
+
+def test_a_bounced_copy_does_not_fail_a_message_its_recipient_received():
+    # The reply reached the person it answers, so failing the delivery would report a
+    # message as lost that was not. The bounce is logged for the operator instead.
+    email = Email(to_email=RECIPIENT, subject="Hi", html_part="", text_part="body", cc=["boss@example.com"])
+    body = _envelope(delivered=[RECIPIENT], bounced=["boss@example.com"])
+
+    with patch("api.infrastructure.email.client.httpx.post", return_value=_response(json_body=body)):
+        with patch("api.infrastructure.email.client.logger") as log:
+            _client().send(email)
+
+    assert_that(" ".join(str(a) for a in log.warning.call_args.args), contains_string("copy"))
 
 
 def test_send_raises_terminal_on_non_json_body():

@@ -570,16 +570,19 @@ class AnomalyRepository:
         with Session(self.delegate.engine) as session:
             return session.exec(select(AgentAnomalyState).where(col(AgentAnomalyState.agent_id) == agent_id)).first()
 
-    def list_anomalies(self, agent_id: UUID, pagination: Pagination) -> tuple[list[AgentAnomaly], int]:
-        """One Agent's Anomalies, most recently started first. The caller has already
-        authorized the Agent."""
+    def list_anomalies(
+        self, agent_id: UUID, statuses: Collection[ReviewStatus], pagination: Pagination
+    ) -> tuple[list[AgentAnomaly], int]:
+        """One Agent's Anomalies, most recently started first, narrowed by review status
+        (any of them; all when empty). The caller has already authorized the Agent."""
+        conditions = [col(AgentAnomaly.agent_id) == agent_id]
+        if statuses:
+            conditions.append(sa.or_(*[_REVIEW_STATUS_CONDITIONS[status] for status in statuses]))
         with Session(self.delegate.engine) as session:
-            total = session.exec(
-                select(sa.func.count()).select_from(AgentAnomaly).where(col(AgentAnomaly.agent_id) == agent_id)
-            ).one()
+            total = session.exec(select(sa.func.count()).select_from(AgentAnomaly).where(*conditions)).one()
             items = session.exec(
                 select(AgentAnomaly)
-                .where(col(AgentAnomaly.agent_id) == agent_id)
+                .where(*conditions)
                 .order_by(col(AgentAnomaly.started_at).desc(), col(AgentAnomaly.id).desc())
                 .offset((pagination.page - 1) * pagination.size)
                 .limit(pagination.size)

@@ -27,7 +27,7 @@ class Job:
     name: str
     cron: str
     timeout_seconds: int
-    # The module whose `main()` is one pass: the entry point the job's CronJob runs.
+    # The module whose `main()` is one pass.
     module: str
     # Further attempts after a failed pass. A pass stopped at its time limit or on request
     # is not attempted again.
@@ -39,7 +39,7 @@ class JobStopped(Exception):
 
 
 def run_job(job: Job, stop_requested: Callable[[], bool] | None = None) -> None:
-    """One pass of `job` in a process of its own, as its CronJob's pod was: fresh module
+    """One pass of `job` in a process of its own, as a CronJob's pod would be: fresh module
     state, its own database connections, and a kill that works whatever the code is doing.
     Returns when the pass exits cleanly. Raises `JobStopped` once the pass has been killed
     at `job.timeout_seconds` or because `stop_requested()` turned true, and `RuntimeError`

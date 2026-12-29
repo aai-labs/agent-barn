@@ -184,6 +184,17 @@ class EmailClient:
                 f"Cloudflare permanently bounced {email.to_email}", email=email.to_email
             )
 
+        # A bounced copy is not a lost message: its recipient still got it.
+        if bounced_copies := [
+            address for address in (email.cc or []) if address in (result.get("permanent_bounces") or [])
+        ]:
+            logger.warning(
+                "Email copy permanently bounced: integration=%s recipient=%s bounced_copies=%s",
+                "email",
+                email.to_email,
+                bounced_copies,
+            )
+
         accepted = (result.get("delivered") or []) + (result.get("queued") or [])
         if email.to_email not in accepted:
             # Treated as sent on purpose: escalating an unrecognised-but-successful shape
@@ -223,6 +234,8 @@ class EmailClient:
             payload["reply_to"] = email.reply_to
         if email.headers:
             payload["headers"] = dict(email.headers)
+        if email.cc:
+            payload["cc"] = list(email.cc)
 
         # The JSON API has no multipart/related equivalent, so the logo travels as an
         # inline attachment whose content_id resolves the `cid:` reference in the html.

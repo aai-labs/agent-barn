@@ -26,3 +26,4 @@ class Email:
     from_email: str | None = None
     reply_to: str | None = None
     headers: dict[str, str] | None = None
+    cc: list[str] | None = None

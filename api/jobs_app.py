@@ -8,9 +8,9 @@ Nothing here knows which engine that is: it sits behind `JobEngine`, and its onl
 implementation is `api/infrastructure/hatchet.py`. Replacing the engine is a new
 implementation of that Protocol and one line in `main`.
 
-Each job runs the same one-pass entry point its CronJob runs, so behaviour cannot drift
-while both exist. Schedules, time limits and retries mirror `helm/agentbarn-api/`; cron
-expressions are UTC. See `docs/adr/2026-12-15-hatchet-runs-platform-jobs.md`.
+This registry owns each job's schedule (cron, UTC), time limit and retries. A job is one
+module whose `main()` is one pass. In a cluster the chart tells the worker which jobs are
+switched on (`JOBS_ENABLED`). See `docs/adr/2026-12-15-hatchet-runs-platform-jobs.md`.
 """
 
 import logging
@@ -18,10 +18,14 @@ import os
 
 from api.core.jobs import Job, JobEngine
 
-# A CronJob with `restartPolicy: OnFailure` and no `backoffLimit` gets Kubernetes' default.
+# What the jobs had as CronJobs: Kubernetes' default `backoffLimit`.
 RETRIES = 6
 
 JOBS = (
+    # A pass stops going back to busy Agents after eight minutes (`REVIEW_PASS_BUDGET`), so
+    # this limit is for one that hangs. A killed pass keeps every turn it recorded. No
+    # retries: a failed pass would only review again what the next one will.
+    Job("activity-review", "1-59/15 * * * *", 840, "api.domains.anomalies.reviews", 0),
     Job("agent-autostop", "2 3 * * *", 3600, "api.domains.agents.idle_autostop", RETRIES),
     Job("agent-health-check", "* * * * *", 55, "api.domains.agents.health_check", RETRIES),
     Job("analytics-message-counts", "15 * * * *", 3300, "api.domains.analytics.message_counts", RETRIES),
@@ -41,7 +45,9 @@ JOBS = (
     Job("oauth-purge", "47 * * * *", 280, "api.domains.connected_apps.purge", RETRIES),
     Job("restore-point-reconciliation", "9-59/10 * * * *", 540, "api.domains.restore_points.reconciliation", RETRIES),
     Job("restore-point-schedule", "2-59/5 * * * *", 280, "api.domains.restore_points.scheduling", RETRIES),
-    Job("storage-move-resume", "3-59/5 * * * *", 7200, "api.domains.agents.storage_move_resume", 0),
+    # Room for one move's worst case at the chart's restore point timeouts: a 1800 s backup,
+    # a failed 2700 s restore, the 2700 s recovery, then the start.
+    Job("storage-move-resume", "3-59/5 * * * *", 9000, "api.domains.agents.storage_move_resume", 0),
     Job("tier-sweep", "4-59/5 * * * *", 280, "api.domains.subscriptions.sweep", RETRIES),
     Job("volume-alerts", "0-59/10 * * * *", 300, "api.domains.agents.volume_alerts", 0),
     Job("workflow-maintenance", "* * * * *", 55, "api.domains.workflows.maintenance", RETRIES),
@@ -49,9 +55,8 @@ JOBS = (
 
 
 def enabled_jobs(setting: str | None, jobs: tuple[Job, ...] = JOBS) -> tuple[Job, ...]:
-    """The jobs this worker owns. A job must run in one place only, so while some still run
-    as CronJobs, `JOBS_ENABLED` names the ones that moved (comma-separated). Unset or empty
-    means all of them."""
+    """The jobs this worker runs. `JOBS_ENABLED` names them (comma-separated): in a cluster,
+    the jobs whose chart switch is on. Unset or empty means all of them."""
     names = {name.strip() for name in (setting or "").split(",") if name.strip()}
     if not names:
         return jobs

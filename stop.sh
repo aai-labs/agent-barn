@@ -44,6 +44,10 @@ if [[ -f .garage/state.json ]]; then
   unset GARAGE_SAVED_STATE_DIR GARAGE_SAVED_S3_PORT GARAGE_SAVED_VOLUME_PREFIX
 fi
 
+# The Garage S3 forwarder sits on both the Compose and the cluster network, so neither can be
+# removed while it runs. run.sh starts it again.
+docker rm -f "k3d-${CLUSTER}-garage-s3" >/dev/null 2>&1 || true
+
 if [[ "$CLEAN" == true ]]; then
   step "Stopping and removing containers (volumes preserved)"
   ${COMPOSE_ALL} down --remove-orphans

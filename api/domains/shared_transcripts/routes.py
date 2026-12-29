@@ -4,7 +4,8 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
+from fastapi.responses import HTMLResponse
 from fastapi_injector import Injected
 
 from api.domains.auth.models import CurrentUserContext
@@ -25,6 +26,7 @@ from api.domains.shared_transcripts.models import (
     SharedTranscriptTakenDown,
     SharedTranscriptUpdate,
 )
+from api.domains.shared_transcripts.page import Unavailable, new_nonce, page_headers, request_origin, share_page
 from api.domains.shared_transcripts.service import SharedTranscriptService
 from api.domains.web_chat.models import MAIN_THREAD_ID
 
@@ -176,6 +178,35 @@ def read_public_shared_transcript(
     response.headers["X-Robots-Tag"] = "noindex, nofollow"
     response.headers["Referrer-Policy"] = "no-referrer"
     return service.read_public(token)
+
+
+@public_shared_transcripts_router.get("/{token}/page", response_class=HTMLResponse, include_in_schema=False)
+def read_public_shared_transcript_page(token: str, request: Request, service: Service) -> HTMLResponse:
+    """The `/s/{token}` page, which the web server forwards here: one read, so one view.
+    A link that doesn't open still gets the page, with the status that says why."""
+    result: PublicSharedTranscript | Unavailable
+    status_code = status.HTTP_200_OK
+    headers: dict[str, str] = {}
+    try:
+        result = service.read_public(token)
+    except HTTPException as error:
+        if error.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+            result = "busy"
+            headers = dict(error.headers or {})
+        elif error.status_code == status.HTTP_404_NOT_FOUND:
+            result = "not-found"
+        else:
+            raise
+        status_code = error.status_code
+    nonce = new_nonce()
+    origin = request_origin(
+        request.headers.get("x-forwarded-proto"), request.headers.get("x-forwarded-host"), request.headers.get("host")
+    )
+    return HTMLResponse(
+        share_page(result, nonce=nonce, origin=origin),
+        status_code=status_code,
+        headers={**headers, **page_headers(nonce)},
+    )
 
 
 @platform_shared_transcripts_router.post("/takedowns", response_model=SharedTranscriptTakenDown)

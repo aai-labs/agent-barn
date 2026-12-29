@@ -354,12 +354,21 @@ class PlatformResourceUsageService:
             return empty
         window_seconds = window_hours * 3600
         try:
-            committed = self.usage_repository.peak_committed(
-                at=now, window_seconds=window_seconds, step_seconds=_PEAK_STEP_SECONDS
-            )
-            pods = self.usage_repository.peak_pods(
-                at=now, window_seconds=window_seconds, step_seconds=_PEAK_STEP_SECONDS
-            )
+            # Both at once: together they are the environment health page's longest wait.
+            with ThreadPoolExecutor(max_workers=2, thread_name_prefix="namespace-peaks") as pool:
+                committed_read = pool.submit(
+                    self.usage_repository.peak_committed,
+                    at=now,
+                    window_seconds=window_seconds,
+                    step_seconds=_PEAK_STEP_SECONDS,
+                )
+                pods_read = pool.submit(
+                    self.usage_repository.peak_pods,
+                    at=now,
+                    window_seconds=window_seconds,
+                    step_seconds=_PEAK_STEP_SECONDS,
+                )
+                committed, pods = committed_read.result(), pods_read.result()
         except PrometheusError:
             logger.warning("Namespace peaks are unavailable", exc_info=True)
             return empty

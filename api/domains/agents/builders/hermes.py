@@ -23,7 +23,15 @@ from .artifacts import (
     artifact_command_volume,
     artifact_instructions,
 )
-from .common import INIT_CONTAINER_RESOURCES, _labels, _resource_name, _setting_ids, bot_mounts, bot_volumes
+from .common import (
+    INIT_CONTAINER_RESOURCES,
+    _labels,
+    _resource_name,
+    _setting_ids,
+    bot_mounts,
+    bot_volumes,
+    slack_bot_policy,
+)
 from .memory import (
     MEMORY_COMMAND,
     MEMORY_TOOL_INSTRUCTIONS,
@@ -235,12 +243,21 @@ def _hermes_config_core(
     }
 
 
-def _enable_listen_in(config: dict, rooms_by_platform: dict[str, list[str]]) -> None:
+# Where the listen-in guard reads the tools a listening turn may use. Hermes leaves top-level
+# keys that start with "_" alone.
+LISTEN_IN_GUARD_KEY = "_agentbarn_listen_in"
+
+
+def _enable_listen_in(
+    config: dict, rooms_by_platform: dict[str, list[str]], allowed_tools: list[str] | None = None
+) -> None:
     for platform, rooms in rooms_by_platform.items():
         config[platform][_LISTEN_IN_ROOM_SETTINGS[platform]] = rooms
         # Verbose output would post a listening turn's progress into the room.
         config["display"]["platforms"][platform].update(tool_progress="off", interim_assistant_messages=False)
     config["plugins"]["enabled"].append("agentbarn-listen-in")
+    if allowed_tools is not None:
+        config[LISTEN_IN_GUARD_KEY] = {"allowed_tools": list(allowed_tools)}
     # Each queued message must stay its own turn with its own classification, and
     # an unaddressed message must neither interrupt a turn nor be acknowledged.
     config["display"].update(busy_input_mode="queue", busy_text_mode="interrupt", busy_ack_enabled=False)
@@ -264,8 +281,11 @@ def build_hermes_gateway_config(
     slack_listen_in: list[str] | None = None,
     discord_listen_in: list[str] | None = None,
     custom_slack: bool = False,
+    slack_allowed_bots: bool = False,
     whatsapp_settings: dict | None = None,
+    listen_in_allowed_tools: list[str] | None = None,
 ) -> dict:
+    """``listen_in_allowed_tools`` limits the tools a listen-in turn may use; None allows them all."""
     plugins = ["telemetry-push", "agentbarn-tasks", "agentbarn-workflows", "agentbarn-notices"]
     if (
         native_slack
@@ -296,7 +316,10 @@ def build_hermes_gateway_config(
         }
         # Slack's markdown block renders standard markdown, tables included, where
         # mrkdwn would fence them as code. Hermes resends plain mrkdwn if rejected.
-        config["platforms"] = {"slack": {"extra": {"markdown_blocks": True}}}
+        slack_extra: dict = {"markdown_blocks": True}
+        if slack_allowed_bots:
+            slack_extra["allow_bots"] = "mentions"
+        config["platforms"] = {"slack": {"extra": slack_extra}}
         # The Agent's Verbose mode. Progress accumulates in one edited message
         # rather than a permanent Slack line per tool call.
         config["display"]["platforms"]["slack"] = {
@@ -360,13 +383,15 @@ def build_hermes_gateway_config(
             "tool_progress_grouping": "accumulate",
             "interim_assistant_messages": verbose_mode,
         }
+    for display in config["display"]["platforms"].values():
+        display["long_running_notifications"] = False
     listen_in = {
         "slack": slack_listen_in if native_slack else None,
         "discord": discord_listen_in if native_discord else None,
         "telegram": _setting_ids(telegram_settings or {}, "listen_in_chat_ids") if not agentbarn_telegram else None,
     }
     if rooms_by_platform := {platform: rooms for platform, rooms in listen_in.items() if rooms}:
-        _enable_listen_in(config, rooms_by_platform)
+        _enable_listen_in(config, rooms_by_platform, listen_in_allowed_tools)
     return config
 
 
@@ -447,6 +472,9 @@ def native_slack_env(
     }
     if settings.get("group_policy", "allowlist") == "allowlist":
         env["SLACK_ALLOWED_CHANNELS"] = ",".join(settings.get("channel_ids") or [])
+    env["AGENTBARN_SLACK_BOT_POLICY"] = slack_bot_policy(settings)
+    if env["AGENTBARN_SLACK_BOT_POLICY"] == "allowlist":
+        env["AGENTBARN_SLACK_ALLOWED_BOTS"] = ",".join(settings["allowed_bot_ids"])
     if api_url := settings.get("api_url"):
         # Read by agentbarn-slack-compat, which routes only calls carrying these tokens.
         env["AGENTBARN_SLACK_COMPAT_API_URL"] = api_url

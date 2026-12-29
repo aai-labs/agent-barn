@@ -1,9 +1,11 @@
 """Extract testable Prometheus artifacts from the monitoring chart.
 
-Two modes:
+Three modes:
   rules              read `helm template` output on stdin, print the alert
                      groups from the Prometheus server ConfigMap
                      (alerting_rules.yml) as a plain promtool rules file
+  alertmanager       read `helm template` output on stdin, print the
+                     Alertmanager config (alertmanager.yml) for amtool
   dashboards <dir>   wrap every panel expr from the dashboard JSONs as a
                      recording rule so `promtool check rules` parse-checks
                      the PromQL (Grafana variables are substituted first)
@@ -32,6 +34,16 @@ def _rules() -> None:
                 yaml.safe_dump({"groups": yaml.safe_load(raw)["groups"]}, sys.stdout, sort_keys=False)
                 return
     sys.exit("no ConfigMap with alerting_rules.yml found on stdin")
+
+
+def _alertmanager() -> None:
+    for doc in yaml.safe_load_all(sys.stdin):
+        if doc and doc.get("kind") == "ConfigMap":
+            raw = doc.get("data", {}).get("alertmanager.yml")
+            if raw:
+                sys.stdout.write(raw)
+                return
+    sys.exit("no ConfigMap with alertmanager.yml found on stdin")
 
 
 def _dashboards(directory: str) -> None:
@@ -64,6 +76,8 @@ def _dashboards(directory: str) -> None:
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "rules":
         _rules()
+    elif len(sys.argv) >= 2 and sys.argv[1] == "alertmanager":
+        _alertmanager()
     elif len(sys.argv) >= 3 and sys.argv[1] == "dashboards":
         _dashboards(sys.argv[2])
     else:

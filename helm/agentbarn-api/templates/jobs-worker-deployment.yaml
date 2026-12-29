@@ -1,7 +1,5 @@
-{{- $jobs := include "agentbarn-api.jobsOnEngine" . }}
-{{- if $jobs }}
-# The worker that runs the periodic jobs the job engine owns (api/jobs_app.py). It exists
-# only while `jobsWorker.jobs` names a job; each job it names has no CronJob.
+# The worker that runs the platform's periodic jobs on the job engine (api/jobs_app.py):
+# every job whose chart switch is on (`agentbarn-api.jobSwitches`).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -49,7 +47,7 @@ spec:
           env:
             {{- include "agentbarn-api.apiEnv" . | nindent 12 }}
             - name: JOBS_ENABLED
-              value: {{ $jobs | quote }}
+              value: {{ include "agentbarn-api.enabledJobs" . | quote }}
             - name: HATCHET_CLIENT_SERVER_URL
               value: {{ .Values.jobsWorker.engineUrl | quote }}
             # Plain gRPC inside the namespace; the token carries the engine's address.
@@ -78,4 +76,3 @@ spec:
         - name: kubeconfig
           secret:
             secretName: {{ .Values.kubeconfigSecretName | default (printf "%s-kubeconfig" .Release.Name) }}
-{{- end }}

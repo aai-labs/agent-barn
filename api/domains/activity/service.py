@@ -13,6 +13,7 @@ from api.domains.activity.models import (
     AgentActivityCallRead,
     AgentActivitySummaryRead,
     AgentWakeRead,
+    BackgroundWake,
     PromptTokenDistribution,
 )
 from api.domains.activity.repository import ActivityRepository
@@ -36,6 +37,11 @@ class ActivityService:
     def latest_call_times_for_platform(self, agent_ids: list[UUID]) -> dict[UUID, datetime]:
         """Each Agent's latest model call, platform-wide. For `require_platform_admin` routes only."""
         return self.repository.latest_call_times_for_platform(agent_ids)
+
+    def background_wakes(self, agent: Agent, window: StatsWindow) -> list[BackgroundWake]:
+        """The Agent's background wakes in the window. The caller has already required
+        `activity.read` on it, and withholds the spend from a reader without `cost.read`."""
+        return self.repository.background_wakes(agent.id, agent.organization_id, window)
 
     def _require_agent(self, agent_id: UUID, context: CurrentUserContext) -> Agent:
         """Both permissions, because the answer mixes both kinds of fact.

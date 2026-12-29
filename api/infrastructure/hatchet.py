@@ -15,7 +15,7 @@ from hatchet_sdk.runnables.workflow import Standalone
 from api.core.jobs import STOP_GRACE_SECONDS, Job, JobStopped, run_job
 
 WORKER_NAME = "jobs"
-# Jobs that may run at the same moment. The busiest minute starts three.
+# Jobs that may run at the same moment. The busiest minute starts four.
 WORKER_SLOTS = 8
 # Hatchet releases a run it times out whether or not the worker's code has returned, and
 # then lets the next tick start. `run_job` therefore enforces the limit, and Hatchet's own
@@ -39,7 +39,7 @@ class HatchetJobEngine:
         return self.hatchet.task(
             name=job.name,
             on_crons=[job.cron],
-            # The CronJobs' `concurrencyPolicy: Forbid`: a tick that finds a run in flight is dropped.
+            # One run of a job at a time: a tick that finds a run in flight is dropped.
             concurrency=ConcurrencyStrategy(expression="'singleton'", max_runs=1, strategy="CANCEL_NEWEST"),
             execution_timeout=timedelta(seconds=job.timeout_seconds) + ENGINE_TIMEOUT_MARGIN,
             retries=job.retries,

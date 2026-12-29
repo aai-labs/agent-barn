@@ -1,0 +1,6 @@
+{
+  "runtimes": ["openclaw"],
+  "category": "feature",
+  "priority": "recommended",
+  "summary": "Command approval can be set to Auto, Manual or Off, and destructive system commands are always refused."
+}

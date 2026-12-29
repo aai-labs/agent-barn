@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import NamedTuple
@@ -263,13 +264,30 @@ class ConversationRepository:
             ).all()
         return [_reviewed(row) for row in rows]
 
+    def agents_stored_for_review(self, agent_ids: Collection[UUID], *, after: datetime, until: datetime) -> set[UUID]:
+        """Those of `agent_ids` with a message stored in (`after`, `until`]."""
+        if not agent_ids:
+            return set()
+        with Session(self.delegate.engine) as session:
+            return set(
+                session.exec(
+                    select(col(AgentChatMessage.agent_id))
+                    .where(
+                        col(AgentChatMessage.agent_id).in_(agent_ids),
+                        col(AgentChatMessage.created_at) > after,
+                        col(AgentChatMessage.created_at) <= until,
+                    )
+                    .distinct()
+                ).all()
+            )
+
     def stored_for_review(
         self, agent_id: UUID, *, after: datetime, after_id: UUID | None = None, until: datetime, limit: int
     ) -> list[ReviewedMessage]:
         """At most `limit` messages stored in (`after`, `until`], oldest stored first. With
         `after_id`, those stored at `after` with a greater id come first: rows stored at one
         moment are paged by id.
-        The window is a minute or so, so `ix_agent_chat_message_created_at` keeps it short."""
+        The window is an hour at most, so `ix_agent_chat_message_created_at` keeps it short."""
         with Session(self.delegate.engine) as session:
             rows = session.exec(
                 select(AgentChatMessage)

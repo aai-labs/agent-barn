@@ -16,7 +16,7 @@ Organization-scoped URLs require a real current Membership. Agent and subordinat
 
 ## Source map and change impact
 
-Authentication and management: `../../api/domains/api_keys/`, `../../api/domains/auth/utils.py`. Discovery and public guides: `../../api/domains/discovery/`, `../../api/developer_docs/`. Account UI: `../../ui/src/features/account/`. Security events: `../../api/domains/events/`.
+Authentication and management: `../../api/domains/api_keys/`, `../../api/domains/auth/utils.py`. Discovery and public guides: `../../api/domains/discovery/`, `../../api/developer_docs/`. Account UI: `../../web/src/features/account/`. Security events: `../../api/domains/events/`.
 
 Changes to any user-authenticated route must preserve session and key access and accurately update OpenAPI and developer guides. Changes to Agent/subordinate resource access must follow the RBAC implementation brief. Incompatible v1 wire changes require a new major API version.
 

@@ -1,4 +1,5 @@
 import errno
+import hashlib
 import json
 import ntpath
 import os
@@ -8,10 +9,23 @@ import shutil
 import stat
 import sys
 import tarfile
+from contextlib import closing
 from pathlib import Path
+from typing import Any, Literal, cast
+
+from botocore.exceptions import ClientError
+
+from api.infrastructure.s3.connection import garage_s3_client
+from api.infrastructure.s3.multipart import ByteBudgetExceeded, MultipartWriter
 
 ARCHIVE_NAME = "archive.tar.gz"
 MANIFEST_NAME = "manifest.json"
+
+# How an archive is compressed. Archives in Garage are zstd; those on PVCs, and
+# PVC archives copied into Garage unchanged, are gzip.
+FORMAT_TAR_GZ = "TAR_GZ"
+FORMAT_TAR_ZST = "TAR_ZST"
+_READ_MODES: dict[str, Literal["r|gz", "r|zst"]] = {FORMAT_TAR_GZ: "r|gz", FORMAT_TAR_ZST: "r|zst"}
 
 MODE_CAPTURE = "capture"
 MODE_RESTORE = "restore"
@@ -37,7 +51,43 @@ OWNER_RECORDED = "recorded"
 ENV_FIT_CHECK = "RESTORE_POINT_FIT_CHECK"
 FIT_CHECK_SKIPPED = "skip"
 
+# Archives in Garage. The Job reaches its Agent's bucket with a key of its own,
+# delivered through a Secret the Job owns.
+ENV_S3_ENDPOINT = "RESTORE_POINT_S3_ENDPOINT"
+ENV_S3_BUCKET = "RESTORE_POINT_S3_BUCKET"
+ENV_S3_ACCESS_KEY_ID = "RESTORE_POINT_S3_ACCESS_KEY_ID"
+ENV_S3_SECRET_ACCESS_KEY = "RESTORE_POINT_S3_SECRET_ACCESS_KEY"
+# Capture into this object, writing at most ENV_MAX_ARCHIVE_BYTES.
+ENV_DEST_OBJECT = "RESTORE_POINT_DEST_OBJECT"
+ENV_MAX_ARCHIVE_BYTES = "RESTORE_POINT_MAX_ARCHIVE_BYTES"
+# Set to LIMITED_BY_GARAGE when Garage's free space set that maximum, so an archive past it is
+# not blamed on the Agent's own limit.
+ENV_ARCHIVE_LIMITED_BY = "RESTORE_POINT_ARCHIVE_LIMITED_BY"
+LIMITED_BY_GARAGE = "garage"
+# Restore: the safety copy goes to this object, and the archive is read from that one.
+ENV_BACKUP_OBJECT = "RESTORE_POINT_BACKUP_OBJECT"
+ENV_ARCHIVE_OBJECT = "RESTORE_POINT_ARCHIVE_OBJECT"
+ENV_ARCHIVE_FORMAT = "RESTORE_POINT_ARCHIVE_FORMAT"
+ENV_ARCHIVE_SHA256 = "RESTORE_POINT_ARCHIVE_SHA256"
+# What the archive in Garage takes once extracted, as its capture measured it. Without it the
+# fit check reads the whole object once more to measure it.
+ENV_ARCHIVE_CONTENT_BYTES = "RESTORE_POINT_ARCHIVE_CONTENT_BYTES"
+# An archive in Garage keeps the owner and permissions of the volume it was captured from in
+# its object metadata, as a volume's archive keeps them in its manifest.
+OBJECT_OWNER_UID = "owner-uid"
+OBJECT_OWNER_GID = "owner-gid"
+OBJECT_OWNER_MODE = "owner-mode"
+
 SIZE_SETTING_NAME = "RESTORE_POINT_SIZE"
+STORAGE_LIMIT_SETTING_NAME = "RESTORE_POINT_MAX_BYTES_PER_AGENT"
+STORAGE_LIMIT_MESSAGE = (
+    "This Agent's restore points have reached their storage limit. Delete older restore points, "
+    f"or raise {STORAGE_LIMIT_SETTING_NAME}."
+)
+GARAGE_SPACE_MESSAGE = (
+    "Restore point storage does not have enough free space for this archive. Delete older restore points, "
+    "or ask a platform administrator to add storage."
+)
 
 EXIT_BACKUP_FAILED = 2
 EXIT_RESTORE_FAILED = 3
@@ -133,6 +183,10 @@ class DestinationFullError(Exception):
     pass
 
 
+class StorageLimitError(Exception):
+    """The archive would not fit in what the Agent may store in Garage."""
+
+
 def _matches_prefix(rel_path: str, prefixes: tuple[str, ...]) -> bool:
     return any(rel_path == prefix or rel_path.startswith(prefix + "/") for prefix in prefixes)
 
@@ -214,8 +268,8 @@ def _parent_directories(rel_path: str) -> list[str]:
     return ["/".join(parts[: depth + 1]) for depth in range(len(parts))]
 
 
-def capture(source: Path, dest: Path, runtime: str) -> dict:
-    archive_path = dest / ARCHIVE_NAME
+def _add_tree(tar: tarfile.TarFile, source: Path, runtime: str) -> dict:
+    """Archive what the runtime keeps of `source`, and count what a live capture met."""
     file_count = 0
     # Files that vanished (skipped) or shrank (changed) while a live capture read them.
     skipped = 0
@@ -228,60 +282,127 @@ def capture(source: Path, dest: Path, runtime: str) -> dict:
     # reads it to tell whether the files fit; the archive's own size is compressed.
     content_bytes = 0
     directories: set[str] = set()
-    try:
-        with tarfile.open(archive_path, "w:gz") as tar:
-            for path, rel_path in _walk_included_files(source, runtime):
-                try:
-                    info = tar.gettarinfo(path, arcname=rel_path)
-                except FileNotFoundError:
-                    skipped += 1
-                    continue
-                try:
-                    tarfile.data_filter(info, "")
-                except tarfile.FilterError:
-                    left_out += 1
-                    continue
-                if info.isreg():
-                    stream = _open_regular_file(path)
-                    if stream is None:
-                        skipped += 1
-                        continue
-                    with stream:
-                        info.size = os.fstat(stream.fileno()).st_size
-                        reader = _ExactSizeReader(stream, info.size)
-                        tar.addfile(info, reader)
-                    changed += reader.shrank
-                else:
-                    tar.addfile(info)
-                    content_bytes += CONTENT_BLOCK_BYTES
-                file_count += 1
-                if info.isreg():
-                    content_bytes += _whole_blocks(info.size)
-                directories.update(_parent_directories(rel_path))
-    except OSError as exc:
-        if exc.errno == errno.ENOSPC:
-            archive_path.unlink(missing_ok=True)
-            raise DestinationFullError(
-                f"The restore point volume ran out of space while archiving. Raise {SIZE_SETTING_NAME}."
-            ) from exc
-        raise
-
-    manifest = {
-        "bytes": archive_path.stat().st_size,
+    for path, rel_path in _walk_included_files(source, runtime):
+        try:
+            info = tar.gettarinfo(path, arcname=rel_path)
+        except FileNotFoundError:
+            skipped += 1
+            continue
+        try:
+            tarfile.data_filter(info, "")
+        except tarfile.FilterError:
+            left_out += 1
+            continue
+        if info.isreg():
+            stream = _open_regular_file(path)
+            if stream is None:
+                skipped += 1
+                continue
+            with stream:
+                info.size = os.fstat(stream.fileno()).st_size
+                reader = _ExactSizeReader(stream, info.size)
+                tar.addfile(info, reader)
+            changed += reader.shrank
+        else:
+            tar.addfile(info)
+            content_bytes += CONTENT_BLOCK_BYTES
+        file_count += 1
+        if info.isreg():
+            content_bytes += _whole_blocks(info.size)
+        directories.update(_parent_directories(rel_path))
+    return {
         "file_count": file_count,
         "skipped": skipped,
         "changed": changed,
         "left_out": left_out,
         "content_bytes": content_bytes + len(directories) * CONTENT_BLOCK_BYTES,
+    }
+
+
+def _volume_owner(source: Path) -> dict:
+    source_stat = source.stat()
+    return {
         # Who owns the volume, so a restore onto a new one can give the files back to the Agent.
-        "owner_uid": source.stat().st_uid,
-        "owner_gid": source.stat().st_gid,
+        "owner_uid": source_stat.st_uid,
+        "owner_gid": source_stat.st_gid,
         # And its permissions: a new volume's root is open to everyone, and not every runtime
         # narrows it again at start.
-        "owner_mode": stat.S_IMODE(source.stat().st_mode),
+        "owner_mode": stat.S_IMODE(source_stat.st_mode),
     }
+
+
+def capture(source: Path, dest: Path, runtime: str) -> dict:
+    archive_path = dest / ARCHIVE_NAME
+    try:
+        with tarfile.open(archive_path, "w:gz") as tar:
+            counts = _add_tree(tar, source, runtime)
+    except OSError as exc:
+        if exc.errno == errno.ENOSPC:
+            archive_path.unlink(missing_ok=True)
+            raise DestinationFullError(
+                f"The restore point volume ran out of space. Raise {SIZE_SETTING_NAME} and capture again."
+            ) from exc
+        raise
+
+    manifest = {"bytes": archive_path.stat().st_size, **counts, **_volume_owner(source)}
     (dest / MANIFEST_NAME).write_text(json.dumps(manifest))
     return manifest
+
+
+def _is_quota_refusal(exc: ClientError) -> bool:
+    """Garage refuses an upload over the bucket quota when it completes, as AccessDenied."""
+    error = exc.response.get("Error", {})
+    return error.get("Code") == "AccessDenied" and "quota" in str(error.get("Message", "")).lower()
+
+
+def _owner_metadata(owner: dict) -> dict[str, str]:
+    return {
+        OBJECT_OWNER_UID: str(owner["owner_uid"]),
+        OBJECT_OWNER_GID: str(owner["owner_gid"]),
+        OBJECT_OWNER_MODE: str(owner["owner_mode"]),
+    }
+
+
+def capture_to_object(
+    source: Path,
+    runtime: str,
+    client: Any,
+    bucket: str,
+    key: str,
+    max_bytes: int,
+    *,
+    over_budget_message: str = STORAGE_LIMIT_MESSAGE,
+) -> dict:
+    """Stream a zstd archive of `source` into one object, never holding it on disk.
+
+    The upload stops as soon as it passes `max_bytes`: Garage checks the bucket quota
+    only once every byte is already stored, so the quota cannot stop a large capture.
+    `over_budget_message` says what set `max_bytes`; the quota is always the Agent's limit.
+    """
+    owner = _volume_owner(source)
+    try:
+        with (
+            MultipartWriter(client, bucket, key, max_bytes=max_bytes, metadata=_owner_metadata(owner)) as writer,
+            tarfile.open(fileobj=cast(Any, writer), mode="w|zst") as tar,
+        ):
+            counts = _add_tree(tar, source, runtime)
+    except ByteBudgetExceeded as exc:
+        raise StorageLimitError(over_budget_message) from exc
+    except ClientError as exc:
+        if _is_quota_refusal(exc):
+            raise StorageLimitError(STORAGE_LIMIT_MESSAGE) from exc
+        raise
+    uploaded = writer.result
+    if uploaded is None:
+        raise RuntimeError("The archive upload did not complete")
+    return {
+        "bytes": uploaded.size,
+        **counts,
+        **owner,
+        "object_key": key,
+        "format": FORMAT_TAR_ZST,
+        "sha256": uploaded.sha256,
+    }
 
 
 def _assert_member_is_safe(member: tarfile.TarInfo, target: Path) -> None:
@@ -296,17 +417,31 @@ def _assert_member_is_safe(member: tarfile.TarInfo, target: Path) -> None:
 def validate_archive(archive_path: Path, target: Path) -> None:
     try:
         with tarfile.open(archive_path, "r:gz") as tar:
-            for member in tar:
-                _assert_member_is_safe(member, target)
-                if not member.isfile():
-                    continue
-                stream = tar.extractfile(member)
-                if stream is None:
-                    continue
-                while stream.read(_READ_CHUNK_BYTES):
-                    pass
+            _check_members(tar, target)
     except (tarfile.TarError, OSError, EOFError) as exc:
         raise ArchiveValidationError(f"The archive could not be read: {exc}") from exc
+
+
+def _check_members(tar: tarfile.TarFile, target: Path) -> None:
+    """Refuse any member extraction would reject, and read every file to its end."""
+    for member in tar:
+        _assert_member_is_safe(member, target)
+        if not member.isfile():
+            continue
+        stream = tar.extractfile(member)
+        if stream is None:
+            continue
+        while stream.read(_READ_CHUNK_BYTES):
+            pass
+
+
+def _members_content_bytes(tar: tarfile.TarFile) -> int:
+    content_bytes = 0
+    directories: set[str] = set()
+    for member in tar:
+        content_bytes += _whole_blocks(member.size) if member.isreg() else CONTENT_BLOCK_BYTES
+        directories.update(_parent_directories(member.name))
+    return content_bytes + len(directories) * CONTENT_BLOCK_BYTES
 
 
 def archive_content_bytes(archive_path: Path) -> int:
@@ -315,13 +450,69 @@ def archive_content_bytes(archive_path: Path) -> int:
     Measured from the archive itself, so a restore point captured before captures recorded it,
     or whose measurements the API could not read, is checked too.
     """
-    content_bytes = 0
-    directories: set[str] = set()
     with tarfile.open(archive_path, "r:gz") as tar:
-        for member in tar:
-            content_bytes += _whole_blocks(member.size) if member.isreg() else CONTENT_BLOCK_BYTES
-            directories.update(_parent_directories(member.name))
-    return content_bytes + len(directories) * CONTENT_BLOCK_BYTES
+        return _members_content_bytes(tar)
+
+
+class _HashingReader:
+    """Passes an object's bytes through while hashing them."""
+
+    def __init__(self, stream) -> None:
+        self.stream = stream
+        self.digest = hashlib.sha256()
+
+    def read(self, size: int = -1) -> bytes:
+        data = self.stream.read(size)
+        self.digest.update(data)
+        return data
+
+    def drain(self) -> None:
+        while self.read(_READ_CHUNK_BYTES):
+            pass
+
+
+def _object_error(exc: ClientError) -> str:
+    error = exc.response.get("Error", {})
+    return str(error.get("Message") or error.get("Code") or exc)
+
+
+def _read_mode(archive_format: str) -> Literal["r|gz", "r|zst"]:
+    mode = _READ_MODES.get(archive_format)
+    if mode is None:
+        raise ArchiveValidationError(f"Unknown archive format {archive_format!r}")
+    return mode
+
+
+def object_content_bytes(client: Any, bucket: str, key: str, archive_format: str) -> int:
+    """What extracting an archive in Garage writes, read from the object itself.
+
+    For an archive whose capture did not record it, such as one a volume held before
+    captures measured their files.
+    """
+    response = client.get_object(Bucket=bucket, Key=key)
+    with tarfile.open(fileobj=response["Body"], mode=_read_mode(archive_format)) as tar:
+        return _members_content_bytes(tar)
+
+
+def validate_object(client: Any, bucket: str, key: str, archive_format: str, sha256: str, target: Path) -> str:
+    """Read the whole archive once without touching `target`, and return its ETag.
+
+    The extraction pass reads the object again, and only while it still has this ETag.
+    """
+    mode = _read_mode(archive_format)
+    try:
+        response = client.get_object(Bucket=bucket, Key=key)
+        reader = _HashingReader(response["Body"])
+        with tarfile.open(fileobj=cast(Any, reader), mode=mode) as tar:
+            _check_members(tar, target)
+        reader.drain()
+    except ClientError as exc:
+        raise ArchiveValidationError(f"The archive could not be read: {_object_error(exc)}") from exc
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        raise ArchiveValidationError(f"The archive could not be read: {exc}") from exc
+    if sha256 and reader.digest.hexdigest() != sha256:
+        raise ArchiveValidationError("The archive does not match the checksum recorded when it was captured.")
+    return response["ETag"]
 
 
 def volume_capacity_bytes(target: Path) -> int:
@@ -336,7 +527,10 @@ def volume_capacity_bytes(target: Path) -> int:
 
 
 def assert_archive_fits(target: Path, archive_dir: Path) -> None:
-    needed = archive_content_bytes(archive_dir / ARCHIVE_NAME)
+    assert_content_fits(target, archive_content_bytes(archive_dir / ARCHIVE_NAME))
+
+
+def assert_content_fits(target: Path, needed: int) -> None:
     capacity = volume_capacity_bytes(target)
     if needed > capacity:
         raise ArchiveTooLargeError(
@@ -414,6 +608,55 @@ def apply_archive(target: Path, archive_dir: Path, *, recorded_owner: bool = Fal
         os.chmod(target, mode)
 
 
+def _recorded_object_owner(metadata: dict[str, str]) -> tuple[tuple[int, int] | None, int | None]:
+    """The owner and permissions an archive in Garage recorded, each when its capture did."""
+
+    def number(name: str) -> int | None:
+        value = metadata.get(name)
+        return int(value) if value is not None and value.isdigit() else None
+
+    uid, gid, mode = number(OBJECT_OWNER_UID), number(OBJECT_OWNER_GID), number(OBJECT_OWNER_MODE)
+    owner = (uid, gid) if uid is not None and gid is not None else None
+    return owner, mode
+
+
+def apply_object(
+    client: Any,
+    bucket: str,
+    key: str,
+    archive_format: str,
+    sha256: str,
+    target: Path,
+    *,
+    recorded_owner: bool = False,
+) -> None:
+    """Put an archive from Garage back onto `target`, without spooling it to disk.
+
+    Nothing is wiped until a full read of the archive has passed every check, and Garage
+    has opened the object again for the extraction, pinned to the ETag the check saw. Owners
+    follow `apply_archive`, with the recorded ones read from the object's metadata.
+    """
+    etag = validate_object(client, bucket, key, archive_format, sha256, target)
+    try:
+        response = client.get_object(Bucket=bucket, Key=key, IfMatch=etag)
+    except ClientError as exc:
+        raise ArchiveValidationError(f"The archive changed while it was being checked: {_object_error(exc)}") from exc
+
+    with closing(response["Body"]) as body:
+        # Read before the wipe empties a volume in use.
+        use_recorded = recorded_owner or _is_new_volume(target)
+        target_stat = target.stat()
+        owner, mode = _recorded_object_owner(response.get("Metadata") or {}) if use_recorded else (None, None)
+        uid, gid = owner or (target_stat.st_uid, target_stat.st_gid)
+        _wipe_contents(target)
+        with tarfile.open(fileobj=body, mode=_READ_MODES[archive_format]) as tar:
+            tar.extractall(target, filter="data")
+
+    _apply_ownership(target, uid, gid)
+    if mode is not None:
+        os.chmod(target, mode)
+
+
 def restore(target: Path, backup: Path, archive_dir: Path, runtime: str) -> None:
     capture(target, backup, runtime)
     apply_archive(target, archive_dir)
@@ -438,12 +681,86 @@ def _required_env(name: str) -> Path:
     return Path(value)
 
 
+def _required_text(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise SystemExit(f"{name} is required")
+    return value
+
+
+def _bucket() -> tuple[Any, str]:
+    client = garage_s3_client(
+        _required_text(ENV_S3_ENDPOINT),
+        _required_text(ENV_S3_ACCESS_KEY_ID),
+        _required_text(ENV_S3_SECRET_ACCESS_KEY),
+        read_timeout=120,
+    )
+    return client, _required_text(ENV_S3_BUCKET)
+
+
+def _capture_into(source: Path, runtime: str, dest_dir: str | None, dest_object: str | None) -> dict:
+    if dest_object:
+        client, bucket = _bucket()
+        max_bytes = int(_required_text(ENV_MAX_ARCHIVE_BYTES))
+        limited_by_garage = os.environ.get(ENV_ARCHIVE_LIMITED_BY) == LIMITED_BY_GARAGE
+        return capture_to_object(
+            source,
+            runtime,
+            client,
+            bucket,
+            dest_object,
+            max_bytes,
+            over_budget_message=GARAGE_SPACE_MESSAGE if limited_by_garage else STORAGE_LIMIT_MESSAGE,
+        )
+    if not dest_dir:
+        raise SystemExit(f"{ENV_DEST} or {ENV_DEST_OBJECT} is required")
+    return capture(source, Path(dest_dir), runtime)
+
+
+def _assert_fits(target: Path) -> None:
+    archive_object = os.environ.get(ENV_ARCHIVE_OBJECT)
+    if not archive_object:
+        assert_archive_fits(target, _required_env(ENV_ARCHIVE))
+        return
+    recorded = os.environ.get(ENV_ARCHIVE_CONTENT_BYTES, "")
+    if recorded.isdigit():
+        assert_content_fits(target, int(recorded))
+        return
+    client, bucket = _bucket()
+    assert_content_fits(
+        target, object_content_bytes(client, bucket, archive_object, _required_text(ENV_ARCHIVE_FORMAT))
+    )
+
+
+def _apply(target: Path, recorded_owner: bool) -> None:
+    archive_object = os.environ.get(ENV_ARCHIVE_OBJECT)
+    if archive_object:
+        client, bucket = _bucket()
+        apply_object(
+            client,
+            bucket,
+            archive_object,
+            _required_text(ENV_ARCHIVE_FORMAT),
+            os.environ.get(ENV_ARCHIVE_SHA256, ""),
+            target,
+            recorded_owner=recorded_owner,
+        )
+        return
+    apply_archive(target, _required_env(ENV_ARCHIVE), recorded_owner=recorded_owner)
+
+
 def main() -> None:
     mode = os.environ.get(ENV_MODE, MODE_CAPTURE)
     runtime = os.environ.get(ENV_RUNTIME, RUNTIME_HERMES)
 
     if mode == MODE_CAPTURE:
-        emit_result(capture(_required_env(ENV_SOURCE), _required_env(ENV_DEST), runtime))
+        source = _required_env(ENV_SOURCE)
+        try:
+            manifest = _capture_into(source, runtime, os.environ.get(ENV_DEST), os.environ.get(ENV_DEST_OBJECT))
+        except StorageLimitError as exc:
+            emit_failure(str(exc))
+            raise SystemExit(1) from exc
+        emit_result(manifest)
         return
 
     if mode != MODE_RESTORE:
@@ -451,27 +768,27 @@ def main() -> None:
 
     target = _required_env(ENV_TARGET)
     backup = os.environ.get(ENV_BACKUP)
-    archive_dir = _required_env(ENV_ARCHIVE)
+    backup_object = os.environ.get(ENV_BACKUP_OBJECT)
 
     try:
         if os.environ.get(ENV_FIT_CHECK) != FIT_CHECK_SKIPPED:
-            assert_archive_fits(target, archive_dir)
+            _assert_fits(target)
     except ArchiveTooLargeError as exc:
         emit_failure(str(exc))
         raise SystemExit(EXIT_RESTORE_TOO_LARGE) from exc
-    except tarfile.TarError, OSError, EOFError:
+    except tarfile.TarError, OSError, EOFError, ClientError:
         # An archive that cannot be read is refused by validation, with its own reason.
         pass
 
-    if backup:
+    if backup or backup_object:
         try:
-            emit_result(capture(target, Path(backup), runtime))
+            emit_result(_capture_into(target, runtime, backup, backup_object))
         except Exception as exc:
             emit_failure(f"pre-restore capture failed: {exc}")
             raise SystemExit(EXIT_BACKUP_FAILED) from exc
 
     try:
-        apply_archive(target, archive_dir, recorded_owner=os.environ.get(ENV_OWNER) == OWNER_RECORDED)
+        _apply(target, recorded_owner=os.environ.get(ENV_OWNER) == OWNER_RECORDED)
     except Exception as exc:
         emit_failure(f"restore failed: {exc}")
         raise SystemExit(EXIT_RESTORE_FAILED) from exc

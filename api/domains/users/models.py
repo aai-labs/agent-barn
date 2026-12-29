@@ -4,7 +4,7 @@ from uuid import UUID, uuid7
 
 from fastapi import Query
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import EmailStr, StringConstraints
+from pydantic import ConfigDict, EmailStr, StringConstraints
 from sqlalchemy import Column, DateTime, Index
 from sqlmodel import Field
 
@@ -29,6 +29,8 @@ class User(BaseModel, table=True):
     full_name: str | None = None
     hashed_password: str
     is_platform_admin: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    # Reads the Platform Usage page and nothing else on the platform; never writes there.
+    is_platform_viewer: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
     security_stamp: str = Field(default_factory=lambda: uuid7().hex)
     email_verified_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     # Google's stable account id ("sub"), set the first time the user signs in with Google.
@@ -65,6 +67,7 @@ class UserRead(BaseModel):
     full_name: str | None = None
     email: str
     is_platform_admin: bool
+    is_platform_viewer: bool = False
     email_verified_at: datetime | None = None
     # Set for users who signed themselves up; they don't create further Organizations.
     signed_up_at: datetime | None = None
@@ -116,8 +119,21 @@ class PlatformPrivilegeUpdate(PydanticBaseModel):
     ]
 
 
+class PlatformViewerUpdate(PydanticBaseModel):
+    is_platform_viewer: bool
+    reason: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=1000),
+    ]
+
+
 class UserUpdate(PydanticBaseModel):
-    full_name: str | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    ]
 
 
 class UserPasswordChange(PydanticBaseModel):

@@ -30,7 +30,7 @@ def test_slack_settings_retire_announce_steps_and_discard_legacy_values():
     assert_that(schema["properties"], not_(has_key("verbose_mode")))
     legacy_settings = SlackSettings.model_validate({"verbose_mode": True})
     assert_that(legacy_settings.model_dump(), not_(has_key("verbose_mode")))
-    assert_that(SlackPlatformPlugin(CONFIG).descriptor.schema_version, equal_to(2))
+    assert_that(SlackPlatformPlugin(CONFIG).descriptor.schema_version, equal_to(3))
 
 
 def test_slack_listen_in_channels_must_be_allowed_channels():

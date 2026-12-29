@@ -685,10 +685,15 @@ class AnomalyService:
         return override_read(override)
 
     def list_anomalies(
-        self, agent_id: UUID, context: CurrentUserContext, pagination: Pagination
+        self,
+        agent_id: UUID,
+        context: CurrentUserContext,
+        pagination: Pagination,
+        *,
+        statuses: Collection[ReviewStatus] = (),
     ) -> PaginatedItems[AgentAnomalyRead]:
         agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_READ, READ_DENIED_DETAIL)
-        items, total = self.anomaly_repository.list_anomalies(agent.id, pagination)
+        items, total = self.anomaly_repository.list_anomalies(agent.id, statuses, pagination)
         return PaginatedItems(
             page=pagination.page,
             page_size=pagination.size,

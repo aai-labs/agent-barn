@@ -363,7 +363,6 @@ def test_main_compose_adopts_standalone_storage_without_changing_bytes(tmp_path)
         )
         model = json.loads(rendered.stdout)
         assert_that("garage" in model["services"], equal_to(True))
-        assert_that("artifact-purge" in model["services"], equal_to(True))
         for suffix in ("metadata", "data"):
             assert_that(model["volumes"][suffix]["name"], equal_to(before["project"] + "_" + suffix))
         identifier = subprocess.run([*adopted_compose, "ps", "-q", "garage"], capture_output=True, check=True).stdout

@@ -180,7 +180,7 @@ Only an Owner (`billing.manage`) subscribes, and only an Organization on Credit 
 
 Spend in a period is the spend the Billing balance counts, as of the last snapshot, minus what it was when the period began; healing that lands after a period ended is accepted drift (see [the ADR](../adr/2026-11-08-tier-usage-is-credit.md)). Stripe's periods are its own; the demo provider's are 30 days.
 
-The **Tier sweep** (`tier-sweep` CronJob, `make run-tier-sweep`) finishes activations that stopped partway, ends demo periods that have run out, ends past-due subscriptions whose grace period is over (cancelling them at Stripe), and applies holds whose deadline has passed. A Platform Administrator ends a demo subscription's period at once with **End period now** on its Platform page (`POST /platform/organizations/{id}/subscription/end-period`); a Stripe subscription's is refused (`409`).
+The **Tier sweep** (`tier-sweep` job, `make run-tier-sweep`) finishes activations that stopped partway, ends demo periods that have run out, ends past-due subscriptions whose grace period is over (cancelling them at Stripe), and applies holds whose deadline has passed. A Platform Administrator ends a demo subscription's period at once with **End period now** on its Platform page (`POST /platform/organizations/{id}/subscription/end-period`); a Stripe subscription's is refused (`409`).
 
 ### Stripe events
 
@@ -231,15 +231,15 @@ The web app edits the catalog under **Platform → Settings → Tiers**: a table
 | A new Organization's Tier (sign-up onto Free or none, further Organizations onto none) and the trial's terms on the Free row | `../../api/domains/subscriptions/plans.py`, behind `OrganizationPlans`; asked by `../../api/domains/auth/google_sign_in.py`, `OrganizationService.create_organization_for_current_user`, `TrialSettingsRepository` and `TrialSettingsService`; the trial settings' save through `TrialTermsEditor` (`../../api/domains/tiers/trial_terms.py`) |
 | Assignment by a Platform Administrator | `../../api/domains/subscriptions/assignment.py`, `../../api/domains/subscriptions/routes.py` |
 | Migrations | `../../api/migrations/versions/55e07653f502_add_tier_catalog.py`, `../../api/migrations/versions/86bca32c95be_free_replaces_the_trial.py`, `../../api/migrations/versions/38de1199ae19_add_subscriptions_and_allowance.py` |
-| Platform Settings section, entitlement hook | `../../ui/src/features/tiers/` |
-| Platform Organization Tier card | `../../ui/src/features/organizations/components/tier-card.tsx` |
-| Settings → Tier | `../../ui/src/features/tiers/components/tier-holds-panel.tsx` |
-| Billing subscription panel, onboarding tier step | `../../ui/src/features/billing/components/subscription-panel.tsx`, `../../ui/src/features/onboarding/components/tier-step.tsx` |
-| Tests | `../../api/tests/unit/test_tier_usage_policy.py`, `../../api/tests/unit/test_tier_boundary.py`, `../../api/tests/integration/test_platform_tiers.py`, `../../api/tests/integration/test_organization_tiers.py`, `../../api/tests/integration/test_tier_holds.py`, `../../api/tests/integration/test_free_tier_signup.py`, `../../api/tests/integration/test_subscriptions.py`, `../../api/tests/integration/test_stripe_subscriptions.py`, `../../api/tests/integration/test_tier_catalog_migration.py`, `../../ui/tests/e2e/platform-tiers.spec.ts`, `../../ui/tests/e2e/organization-tiers.spec.ts`, `../../ui/tests/e2e/tier-subscriptions.spec.ts` |
+| Platform Settings section, entitlement hook | `../../web/src/features/tiers/` |
+| Platform Organization Tier card | `../../web/src/features/organizations/components/tier-card.tsx` |
+| Settings → Tier | `../../web/src/features/tiers/components/tier-holds-panel.tsx` |
+| Billing subscription panel, onboarding tier step | `../../web/src/features/billing/components/subscription-panel.tsx`, `../../web/src/features/onboarding/components/tier-step.tsx` |
+| Tests | `../../api/tests/unit/test_tier_usage_policy.py`, `../../api/tests/unit/test_tier_boundary.py`, `../../api/tests/integration/test_platform_tiers.py`, `../../api/tests/integration/test_organization_tiers.py`, `../../api/tests/integration/test_tier_holds.py`, `../../api/tests/integration/test_free_tier_signup.py`, `../../api/tests/integration/test_subscriptions.py`, `../../api/tests/integration/test_stripe_subscriptions.py`, `../../api/tests/integration/test_tier_catalog_migration.py`, `../../web/tests/e2e/platform-tiers.spec.ts`, `../../web/tests/e2e/organization-tiers.spec.ts`, `../../web/tests/e2e/tier-subscriptions.spec.ts` |
 
 ## Change impact
 
-A new feature key or Platform needs the API enums (`TierFeature`, `CommunicationPlatform`) and the UI's lists in `../../ui/src/features/tiers/utils.ts` to move together. Changing a seeded Tier's values needs a migration; `SEED_TIERS` must then match it.
+A new feature key or Platform needs the API enums (`TierFeature`, `CommunicationPlatform`) and the UI's lists in `../../web/src/features/tiers/utils.ts` to move together. Changing a seeded Tier's values needs a migration; `SEED_TIERS` must then match it.
 
 A new action that adds or enables something a Tier restricts needs a `UsageAction`, its rule in `_RULES`, a `usage.check` call after authorization, a row in the table above, an integration test, and the matching UI control hidden through `useTierEntitlements`. A new kind of thing a Tier restricts also needs `over_tier`'s computation (`TierRepository.coverage`), a hold in `TierRepository.apply_holds`, its release path, and a list in Settings → Tier.
 

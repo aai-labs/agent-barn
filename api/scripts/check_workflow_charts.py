@@ -57,16 +57,12 @@ def main() -> None:
             raise RuntimeError(result.stderr)
         documents = [document for document in yaml.safe_load_all(result.stdout) if document]
         workloads = {
-            document["metadata"]["name"]: document
-            for document in documents
-            if document["kind"] in {"Deployment", "CronJob"}
+            document["metadata"]["name"]: document for document in documents if document["kind"] == "Deployment"
         }
-        for name in ("workflow-test", "workflow-test-worker", "workflow-test-workflow-maintenance"):
+        # workflow-maintenance runs in the jobs worker.
+        for name in ("workflow-test", "workflow-test-worker", "workflow-test-jobs"):
             workload = workloads[name]
-            spec = workload["spec"]
-            if workload["kind"] == "CronJob":
-                spec = spec["jobTemplate"]["spec"]
-            pod = spec["template"]["spec"]
+            pod = workload["spec"]["template"]["spec"]
             container = pod["containers"][0]
             env = {entry["name"]: entry.get("value") for entry in container["env"]}
             assert env.get("K8S_NAMESPACE") == "workflow-staging", name

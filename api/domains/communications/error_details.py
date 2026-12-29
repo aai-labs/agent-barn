@@ -91,6 +91,14 @@ _RUNTIME_CODES = {
     "MODEL_UNAVAILABLE": (
         "The model service is not responding, so this agent could not reply. Try again in a few minutes."
     ),
+    "MODEL_CREDIT_EXHAUSTED": (
+        "The model provider's account has run out of credit. Ask a Platform Administrator to add credit."
+    ),
+    "MODEL_NOT_FOUND": (
+        "The model this agent uses isn't available, so it cannot reply right now. "
+        "Ask your administrator to check the agent's model setup."
+    ),
+    "MODEL_BUSY": ("The model service is busy right now, so this agent could not reply. Try again in a few minutes."),
     AGENT_INTERRUPTED: (
         "The agent stopped while working on this. Check what it finished, then send your message again."
     ),
@@ -101,10 +109,12 @@ _RUNTIME_CODE_CATEGORIES = {
     "MODEL_KEY_REJECTED": CommunicationErrorCategory.AUTHENTICATION,
     "MODEL_ACCESS_DENIED": CommunicationErrorCategory.AUTHORIZATION,
     "MODEL_UNAVAILABLE": CommunicationErrorCategory.PROVIDER_UNAVAILABLE,
+    "MODEL_NOT_FOUND": CommunicationErrorCategory.CONFIGURATION,
+    "MODEL_BUSY": CommunicationErrorCategory.RATE_LIMITED,
     AGENT_INTERRUPTED: CommunicationErrorCategory.PROVIDER_UNAVAILABLE,
     AGENT_DOWN: CommunicationErrorCategory.PROVIDER_UNAVAILABLE,
 }
-_RETRYABLE_RUNTIME_CODES = frozenset({"MODEL_UNAVAILABLE", AGENT_INTERRUPTED})
+_RETRYABLE_RUNTIME_CODES = frozenset({"MODEL_UNAVAILABLE", "MODEL_BUSY", AGENT_INTERRUPTED})
 _SUMMARY_BY_HTTP_STATUS = {
     402: "The provider reports exhausted credits or billing; add credits to the provider account, then retry",
 }

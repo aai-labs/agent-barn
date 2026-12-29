@@ -20,7 +20,7 @@ The pod belongs to the Parent Agent.
 - Start, stop, restart, Agent Size, image updates and Restore Points act on the Parent Agent and are refused on a Bot. There is no way to stop one Bot.
 - A Bot's status mirrors its Parent Agent's, except that a Bot whose own setup fails is in error while the others run; a Bot whose model its Organization can no longer use fails this way, recorded as `MODEL_UNAVAILABLE` ([Agents](agents.md#state-model)). When the Parent Agent fails to start or its runtime exits, its Bots go into error with it and their runtime keys are revoked.
 - Changing a Bot restarts the Parent Agent and all its Bots (Apply & Restart), also when the Bot is in error while its Parent Agent runs.
-- Deleting a Bot takes effect at the Parent Agent's next restart. Deleting the Parent Agent deletes its Bots.
+- Deleting a Bot takes effect at the Parent Agent's next restart; its ConfigMap and Secret stay until the Parent Agent stops. Deleting the Parent Agent deletes its Bots and removes the ConfigMap and Secret of every Bot, live or deleted.
 - A Bot on a tier hold is not served. Holding a running Bot, or switching off one of its Slack, Telegram or Discord Connections, restarts its Parent Agent without it. A held Bot keeps its data and is served again once released and the Parent Agent restarts.
 - Every start issues each Bot fresh runtime keys. The LiteLLM key is created once per Agent and kept across starts.
 - On Hermes, every start prunes each served Bot's ended sessions as Hermes's gateway prunes the Parent Agent's: those inactive for 30 days, at most once a day, under the Bot's own `sessions` settings. The gateway prunes only the Parent Agent's `state.db`, so `bot-setup.py` runs the same Hermes call in each Bot profile. A prune that fails is logged and the Bot is still served. Ended cron sessions are kept for 7 days only, in the Parent Agent's and every Bot's `state.db`: `session-prune.py` prunes them at every start and then daily (see [runtime and deployment](../architecture/runtime-and-deployment.md)).
@@ -57,6 +57,7 @@ Each Bot keeps its own SOUL and instructions, sessions, model and LiteLLM key, s
 - Bots support Slack, Telegram, Discord and Web Chat. Microsoft Teams and Agent Barn Telegram are refused on Bots.
 - A Bot's scheduled jobs and webhook results are delivered from the Bot's own account on its own platform. On OpenClaw, the trigger server creates each job owned by its agent and pinned to that agent's account, `default` for the Parent Agent. OpenClaw runs a job an agent schedules as that agent and refuses another agent's job to it.
 - On OpenClaw, when an agent's message or scheduled job names a platform, it is sent from that agent's own account there. It is refused when the agent has no account of its own on that platform or names another agent's account, so no agent posts through another's app or bot. A Bot's message that names no platform is also sent from its own account, and is refused where the Bot has none rather than sent from the Parent Agent's. A Bot's job that names no platform is pinned to its own account only when the Bot was asked for it on that account. OpenClaw runs a job under its delivery account and lets a run list or remove its own job only when that is the account the job was asked for on, which is `default` in Web Chat, so a job pinned there could never end its own schedule. Any post from a Bot's session on a platform from an account other than its own is cancelled when it is sent (`message_sending`), so an unpinned job still never posts from the Parent Agent's account. A job a Bot is asked for in Web Chat that names a platform is still pinned, so its runs can't remove it themselves; it can be removed in a conversation. The Parent Agent's is left as it is.
+- A Bot's Slack Connection has its own Bot access and Allowed bots, on both runtimes, and the Bot runs its own conversation check and pauses with its own keys; see [Mention gating](../architecture/runtime-and-deployment.md#mention-gating).
 - On OpenClaw, a Bot can listen in its own rooms. Room events are set per agent, so only the Bot's own unmentioned messages in its rooms become room events, and the gateway's one listen-in guard reads the Bot's own rooms and its Slack history with the Bot's own app; see [runtime and deployment](../architecture/runtime-and-deployment.md).
 - On Hermes, a Bot can listen in its own rooms. Its profile gets its own copy of the listen-in guard and its own startup check, the guard reads only the Bot's rooms, classifies only messages on the Bot's own apps and posts through them, and each Bot always carries its own room list in its platform settings, empty when it has none, so it never falls back to the Parent Agent's process-wide rooms.
 
@@ -82,7 +83,7 @@ Each Bot keeps its own SOUL and instructions, sessions, model and LiteLLM key, s
 - Logs, diagnostics, resource usage, Restore Points and File Sync belong to the Parent Agent and cover every Bot. Logs cannot be split per Bot.
 - A Parent Agent's Restore Point captures every Bot's sessions, memory and scheduled jobs, but not its secrets or generated files. On OpenClaw that keeps each Bot's `agents/<id>` sessions, its own `USER.md` and work in `workspace-<id>`, and its trigger receipts, and leaves out the instructions and skills `bot-setup.py` rewrites and the credential and config folders (`.config`, `.local`, `aai-cli`) in `bots/<id>`. A Bot's database row isn't rolled back: a Bot deleted after the capture stays deleted and its restored files are removed at the next start, and a Bot created after the capture starts with no history.
 - A Bot's tool calls, activity, costs, conversations and memory are its own.
-- Health shows the Parent Agent's pod, and for each Bot whether the pod is serving it.
+- Health shows the Parent Agent's pod, and for each Bot whether the pod is serving it. If a Bot isn't running, the message suggests restarting its Parent Agent and contacting support with both names if the error returns. Members without restart access can ask someone who can manage the Parent Agent's lifecycle.
 
 ## Access
 
@@ -97,7 +98,7 @@ Each Bot keeps its own SOUL and instructions, sessions, model and LiteLLM key, s
 - An "Agent" menu group holds Logs, Resource usage, File sync, Restore points and Size, and always acts on the Parent Agent. Every Agent on either runtime shows it, with or without Bots.
 - Home shows the Parent Agent with its Bot count.
 - The UI states that Bots share one trust boundary wherever Bots are created or shared.
-- The UI is the same on both runtimes, except that the New bot dialog and a Bot's settings offer no command approval on OpenClaw.
+- The UI is the same on both runtimes, except that the New bot dialog offers Manual under an OpenClaw Parent Agent whatever the Parent Agent uses, because each OpenClaw Bot has its own command approval mode.
 
 ## Runtime upgrades
 

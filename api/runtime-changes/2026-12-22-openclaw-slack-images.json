@@ -1,0 +1,6 @@
+{
+  "runtimes": ["openclaw"],
+  "category": "fix",
+  "priority": "recommended",
+  "summary": "Agents see images people send when their model accepts them, and can open files from earlier Slack messages in the same conversation."
+}

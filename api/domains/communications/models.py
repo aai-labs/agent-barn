@@ -130,7 +130,7 @@ class CommunicationJournalStage(str, enum.Enum):
     POLICY_REJECTED = "policy_rejected"
     QUEUED = "queued"
     AGENT_CLAIMED = "agent_claimed"
-    # A native runtime asked someone to approve a command, and the answer it got.
+    # A runtime asked someone to approve a command, and got an answer.
     APPROVAL_REQUESTED = "approval_requested"
     APPROVAL_ANSWERED = "approval_answered"
     MODEL_COMPLETED = "model_completed"
@@ -848,6 +848,8 @@ class RuntimeDeliveryRead(PydanticBaseModel):
     envelope: NormalizedCommunicationEnvelope
     progress_updates: bool = True
     live_updates: bool = False
+    # What the person wrote, as an answer to an approval: `envelope.text` can carry framing for the model.
+    answer: str = ""
 
 
 class RuntimeLiveUpdate(PydanticBaseModel):

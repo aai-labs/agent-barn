@@ -514,7 +514,7 @@ migration and rollback guidance.
 ## Change impact and deferred slices
 
 Implementation lives in `api/domains/workflows/` and
-`ui/src/features/workflows/`.
+`web/src/features/workflows/`.
 Approval notices live in `api/domains/workflows/approval_notices.py` and
 `approval_notice_repository.py`, with the Slack calls behind
 `api/domains/communications/slack_messaging.py`.
@@ -656,7 +656,7 @@ rejected rather than silently truncated.
 The trigger server starts a new runtime session (`workflow-<attempt id>`): Hermes
 through `/v1/runs` with its event stream, OpenClaw through
 `/v1/chat/completions`. The Agent replies with a JSON summary; plain prose is
-accepted as the summary. Malformed result envelopes receive one correction turn in the same session, instructing the Agent not to repeat work or use tools. If correction fails, the attempt reports a non-retryable failure rather than recording malformed output as successful prose. Machine routes at `/workflow-runtime/v1/attempts/{id}`
+accepted as the summary. A step whose reply is a [model proxy notice](../architecture/runtime-and-deployment.md#model-proxy-notices), such as a spent limit, fails with that notice as the reason. Malformed result envelopes receive one correction turn in the same session, instructing the Agent not to repeat work or use tools. If correction fails, the attempt reports a non-retryable failure rather than recording malformed output as successful prose. Machine routes at `/workflow-runtime/v1/attempts/{id}`
 (`handoff`, `result`, `failure`) are outside the product API and public discovery.
 A derived capability binds one attempt/generation. Handoff and outcome admission
 check current initiator authority, Agent lifecycle, generation, attempt state and
@@ -677,8 +677,9 @@ atomically. Exact duplicate results are acknowledged without
 replaying progression; changed or stale results are rejected.
 
 Cancellation records CANCELLING before stopping. New handoff/result admission fails
-immediately; the trigger server is asked to stop the session (best effort, which
-stops a Hermes run) and CANCELLED is recorded. Work the session already performed
+immediately; the trigger server is asked to stop the session (best effort: it stops
+a Hermes run, or closes an OpenClaw turn's connection, on which OpenClaw stops the turn
+and its running command) and CANCELLED is recorded. Work the session already performed
 is not undone. Completed summaries remain
 available. Deleting an Agent fences and stops its attempts and cancels its active
 runs; the runs remain readable as described under
@@ -725,12 +726,12 @@ also reach one person in Slack ([Send approval requests](#send-approval-requests
 
 Terms follow [`CONTEXT.md`](../../CONTEXT.md): **Workflow Approval Request**,
 **Approval Decision** and **Awaiting Approval**. Approvals extend the Agent's own
-Hermes command approval; they never widen what its approval mode allows.
+command approval; they never widen what its approval mode allows.
 
-- **Coverage.** Hermes only. A command Hermes's policy does not flag (approval mode
-  `off`, or `auto` judging it safe) runs unattended. OpenClaw raises no approval
-  events, so its steps stay unattended under its `auto` policy; support is
-  [AF-444](https://aai-labs.atlassian.net/browse/AF-444).
+- **Coverage.** Both runtimes. A command the Agent's policy does not flag (approval mode
+  `off`, or `auto` judging it safe) runs unattended. An OpenClaw Agent in `manual` asks
+  about every command. The bullets below describe Hermes; [OpenClaw steps](#openclaw-steps)
+  says what differs.
 - **Live window.** On `approval.request` the trigger server reports the verbatim
   command to `POST /workflow-runtime/v1/attempts/{id}/approvals` and polls
   `GET …/approvals/{request_id}`. Only a verbatim `command` of at most 100,000
@@ -786,7 +787,7 @@ Hermes command approval; they never widen what its approval mode allows.
 - **UI.** A request awaiting a decision leads the run page: an amber approval card
   with the exact command, a live countdown or the paused explanation, optional
   guidance, and Approve/Decline when `allowed_actions` includes `decide`. The card
-  states that Hermes supplies no target, parameters or rationale. The run badge reads
+  states that this is everything the runtime reports about the command. The run badge reads
   "Waiting on you" (live) or "Awaiting approval · paused" and the step's rail marker
   turns amber. Decided commands stay on their step: rail chips count approvals and
   declines, and step detail lists each command, its outcome, decider and guidance.
@@ -795,6 +796,32 @@ Hermes command approval; they never widen what its approval mode allows.
 - **Inbox.** The Organization Workflows page's **Runs** tab leads with the runs
   waiting on approval across the Agents the viewer can read; an Agent's Workflows
   tab shows the same for that Agent alone. See [UI and configuration](#ui-and-configuration).
+
+### OpenClaw steps
+
+OpenClaw raises no approval events. Its `agentbarn-approvals` plugin holds the command and
+asks the step's own trigger server, `POST /agent-triggers/v1/workflow-steps/approvals`, with
+the runtime key the two share inside the pod. The trigger server matches the session to a
+step it is running, else answers 404 and the command is refused. It then uses the same
+requests, live window, parking and decisions as for Hermes. The differences:
+
+- The request holds the whole command, followed by its folder, variable names, node and
+  elevated rights when set. Invisible and text-direction characters appear as codes such as
+  `\u{202e}`. A command over 100,000 characters is refused.
+- A step asks about one command at a time; a second one waits for the first decision.
+  The window counts from when the plugin first held a command of that model reply.
+- Approve lets that one command run. Decline and parking close the turn's connection, on
+  which OpenClaw stops the turn. After a decline the same session continues with the guidance.
+- When one model reply holds several commands, OpenClaw starts them only after each has been
+  decided. A decline or parking therefore also stops the ones approved before it, which the run
+  page still shows as approved. The continuation prompt, on both runtimes, tells the Agent that
+  other commands of that reply may not have run.
+- Before continuing a session, the trigger server reads its history from OpenClaw
+  (`GET /sessions/{key}/history`) and fails the step when there is none, because OpenClaw
+  would start an unknown session afresh.
+- Time spent waiting for a person does not count towards the turn's 15 minutes.
+- Sub-agents a step starts cannot ask. The decision model decides about their commands, and
+  one it does not allow is refused.
 
 Migration `d1a390e7b2c4` adds `workflow_approval_request`, a partial index on open
 (`LIVE`/`PARKED`) requests and the `AWAITING_APPROVAL` run state; downgrade blocks
@@ -994,8 +1021,8 @@ other Agent are deleted, and creators, default Agents and run titles are dropped
 
 PR [#326](https://github.com/aai-labs/agent-barn/pull/326) is merged into
 staging. This local integration slice closes automatic replay of failed/expired
-attempts and repeat trigger admission after restart. Live Agent-session execution,
-OpenClaw stop/quiescence and run-read-policy coordination still need acceptance.
+attempts and repeat trigger admission after restart. Live Agent-session execution
+and run-read-policy coordination still need acceptance.
 Callback/storage fencing does not prove tools stopped or that external writes are
 safe to repeat. Artifact and run reads retain the current `agent.read` boundary.
 

@@ -1,15 +1,23 @@
 import ast
+import contextlib
+import hashlib
+import http.client
 import importlib.util
 import json
 import runpy
 import threading
+import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 import yaml
 
+_NOTICE = "A model spend limit has been reached, so this agent cannot reply right now."
 _SCRIPT = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "agent-trigger-server.py"
 
 
@@ -363,7 +371,7 @@ def _step_reports(monkeypatch, trigger_server, reply=None, error=None, runtime="
     def run(*args, **kwargs):
         if error:
             raise error
-        return reply
+        return next(reply) if isinstance(reply, Iterator) else reply
 
     monkeypatch.setattr(trigger_server, "_post_json", post)
     monkeypatch.setattr(trigger_server, "_hermes_step", run)
@@ -379,6 +387,43 @@ def test_a_completed_step_reports_the_agents_summary(monkeypatch, trigger_server
     reports = _step_reports(monkeypatch, trigger_server, reply=reply, runtime=runtime)
     assert reports == [("result", {"summary": "Found 3 leads", "criteria_met": True})]
     assert "a" not in trigger_server._STEPS
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+@pytest.mark.parametrize(
+    ("reply", "refused_ago", "refused"),
+    [
+        (_NOTICE, 0, True),
+        (f"Looking at the leads.\n\n{_NOTICE}", 0, True),
+        ("Found 3 leads.", 0, False),
+        (_NOTICE, 3600, False),
+    ],
+)
+def test_a_step_that_ends_with_the_relays_sentence_fails_with_it_as_the_reason(
+    monkeypatch, trigger_server, tmp_path, runtime, reply, refused_ago, refused
+) -> None:
+    marker = tmp_path / "marker.json"
+    given = {"code": "SPEND_LIMIT_REACHED", "text": _NOTICE, "at": time.time() + 1 - refused_ago}
+    marker.write_text(json.dumps({**given, "replies": [given]}))
+    monkeypatch.setattr(trigger_server, "_LLM_ERROR_MARKER", str(marker))
+
+    reports = _step_reports(monkeypatch, trigger_server, reply=reply, runtime=runtime)
+
+    if refused:
+        assert reports == [("failure", {"reason": _NOTICE, "needs_attention": False})]
+    else:
+        assert reports == [("result", {"summary": reply, "criteria_met": True})]
+
+
+@pytest.mark.parametrize("env", [{"GATEWAY_MULTIPLEX_PROFILES": "1"}, {"RUNTIME_SESSION_PREFIX": "agent:main:"}])
+def test_a_bots_trigger_server_reads_the_record_of_its_own_key(monkeypatch, env) -> None:
+    keys = {"OPENAI_API_KEY": "sk-bot", "LITELLM_API_KEY": "sk-bot"}
+    for name, value in {**keys, **env, "AGENTBARN_LLM_ERROR_MARKER": "/tmp/marker.json"}.items():
+        monkeypatch.setenv(name, value)
+
+    module = runpy.run_path(str(_SCRIPT))
+
+    assert module["_LLM_ERROR_MARKER"] == f"/tmp/marker.json.{hashlib.sha256(b'sk-bot').hexdigest()[:16]}"
 
 
 def test_plain_prose_still_counts_as_the_step_summary(monkeypatch, trigger_server) -> None:
@@ -409,6 +454,19 @@ def test_malformed_result_is_corrected_without_repeating_work(monkeypatch, trigg
     trigger_server._run_workflow_step("a", "token", "http://api/attempts/a")
     assert len(prompts) == 2 and "Do not use tools or repeat any work" in prompts[1]
     assert reports == [("failure", {"reason": "Not done", "retryable": False})]
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_a_correction_the_model_refuses_fails_with_that_reason(monkeypatch, trigger_server, tmp_path, runtime) -> None:
+    marker = tmp_path / "marker.json"
+    given = {"code": "SPEND_LIMIT_REACHED", "text": _NOTICE, "at": time.time() + 1}
+    marker.write_text(json.dumps({**given, "replies": [given]}))
+    monkeypatch.setattr(trigger_server, "_LLM_ERROR_MARKER", str(marker))
+    replies = iter(['{"summary": "Done", "criteria_met": false', _NOTICE])
+
+    reports = _step_reports(monkeypatch, trigger_server, reply=replies, runtime=runtime)
+
+    assert reports == [("failure", {"reason": _NOTICE, "needs_attention": False})]
 
 
 def test_uncorrectable_result_fails_without_another_attempt(monkeypatch, trigger_server) -> None:
@@ -904,6 +962,308 @@ def test_a_decision_that_wins_the_park_race_is_still_honoured(monkeypatch, trigg
     result, hermes, _ = _approval_step(monkeypatch, trigger_server, {"state": "APPROVED"}, live_seconds=0)
     assert result == "Deployed"
     assert ("/v1/runs/run-1/approval", {"choice": "once"}) in hermes
+
+
+# --- commands an OpenClaw step asks about --------------------------------------
+
+_STEP_SESSION = "workflow-018f0f6d-2d51-7d82-a8ef-1b646c15bd8e"
+_QUESTION = {
+    "session_key": f"agent:main:{_STEP_SESSION}",
+    "run_id": "turn-1",
+    "command": "rm -rf ./out",
+    "age_seconds": 12,
+}
+
+
+class _FakeOpenClaw:
+    """OpenClaw over real HTTP: the first turn asks about its commands before it answers, or keeps working."""
+
+    def __init__(
+        self,
+        trigger_server,
+        listener,
+        questions: list[dict],
+        *,
+        history_status: int = 200,
+        history=("x",),
+        working: bool = False,
+    ):
+        self.turns: list[dict] = []
+        self.answers: list[tuple[int, dict]] = []
+        self.started = threading.Event()
+        self.disconnected = threading.Event()
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            timeout = 5
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.turns.append({"key": self.headers["X-OpenClaw-Session-Key"], **body})
+                fake.started.set()
+                if working:
+                    self._wait_for_disconnect()
+                    return
+                if len(fake.turns) == 1 and questions:
+                    with ThreadPoolExecutor() as pool:
+                        asked = [pool.submit(_ask_step, listener, question) for question in questions]
+                        fake.answers.extend(answer.result() for answer in asked)
+                    if any(status != 200 or answer["choice"] != "once" for status, answer in fake.answers):
+                        self._wait_for_disconnect()
+                        return
+                self._reply(200, {"choices": [{"message": {"content": f"Turn {len(fake.turns)}"}}]})
+
+            def do_GET(self):
+                fake.turns.append({"history": self.path})
+                self._reply(history_status, {"messages": list(history)})
+
+            def _wait_for_disconnect(self):
+                with contextlib.suppress(TimeoutError):
+                    if self.connection.recv(1) == b"":
+                        fake.disconnected.set()
+
+            def _reply(self, status, body):
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, format, *args):
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        trigger_server.RUNTIME_API_URL = f"http://127.0.0.1:{self.server.server_port}"
+
+
+def _ask_step(listener, question: dict, key: str = "runtime-key") -> tuple[int, dict]:
+    connection = http.client.HTTPConnection("127.0.0.1", listener.server_port, timeout=10)
+    connection.request(
+        "POST",
+        "/agent-triggers/v1/workflow-steps/approvals",
+        json.dumps(question),
+        {"Authorization": f"Bearer {key}"},
+    )
+    response = connection.getresponse()
+    return response.status, json.loads(response.read())
+
+
+@pytest.fixture
+def openclaw_listener(monkeypatch, trigger_server):
+    monkeypatch.setattr(trigger_server, "RUNTIME_KIND", "openclaw")
+    monkeypatch.setattr(trigger_server, "RUNTIME_API_KEY", "runtime-key")
+    monkeypatch.setattr(trigger_server, "RUNTIME_SESSION_PREFIX", "agent:main:")
+    monkeypatch.setattr(trigger_server, "_APPROVAL_POLL_SECONDS", 0.01)
+    listener = ThreadingHTTPServer(("127.0.0.1", 0), trigger_server.TriggerHandler)
+    threading.Thread(target=listener.serve_forever, daemon=True).start()
+    yield listener
+    listener.shutdown()
+    listener.server_close()
+
+
+def _openclaw_approval(monkeypatch, trigger_server, listener, decide, questions=(_QUESTION,), live_seconds=30, **given):
+    openclaw = _FakeOpenClaw(trigger_server, listener, list(questions), **given)
+    platform = []
+
+    def post(url, token, body, *, method="POST"):
+        platform.append((method, url.removeprefix("http://api/attempts/a"), body))
+        if url.endswith("/approvals"):
+            return {"id": f"r{len(platform)}", "live_seconds": live_seconds}
+        return decide() if url.endswith("/park") or method == "GET" else None
+
+    monkeypatch.setattr(trigger_server, "_post_json", post)
+    trigger_server._STEPS["a"] = {"run_id": None, "stopped": False}
+    try:
+        result = trigger_server._openclaw_step(
+            "a", _STEP_SESSION, "Do the step", callback=("token", "http://api/attempts/a")
+        )
+    except Exception as exc:  # returned so each test can assert on the exact outcome
+        result = exc
+    finally:
+        openclaw.server.shutdown()
+        openclaw.server.server_close()
+    return result, openclaw, platform
+
+
+def test_an_approved_openclaw_command_runs_once_and_the_turn_continues(
+    monkeypatch, trigger_server, openclaw_listener
+) -> None:
+    result, openclaw, platform = _openclaw_approval(
+        monkeypatch, trigger_server, openclaw_listener, lambda: {"state": "APPROVED"}
+    )
+
+    assert (result, openclaw.answers) == ("Turn 1", [(200, {"choice": "once"})])
+    method, path, raised = platform[0]
+    assert (method, path) == ("POST", "/approvals")
+    assert (raised["command"], raised["runtime_run_id"]) == ("rm -rf ./out", "turn-1")
+    assert 12 <= raised["age_seconds"] < 15
+    assert platform[-1] == ("POST", "/approvals/r1/released", {})
+
+
+def test_a_declined_openclaw_command_ends_the_turn_and_resumes_with_the_guidance(
+    monkeypatch, trigger_server, openclaw_listener
+) -> None:
+    decision = {"state": "DECLINED", "prompt": "Do not run it. Write to ./tmp instead"}
+    result, openclaw, platform = _openclaw_approval(monkeypatch, trigger_server, openclaw_listener, lambda: decision)
+
+    assert openclaw.answers == [(200, {"choice": "deny"})]
+    assert openclaw.disconnected.wait(5)
+    history, resumed = openclaw.turns[1:]
+    assert history == {"history": f"/sessions/agent:main:{_STEP_SESSION}/history?limit=1"}
+    assert resumed["messages"] == [{"role": "user", "content": decision["prompt"]}]
+    assert resumed["key"] == openclaw.turns[0]["key"]
+    assert result == f"Turn {len(openclaw.turns)}"
+    assert not any(path.endswith("/released") for _, path, _ in platform)
+
+
+def test_an_unanswered_openclaw_command_parks_and_ends_the_turn(monkeypatch, trigger_server, openclaw_listener) -> None:
+    result, openclaw, platform = _openclaw_approval(
+        monkeypatch, trigger_server, openclaw_listener, lambda: {"state": "PARKED"}, live_seconds=0
+    )
+
+    assert isinstance(result, trigger_server.ApprovalParked)
+    assert openclaw.answers[0][0] == 409
+    assert openclaw.disconnected.wait(5)
+    assert ("POST", "/approvals/r1/park", {}) in platform
+
+
+def test_two_openclaw_commands_are_asked_about_one_at_a_time(monkeypatch, trigger_server, openclaw_listener) -> None:
+    second = {**_QUESTION, "command": "rm -rf ./build"}
+    result, openclaw, platform = _openclaw_approval(
+        monkeypatch, trigger_server, openclaw_listener, lambda: {"state": "APPROVED"}, questions=(_QUESTION, second)
+    )
+
+    assert (result, openclaw.answers) == ("Turn 1", [(200, {"choice": "once"})] * 2)
+    steps = [path.rsplit("/", 1)[-1] for method, path, _ in platform if method == "POST"]
+    assert steps == ["approvals", "released"] * 2
+
+
+def test_a_command_queued_behind_a_declined_one_is_never_put_to_a_person(
+    monkeypatch, trigger_server, openclaw_listener
+) -> None:
+    second = {**_QUESTION, "command": "rm -rf ./build"}
+    decide_at = time.monotonic() + 1
+    declined = {"state": "DECLINED", "prompt": "Do not run it."}
+    _, openclaw, platform = _openclaw_approval(
+        monkeypatch,
+        trigger_server,
+        openclaw_listener,
+        lambda: declined if time.monotonic() > decide_at else {"state": "LIVE"},
+        questions=(_QUESTION, second),
+    )
+
+    assert sorted(status for status, _ in openclaw.answers) == [200, 409]
+    assert [path for method, path, _ in platform if method == "POST"] == ["/approvals"]
+
+
+@pytest.mark.parametrize("given", [{"history_status": 404}, {"history": ()}])
+def test_an_openclaw_continuation_without_history_fails_instead_of_starting_blind(
+    monkeypatch, trigger_server, openclaw_listener, given
+) -> None:
+    openclaw = _FakeOpenClaw(trigger_server, openclaw_listener, [], **given)
+    trigger_server._STEPS["a"] = {"run_id": None, "stopped": False}
+
+    with pytest.raises(RuntimeError, match="could not be resumed"):
+        trigger_server._openclaw_step("a", _STEP_SESSION, "Approved", resume=True)
+
+    openclaw.server.shutdown()
+    assert [list(turn) for turn in openclaw.turns] == [["history"]]
+
+
+def test_cancelling_an_openclaw_step_that_waits_for_approval_ends_its_turn(
+    monkeypatch, trigger_server, openclaw_listener
+) -> None:
+    def cancel():
+        trigger_server.stop_workflow_step("a")
+        return {"state": "LIVE"}
+
+    result, openclaw, _ = _openclaw_approval(monkeypatch, trigger_server, openclaw_listener, cancel)
+
+    assert isinstance(result, RuntimeError) and "cancelled" in str(result)
+    assert openclaw.answers[0][0] == 409
+    assert openclaw.disconnected.wait(5)
+
+
+def test_cancelling_an_openclaw_step_while_the_agent_works_ends_its_turn(
+    monkeypatch, trigger_server, openclaw_listener
+) -> None:
+    monkeypatch.setattr(trigger_server, "_STEP_TIMEOUT_SECONDS", 3)
+    openclaw = _FakeOpenClaw(trigger_server, openclaw_listener, [], working=True)
+    trigger_server._STEPS["a"] = {"run_id": None, "stopped": False}
+
+    with ThreadPoolExecutor() as pool:
+        step = pool.submit(trigger_server._openclaw_step, "a", _STEP_SESSION, "Do the step")
+        assert openclaw.started.wait(5)
+        trigger_server.stop_workflow_step("a")
+        with pytest.raises(RuntimeError, match="cancelled"):
+            step.result()
+
+    assert openclaw.disconnected.wait(5)
+    openclaw.server.shutdown()
+    openclaw.server.server_close()
+
+
+def test_an_openclaw_step_cancelled_before_it_connects_starts_no_turn(trigger_server, openclaw_listener) -> None:
+    openclaw = _FakeOpenClaw(trigger_server, openclaw_listener, [])
+    trigger_server._STEPS["a"] = {"run_id": None, "stopped": True}
+
+    with pytest.raises(RuntimeError, match="cancelled"):
+        trigger_server._openclaw_step("a", _STEP_SESSION, "Do the step")
+
+    openclaw.server.shutdown()
+    openclaw.server.server_close()
+    assert openclaw.turns == []
+
+
+def test_a_failed_approval_report_ends_the_openclaw_turn(monkeypatch, trigger_server, openclaw_listener) -> None:
+    def unreachable():
+        raise trigger_server.DispatchError("Workflow callback is unreachable")
+
+    result, openclaw, _ = _openclaw_approval(monkeypatch, trigger_server, openclaw_listener, unreachable)
+
+    assert isinstance(result, trigger_server.DispatchError)
+    assert openclaw.answers[0][0] == 409
+
+
+def test_waiting_for_a_person_does_not_use_up_an_openclaw_steps_time(
+    monkeypatch, trigger_server, openclaw_listener
+) -> None:
+    monkeypatch.setattr(trigger_server, "_STEP_TIMEOUT_SECONDS", 0.5)
+    answer_at = time.monotonic() + 1.5
+
+    result, _, _ = _openclaw_approval(
+        monkeypatch,
+        trigger_server,
+        openclaw_listener,
+        lambda: {"state": "APPROVED" if time.monotonic() > answer_at else "LIVE"},
+    )
+
+    assert result == "Turn 1"
+
+
+@pytest.mark.parametrize(
+    ("question", "key", "status"),
+    [
+        (_QUESTION, "wrong", 401),
+        (_QUESTION, "runtime-key", 404),
+        ({**_QUESTION, "command": " "}, "runtime-key", 400),
+        ({**_QUESTION, "command": "x" * 100_001}, "runtime-key", 400),
+        ({**_QUESTION, "age_seconds": "soon"}, "runtime-key", 400),
+    ],
+)
+def test_a_step_question_needs_the_runtimes_key_a_running_step_and_a_command(
+    trigger_server, openclaw_listener, question, key, status
+) -> None:
+    trigger_server._STEPS.clear()
+
+    assert _ask_step(openclaw_listener, question, key)[0] == status
+
+
+def test_hermes_serves_no_step_questions(monkeypatch, trigger_server, openclaw_listener) -> None:
+    monkeypatch.setattr(trigger_server, "RUNTIME_KIND", "hermes")
+
+    assert _ask_step(openclaw_listener, _QUESTION)[0] == 404
 
 
 # --- always-allowed commands ---------------------------------------------------
