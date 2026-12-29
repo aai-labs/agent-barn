@@ -100,6 +100,8 @@ Signing an OAuth MCP server in for the Organization needs `mcp_server.manage`. S
 
 [Anomaly detection](../anomaly-detection.md#authorization) uses the Organization Permissions `anomaly.read` (see an Agent's Anomalies and normal, and whether detection is on) and `anomaly.manage` (turn detection on or off, change an Agent's sensitivity and hourly caps), held only by Owners and Admins. No Agent Access Role carries them: watching Agents is oversight of the Organization, so a Member who created or owns an Agent does not see its Anomalies. The Agent routes resolve the Agent through `AgentAuthorization.require_visible` first (`404` when concealed), then check the Organization grant (`403`).
 
+The Agent egress proxy adds the Organization Permissions `egress.read` (see the mode and where Agents connect) and `egress.manage` (change the mode), held only by Owners and Admins; no Agent Access Role carries them. No route uses them yet: the [epic change log](../agent-egress/CHANGELOG.md) says what has been delivered.
+
 ## Agent Access
 
 An Agent remains owned by its Organization. Agent Creator is immutable provenance; authority comes from implicit Organization governance or explicit Agent Access.

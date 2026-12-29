@@ -87,6 +87,8 @@ def test_organization_role_permission_matrix_is_exact():
         PermissionKey.MCP_SERVER_MANAGE,
         # Listing, renaming and revoking any of the Organization's Shared Transcripts.
         PermissionKey.SHARED_TRANSCRIPT_MANAGE,
+        PermissionKey.EGRESS_READ,
+        PermissionKey.EGRESS_MANAGE,
     }
     expected = {
         OrganizationRole.OWNER: owner_permissions,
