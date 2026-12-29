@@ -26,6 +26,7 @@ from hamcrest import (
     is_not,
     none,
 )
+from kubernetes.client.exceptions import ApiException
 from sqlmodel import Session
 from starlette.testclient import TestClient
 
@@ -34,6 +35,7 @@ from api.domains.agent_settings.models import OrganizationAgentSettings
 from api.domains.agents.builders import HERMES_DEFAULT_MAX_TURNS, OPENCLAW_BOOTSTRAP_MAX_CHARS
 from api.domains.agents.key_models import AgentKeyModelService
 from api.domains.agents.models import (
+    Agent,
     AgentSecret,
     AgentStatus,
     AgentTemplateOverrideSourceType,
@@ -1719,6 +1721,115 @@ def test_concurrent_delete_while_starting_is_rejected_as_conflict():
             assert_that(responses["start"].status_code, equal_to(status.HTTP_200_OK))
 
 
+def _mark_deleted(context, *agent_ids: UUID) -> None:
+    repository: AgentRepository = context.injector.get(AgentRepository)
+    with Session(repository.delegate.engine) as session:
+        for agent_id in agent_ids:
+            row = session.get(Agent, agent_id)
+            assert row is not None
+            row.deleted_at = datetime.now(UTC)
+            session.add(row)
+        session.commit()
+
+
+def _parent_and_bot_deleted_mid_start(context) -> tuple[MagicMock, Agent, Agent]:
+    """A Parent Agent with a Bot whose rows are soft-deleted while the start creates the
+    Deployment, its last create, so the start's save finds no live row. The calls made
+    until then are forgotten, so the test sees only what happens after."""
+    there_is_an_agent(name="Parent", agent_type=AgentType.HERMES)(context)
+    parent = context.agent
+    there_is_an_agent(name="Bot", agent_type=AgentType.HERMES, parent_agent_id=parent.id, bot_slot=1)(context)
+    bot = context.agent
+    context.agent = parent
+    k8s: MagicMock = context.injector.get(KubernetesClient)
+
+    def create_deployment(*args, **kwargs):
+        _mark_deleted(context, parent.id, bot.id)
+        k8s.reset_mock()
+
+    k8s.create_deployment.side_effect = create_deployment
+    return k8s, parent, bot
+
+
+def _names(method: MagicMock) -> list[str]:
+    return [call.args[0] for call in method.call_args_list]
+
+
+def test_start_whose_agent_is_deleted_before_its_save_removes_everything_it_made():
+    with given(_GIVEN) as context:
+        k8s, parent, bot = _parent_and_bot_deleted_mid_start(context)
+
+        with when("the Agent and its Bot are deleted while the start creates their runtime"):
+            response = context.client.post(f"{_BASE}/{parent.id}/start", headers=_auth(context))
+
+        with then("the start answers as it does for a deleted Agent"):
+            assert_that(response.status_code, equal_to(status.HTTP_404_NOT_FOUND))
+
+        with then("everything the start made is removed, the volume included"):
+            name = f"agent-{parent.id}"
+            for method in (k8s.delete_deployment, k8s.delete_service, k8s.delete_pvc):
+                assert_that(_names(method), equal_to([name]))
+            assert_that(_names(k8s.delete_config_map), contains_inanyorder(name, f"agent-{bot.id}"))
+            assert_that(_names(k8s.delete_secret), contains_inanyorder(name, f"agent-{bot.id}"))
+
+
+def test_start_whose_save_misses_a_live_agent_keeps_its_volume():
+    with given(_GIVEN) as context:
+        k8s, parent, _ = _parent_and_bot_deleted_mid_start(context)
+        repository: AgentRepository = context.injector.get(AgentRepository)
+        original_get_by_id = repository.get_by_id
+
+        def second_read_finds_it_live(agent_id: UUID):
+            return original_get_by_id(agent_id) or (parent if agent_id == parent.id else None)
+
+        with when("the save misses the Agent but a second read still finds it live"):
+            with patch.object(repository, "get_by_id", side_effect=second_read_finds_it_live):
+                response = context.client.post(f"{_BASE}/{parent.id}/start", headers=_auth(context))
+
+        with then("the start fails and its runtime is removed, but not the volume"):
+            assert_that(response.status_code, equal_to(status.HTTP_404_NOT_FOUND))
+            assert_that(_names(k8s.delete_deployment), equal_to([f"agent-{parent.id}"]))
+            k8s.delete_pvc.assert_not_called()
+
+
+def test_start_whose_agent_is_deleted_keeps_the_volume_when_the_database_fails():
+    with given(_GIVEN) as context:
+        k8s, parent, _ = _parent_and_bot_deleted_mid_start(context)
+        repository: AgentRepository = context.injector.get(AgentRepository)
+        original_get_by_id = repository.get_by_id
+
+        def database_fails_after_the_save(agent_id: UUID):
+            if k8s.delete_deployment.called:
+                raise RuntimeError("database unavailable")
+            return original_get_by_id(agent_id)
+
+        with when("the Agent is deleted mid-start and the database fails when it is read again"):
+            with patch.object(repository, "get_by_id", side_effect=database_fails_after_the_save):
+                response = context.client.post(f"{_BASE}/{parent.id}/start", headers=_auth(context))
+
+        with then("the start answers 404 and removes the runtime, but keeps the volume"):
+            assert_that(response.status_code, equal_to(status.HTTP_404_NOT_FOUND))
+            assert_that(_names(k8s.delete_deployment), equal_to([f"agent-{parent.id}"]))
+            k8s.delete_pvc.assert_not_called()
+
+
+def test_start_whose_agent_is_deleted_still_removes_the_rest_when_one_removal_fails():
+    with given(_GIVEN) as context:
+        k8s, parent, bot = _parent_and_bot_deleted_mid_start(context)
+        k8s.delete_service.side_effect = ApiException(status=500)
+
+        with when("the Agent is deleted mid-start and removing its Service fails"):
+            response = context.client.post(f"{_BASE}/{parent.id}/start", headers=_auth(context))
+
+        with then("the start still answers 404 and every other removal runs"):
+            name = f"agent-{parent.id}"
+            assert_that(response.status_code, equal_to(status.HTTP_404_NOT_FOUND))
+            assert_that(_names(k8s.delete_deployment), equal_to([name]))
+            assert_that(_names(k8s.delete_pvc), equal_to([name]))
+            assert_that(_names(k8s.delete_config_map), contains_inanyorder(name, f"agent-{bot.id}"))
+            assert_that(_names(k8s.delete_secret), contains_inanyorder(name, f"agent-{bot.id}"))
+
+
 def test_start_agent_rejects_model_removed_from_allowlist():
     with given(
         [
@@ -2068,6 +2179,27 @@ def test_delete_agent_removes_all_k8s_resources():
             k8s.delete_pvc.assert_called_once()
             k8s.delete_secret.assert_called_once()
             k8s.delete_config_map.assert_called_once()
+
+
+def test_delete_agent_removes_the_runtime_material_of_its_deleted_bots():
+    with given([*_GIVEN, there_is_an_agent(name="Parent", agent_type=AgentType.HERMES)]) as context:
+        parent = context.agent
+        there_is_an_agent(name="Live bot", agent_type=AgentType.HERMES, parent_agent_id=parent.id, bot_slot=1)(context)
+        live_bot = context.agent
+        there_is_an_agent(
+            name="Deleted bot", agent_type=AgentType.HERMES, parent_agent_id=parent.id, bot_slot=2, deleted=True
+        )(context)
+        deleted_bot = context.agent
+        k8s: MagicMock = context.injector.get(KubernetesClient)
+
+        with when("I delete a Parent Agent that has a live Bot and a deleted one"):
+            response = context.client.delete(f"{_BASE}/{parent.id}", headers=_auth(context))
+
+        with then("the ConfigMap and Secret of both Bots are removed with the Parent's"):
+            assert_that(response.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            names = [f"agent-{parent.id}", f"agent-{live_bot.id}", f"agent-{deleted_bot.id}"]
+            assert_that(_names(k8s.delete_config_map), contains_inanyorder(*names))
+            assert_that(_names(k8s.delete_secret), contains_inanyorder(*names))
 
 
 def test_delete_stopped_agent_still_removes_deployment():
