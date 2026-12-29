@@ -163,6 +163,7 @@ lists differ.
 activity-review: {{ if .Values.activityReview.enabled }}true{{ else }}false{{ end }}
 agent-autostop: {{ if .Values.agentIdleAutostop.enabled }}true{{ else }}false{{ end }}
 agent-health-check: true
+agent-leftover-report: {{ if .Values.agentLeftoverReport.enabled }}true{{ else }}false{{ end }}
 analytics-message-counts: {{ if eq (toString .Values.analyticsEnabled) "true" }}true{{ else }}false{{ end }}
 anomaly-checks: {{ if .Values.anomalyChecks.enabled }}true{{ else }}false{{ end }}
 artifact-purge: {{ if .Values.artifacts.purgeEnabled }}true{{ else }}false{{ end }}

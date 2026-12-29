@@ -792,7 +792,7 @@ pass from the host.
   `admin@example.com` with `HATCHET_ADMIN_PASSWORD` (default `Admin123!!`, read only when
   the engine first starts). Sign-up is off, so there is one tenant and the worker's token
   belongs to it.
-- **Which jobs run:** all eighteen, as in a cluster. That includes `agent-autostop`,
+- **Which jobs run:** all nineteen, as in a cluster. That includes `agent-autostop`,
   which stops local Agents nobody has used for the idle window. Set `JOBS_ENABLED` in
   `.env` to a comma-separated list to run fewer, then `make jobs-up`.
 - **What a job needs:** whatever its pass reads. `volume-alerts` fails without the k3d
@@ -943,6 +943,22 @@ Locally the [jobs worker](#job-engine) runs it daily too, so a development Agent
 has used for the idle window (seven days unless Platform settings say otherwise) is
 stopped like anywhere else. To keep yours running, list every other job in `JOBS_ENABLED`;
 `make run-agent-autostop` runs one pass from the host.
+
+## Leftover report
+
+The `agent-leftover-report` job (`agentLeftoverReport` chart values, daily at 04:37 UTC) logs
+one line counting the Kubernetes objects of Agents that no longer exist
+([Agents](../features/agents.md#leftover-report)). It only reads, through the API's
+kubeconfig: list on Deployments, Services and PersistentVolumeClaims, as environment health
+does, and get on ConfigMaps and Secrets. It never lists ConfigMaps or Secrets, and logs no
+Secret's contents.
+`agentLeftoverReport.enabled: false` takes it out of the worker.
+
+Find the line by `Leftover report (read only)` in the jobs worker's log. `leftover` counts
+Agents whose deletion is proven by their row or an `agent.deleted` event; `no_proof` counts
+Agents with objects but no row and no event, which need a person to look. A failed run is
+not retried: it means the database or the cluster could not be read, and the next day's run
+tries again.
 
 ## Staging environment
 
