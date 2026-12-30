@@ -126,8 +126,6 @@ def main() -> None:
         check_ports(documents, template["metadata"]["labels"], container)
         check_rollout(pod, container)
 
-    left = [d["kind"] for d in render(**{"egress.enabled": "false"}) if d["metadata"]["name"] == NAME]
-    assert not left, f"the proxy is off, but the chart still renders its {left}"
     print("Egress proxy chart checked")
 
 

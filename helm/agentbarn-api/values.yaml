@@ -428,7 +428,6 @@ gateway:
 
 # The proxy that Agents in Watch mode reach the internet through (api/egress_main.py).
 egress:
-  enabled: true
   replicaCount: 1
   service:
     port: 3128

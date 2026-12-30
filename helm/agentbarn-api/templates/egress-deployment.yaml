@@ -1,4 +1,3 @@
-{{- if .Values.egress.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -91,4 +90,3 @@ spec:
   selector:
     {{- include "agentbarn-api.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: egress
-{{- end }}
