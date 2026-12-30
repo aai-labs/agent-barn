@@ -128,19 +128,14 @@ export function mockEnvironmentHealth(overrides: Record<string, unknown> = {}): 
         { group: "restore_points", claims: 0, requested_bytes: 0 },
         { group: "orphaned", claims: 1, requested_bytes: GIB },
       ],
+      // Only claims that are not Bound: the Bound orphan is under the leftover objects.
       attention: [
         {
-          name: `agent-${ENV_ORPHAN_ID}`,
-          group: "orphaned",
-          phase: "Bound",
-          requested_bytes: GIB,
-          agent: {
-            agent_id: ENV_ORPHAN_ID,
-            agent_name: null,
-            organization_id: null,
-            organization_name: null,
-            status: null,
-          },
+          name: "data-postgres-app-0",
+          group: "infrastructure",
+          phase: "Pending",
+          requested_bytes: 10 * GIB,
+          agent: null,
           created_at: "2026-10-01T12:00:00Z",
         },
       ],

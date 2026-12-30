@@ -217,15 +217,17 @@ def test_an_agent_claim_created_before_the_current_component_label_is_still_an_a
     assert groups[VolumeGroup.STOPPED_AGENTS] == 1
     assert groups[VolumeGroup.ORPHANED] == 1
     assert groups[VolumeGroup.INFRASTRUCTURE] == 1
-    assert [row.name for row in allocation.attention] == [f"agent-{gone}"]
+    # A Bound orphan is listed with the leftover objects, not here.
+    assert allocation.attention == []
 
 
-def test_an_orphaned_or_unbound_claim_needs_a_look_and_names_only_what_is_known():
+def test_an_unbound_claim_needs_a_look_and_names_only_what_is_known():
     running = _agent("Ada")
     gone = uuid4()
     claims = [
         _claim(f"agent-{running.id}", "1Gi", _agent_labels(running.id)),
-        _claim(f"agent-{gone}", "1Gi", _agent_labels(gone)),
+        _claim(f"agent-{gone}", "1Gi", _agent_labels(gone), phase="Lost"),
+        _claim(f"agent-{uuid4()}", "1Gi", _agent_labels(uuid4())),
         _claim("data-redis-0", "1Gi", phase="Pending"),
     ]
 

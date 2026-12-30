@@ -169,7 +169,7 @@ export const VolumeAllocationSchema = z.object({
   groups: z
     .array(z.object({ group: VolumeGroupSchema, claims: z.number().int(), requestedBytes: z.number() }))
     .default([]),
-  /** Only the claims that need a look: orphaned, or not Bound. */
+  /** Only the claims that are not Bound. A Bound orphan is listed with the leftover objects. */
   attention: z
     .array(
       z.object({

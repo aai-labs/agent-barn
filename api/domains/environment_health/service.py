@@ -103,7 +103,9 @@ def sections_needing_attention(
         or events
         or any(cron.state in {CronJobState.FAILING, CronJobState.STALLED} for cron in cron_jobs),
         # A stopped Agent's last figure is no reading of now: nothing writes to it.
+        # An orphaned claim still needs a look; the leftover objects list it.
         HealthSection.STORAGE: volumes.attention
+        or any(group.group == VolumeGroup.ORPHANED and group.claims for group in volumes.groups)
         or any(
             row.level in {VolumeUsageLevel.WARNING, VolumeUsageLevel.CRITICAL} and row.last_measured_at is None
             for row in volumes.usage

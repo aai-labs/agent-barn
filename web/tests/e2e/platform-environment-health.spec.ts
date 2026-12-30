@@ -539,7 +539,7 @@ test.describe("Platform environment health (platform_admin)", () => {
     );
   });
 
-  test("breaks storage down by owner and lists the orphaned claim", async () => {
+  test("breaks storage down by owner, and lists the orphaned claim once, with the leftovers", async () => {
     await data.environmentHealth.interceptEnvironmentHealth();
 
     await healthPage.goto("storage");
@@ -547,8 +547,10 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(healthPage.volumeGroup("infrastructure")).toContainText("10 GiB");
     await expect(healthPage.volumeGroup("orphaned")).toContainText("1 claim");
     await expect(healthPage.volumeGroup("stopped_agents")).toHaveCount(0);
-    await expect(healthPage.volumeAttention()).toContainText(`agent-${ENV_ORPHAN_ID}`);
-    await expect(healthPage.volumeAttention()).toContainText("Orphaned");
+    await expect(healthPage.volumeAttention()).toContainText("data-postgres-app-0");
+    await expect(healthPage.volumeAttention()).toContainText("Pending");
+    await expect(healthPage.volumeAttention()).not.toContainText(`agent-${ENV_ORPHAN_ID}`);
+    await expect(healthPage.leftoverAgent("leftover")).toContainText(`agent-${ENV_ORPHAN_ID}`);
   });
 
   test("lists deleted agents' leftover objects apart from those with no proof", async () => {

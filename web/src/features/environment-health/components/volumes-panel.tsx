@@ -72,7 +72,8 @@ function VolumeUsageRow({ volume }: { volume: VolumeUsage }) {
 /**
  * Every volume claim in the namespace, by what it belongs to. A stopped agent keeps its
  * volume, and an orphaned one is left behind by an agent that no longer exists; both count
- * against the storage quota.
+ * against the storage quota. Only claims that are not Bound are listed: a Bound orphan is
+ * listed with the leftover objects.
  */
 export function VolumesPanel({
   volumes,
@@ -166,11 +167,8 @@ export function VolumesPanel({
                 <span className="text-[12px]" style={{ color: "var(--ink-4)" }}>
                   {claim.requestedBytes !== null && formatBytes(claim.requestedBytes)}
                 </span>
-                <span
-                  className="ml-auto text-[12px]"
-                  style={{ color: claim.group === "orphaned" ? "var(--err)" : "var(--warn)" }}
-                >
-                  {claim.group === "orphaned" ? "Orphaned" : (claim.phase ?? "Unknown state")}
+                <span className="ml-auto text-[12px]" style={{ color: "var(--warn)" }}>
+                  {claim.phase ?? "Unknown state"}
                 </span>
               </div>
               {/* An orphan's name already carries its id; only a live agent adds anything. */}

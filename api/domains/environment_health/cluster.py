@@ -445,7 +445,8 @@ def volume_allocation(
         phase = "Terminating" if claim.metadata.deletion_timestamp else (claim.status.phase if claim.status else None)
         phase = phase if phase in _CLAIM_PHASES | {"Terminating"} else None
         name = _name(claim.metadata.name)
-        if name is not None and (group == VolumeGroup.ORPHANED or phase != "Bound"):
+        # A Bound orphan is listed with the leftover objects, which judge whether it is one.
+        if name is not None and phase != "Bound":
             attention.append(
                 VolumeClaimRead(
                     name=name,
@@ -457,7 +458,7 @@ def volume_allocation(
                 )
             )
 
-    attention.sort(key=lambda row: (row.group != VolumeGroup.ORPHANED, row.name))
+    attention.sort(key=lambda row: row.name)
     return VolumeAllocationRead(
         total_claims=len(claims),
         total_requested_bytes=int(total),

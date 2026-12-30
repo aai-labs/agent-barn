@@ -9,6 +9,7 @@ from api.domains.environment_health.models import (
     ScheduledBackupsRead,
     VolumeAllocationRead,
     VolumeGroup,
+    VolumeGroupRead,
     VolumeUsageLevel,
     VolumeUsageRead,
     WorkloadsRead,
@@ -42,3 +43,17 @@ def test_a_stopped_agents_last_figure_points_nowhere_however_full_it_was():
     # Nothing writes to a stopped Agent's volume, so its last figure is no reading of now.
     last = datetime(2026, 12, 1, tzinfo=UTC)
     assert_that(_attention(_volume(VolumeUsageLevel.CRITICAL, last_measured_at=last)), equal_to([]))
+
+
+def test_an_orphaned_claim_points_to_storage_though_it_is_listed_with_the_leftovers():
+    volumes = VolumeAllocationRead(groups=[VolumeGroupRead(group=VolumeGroup.ORPHANED, claims=1, requested_bytes=1)])
+    attention = sections_needing_attention(
+        workloads=WorkloadsRead(),
+        unhealthy_runtimes=[],
+        failed_agents=[],
+        volumes=volumes,
+        events=[],
+        cron_jobs=[],
+        backups=ScheduledBackupsRead(),
+    )
+    assert_that(attention, equal_to([HealthSection.STORAGE]))

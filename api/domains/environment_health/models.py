@@ -313,7 +313,7 @@ class VolumeAllocationRead(PydanticBaseModel):
     total_claims: int = 0
     total_requested_bytes: int = 0
     groups: list[VolumeGroupRead] = Field(default_factory=list)
-    # Only the claims that need a look: orphaned, or not Bound.
+    # Only the claims that are not Bound. A Bound orphan is listed with the leftover objects.
     attention: list[VolumeClaimRead] = Field(default_factory=list)
     # Every claim's fill, fullest first and those not measured last.
     usage: list[VolumeUsageRead] = Field(default_factory=list)

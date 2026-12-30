@@ -320,8 +320,8 @@ def test_the_page_names_agents_from_the_database_across_organizations():
                 has_entries(active_agents=1, stopped_agents=1, orphaned=1, infrastructure=1, restore_points=0),
             )
             assert_that(body["volumes"]["total_requested_bytes"], equal_to(13 * _GiB))
-            [orphan] = body["volumes"]["attention"]
-            assert_that(orphan["agent"], has_entries(agent_id=str(gone), agent_name=none(), organization_id=none()))
+            # A Bound orphan is listed with the leftover objects, not with the claims that need a look.
+            assert_that(body["volumes"]["attention"], equal_to([]))
 
 
 def test_a_failed_agent_shows_its_quota_detail():
