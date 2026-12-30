@@ -144,6 +144,18 @@ _LISTEN_IN_ROOM_SETTINGS = {
 }
 
 
+# Hermes's own browser_* tools on a Chrome in the pod: "off" turns off the Browser Use mode Hermes
+# otherwise defaults to, and "local" means no cloud browser. Written for every Agent, because the
+# tools appear only when Hermes finds a Chrome, and the image hides the one it carries
+# (hermes-base/Dockerfile) until HERMES_BROWSER_ENV points at it.
+HERMES_BROWSER_CONFIG = {"backend": "off", "cloud_provider": "local"}
+HERMES_BROWSER_ENV = {
+    "AGENT_BROWSER_EXECUTABLE_PATH": "/opt/agentbarn/chrome-headless-shell",
+    # Without a value of ours, Hermes adds --no-sandbox on nodes whose AppArmor restricts user
+    # namespaces, although Chrome's sandbox works in our pods.
+    "AGENT_BROWSER_ARGS": "--disable-dev-shm-usage",
+}
+
 # Persistent working directory for the agent's terminal and messaging layer.
 HERMES_WORKSPACE_DIR = "/workspace"
 BOT_ENV_DIR = "/run/agentbarn/env"
@@ -199,6 +211,7 @@ def _hermes_config_core(
         "compression": {
             "enabled": True,
         },
+        "browser": dict(HERMES_BROWSER_CONFIG),
         "agent": {
             "max_turns": max_turns if max_turns is not None else HERMES_DEFAULT_MAX_TURNS,
         },

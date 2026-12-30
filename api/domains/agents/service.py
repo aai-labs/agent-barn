@@ -48,6 +48,7 @@ from api.domains.agents.browser import (
     storage_holds_browser,
 )
 from api.domains.agents.builders import (
+    HERMES_BROWSER_ENV,
     HERMES_DEFAULT_MAX_TURNS,
     HERMES_WORKSPACE_DIR,
     OPENCLAW_BOOTSTRAP_MAX_CHARS,
@@ -423,7 +424,8 @@ def _browser_fields(agent: Agent, size: AgentSize, storage_size: AgentStorageSiz
             browser_applies(agent.agent_type, agent.browser_enabled, size, storage_size),
         ),
         "browser_size_too_small": agent.browser_enabled and not size_holds_browser(size),
-        "browser_storage_too_small": agent.browser_enabled and not storage_holds_browser(storage_size),
+        "browser_storage_too_small": agent.browser_enabled
+        and not storage_holds_browser(agent.agent_type, storage_size),
     }
 
 
@@ -508,6 +510,10 @@ def _refuse_during_managed_update(agent: Agent) -> None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MANAGED_UPDATE_IN_FLIGHT_DETAIL)
 
 
+class _AgentDeletedDuringStart(Exception):
+    """The start's save found no live row: the Agent was deleted while it was starting."""
+
+
 def _size_unavailable() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
@@ -580,13 +586,6 @@ def _storage_too_small_for_browser(storage_size_name: str) -> HTTPException:
             f"This agent has Browser on, which needs a storage size of at least {_BROWSER_STORAGE_GIB} GiB, "
             f"and {storage_size_name} has less. Turn Browser off first."
         ),
-    )
-
-
-def _browser_unsupported() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        detail="Browser is available on OpenClaw agents only.",
     )
 
 
@@ -849,7 +848,11 @@ class AgentService:
     def _smallest_storage_size_for_browser(self, org_id: UUID) -> AgentStorageSize | None:
         """The storage size with the least room the Organization can choose that holds a browser."""
         fits = sorted(
-            (size for size in self.agent_storage_sizes.choosable(org_id) if storage_holds_browser(size)),
+            (
+                size
+                for size in self.agent_storage_sizes.choosable(org_id)
+                if size.storage_bytes >= BROWSER_MIN_STORAGE_BYTES
+            ),
             key=lambda size: (size.storage_bytes, size.sort_order),
         )
         return fits[0] if fits else None
@@ -1819,8 +1822,6 @@ class AgentService:
         self._require_browser_manage(context, agent.organization_id)
         if enabled == agent.browser_enabled:
             return self._get_agent_read(agent, context)
-        if enabled and agent.agent_type != AgentType.OPENCLAW:
-            raise _browser_unsupported()
         if enabled:
             size = self.agent_sizes.resolve(agent.agent_size_id)
             if not size_holds_browser(size):
@@ -1830,7 +1831,7 @@ class AgentService:
                     set_by_platform=agent.agent_size_set_by_platform,
                 )
             storage_size = self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
-            if not storage_holds_browser(storage_size):
+            if not storage_holds_browser(agent.agent_type, storage_size):
                 raise _browser_needs_storage(
                     storage_size.name,
                     self._smallest_storage_size_for_browser(agent.organization_id),
@@ -1940,7 +1941,7 @@ class AgentService:
         to_store = self._storage_size_to_store(agent_storage_size_id, agent.organization_id)
         if agent.browser_enabled:
             chosen = self.agent_storage_sizes.resolve(to_store)
-            if not storage_holds_browser(chosen):
+            if not storage_holds_browser(agent.agent_type, chosen):
                 raise _storage_too_small_for_browser(chosen.name)
         with self.repository.lifecycle_lock(agent.id) as acquired:
             if not acquired:
@@ -3384,6 +3385,9 @@ class AgentService:
         except AgentProvisioningPrecondition:
             self._undo_start(agent)
             raise
+        except _AgentDeletedDuringStart:
+            self._remove_start_of_deleted_agent(agent)
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent.id} not found") from None
         self._sync_started_key_models(started)
         # A suspension or quarantine recorded while it started couldn't stop it, since this
         # start held the lifecycle lock; the row read under the start's write has it, so stop
@@ -3414,6 +3418,50 @@ class AgentService:
             self.integrations.set_state(agent.id, "stopped")
         except Exception:
             logger.exception("Could not remove the runtime of agent %s after its start was refused", agent.id)
+
+    def _remove_start_of_deleted_agent(self, agent: Agent) -> None:
+        """Remove everything a start made for an Agent deleted while it started.
+
+        Every removal is tried even when an earlier one fails. The volume holds the Agent's
+        data, so it goes only once a second read confirms the row is deleted or absent; a
+        failed read, or a live row, keeps it.
+        """
+        name = f"agent-{agent.id}"
+        ns = self.config.k8s_namespace
+
+        def attempt(what: str, action: Callable[..., object], *args: object) -> None:
+            try:
+                action(*args)
+            except Exception:
+                logger.exception("Could not remove the %s of deleted agent %s after its start", what, agent.id)
+
+        attempt("Deployment", self.k8s.delete_deployment, name, ns)
+        attempt("Service", self.k8s.delete_service, name, ns)
+        attempt("ConfigMap", self.k8s.delete_config_map, name, ns)
+        attempt("Secret", self.k8s.delete_secret, name, ns)
+        attempt("gateway credentials", self.credential_gateway.revoke_for_agent, agent.id, agent.organization_id)
+        if agent.parent_agent_id is None:
+            bots: list[Agent] = []
+            try:
+                bots = [*self.repository.find_live_bots(agent.id), *self.repository.find_deleted_bots(agent.id)]
+            except Exception:
+                logger.exception("Could not list the bots of deleted agent %s after its start", agent.id)
+            for bot in bots:
+                attempt("bot ConfigMap", self.k8s.delete_config_map, f"agent-{bot.id}", ns)
+                attempt("bot Secret", self.k8s.delete_secret, f"agent-{bot.id}", ns)
+                attempt(
+                    "bot gateway credentials", self.credential_gateway.revoke_for_agent, bot.id, bot.organization_id
+                )
+
+        try:
+            gone = self.repository.get_by_id(agent.id) is None
+        except Exception:
+            logger.exception("Could not confirm that agent %s is deleted; its volume is kept", agent.id)
+            return
+        if not gone:
+            logger.warning("Agent %s is still live after its start found it deleted; its volume is kept", agent.id)
+            return
+        attempt("volume", self.k8s.delete_pvc, name, ns)
 
     def _save_failure(self, agent: Agent) -> None:
         pod = self.repository.get_by_id(pod_agent_id(agent))
@@ -3782,6 +3830,8 @@ class AgentService:
                 verbose_mode=agent.verbose_mode,
                 approval_mode=CommandApprovalMode(agent.approval_mode).value,
             )
+            if browser:
+                secret.string_data.update(HERMES_BROWSER_ENV)
             if native_slack is not None:
                 secret.string_data.update(native_slack_env(*native_slack))
             if native_discord is not None:
@@ -4060,9 +4110,7 @@ class AgentService:
             secret.string_data["FIRECRAWL_API_KEY"] = fc_api_key
             if hermes_cfg is not None:
                 hermes_cfg["web"] = {"backend": "firecrawl"}
-                hermes_cfg["browser"] = {"cloud_provider": "firecrawl"}
                 secret.string_data["FIRECRAWL_API_URL"] = fc_base_url
-                secret.string_data["FIRECRAWL_BROWSER_TTL"] = "600"
             if overlay is not None:
                 overlay["plugins"]["allow"].append("firecrawl")
                 overlay["plugins"]["entries"]["firecrawl"] = {
@@ -4356,6 +4404,8 @@ class AgentService:
             new_status=AgentStatus.RUNNING.value,
             in_transaction=require_models,
         )
+        if not result.persisted:
+            raise _AgentDeletedDuringStart(agent.id)
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return result.agent
 
@@ -5387,7 +5437,9 @@ class AgentService:
                 self.k8s.delete_pvc(name, ns)
                 self.k8s.delete_secret(name, ns)
                 self.k8s.delete_config_map(name, ns)
-                for bot in bots:
+                # A Bot deleted while its Parent ran keeps its ConfigMap and Secret until the
+                # Parent stops. A deleted Parent never stops again, so they go now.
+                for bot in [*bots, *self.repository.find_deleted_bots(current.id)]:
                     self.k8s.delete_secret(f"agent-{bot.id}", ns)
                     self.k8s.delete_config_map(f"agent-{bot.id}", ns)
                 self.restore_points.purge_agent(current.id)

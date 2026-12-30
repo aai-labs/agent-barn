@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -125,6 +126,20 @@ class OutboxMessageRepository:
     def get_by_event_id(self, event_id: UUID) -> OutboxMessage | None:
         with Session(self.delegate.engine) as session:
             return session.exec(select(OutboxMessage).where(OutboxMessage.event_id == event_id)).one_or_none()
+
+    def first_occurrences(self, event_name: str, subject_ids: Collection[str]) -> dict[str, datetime]:
+        """When an event named `event_name` first occurred for each of these subjects, by subject id.
+        A subject without one is left out. Background work only: no tenant scope."""
+        if not subject_ids:
+            return {}
+        subject_id = col(OutboxMessage.subject)["id"].astext
+        with Session(self.delegate.engine) as session:
+            rows = session.exec(
+                select(subject_id, sa.func.min(col(OutboxMessage.occurred_at)))
+                .where(col(OutboxMessage.event_name) == event_name, subject_id.in_(list(subject_ids)))
+                .group_by(subject_id)
+            ).all()
+        return {str(subject): occurred_at for subject, occurred_at in rows}
 
     def get_latest(self) -> OutboxMessage | None:
         with Session(self.delegate.engine) as session:

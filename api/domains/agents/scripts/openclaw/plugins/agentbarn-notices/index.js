@@ -7,6 +7,8 @@ const SIDE_SESSION = /(?:^|:)(?:cron|subagent):|:boot$/;
 const MAX_TRACKED = 1000;
 const MAX_UPDATES = 5;
 const UPDATE_INTERVAL_MS = 600_000;
+const FILE_TOOLS = new Set(["write", "edit", "apply_patch"]);
+const MAX_KEPT_GOING = 3;
 const START_REMINDER_MS = 60_000;
 const ROOM_EVENT_MARKER = "[OpenClaw room event]";
 const START_REMINDER =
@@ -36,6 +38,8 @@ const PARAMETERS = {
 
 const turns = new Map();
 const reachable = new Map();
+// runId -> how many results that changed no file the turn was kept going after
+const keptGoing = new Map();
 
 const resumesConnectionTurn = (event, ctx) =>
   CONNECTION_SESSION.test(ctx?.sessionKey ?? "") &&
@@ -84,6 +88,23 @@ function remind(event, ctx) {
   return { result: { ...event.result, content } };
 }
 
+const changedNothing = ({ toolName, isError, result }) => {
+  if (isError || !FILE_TOOLS.has(toolName)) return false;
+  if (toolName !== "apply_patch") return result?.details?.changed === false;
+  const files = Object.values(result?.details?.summary ?? {});
+  return files.length > 0 && files.every((paths) => Array.isArray(paths) && paths.length === 0);
+};
+
+// OpenClaw ends the turn, without a reply, after a file tool that changed nothing. Let the model
+// answer instead. OpenClaw's stop also breaks a model repeating the call, so it stands past the limit.
+function keepGoing(event, ctx) {
+  if (!ctx.runId || !changedNothing(event)) return undefined;
+  const count = keptGoing.get(ctx.runId) ?? 0;
+  if (count >= MAX_KEPT_GOING) return undefined;
+  remember(keptGoing, ctx.runId, count + 1);
+  return { result: { ...event.result, terminate: false } };
+}
+
 async function postProgress(ctx, text, logger) {
   const sessionKey = ctx.sessionKey ?? "";
   const refused = refusal(ctx);
@@ -111,7 +132,7 @@ async function postProgress(ctx, text, logger) {
 export default {
   id: "agentbarn-notices",
   name: "Agent Barn notices",
-  description: "Let the Agent post progress in chat apps, and end OpenClaw's own resume of an interrupted Connection turn",
+  description: "Let the Agent post progress in chat apps, reply after a file tool that changed nothing, and end OpenClaw's own resume of an interrupted Connection turn",
   register(api) {
     api.registerTool(
       (ctx) => {
@@ -134,6 +155,11 @@ export default {
       startTurn(ctx.sessionKey, ctx.runId, messageText(event?.messages?.at(-1)).includes(ROOM_EVENT_MARKER));
       return undefined;
     });
+    // A scheduled job with its own lasting session has the same run ID every time.
+    api.on("agent_end", (_event, ctx) => {
+      keptGoing.delete(ctx?.runId);
+    });
+    api.registerAgentToolResultMiddleware(keepGoing, { runtimes: ["openclaw"] });
     api.registerAgentToolResultMiddleware(remind, { runtimes: ["openclaw"] });
     api.on("before_agent_reply", (event, ctx) => (resumesConnectionTurn(event, ctx) ? { handled: true } : undefined));
   },

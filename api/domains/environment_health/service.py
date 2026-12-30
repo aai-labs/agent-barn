@@ -19,6 +19,7 @@ from kubernetes.client import (
 
 from api.core.config import Config
 from api.domains.activity.service import ActivityService
+from api.domains.agents.leftover_report import LeftoverFinder, ObjectKind
 from api.domains.agents.models import PlatformAgentIdentity
 from api.domains.agents.repository import AgentRepository
 from api.domains.conversations.service import ConversationService
@@ -39,9 +40,14 @@ from api.domains.environment_health.models import (
     EnvironmentStatusRead,
     FailedAgentRead,
     FiringAlertRead,
+    GarageStorageRead,
     HealthLevel,
     HealthSection,
     IdleAgentRead,
+    LeftoverAgentRead,
+    LeftoverKind,
+    LeftoversRead,
+    LeftoverVerdict,
     PlatformVolumeUsageRead,
     RolloutState,
     ScheduledBackupsRead,
@@ -67,6 +73,7 @@ from api.domains.resource_usage.models import NamespacePeaksRead, PlatformCapaci
 from api.domains.resource_usage.platform_service import PlatformResourceUsageService
 from api.domains.restore_points.service import RestorePointService
 from api.infrastructure.prometheus.client import PrometheusError, PrometheusSample
+from api.infrastructure.s3.provisioner import GarageDiskSpace
 
 logger = logging.getLogger(__name__)
 
@@ -90,19 +97,30 @@ def sections_needing_attention(
     events: Sequence[WarningEventRead],
     cron_jobs: Sequence[CronJobRead],
     backups: ScheduledBackupsRead,
+    garage: GarageStorageRead | None,
+    garage_state: SourceState | None,
 ) -> list[HealthSection]:
     """The parts of the page with something in them that needs a look, so the overview can point there."""
     needs: dict[HealthSection, object] = {
-        HealthSection.AGENTS: unhealthy_runtimes or failed_agents or backups.failed_total or backups.overdue_total,
+        HealthSection.AGENTS: unhealthy_runtimes
+        or failed_agents
+        or backups.failed_total
+        or backups.overdue_total
+        or backups.held_up_total,
         HealthSection.WORKLOADS: workloads.issues
         or events
         or any(cron.state in {CronJobState.FAILING, CronJobState.STALLED} for cron in cron_jobs),
         # A stopped Agent's last figure is no reading of now: nothing writes to it.
+        # An orphaned claim still needs a look; the leftover objects list it.
         HealthSection.STORAGE: volumes.attention
+        or any(group.group == VolumeGroup.ORPHANED and group.claims for group in volumes.groups)
         or any(
             row.level in {VolumeUsageLevel.WARNING, VolumeUsageLevel.CRITICAL} and row.last_measured_at is None
             for row in volumes.usage
-        ),
+        )
+        or (garage is not None and garage.level in {CapacityLevel.WARNING, CapacityLevel.CRITICAL})
+        # Its disk is the storage part's, though the Agents part says when it could not be read too.
+        or garage_state == SourceState.UNAVAILABLE,
     }
     return [section for section, needed in needs.items() if needed]
 
@@ -121,15 +139,17 @@ def overall_level(
     deployed: DeployedVersionRead | None,
     cron_jobs: Sequence[CronJobRead],
     backups: ScheduledBackupsRead,
+    garage: GarageStorageRead | None,
 ) -> HealthLevel:
     """The worst of what the page shows.
 
-    Critical when a platform service has no ready replica, a quota line is at or past 90%,
-    a platform volume is at or past 90% full, or a critical alert is firing. An Agent's
-    volume filling up stops only that Agent, so it is a warning however full it is, and
-    a stopped Agent's last figure is none at all: nothing writes to it while it is stopped. A
-    warning for anything else that needs a look, and when
-    Prometheus could not answer, since a critical alert may be firing unseen, and when some
+    Critical when a platform service has no ready replica, a quota line or Garage's disk is
+    at or past 90%, a platform volume is at or past 90% full, or a critical alert is firing.
+    An Agent's volume filling up stops only that Agent, so it is a warning however full it
+    is, and a stopped Agent's last figure is none at all: nothing writes to it while it is
+    stopped. A warning for anything else that needs a look; when Prometheus could not
+    answer, since a critical alert may be firing unseen; when Garage could not answer, since
+    artifacts and restore points need it; and when some
     services are left on an older build with no rollout under way. Unknown when
     neither pods nor Deployments could be read, since nothing else says whether the platform runs.
     """
@@ -145,6 +165,7 @@ def overall_level(
         or any(
             row.group == VolumeGroup.INFRASTRUCTURE and row.level == VolumeUsageLevel.CRITICAL for row in volumes.usage
         )
+        or (garage is not None and garage.level == CapacityLevel.CRITICAL)
     ):
         return HealthLevel.CRITICAL
     if (
@@ -160,6 +181,8 @@ def overall_level(
             events=events,
             cron_jobs=cron_jobs,
             backups=backups,
+            garage=garage,
+            garage_state=sources.get(EnvironmentSource.GARAGE),
         )
         or (
             deployed is not None and deployed.mixed and not any(s.rollout == RolloutState.IN_PROGRESS for s in services)
@@ -220,6 +243,7 @@ class EnvironmentHealthService:
 
     repository: EnvironmentHealthRepository
     agent_repository: AgentRepository
+    leftover_finder: LeftoverFinder
     # Composed as services, never through their repositories, as the stats service does.
     resource_limits_service: ResourceLimitsService
     platform_usage_service: PlatformResourceUsageService
@@ -274,6 +298,7 @@ class EnvironmentHealthService:
             restarts_read = reads.prometheus("restart_history", lambda: self._restart_history(now), times_itself=True)
             agent_volumes_read = reads.prometheus("agent_volumes", lambda: repository.agent_volumes(at=now))
             platform_volumes_read = reads.prometheus("platform_volumes", lambda: repository.platform_volumes(at=now))
+            garage_read = self._start_garage(reads)
 
             overview = self._settle_overview(started, now, identities)
             kubelet_read = reads.kubelets(overview.pods)
@@ -281,6 +306,7 @@ class EnvironmentHealthService:
             runtime_samples, restart_samples = runtime_read(), restarts_read()
             agent_volume_samples, platform_volume_samples = agent_volumes_read(), platform_volumes_read()
             kubelet_summaries = kubelet_read()
+            garage = garage_read()
 
         pods = overview.pods
         workloads = self._workloads(now, identities, pods, jobs, restart_samples)
@@ -317,6 +343,7 @@ class EnvironmentHealthService:
                 deployed=overview.deployed,
                 cron_jobs=cron_jobs,
                 backups=backups,
+                garage=garage,
             ),
             attention=sections_needing_attention(
                 workloads=workloads,
@@ -326,6 +353,8 @@ class EnvironmentHealthService:
                 events=warnings,
                 cron_jobs=cron_jobs,
                 backups=backups,
+                garage=garage,
+                garage_state=reads.sources.get(EnvironmentSource.GARAGE),
             ),
         )
 
@@ -375,7 +404,13 @@ class EnvironmentHealthService:
             pods_read = reads.cluster(EnvironmentSource.PODS, repository.pods)
             claims_read = reads.cluster(EnvironmentSource.VOLUME_CLAIMS, repository.volume_claims)
             runtime_read = reads.prometheus("runtime_health", lambda: repository.runtime_health(at=now))
+            # Whether storage holds a backup up is worked out from this same reading, further down.
+            garage_read = (
+                self._start_garage_disk(reads) if self.restore_point_service.scheduled_backups_use_garage else None
+            )
             pods, claims, runtime_samples = pods_read(), claims_read(), runtime_read()
+            if garage_read is not None:
+                garage_read()
 
         unhealthy = cluster.unhealthy_runtimes(
             runtime_samples or [], identities, cluster.agent_pod_readiness(pods or [])
@@ -437,23 +472,27 @@ class EnvironmentHealthService:
         )
 
     def get_storage(self) -> StorageHealthRead:
-        """What the volume claims ask for, by owner, and how full each volume is."""
+        """What the volume claims ask for, by owner, how full each volume is, Garage's disk, and deleted Agents' leftovers."""
         now = datetime.now(UTC)
         repository = self.repository
         identities = self._identities()
         with ConcurrentReads(repository) as reads:
             pods_read = reads.cluster(EnvironmentSource.PODS, repository.pods)
             claims_read = reads.cluster(EnvironmentSource.VOLUME_CLAIMS, repository.volume_claims)
+            # These only find the objects deleted Agents left behind.
+            deployments_read = reads.cluster(EnvironmentSource.DEPLOYMENTS, repository.deployments)
+            services_read = reads.cluster(EnvironmentSource.SERVICES, repository.services)
             agent_read = reads.prometheus("agent_volumes", lambda: repository.agent_volumes(at=now))
             # Only a stopped Agent's figure depends on it, so a failure leaves monitoring available.
             last_read = reads.prometheus(
                 "last_agent_volumes", lambda: repository.last_agent_volumes(at=now), optional=True
             )
             platform_read = reads.prometheus("platform_volumes", lambda: repository.platform_volumes(at=now))
-            pods = pods_read()
+            garage_read = self._start_garage(reads)
+            pods, claims = pods_read(), claims_read()
             kubelet_read = reads.kubelets(pods)
             volumes = self._volumes(
-                claims_read(),
+                claims,
                 identities,
                 pods,
                 kubelet_summaries=kubelet_read(),
@@ -461,6 +500,8 @@ class EnvironmentHealthService:
                 last_samples=last_read() or [],
                 platform_samples=platform_read() or [],
             )
+            leftovers = self._leftovers(now, deployments_read(), services_read(), claims)
+            garage = garage_read()
 
         limit = cluster.LIST_LIMIT
         return StorageHealthRead(
@@ -468,8 +509,58 @@ class EnvironmentHealthService:
             namespace=repository.namespace,
             sources=_source_rows(reads.sources),
             volumes=volumes.model_copy(update={"attention": volumes.attention[:limit], "usage": volumes.usage[:limit]}),
-            totals=StorageTotalsRead(volume_claims=len(volumes.attention), volume_usage=len(volumes.usage)),
+            garage=garage,
+            leftovers=leftovers.model_copy(update={"agents": leftovers.agents[:limit]}),
+            totals=StorageTotalsRead(
+                volume_claims=len(volumes.attention), volume_usage=len(volumes.usage), leftovers=len(leftovers.agents)
+            ),
         )
+
+    def _leftovers(
+        self,
+        now: datetime,
+        deployments: list[V1Deployment] | None,
+        services: list[V1Service] | None,
+        claims: list[V1PersistentVolumeClaim] | None,
+    ) -> LeftoversRead:
+        """Deleted Agents' objects, judged as the leftover report judges them. A list that could not
+        be read adds nothing, and `sources` says so."""
+        listed = [
+            (ObjectKind.DEPLOYMENT, deployments or []),
+            (ObjectKind.SERVICE, services or []),
+            (ObjectKind.VOLUME, claims or []),
+        ]
+        found = timed("leftovers", lambda: self.leftover_finder.find(listed, self.repository.namespace, now))
+        return LeftoversRead(
+            reported_at=found.reported_at,
+            agents=[
+                LeftoverAgentRead(
+                    agent_id=agent.agent_id,
+                    verdict=LeftoverVerdict(agent.verdict.value),
+                    kinds=[LeftoverKind(kind.value) for kind in agent.kinds],
+                )
+                for agent in found.agents
+            ],
+        )
+
+    def _start_garage(self, reads: ConcurrentReads) -> Callable[[], GarageStorageRead]:
+        """Garage's disk, started. What restore points take of it is known without Garage."""
+        disk_read = self._start_garage_disk(reads)
+        return lambda: cluster.garage_storage(
+            timed("restore_points", self.restore_point_service.storage_health), disk_read()
+        )
+
+    def _start_garage_disk(self, reads: ConcurrentReads) -> Callable[[], GarageDiskSpace | None]:
+        """Garage's free space, started, with how it went in the load's `sources`."""
+        disk_read = reads.cluster(EnvironmentSource.GARAGE, self.restore_point_service.garage_disk_space)
+
+        def settle() -> GarageDiskSpace | None:
+            disk = disk_read()
+            if disk is None and reads.sources[EnvironmentSource.GARAGE] == SourceState.AVAILABLE:
+                reads.sources[EnvironmentSource.GARAGE] = SourceState.NOT_CONFIGURED
+            return disk
+
+        return settle
 
     def _identities(self) -> dict[UUID, PlatformAgentIdentity]:
         return cluster.identities_by_id(timed("identities", self.agent_repository.find_live_for_platform_usage))

@@ -53,6 +53,9 @@ spec:
             # Plain gRPC inside the namespace; the token carries the engine's address.
             - name: HATCHET_CLIENT_TLS_STRATEGY
               value: none
+            # Whether agent-leftover-report also removes what it proves left behind.
+            - name: AGENT_LEFTOVER_CLEANUP_ENABLED
+              value: {{ .Values.agentLeftoverReport.cleanupEnabled | toString | quote }}
             # The LLM budget jobs read the proxy's master key from this Secret.
             - name: LITELLM_SECRET_NAME
               value: "{{ .Values.litellmSecretName }}"

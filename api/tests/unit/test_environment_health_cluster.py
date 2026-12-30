@@ -54,7 +54,9 @@ from api.domains.environment_health.models import (
     CoreServiceRead,
     DeployedVersionRead,
     EnvironmentSource,
+    GarageStorageRead,
     HealthLevel,
+    RestorePointStorageTarget,
     RolloutState,
     ScheduledBackupsRead,
     SourceState,
@@ -66,11 +68,15 @@ from api.domains.environment_health.models import (
 from api.domains.environment_health.service import overall_level
 from api.domains.resource_usage.models import PlatformCapacityRead
 from api.domains.restore_points.models import (
+    HeldUpScheduledBackup,
     OverdueScheduledBackup,
+    RestorePointStorageHealth,
     ScheduledBackupFailures,
     ScheduledBackupHealth,
+    StorageRefusal,
 )
 from api.infrastructure.prometheus.client import PrometheusSample
+from api.infrastructure.s3.provisioner import GarageDiskSpace
 
 _NOW = datetime(2026, 10, 20, 12, 0, tzinfo=UTC)
 _UID_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -217,15 +223,17 @@ def test_an_agent_claim_created_before_the_current_component_label_is_still_an_a
     assert groups[VolumeGroup.STOPPED_AGENTS] == 1
     assert groups[VolumeGroup.ORPHANED] == 1
     assert groups[VolumeGroup.INFRASTRUCTURE] == 1
-    assert [row.name for row in allocation.attention] == [f"agent-{gone}"]
+    # A Bound orphan is listed with the leftover objects, not here.
+    assert allocation.attention == []
 
 
-def test_an_orphaned_or_unbound_claim_needs_a_look_and_names_only_what_is_known():
+def test_an_unbound_claim_needs_a_look_and_names_only_what_is_known():
     running = _agent("Ada")
     gone = uuid4()
     claims = [
         _claim(f"agent-{running.id}", "1Gi", _agent_labels(running.id)),
-        _claim(f"agent-{gone}", "1Gi", _agent_labels(gone)),
+        _claim(f"agent-{gone}", "1Gi", _agent_labels(gone), phase="Lost"),
+        _claim(f"agent-{uuid4()}", "1Gi", _agent_labels(uuid4())),
         _claim("data-redis-0", "1Gi", phase="Pending"),
     ]
 
@@ -1064,6 +1072,7 @@ def _level(**overrides) -> HealthLevel:
         "deployed": None,
         "cron_jobs": [],
         "backups": ScheduledBackupsRead(),
+        "garage": None,
         **overrides,
     }
     return overall_level(**arguments)
@@ -1092,6 +1101,66 @@ def test_prometheus_being_unavailable_is_never_ok():
     assert _level(sources=reachable) == HealthLevel.WARNING
     assert _level(sources=reachable, alerts=[critical]) == HealthLevel.CRITICAL
     assert _level(sources={**reachable, EnvironmentSource.PROMETHEUS: SourceState.NOT_CONFIGURED}) == HealthLevel.OK
+
+
+def test_garage_being_unavailable_or_full_is_never_ok():
+    reachable = {EnvironmentSource.PODS: SourceState.AVAILABLE, EnvironmentSource.GARAGE: SourceState.UNAVAILABLE}
+
+    def garage(level: CapacityLevel) -> GarageStorageRead:
+        return GarageStorageRead(restore_point_storage=RestorePointStorageTarget.GARAGE, level=level)
+
+    assert _level(sources=reachable) == HealthLevel.WARNING
+    assert _level(sources={**reachable, EnvironmentSource.GARAGE: SourceState.NOT_CONFIGURED}) == HealthLevel.OK
+    assert _level(garage=garage(CapacityLevel.OK)) == HealthLevel.OK
+    assert _level(garage=garage(CapacityLevel.WARNING)) == HealthLevel.WARNING
+    assert _level(garage=garage(CapacityLevel.CRITICAL)) == HealthLevel.CRITICAL
+
+
+# --- garage ---------------------------------------------------------------
+
+
+def _storage(storage: str = "garage", *, min_free: int = 20 * _GiB) -> RestorePointStorageHealth:
+    return RestorePointStorageHealth(
+        storage=storage, garage_archives=3, garage_archive_bytes=6 * _GiB, garage_min_free_bytes=min_free
+    )
+
+
+def test_garage_shows_its_fullest_node_and_what_restore_points_take_of_it():
+    read = cluster.garage_storage(_storage(), GarageDiskSpace(available=300 * _GiB, total=500 * _GiB))
+
+    assert (read.total_bytes, read.available_bytes, read.used_bytes, read.ratio) == (
+        500 * _GiB,
+        300 * _GiB,
+        200 * _GiB,
+        0.4,
+    )
+    assert (read.restore_points, read.restore_point_bytes, read.min_free_bytes) == (3, 6 * _GiB, 20 * _GiB)
+    assert read.restore_point_storage == RestorePointStorageTarget.GARAGE
+    assert read.level == CapacityLevel.OK
+
+
+@pytest.mark.parametrize(
+    ("available_gib", "level"),
+    [(125, CapacityLevel.WARNING), (50, CapacityLevel.CRITICAL), (126, CapacityLevel.OK)],
+)
+def test_garage_takes_the_quota_lines_thresholds(available_gib, level):
+    read = cluster.garage_storage(_storage(), GarageDiskSpace(available=available_gib * _GiB, total=500 * _GiB))
+
+    assert read.level == level
+
+
+def test_garage_at_its_minimum_free_space_is_a_warning_only_while_restore_points_go_there():
+    disk = GarageDiskSpace(available=150 * _GiB, total=500 * _GiB)
+
+    assert cluster.garage_storage(_storage(min_free=150 * _GiB), disk).level == CapacityLevel.WARNING
+    assert cluster.garage_storage(_storage("pvc", min_free=150 * _GiB), disk).level == CapacityLevel.OK
+
+
+def test_garage_that_could_not_be_read_is_unknown_but_keeps_what_the_database_knows():
+    read = cluster.garage_storage(_storage("pvc"), None)
+
+    assert (read.total_bytes, read.available_bytes, read.ratio, read.level) == (None, None, None, CapacityLevel.UNKNOWN)
+    assert (read.restore_point_storage, read.restore_points) == (RestorePointStorageTarget.PVC, 3)
 
 
 @pytest.mark.parametrize("zero_first", [True, False])
@@ -1282,6 +1351,32 @@ def test_agents_no_one_has_written_to_in_two_weeks_are_cleanup_candidates_with_w
     )
 
 
+def test_an_idle_agents_restore_points_are_counted_once_from_the_database():
+    ada = _aged("Ada", AgentStatus.STOPPED, timedelta(days=60))
+
+    [row] = cluster.idle_agents(
+        _identities(ada),
+        last_user_message={},
+        last_call={},
+        pods=[],
+        claims=[
+            _claim(f"agent-{ada.id}", "2Gi", _agent_labels(ada.id)),
+            _claim(
+                f"restore-point-{uuid4()}",
+                "10Gi",
+                {"agentbarn.io/component": "restore-point", "agentbarn.io/agent-id": str(ada.id)},
+            ),
+        ],
+        restore_points={ada.id: (2, 3 * _GiB)},
+        now=_NOW,
+        idle_after=timedelta(days=14),
+    )
+
+    # The restore point's volume is one of the two restore points, not a second volume.
+    assert (row.volume_claims, row.requested_bytes) == (1, 2 * _GiB)
+    assert (row.restore_points, row.restore_point_bytes) == (2, 3 * _GiB)
+
+
 def test_what_an_idle_agent_holds_is_unknown_when_the_cluster_could_not_be_read():
     ada = _aged("Ada", AgentStatus.RUNNING, timedelta(days=60))
 
@@ -1367,3 +1462,60 @@ def test_an_agent_whose_backups_fail_is_not_named_again_as_overdue():
     # Never backed up first, then the longest without one.
     assert [row.agent.agent_name for row in backups.overdue] == ["Never", "Older", "Stale"]
     assert (backups.failed_total, backups.overdue_total) == (1, 3)
+
+
+def test_an_overdue_backup_says_when_storage_would_refuse_the_next_one():
+    full, low, fine = _agent("Full"), _agent("Low"), _agent("Fine")
+
+    backups = cluster.scheduled_backups(
+        ScheduledBackupHealth(
+            interval_minutes=360,
+            failures=[],
+            overdue=[
+                OverdueScheduledBackup(full.id, last_backup_at=None, storage_refusal=StorageRefusal.AGENT_FULL),
+                OverdueScheduledBackup(
+                    low.id, last_backup_at=_NOW - timedelta(days=2), storage_refusal=StorageRefusal.GARAGE_FULL
+                ),
+                OverdueScheduledBackup(fine.id, last_backup_at=_NOW - timedelta(days=1)),
+            ],
+        ),
+        _identities(full, low, fine),
+        failure_window_hours=24,
+    )
+
+    assert [(row.agent.agent_name, row.storage_refusal) for row in backups.overdue] == [
+        ("Full", StorageRefusal.AGENT_FULL),
+        ("Low", StorageRefusal.GARAGE_FULL),
+        ("Fine", None),
+    ]
+    assert (backups.overdue_total, backups.storage_refused_total) == (3, 2)
+
+
+def test_backups_held_up_by_storage_are_named_whether_failing_or_only_due():
+    failing, never, waiting = _agent("Failing"), _agent("Never"), _agent("Waiting")
+
+    backups = cluster.scheduled_backups(
+        ScheduledBackupHealth(
+            interval_minutes=360,
+            failures=[
+                ScheduledBackupFailures(
+                    failing.id, failures=1, last_failed_at=_NOW, storage_refusal=StorageRefusal.AGENT_FULL
+                )
+            ],
+            overdue=[],
+            held_up=[
+                HeldUpScheduledBackup(waiting.id, _NOW - timedelta(hours=11), StorageRefusal.GARAGE_FULL),
+                HeldUpScheduledBackup(never.id, None, StorageRefusal.GARAGE_FULL),
+            ],
+        ),
+        _identities(failing, never, waiting),
+        failure_window_hours=24,
+        limit=1,
+    )
+
+    assert backups.failed[0].storage_refusal == StorageRefusal.AGENT_FULL
+    # Never backed up first; the rest are only counted.
+    assert [(row.agent.agent_name, row.storage_refusal) for row in backups.held_up] == [
+        ("Never", StorageRefusal.GARAGE_FULL)
+    ]
+    assert (backups.overdue_total, backups.held_up_total, backups.storage_refused_total) == (0, 2, 3)

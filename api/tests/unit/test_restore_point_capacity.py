@@ -1,10 +1,14 @@
 """Deciding whether a capture fits in Garage, and how much it may then write."""
 
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from hamcrest import assert_that, equal_to
 
 from api.core.config import Config
 from api.domains.restore_points.capacity import CaptureAllowance, GarageCapacity, estimate_archive_bytes
+from api.domains.restore_points.models import StorageRefusal
 from api.infrastructure.s3.provisioner import GarageDiskSpace, GarageProvisioner
 
 GIB = 1024**3
@@ -71,6 +75,7 @@ def test_captures_already_running_count_against_free_space():
     allowance = guard.allowance(estimate=10 * GIB, in_flight=75 * GIB, agent_stored_bytes=0)
 
     assert_that(allowance, equal_to(CaptureAllowance(False, 0, 100 * GIB, limited_by_agent=False)))
+    assert_that(allowance.refusal, equal_to(StorageRefusal.GARAGE_FULL))
 
 
 def test_the_agent_limit_caps_what_one_capture_may_write():
@@ -90,6 +95,14 @@ def test_an_agent_at_its_limit_gets_no_capture(stored):
     assert_that(allowance, equal_to(CaptureAllowance(False, 0, 1000 * GIB, limited_by_agent=True)))
 
 
+def test_an_agent_over_its_limit_is_refused_for_its_limit_even_when_garage_is_full_too():
+    guard, _ = capacity(10 * GIB)
+
+    allowance = guard.allowance(estimate=20 * GIB, in_flight=0, agent_stored_bytes=190 * GIB)
+
+    assert_that(allowance.refusal, equal_to(StorageRefusal.AGENT_FULL))
+
+
 def test_garage_is_asked_for_its_free_space_at_most_once_per_window():
     guard, provider = capacity(100 * GIB)
 
@@ -97,6 +110,67 @@ def test_garage_is_asked_for_its_free_space_at_most_once_per_window():
         guard.allowance(estimate=0, in_flight=0, agent_stored_bytes=0)
 
     assert_that(provider.reads, equal_to(1))
+
+
+class HangingProvisioner(GarageProvisioner):
+    """Garage that takes a while to not answer."""
+
+    def __init__(self, seconds: float = 0):
+        self.seconds = seconds
+        self.reads = 0
+
+    def disk_space(self) -> GarageDiskSpace:
+        self.reads += 1
+        time.sleep(self.seconds)
+        raise OSError("timed out")
+
+
+def test_garage_that_hangs_is_waited_for_once_however_many_ask():
+    guard, _ = capacity(100 * GIB)
+    provider = guard.provider = HangingProvisioner(0.1)
+
+    def ask(_: int) -> str:
+        # As one page load does: once for its disk, once for the backups it holds up.
+        for _ in range(2):
+            with pytest.raises(OSError):
+                guard.disk_space()
+        return "raised"
+
+    with ThreadPoolExecutor(3) as pool:
+        assert_that(list(pool.map(ask, range(3))), equal_to(["raised"] * 3))
+
+    assert_that(provider.reads, equal_to(1))
+
+
+def test_garage_is_asked_again_soon_after_it_did_not_answer(monkeypatch: pytest.MonkeyPatch):
+    guard, _ = capacity(100 * GIB)
+    now = [1000.0]
+    monkeypatch.setattr("api.domains.restore_points.capacity.time.monotonic", lambda: now[0])
+    guard.provider = HangingProvisioner()
+    with pytest.raises(OSError):
+        guard.disk_space()
+    guard.provider = FakeProvisioner(100 * GIB)
+
+    now[0] += 9
+    with pytest.raises(OSError):
+        guard.disk_space()
+    now[0] += 2
+
+    assert_that(guard.disk_space().available, equal_to(100 * GIB))
+
+
+def test_a_reading_that_aged_out_is_not_used_when_garage_stops_answering(monkeypatch: pytest.MonkeyPatch):
+    guard, _ = capacity(100 * GIB)
+    now = [1000.0]
+    monkeypatch.setattr("api.domains.restore_points.capacity.time.monotonic", lambda: now[0])
+    guard.disk_space()
+    guard.provider = HangingProvisioner()
+
+    now[0] += 31
+
+    for _ in range(2):
+        with pytest.raises(OSError):
+            guard.disk_space()
 
 
 class ClusterStatus(GarageProvisioner):

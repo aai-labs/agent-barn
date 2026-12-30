@@ -657,6 +657,11 @@ skill but cannot run either. The template seeder does not update templates that
 already exist, so on an existing environment the PR Reviewer template keeps requiring
 GitHub or Bitbucket until a new version of it is published.
 
+[Browser](../features/agent-browser.md) for Hermes Agents requires Hermes 0.2.16, which adds agent-browser and
+hides the image's Chrome by default. Publish it before deploying the API; on an older image
+an Agent would look for a Chrome link that is not there. Restart Hermes Agents afterwards to
+drop the Firecrawl browser tool that never worked; until then they keep it.
+
 For a failed application, open the integration setup and Apply & Restart to retry, or select Restore previous mode and then Apply & Restart. A SharePoint reconnect-required message means the broker could not prove continuity; reconnect the sign-in before retrying. Preserve the aai-cli PVC store/key/marker until the handoff succeeds. Credential setup failures now stop startup; repair a corrupted store/key pair rather than booting with stale credentials. The gateway cache needs no separate service or replica affinity. Apply & Restart returns after provisioning; a slow image pull remains unverified and is not torn down on a readiness timeout. If an old pod stays Terminating past the termination budget, inspect its node and volume state before retrying; an operator must establish that the old process cannot run before forcing deletion. Preserve its gateway authorization until termination is established.
 
 Before rolling the application/schema back, apply direct SharePoint through the current API to hand back the latest service-side grant, then stop affected Agents. Do not downgrade while isolated SharePoint generations are live. The generation migration's downgrade requires `AGENT_TOKEN_ENCRYPTION_KEY` when SharePoint rows exist; it removes broker/cache metadata from encrypted payloads while preserving the latest refresh token so older strict schemas can decrypt them. It keeps the latest service-side refresh grant. Downgrade removes the revision marker metadata, so the older setup imports that DB grant again; it cannot capture any subsequent direct-PVC rotation. Keep the rollback interval short and reconnect if Microsoft refuses that grant. Default-source policy is discarded on schema downgrade because older applications have no such binding; restart Agents under the older application's routing after rollback. Keep a database backup and the PVC together; a mode change cannot revoke credentials already received by an Agent.
@@ -801,7 +806,7 @@ pass from the host.
   `admin@example.com` with `HATCHET_ADMIN_PASSWORD` (default `Admin123!!`, read only when
   the engine first starts). Sign-up is off, so there is one tenant and the worker's token
   belongs to it.
-- **Which jobs run:** all eighteen, as in a cluster. That includes `agent-autostop`,
+- **Which jobs run:** all nineteen, as in a cluster. That includes `agent-autostop`,
   which stops local Agents nobody has used for the idle window. Set `JOBS_ENABLED` in
   `.env` to a comma-separated list to run fewer, then `make jobs-up`.
 - **What a job needs:** whatever its pass reads. `volume-alerts` fails without the k3d
@@ -952,6 +957,38 @@ Locally the [jobs worker](#job-engine) runs it daily too, so a development Agent
 has used for the idle window (seven days unless Platform settings say otherwise) is
 stopped like anywhere else. To keep yours running, list every other job in `JOBS_ENABLED`;
 `make run-agent-autostop` runs one pass from the host.
+
+## Leftover report
+
+The `agent-leftover-report` job (`agentLeftoverReport` chart values, daily at 04:37 UTC) logs
+one line counting the Kubernetes objects of Agents that no longer exist
+([Agents](../features/agents.md#leftover-report)), and keeps the result in
+`agent_leftover_report` for the environment health page. It only reads the cluster, through the API's
+kubeconfig: list on Deployments, Services and PersistentVolumeClaims, as environment health
+does, and get on ConfigMaps and Secrets. It never lists ConfigMaps or Secrets, and logs no
+Secret's contents. It reads the ConfigMap and Secret of every deleted Bot on every run, two
+reads of up to 10 seconds each, however old the deletion, so the run grows with the number of
+deleted Bots. That number has not been measured; a run that reaches its 900-second limit is
+stopped and fails, which shows as a failing job.
+`agentLeftoverReport.enabled: false` takes it out of the worker.
+
+`agentLeftoverReport.cleanupEnabled: true` (the jobs worker's `AGENT_LEFTOVER_CLEANUP_ENABLED`,
+off by default) makes each run also remove the objects of up to ten Agents it judges
+`leftover`, volumes included ([Agents](../features/agents.md#leftover-report)). A volume's data
+cannot be brought back. Turn it on per environment only after reading that environment's report
+for a few days: every id listed as `leftover` will be removed, ten a day. It needs delete on
+Deployments, Services, PersistentVolumeClaims, Secrets and ConfigMaps, which the API already
+uses to delete Agents. Each run logs `Leftover cleanup:` with the Agents cleaned, the objects
+deleted, the Agents passed over and how many wait for the next day, and a line per object
+deleted. Each cleaned Agent is audited as `platform.agent_leftovers.removed`. A refused delete,
+such as one for an object made again under the same name, stops the run, which fails; find
+why before the next day's run. Set it back to `false` to stop removing.
+
+Find the line by `Leftover report (read only)` in the jobs worker's log. `leftover` counts
+Agents whose deletion is proven by their row or an `agent.deleted` event; `no_proof` counts
+Agents with objects but no row and no event, which need a person to look. A failed run is
+not retried: it means the database or the cluster could not be read, and the next day's run
+tries again.
 
 ## Staging environment
 

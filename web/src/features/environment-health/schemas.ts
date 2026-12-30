@@ -18,6 +18,7 @@ export const EnvironmentSourceSchema = z.enum([
   "events",
   "prometheus",
   "kubelet",
+  "garage",
 ]);
 export type EnvironmentSource = z.infer<typeof EnvironmentSourceSchema>;
 
@@ -72,6 +73,9 @@ export const CronJobSchema = z.object({
 });
 export type CronJob = z.infer<typeof CronJobSchema>;
 
+export const StorageRefusalSchema = z.enum(["not_configured", "unavailable", "agent_full", "garage_full"]);
+export type StorageRefusal = z.infer<typeof StorageRefusalSchema>;
+
 export const ScheduledBackupsSchema = z.object({
   enabled: z.boolean().default(false),
   intervalMinutes: z.number().int().default(0),
@@ -81,12 +85,43 @@ export const ScheduledBackupsSchema = z.object({
   /** How many agents fail or are overdue. The lists name only the worst few. */
   failedTotal: z.number().int().default(0),
   overdueTotal: z.number().int().default(0),
-  /** Most failures first. An agent named here is not named again under `overdue`. */
+  /** Neither failing nor overdue yet, but storage would refuse the backup they are due. */
+  heldUpTotal: z.number().int().default(0),
+  /** Across all three, the agents whose next backup restore point storage would refuse. */
+  storageRefusedTotal: z.number().int().default(0),
+  /** Most failures first. An agent is named in one list only: the first it belongs in. */
   failed: z
-    .array(z.object({ agent: AgentRefSchema, failures: z.number().int(), lastFailedAt: z.string() }))
+    .array(
+      z.object({
+        agent: AgentRefSchema,
+        failures: z.number().int(),
+        lastFailedAt: z.string(),
+        /** Why storage would refuse its next backup now. Null when it would not. */
+        storageRefusal: StorageRefusalSchema.nullable().default(null),
+      }),
+    )
     .default([]),
   /** Running agents with no successful scheduled backup for two intervals or more. */
-  overdue: z.array(z.object({ agent: AgentRefSchema, lastBackupAt: z.string().nullable().default(null) })).default([]),
+  overdue: z
+    .array(
+      z.object({
+        agent: AgentRefSchema,
+        lastBackupAt: z.string().nullable().default(null),
+        /** Why storage would refuse its next backup now. Null when it would not. */
+        storageRefusal: StorageRefusalSchema.nullable().default(null),
+      }),
+    )
+    .default([]),
+  /** Running agents due a backup that storage would refuse now. */
+  heldUp: z
+    .array(
+      z.object({
+        agent: AgentRefSchema,
+        lastBackupAt: z.string().nullable().default(null),
+        storageRefusal: StorageRefusalSchema,
+      }),
+    )
+    .default([]),
 });
 export type ScheduledBackups = z.infer<typeof ScheduledBackupsSchema>;
 
@@ -169,7 +204,7 @@ export const VolumeAllocationSchema = z.object({
   groups: z
     .array(z.object({ group: VolumeGroupSchema, claims: z.number().int(), requestedBytes: z.number() }))
     .default([]),
-  /** Only the claims that need a look: orphaned, or not Bound. */
+  /** Only the claims that are not Bound. A Bound orphan is listed with the leftover objects. */
   attention: z
     .array(
       z.object({
@@ -186,6 +221,22 @@ export const VolumeAllocationSchema = z.object({
   usage: z.array(VolumeUsageSchema).default([]),
 });
 export type VolumeAllocation = z.infer<typeof VolumeAllocationSchema>;
+
+/** Garage's disk (its fullest node), which holds agent artifacts and restore point archives. */
+export const GarageStorageSchema = z.object({
+  /** Where new restore point archives go. */
+  restorePointStorage: z.enum(["pvc", "garage"]),
+  totalBytes: z.number().nullable().default(null),
+  availableBytes: z.number().nullable().default(null),
+  usedBytes: z.number().nullable().default(null),
+  ratio: z.number().nullable().default(null),
+  /** Captures into Garage are refused once it would keep less than this free. */
+  minFreeBytes: z.number().default(0),
+  restorePoints: z.number().int().default(0),
+  restorePointBytes: z.number().default(0),
+  level: CapacityLevelSchema,
+});
+export type GarageStorage = z.infer<typeof GarageStorageSchema>;
 
 export const PodIssueSchema = z.object({
   podName: z.string(),
@@ -298,8 +349,38 @@ export const WorkloadsHealthSchema = SectionHeadSchema.extend({
 });
 export type WorkloadsHealth = z.infer<typeof WorkloadsHealthSchema>;
 
+export const LeftoverVerdictSchema = z.enum(["leftover", "no_proof"]);
+export type LeftoverVerdict = z.infer<typeof LeftoverVerdictSchema>;
+
+export const LeftoverKindSchema = z.enum(["deployment", "service", "volume", "config_map", "secret"]);
+export type LeftoverKind = z.infer<typeof LeftoverKindSchema>;
+
+/** A deleted agent's objects still in the namespace. Only its id is known: it is not live. */
+export const LeftoverAgentSchema = z.object({
+  agentId: z.string().uuid(),
+  verdict: LeftoverVerdictSchema,
+  kinds: z.array(LeftoverKindSchema).default([]),
+});
+export type LeftoverAgent = z.infer<typeof LeftoverAgentSchema>;
+
+/**
+ * Deleted agents' objects, leftovers first. Deployments, Services and volumes are judged on each
+ * load; ConfigMaps and Secrets are as the last leftover report found them, at `reportedAt`.
+ */
+export const LeftoversSchema = z.object({
+  reportedAt: z.string().nullable().default(null),
+  agents: z.array(LeftoverAgentSchema).default([]),
+});
+export type Leftovers = z.infer<typeof LeftoversSchema>;
+
 export const StorageHealthSchema = SectionHeadSchema.extend({
   volumes: VolumeAllocationSchema,
-  totals: z.object({ volumeClaims: z.number().int().default(0), volumeUsage: z.number().int().default(0) }),
+  garage: GarageStorageSchema.nullable().default(null),
+  leftovers: LeftoversSchema.default({ reportedAt: null, agents: [] }),
+  totals: z.object({
+    volumeClaims: z.number().int().default(0),
+    volumeUsage: z.number().int().default(0),
+    leftovers: z.number().int().default(0),
+  }),
 });
 export type StorageHealth = z.infer<typeof StorageHealthSchema>;

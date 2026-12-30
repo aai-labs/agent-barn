@@ -80,6 +80,10 @@ export class EnvironmentHealthPage {
     return this.page.getByTestId("pod-issue");
   }
 
+  garageStorage(): Locator {
+    return this.page.getByTestId("garage-storage");
+  }
+
   volumeGroup(group: string): Locator {
     return this.page.getByTestId(`volume-group-${group}`);
   }
@@ -91,6 +95,14 @@ export class EnvironmentHealthPage {
 
   volumeAttention(): Locator {
     return this.page.getByTestId("volume-attention");
+  }
+
+  leftovers(): Locator {
+    return this.page.getByTestId("environment-leftovers");
+  }
+
+  leftoverAgent(verdict: "leftover" | "no_proof"): Locator {
+    return this.page.locator(`[data-testid="leftover-agent"][data-verdict="${verdict}"]`);
   }
 
   async openQuotaDialog() {

@@ -70,6 +70,8 @@ PLATFORM_ANOMALY_DETECTION_CHANGED = "platform.anomaly_detection.changed"
 PLATFORM_IDLE_AUTOSTOP_CHANGED = "platform.idle_autostop.changed"
 # A platform volume, or a node's disk, reached a higher level than last alerted (AF-544).
 PLATFORM_VOLUME_NEARLY_FULL = "platform.volume.nearly_full"
+# The leftover cleanup removed a deleted Agent's Kubernetes objects.
+PLATFORM_AGENT_LEFTOVERS_REMOVED = "platform.agent_leftovers.removed"
 PLATFORM_LLM_PROVIDER_CREATED = "platform.llm_provider.created"
 PLATFORM_LLM_PROVIDER_CHANGED = "platform.llm_provider.changed"
 PLATFORM_LLM_PROVIDER_DELETED = "platform.llm_provider.deleted"
@@ -946,6 +948,19 @@ class PlatformVolumeNearlyFullPayload(BaseModel):
     subject_display: str
 
 
+class PlatformAgentLeftoversRemovedPayload(BaseModel):
+    """The `agent-leftover-report` job's cleanup removed the objects a deleted Agent left in the
+    cluster. Platform scope: the Agent, and maybe its Organization, no longer exists. Carries
+    the kinds removed, never an object's name or contents."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    agent_id: str
+    kinds: list[Literal["deployment", "service", "volume", "config_map", "secret"]]
+    actor_display: str
+    subject_display: str
+
+
 class PlatformIdleAutostopChangedPayload(BaseModel):
     """Idle autostop for the platform turned on or off, or its longest window changed."""
 
@@ -1714,6 +1729,15 @@ def build_default_event_registry() -> DomainEventRegistry:
             payload_model=AgentAnomalyFlaggedPayload,
             handler_names=(AGENT_ANOMALY_ALERT_EMAIL_HANDLER, AGENT_ANOMALY_QUARANTINE_HANDLER),
             event_scope=EventScope.ORGANIZATION,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=PLATFORM_AGENT_LEFTOVERS_REMOVED,
+            schema_version=1,
+            payload_model=PlatformAgentLeftoversRemovedPayload,
+            handler_names=(SECURITY_AUDIT_HANDLER,),
+            event_scope=EventScope.PLATFORM,
         )
     )
     registry.register(

@@ -14,6 +14,7 @@ import api.domains.agent_sizes.models
 import api.domains.agent_storage_sizes.models
 import api.domains.agent_tasks.models
 import api.domains.agent_webhooks.models
+import api.domains.agents.leftover_models
 import api.domains.agents.models
 import api.domains.analytics.models
 import api.domains.anomalies.models

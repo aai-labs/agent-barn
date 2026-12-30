@@ -77,6 +77,7 @@ from api.domains.events.catalog import (
     AGENT_STARTED,
     AGENT_UPDATED,
     EVENT_REGISTRY,
+    PLATFORM_AGENT_LEFTOVERS_REMOVED,
 )
 from api.domains.events.models import DomainEventEnvelope
 from api.domains.events.repository import OutboxMessageRepository
@@ -109,6 +110,8 @@ _HEALTH_STATE_COLUMNS = frozenset({"exits_seen_until", "unready_since", "crashed
 class AgentLifecycleEventResult:
     agent: Agent
     delivery_ids: list[UUID]
+    # False when no live row was there to write, so nothing was saved: the Agent was deleted.
+    persisted: bool = True
 
 
 class AgentSizeUnavailable(Exception):
@@ -1851,7 +1854,7 @@ class AgentRepository:
                 .with_for_update()
             ).first()
             if persisted is None:
-                return AgentLifecycleEventResult(agent=agent, delivery_ids=[])
+                return AgentLifecycleEventResult(agent=agent, delivery_ids=[], persisted=False)
             if in_transaction is not None:
                 in_transaction(session)
             self._copy_lifecycle_fields(persisted, agent)
@@ -2103,7 +2106,7 @@ class AgentRepository:
                     if persisted.agent_storage_size_id is not None
                     else self._lock_default_storage_size(session)
                 )
-                if storage_size is None or not storage_holds_browser(storage_size):
+                if storage_size is None or not storage_holds_browser(persisted.agent_type, storage_size):
                     raise AgentStorageTooSmallForBrowser(
                         storage_size.name if storage_size is not None else "its storage size",
                         set_by_platform=persisted.agent_storage_size_set_by_platform,
@@ -2413,7 +2416,7 @@ class AgentRepository:
                 persisted.browser_enabled
                 and not by_platform
                 and not chosen_earlier
-                and not storage_holds_browser(resulting)
+                and not storage_holds_browser(persisted.agent_type, resulting)
             ):
                 raise AgentStorageTooSmallForBrowser(resulting.name)
             provisioned = persisted.provisioned_storage_bytes
@@ -2891,6 +2894,59 @@ class AgentRepository:
                     select(Agent).where(col(Agent.parent_agent_id) == parent_id, col(Agent.deleted_at).is_not(None))
                 ).all()
             )
+
+    def find_including_deleted(self, agent_ids: Collection[UUID]) -> list[Agent]:
+        """The Agents with these ids, deleted ones included. Only for the leftover report and the
+        environment health page's leftovers, Platform Oversight Data: no authorization scope."""
+        if not agent_ids:
+            return []
+        with Session(self.delegate.engine) as session:
+            return list(session.exec(select(Agent).where(col(Agent.id).in_(list(agent_ids)))).all())
+
+    def find_deleted_since(self, since: datetime) -> list[Agent]:
+        """Agents and Bots deleted at or after `since`. Background work only (the leftover
+        report): no authorization scope."""
+        with Session(self.delegate.engine) as session:
+            return list(session.exec(select(Agent).where(col(Agent.deleted_at) >= since)).all())
+
+    def find_all_deleted_bots(self) -> list[Agent]:
+        """Every deleted Bot, however long ago. Background work only (the leftover report): no
+        authorization scope."""
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(Agent).where(col(Agent.parent_agent_id).is_not(None), col(Agent.deleted_at).is_not(None))
+                ).all()
+            )
+
+    def deletion_events(self, agent_ids: Collection[UUID]) -> dict[UUID, datetime]:
+        """When `agent.deleted` was first recorded for each of these Agents; one without it is
+        left out. The event outlives the Agent's row."""
+        occurred = self.outbox_repository.first_occurrences(AGENT_DELETED, [str(agent_id) for agent_id in agent_ids])
+        return {UUID(subject_id): occurred_at for subject_id, occurred_at in occurred.items()}
+
+    def record_leftovers_removed(self, agent_id: UUID, kinds: list[str]) -> None:
+        """Audit that the leftover cleanup removed these kinds of a deleted Agent's objects. Background
+        work only: Platform scope, since the Agent, and maybe its Organization, is gone. The
+        delivery is left for reconciliation to enqueue: the job has no dispatcher."""
+        self.outbox_repository.create(
+            EVENT_REGISTRY.build_event(
+                event_name=PLATFORM_AGENT_LEFTOVERS_REMOVED,
+                schema_version=1,
+                occurred_at=datetime.now(UTC),
+                organization_id=None,
+                actor=ActorIdentity(type=ActorIdentityType.SYSTEM, id="leftover-cleanup"),
+                subject=SubjectIdentity(type=SubjectIdentityType.SYSTEM, id=f"agent-{agent_id}"),
+                correlation_id=uuid4(),
+                payload={
+                    "agent_id": str(agent_id),
+                    "kinds": kinds,
+                    "actor_display": "Leftover cleanup",
+                    "subject_display": f"agent-{agent_id}",
+                },
+            ),
+            EVENT_REGISTRY,
+        )
 
     def find_all_running(self) -> list[Agent]:
         """Live Agents currently eligible for an operator lifecycle cutover."""

@@ -1,6 +1,7 @@
 from .common import build_pvc, build_service, container_resources, slack_bot_policy
 from .hermes import (
     HERMES_BOOTLOADER_FOOTER,
+    HERMES_BROWSER_ENV,
     HERMES_DEFAULT_MAX_TURNS,
     HERMES_HEALTHZ_PY,
     HERMES_START_SH,
@@ -75,6 +76,7 @@ __all__ = [  # noqa: RUF022 - grouped by runtime (common/openclaw/hermes), not a
     # hermes
     "HERMES_DEFAULT_MAX_TURNS",
     "HERMES_BOOTLOADER_FOOTER",
+    "HERMES_BROWSER_ENV",
     "HERMES_HEALTHZ_PY",
     "HERMES_START_SH",
     "HERMES_WORKSPACE_DIR",

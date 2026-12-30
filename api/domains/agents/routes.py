@@ -305,7 +305,8 @@ def set_agent_browser(
     """Turn Browser on or off for the Agent's next start.
 
     Accepted while the Agent runs; `pending_browser` says a restart is needed. Turning it on
-    needs a size with at least 2 GiB of memory (409 otherwise) and an OpenClaw Agent (400).
+    needs a size with at least 2 GiB of memory and, for an OpenClaw Agent, at least 2 GiB of
+    storage (409 otherwise).
     """
     return service.set_agent_browser(agent_id, choice.enabled, context)
 

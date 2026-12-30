@@ -1,0 +1,6 @@
+{
+  "runtimes": ["openclaw"],
+  "category": "fix",
+  "priority": "recommended",
+  "summary": "The Agent replies after saving a file that already had the same content, instead of ending without an answer."
+}

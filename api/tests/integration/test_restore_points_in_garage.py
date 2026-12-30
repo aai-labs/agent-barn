@@ -14,7 +14,7 @@ from uuid import uuid7
 import pytest
 from botocore.exceptions import EndpointConnectionError
 from fastapi import status
-from hamcrest import assert_that, contains_string, equal_to, has_length, less_than_or_equal_to, none, not_none
+from hamcrest import assert_that, contains_string, equal_to, has_length, none, not_none
 from injector import Module
 from kubernetes.client import V1Job, V1JobStatus
 from sqlmodel import Session, select
@@ -445,14 +445,13 @@ def test_first_captures_running_together_never_get_more_than_garage_has_free(sto
                     response = context.client.post(url, json={}, headers=_auth(context))
                     assert_that(response.status_code, equal_to(status.HTTP_202_ACCEPTED))
 
-        with then("what they may write adds up to no more than is free"):
+        with then("the second may use half of what the first left, so they never add up to more than is free"):
             jobs = [call.args[1] for call in context.injector.get(KubernetesClient).create_job.call_args_list]
             budgets = [
                 int(next(e.value for e in job.spec.template.spec.containers[0].env if e.name == ENV_MAX_ARCHIVE_BYTES))
                 for job in jobs
             ]
-            assert_that(budgets, has_length(2))
-            assert_that(sum(budgets), less_than_or_equal_to(100 * _GIB))
+            assert_that(budgets, equal_to([50 * _GIB, 25 * _GIB]))
             assert_that(sorted(budgets), equal_to(sorted(row.archive_reserved_bytes or 0 for row in _rows(context))))
 
 

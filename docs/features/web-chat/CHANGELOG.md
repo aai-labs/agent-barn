@@ -13,6 +13,11 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Changes
 
+### 2026-12-30 — A reply after a file tool that changed nothing
+
+- Fixed: an OpenClaw Agent asked to save a file that already had the same content ended without a reply, and the chat showed the message as failed. It now replies ([turns that change no file](../../architecture/runtime-and-deployment.md#turns-that-change-no-file)).
+- Changed: when a turn ends without a reply, the chat says the Agent may have done the work and to check before sending the message again.
+
 ### 2026-12-10 — AF-545: connection links as cards
 
 - Added: an Agent's link to add or replace one of its API connections shows under its message as a card instead of the bare link, with the service's name and base URL, a note that the key is entered in Agent Barn and never in chat, and **Add key** or **Replace key**. The button opens the connect page's form in a dialog over the chat, with the page's permission checks. Links to another Agent, Organization or host stay plain links; Slack and other channels keep the plain link to the page. See [Connecting from chat](../integrations.md#connecting-from-chat).

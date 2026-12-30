@@ -28,6 +28,8 @@ JOBS = (
     Job("activity-review", "1-59/15 * * * *", 840, "api.domains.anomalies.reviews", 0),
     Job("agent-autostop", "2 3 * * *", 3600, "api.domains.agents.idle_autostop", RETRIES),
     Job("agent-health-check", "* * * * *", 55, "api.domains.agents.health_check", RETRIES),
+    # Not retried: a failed pass, or a cleanup stopped by an error, is taken up by the next day's.
+    Job("agent-leftover-report", "37 4 * * *", 900, "api.domains.agents.leftover_report", 0),
     Job("analytics-message-counts", "15 * * * *", 3300, "api.domains.analytics.message_counts", RETRIES),
     Job("anomaly-checks", "11-59/15 * * * *", 840, "api.domains.anomalies.checks", RETRIES),
     Job("artifact-purge", "4-59/10 * * * *", 600, "api.domains.artifacts.maintenance", RETRIES),

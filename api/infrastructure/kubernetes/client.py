@@ -386,6 +386,47 @@ class KubernetesClient:
     def get_config_map(self, name: str, namespace: str) -> client.V1ConfigMap | None:
         return self._get_or_none(self._core_v1.read_namespaced_config_map, name, namespace)
 
+    def get_config_map_metadata(self, name: str, namespace: str) -> client.V1ObjectMeta | None:
+        """A ConfigMap's metadata alone, or None when it does not exist; for background reads that
+        must not hang."""
+        found = self._get_or_none(
+            lambda n, ns: self._core_v1.read_namespaced_config_map(n, ns, _request_timeout=10), name, namespace
+        )
+        return found.metadata if found is not None else None
+
+    def get_secret_metadata(self, name: str, namespace: str) -> client.V1ObjectMeta | None:
+        """A Secret's metadata alone, or None when it does not exist. Its data is read with it, as
+        the API offers no narrower read, and dropped here."""
+        found = self._get_or_none(
+            lambda n, ns: self._core_v1.read_namespaced_secret(n, ns, _request_timeout=10), name, namespace
+        )
+        return found.metadata if found is not None else None
+
+    def delete_if_uid(self, resource: str, name: str, namespace: str, uid: str) -> bool:
+        """Delete one object only while it is still the one with `uid`: one made again under the
+        same name since is refused with a 409, which is raised. `resource` is `deployment`,
+        `service`, `persistentvolumeclaim`, `secret` or `configmap`. Returns False when it is
+        already gone."""
+        delete = {
+            "deployment": self._apps_v1.delete_namespaced_deployment,
+            "service": self._core_v1.delete_namespaced_service,
+            "persistentvolumeclaim": self._core_v1.delete_namespaced_persistent_volume_claim,
+            "secret": self._core_v1.delete_namespaced_secret,
+            "configmap": self._core_v1.delete_namespaced_config_map,
+        }[resource]
+        try:
+            delete(
+                name,
+                namespace,
+                body=client.V1DeleteOptions(preconditions=client.V1Preconditions(uid=uid)),
+                _request_timeout=10,
+            )
+        except ApiException as e:
+            if e.status == 404:
+                return False
+            raise
+        return True
+
     def create_job(self, namespace: str, manifest: client.V1Job) -> client.V1Job:
         return self._batch_v1.create_namespaced_job(namespace, manifest)
 

@@ -5,7 +5,7 @@ import re
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
@@ -88,16 +88,20 @@ from api.domains.restore_points.models import (
     AgentRestorePointRead,
     AgentRestorePointRestore,
     ContentMeasurement,
+    HeldUpScheduledBackup,
     RestorePointBucket,
     RestorePointConfigManifest,
     RestorePointSkill,
+    RestorePointStorageHealth,
     ScheduledBackupHealth,
+    StorageRefusal,
     selection_from_manifest,
 )
 from api.domains.restore_points.repository import RestorePointRepository
 from api.domains.skills.repository import SkillRepository
 from api.domains.templates.repository import TemplateRepository
 from api.infrastructure.kubernetes import KubernetesClient
+from api.infrastructure.s3.provisioner import GarageDiskSpace
 from api.infrastructure.s3.restore_points import RestorePointObjects
 from api.infrastructure.shared.models import Pagination
 
@@ -314,18 +318,90 @@ class RestorePointService:
 
         An Agent is overdue once its newest successful scheduled backup is older than
         `SCHEDULED_BACKUP_OVERDUE_INTERVALS` intervals: one missed turn can be a busy schedule,
-        two is a backup that is not happening. For Platform Administrators: nothing here is
-        scoped to a Membership, and only ids, counts and times are returned.
+        two is a backup that is not happening. A turn missed because storage refuses it is
+        no busy schedule, so an Agent due one that would be refused is held up at once. For
+        Platform Administrators: nothing here is scoped to a Membership, and only ids, counts,
+        times and a fixed reason are returned.
         """
         interval = self.config.restore_point_schedule_interval_minutes
         if interval == 0:
             return ScheduledBackupHealth(interval_minutes=0, failures=[], overdue=[])
         overdue_before = now - timedelta(minutes=interval * SCHEDULED_BACKUP_OVERDUE_INTERVALS)
+        overdue = self.repository.find_overdue_scheduled_backups(last_ready_before=overdue_before)
+        failures = self.repository.find_scheduled_failures_since(now - failure_window)
+        if not self.scheduled_backups_use_garage:
+            return ScheduledBackupHealth(interval_minutes=interval, failures=failures, overdue=overdue)
+        # The schedule's own rule for whose turn it is, so an Agent waiting for no more than
+        # its turn is asked about too, and shown only when that turn would be refused.
+        due = self.repository.find_agent_ids_due_a_snapshot(last_taken_before=now - timedelta(minutes=interval))
+        listed = {row.agent_id for row in failures} | {row.agent_id for row in overdue}
+        refusals = self._storage_refusals(list(listed.union(due)))
+        held_up = [agent_id for agent_id in due if agent_id not in listed and agent_id in refusals]
+        last_backup_at = self.repository.last_scheduled_backup_at_for_agents(held_up)
         return ScheduledBackupHealth(
             interval_minutes=interval,
-            failures=self.repository.find_scheduled_failures_since(now - failure_window),
-            overdue=self.repository.find_overdue_scheduled_backups(last_ready_before=overdue_before),
+            failures=[replace(row, storage_refusal=refusals.get(row.agent_id)) for row in failures],
+            overdue=[replace(row, storage_refusal=refusals.get(row.agent_id)) for row in overdue],
+            held_up=[
+                HeldUpScheduledBackup(agent_id, last_backup_at.get(agent_id), refusals[agent_id])
+                for agent_id in held_up
+            ],
         )
+
+    @property
+    def scheduled_backups_use_garage(self) -> bool:
+        """Whether scheduled backups run and go to Garage, so whether their health depends on it."""
+        return self.config.restore_point_storage == "garage" and self.config.restore_point_schedule_interval_minutes > 0
+
+    @property
+    def _garage_configured(self) -> bool:
+        return bool(self.config.artifact_s3_endpoint_url and self.config.artifact_provisioner_url)
+
+    def _storage_refusals(self, agent_ids: list[UUID]) -> dict[UUID, StorageRefusal]:
+        """Why the schedule's next capture into Garage of each Agent would be refused, as the
+        capacity guard decides it now. Agents whose capture would start are left out. A refused
+        snapshot writes no row, so this is how a backup held up by storage shows on the
+        environment health page.
+        """
+        if not agent_ids:
+            return {}
+        if not self._garage_configured:
+            return dict.fromkeys(agent_ids, StorageRefusal.NOT_CONFIGURED)
+        stored = self.repository.garage_stored_bytes_for_agents(agent_ids)
+        last = self.repository.last_ready_archive_bytes_for_agents(agent_ids)
+        reserved = self.repository.garage_reserved_bytes_by_agent()
+        total_reserved = sum(reserved.values())
+        try:
+            refusals = {
+                agent_id: self.capacity.allowance(
+                    estimate=estimate_archive_bytes(last.get(agent_id)),
+                    in_flight=total_reserved - reserved.get(agent_id, 0),
+                    agent_stored_bytes=stored.get(agent_id, 0),
+                ).refusal
+                for agent_id in agent_ids
+            }
+        except Exception:
+            logger.warning("Could not read Garage's free space", exc_info=True)
+            return dict.fromkeys(agent_ids, StorageRefusal.UNAVAILABLE)
+        return {agent_id: refusal for agent_id, refusal in refusals.items() if refusal is not None}
+
+    def storage_health(self) -> RestorePointStorageHealth:
+        """Where new archives go and how much of Garage restore points take. For `require_platform_admin` routes only."""
+        archives, archive_bytes = self.repository.garage_totals()
+        return RestorePointStorageHealth(
+            storage=self.config.restore_point_storage,
+            garage_archives=archives,
+            garage_archive_bytes=archive_bytes,
+            garage_min_free_bytes=self.config.restore_point_garage_min_free_bytes,
+        )
+
+    def garage_disk_space(self) -> GarageDiskSpace | None:
+        """The free space of Garage's fullest node, as the capacity guard reads it. None when
+        the API has no Garage admin endpoint. Raises when Garage can't be asked, or could not
+        be a moment ago."""
+        if not self.config.artifact_provisioner_url:
+            return None
+        return self.capacity.disk_space()
 
     def ready_totals_for_platform(self, agent_ids: list[UUID]) -> dict[UUID, tuple[int, int]]:
         """(count, archive bytes) of each Agent's READY restore points. For `require_platform_admin` routes only."""
@@ -1653,10 +1729,11 @@ class RestorePointService:
         bucket = self._ready_bucket(agent)
         stored = self.repository.garage_stored_bytes(agent.id)
         estimate = estimate_archive_bytes(self.repository.last_ready_archive_bytes(agent.id))
+        reserved = self.repository.garage_reserved_bytes_by_agent()
         try:
             allowance = self.capacity.allowance(
                 estimate=estimate,
-                in_flight=self.repository.garage_reserved_bytes(except_agent_id=agent.id),
+                in_flight=sum(size for other, size in reserved.items() if other != agent.id),
                 agent_stored_bytes=stored,
                 storage_bytes=archive_volume_bytes(self._agent_storage_bytes(agent)),
             )
