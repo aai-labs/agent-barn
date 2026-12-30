@@ -6,6 +6,10 @@ import { DataSupport } from "../pages/data-support/data-support.po";
 
 const NORA = { id: "33333333-3333-4333-8333-333333333333", name: "Nora" };
 
+function hoursAgo(hours: number) {
+  return new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+}
+
 function destination(host: string, fields: object = {}) {
   const now = new Date().toISOString();
   return {
@@ -132,6 +136,22 @@ test.describe("Settings · Network access", () => {
     await expect(table.getByRole("row", { name: /169\.254\.169\.254/ })).toContainText("Refused");
     await expect(page.getByText("Only the 2 most recent destinations are shown.")).toBeVisible();
   });
+
+  for (const width of [1280, 390]) {
+    test(`destinations say when they were first and last seen at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const { table } = await openSettings(page, {
+        mode: "WATCH",
+        destinations: [destination("api.github.com", { first_seen_at: hoursAgo(5 * 24), last_seen_at: hoursAgo(2) })],
+      });
+
+      const seen = table.getByRole("row", { name: /api\.github\.com/ }).locator("time:visible");
+      await expect(seen).toHaveText(["5 days ago", "2 hours ago"]);
+      await expect(table.getByText(/first seen/i).filter({ visible: true })).toHaveCount(1);
+      const overflow = await table.evaluate((element) => element.scrollWidth - element.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    });
+  }
 
   test("a Member does not get the section", async ({ page }) => {
     await openSettings(page, { role: "MEMBER" });

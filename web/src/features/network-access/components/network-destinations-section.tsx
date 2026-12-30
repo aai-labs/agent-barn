@@ -12,7 +12,8 @@ import { Link } from "@/shared/link";
 import { useNetworkDestinations } from "../hooks/use-network-destinations";
 import type { NetworkDestination } from "../schemas";
 
-const DESCRIPTION = "Sites your Agents connected to in the last 30 days, most recent first.";
+const DESCRIPTION =
+  "Sites your Agents connected to in the last 30 days, most recent first. Counts and first seen cover those 30 days.";
 const PROVIDER_LABELS: Record<string, string> = {
   ...SKILL_PROVIDER_LABELS,
   firecrawl: "Firecrawl",
@@ -88,7 +89,8 @@ function DestinationsTable({ organizationId, items }: { organizationId: string; 
             <th className="px-3 py-2 font-medium">Site</th>
             <th className="w-36 px-3 py-2 font-medium">Agent</th>
             <th className="w-28 px-3 py-2 text-right font-medium">Connections</th>
-            <th className="w-36 px-3 py-2 font-medium">Last seen</th>
+            <th className="w-32 px-3 py-2 font-medium">First seen</th>
+            <th className="w-32 px-3 py-2 font-medium">Last seen</th>
           </tr>
         </thead>
         <tbody>
@@ -111,6 +113,7 @@ function DestinationRow({ organizationId, item }: { organizationId: string; item
       {item.agentName}
     </Link>
   );
+  const firstSeen = <time dateTime={item.firstSeenAt}>{formatRelativeTime(item.firstSeenAt)}</time>;
   const lastSeen = <time dateTime={item.lastSeenAt}>{formatRelativeTime(item.lastSeenAt)}</time>;
 
   return (
@@ -126,14 +129,18 @@ function DestinationRow({ organizationId, item }: { organizationId: string; item
           </div>
         )}
         <div className="text-xs text-muted-foreground sm:hidden">
-          {agent} · {item.connections.toLocaleString()} {item.connections === 1 ? "connection" : "connections"} ·{" "}
-          {lastSeen}
+          {agent} · {item.connections.toLocaleString()} {item.connections === 1 ? "connection" : "connections"}
+          <br />
+          First seen {firstSeen} · last seen {lastSeen}
         </div>
       </td>
       <td className="hidden truncate px-3 py-2.5 sm:table-cell" title={item.agentName}>
         {agent}
       </td>
       <td className="hidden px-3 py-2.5 text-right tabular-nums sm:table-cell">{item.connections.toLocaleString()}</td>
+      <td className="hidden px-3 py-2.5 sm:table-cell" title={formatDate(item.firstSeenAt)}>
+        {firstSeen}
+      </td>
       <td className="hidden px-3 py-2.5 sm:table-cell" title={formatDate(item.lastSeenAt)}>
         {lastSeen}
       </td>
