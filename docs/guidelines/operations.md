@@ -516,7 +516,7 @@ against lifetime spend until the 1st. LiteLLM's only team-wide option is
 Saving a limit writes the row first and then pushes it to LiteLLM. A
 proxy failure returns `502` with the amount already stored, because losing an
 administrator's setting because the proxy blinked is worse than a delayed push. The
-`<release>-llm-budget-reconciler` job pushes stored limits onto every team and
+`llm-budget-reconciliation` job pushes stored limits onto every team and
 Agent key every 15 minutes to repair exactly that kind of drift, logging
 `Organization LiteLLM budgets reconciled`. It then sets every live Agent key's model
 list ([LLM Providers](../features/llm-providers.md#provider-access)), logging
@@ -526,8 +526,8 @@ model reaches the keys of Agents not started since within one interval. Last, it
 stops each running Agent and Bot its Organization can no longer run, which a provider
 save skipped while it was busy, and never starts one
 ([LLM Providers](../features/llm-providers.md#provider-access)). Like the
-other reconcilers it runs under `concurrencyPolicy: Forbid`, so one runner regardless
-of API replica count, and the API itself never contacts the proxy at startup. A
+other periodic jobs it runs on the [job engine](#job-engine), one pass at a time whatever
+the API replica count, and the API itself never contacts the proxy at startup. A
 budget saved while the proxy was unreachable is therefore applied within one interval
 rather than at the next restart.
 Run either pass by hand with `make reconcile-llm-budgets` or `make run-llm-budget-alerts`.
@@ -536,7 +536,7 @@ Run either pass by hand with `make reconcile-llm-budgets` or `make run-llm-budge
 Organization's Owners and Admins are notified — comma separated, each between 1 and
 100, defaulting to `80,100`. A malformed list refuses to boot rather than quietly
 alerting nobody. The value is read by the API and by the
-`<release>-llm-budget-alerts` job, which runs every 5 minutes over every
+`llm-budget-alerts` job, which runs every 5 minutes over every
 Organization and every Agent key. The same thresholds apply to an Agent's own limit,
 whose alerts go to its creator and Owners. Alerting is informational: the limit is
 enforced in the request path, so the interval only bounds how late someone is told.
@@ -1246,23 +1246,22 @@ That editorial process does not change tag, image, or deployment rules.
   the same `STAGING_`, unprefixed and `PUBLIC_` naming as above. Choose a class that enforces
   volume sizes, such as Ceph RBD: on `local-path` a volume's size is not a limit. A change
   applies to new volumes only; existing ones keep their class until they are moved.
-- **Scheduled snapshots** come from a `<release>-restore-point-schedule` job
+- **Scheduled snapshots** come from the `restore-point-schedule` job on the [job engine](#job-engine)
   (every 5 minutes; `restorePoints.schedule.*`: `intervalMinutes` 360 with 0 to turn
   snapshots off, `maxPerAgent` 4, `maxConcurrent` 2; switch the job off with
   `restorePoints.schedule.enabled=false`). It uses the API's kubeconfig and needs the same Job and
   PVC permissions. Each run logs `Scheduled snapshot summary: in_flight started failed`. The
   oldest snapshots past each Agent's limits are deleted by the reconciliation job below.
   `maxConcurrent` exists because each capture Job's 512Mi memory limit counts against the
-  namespace's `limits.memory` quota. A run is stopped after 280s (`activeDeadlineSeconds`), so one
-  that never finishes cannot hold its quota or, under `concurrencyPolicy: Forbid`, skip every later
-  run. Run one pass by hand with `make snapshot-restore-points`.
+  namespace's `limits.memory` quota. The worker stops a pass after 280s, so one that never
+  finishes cannot hold its quota or keep later passes from starting: the engine runs one pass of a
+  job at a time and drops a tick that finds one in flight. Run one pass by hand with `make snapshot-restore-points`.
 - Restore point rows resolve from live Job status when they are read, and a
-  `<release>-restore-point-reconciliation` job resolves the ones nobody reads. It runs every
-  10 minutes (`restorePoints.reconciliation.schedule`, disable with
-  `restorePoints.reconciliation.enabled=false`) under `concurrencyPolicy: Forbid`, with each run
-  stopped after 540s (`activeDeadlineSeconds`, above its own 120s budget), and needs the
-  same `batch/jobs` and PVC permissions as the API pod because it authenticates with the same
-  mounted kubeconfig. Run one pass by hand with `make reconcile-restore-points`, which targets
+  `restore-point-reconciliation` job resolves the ones nobody reads. It runs every 10 minutes
+  on the [job engine](#job-engine) (disable with `restorePoints.reconciliation.enabled=false`),
+  one pass at a time, each stopped by the worker after 540s (above its own 120s budget). It
+  needs the same `batch/jobs` and PVC permissions as the API pod because the jobs worker mounts
+  the same kubeconfig. Run one pass by hand with `make reconcile-restore-points`, which targets
   whatever `K8S_KUBECONFIG_PATH` and `K8S_NAMESPACE` point at — check both before invoking it
   against a shared cluster.
 - **The reconciler deletes storage**, so watch its first few runs in staging before trusting the
