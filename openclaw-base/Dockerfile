@@ -88,6 +88,10 @@ RUN node /tmp/patch-cron-compulsory-tools.mjs "$(npm root -g)/openclaw/dist" /tm
 COPY patch-bot-fast-commands.mjs /tmp/
 RUN node /tmp/patch-bot-fast-commands.mjs "$(npm root -g)/openclaw/dist" && rm /tmp/patch-bot-fast-commands.mjs
 
+# In Watch mode OpenClaw's guarded downloads use the egress proxy instead of connecting directly.
+COPY patch-egress-proxy.mjs /tmp/
+RUN node /tmp/patch-egress-proxy.mjs "$(npm root -g)/openclaw/dist" && rm /tmp/patch-egress-proxy.mjs
+
 # gog (gogcli) — Google Workspace CLI used by the google_workspace integration. Pinned:
 # the OAuth scopes the API requests mirror this version's service map, and auth-state
 # formats have changed across releases.

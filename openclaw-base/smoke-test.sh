@@ -84,6 +84,26 @@ check bot-fast-commands-contract sh -c '
     done
 '
 
+# patch-egress-proxy.mjs: guarded downloads follow the pod's egress proxy and its NO_PROXY.
+check guarded-downloads-use-the-egress-proxy sh -c '
+    cd "$(npm root -g)/openclaw/dist" || exit 1
+    node --input-type=module -e "
+import http from \"node:http\";
+import { fetchWithSsrFGuard } from \"./plugin-sdk/ssrf-runtime.js\";
+const seen = [];
+const server = http.createServer((request, response) => { seen.push(request.url); response.end(); });
+server.on(\"connect\", (request, socket) => { seen.push(request.url); socket.destroy(); });
+await new Promise((ready) => server.listen(0, \"127.0.0.1\", ready));
+const { port } = server.address();
+for (const name of [\"http_proxy\", \"https_proxy\"]) process.env[name] = \"http://127.0.0.1:\" + port;
+Object.assign(process.env, { no_proxy: \"127.0.0.1\", NODE_USE_ENV_PROXY: \"1\" });
+await fetchWithSsrFGuard({ url: \"https://files.example.com/report.pdf\" }).catch(() => {});
+await fetchWithSsrFGuard({ url: \"http://127.0.0.1:\" + port + \"/direct\", policy: { allowPrivateNetwork: true } });
+if (seen.join() !== \"files.example.com:443,/direct\") throw new Error(seen.join());
+process.exit(0);
+"
+'
+
 if [ "$CLOUD_CLIS" = "true" ]; then
     check aws    aws --version
     check gcloud gcloud version
