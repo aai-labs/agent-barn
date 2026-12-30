@@ -118,7 +118,7 @@ failed, and the chat says why under it:
 |---|---|
 | `AGENT_INTERRUPTED` | The Agent was working on the message when its runtime stopped |
 | `AGENT_DOWN` | The message was still waiting and the Agent isn't coming back |
-| `EMPTY_REPLY` | The turn ended without a reply, for any other reason |
+| `EMPTY_REPLY` | The turn ended without a reply, for any other reason. The Agent may have done the work, so the chat says to check before sending again |
 
 - **After a restart** the new runtime adapter reports the messages the last one left in
   progress, ones waiting for an approval included, before it takes a new one
