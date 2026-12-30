@@ -3,6 +3,7 @@ RUNTIME ?= hermes
 
 .PHONY: \
 	check-api-probes \
+	check-egress \
 	check-workflows \
 	check-restore-points \
 	check-agent-models \
@@ -95,6 +96,9 @@ check-memory:
 
 check-api-probes:
 	cd api && uv run --frozen python scripts/check_api_probes.py
+
+check-egress:
+	cd api && uv run --frozen python scripts/check_egress_chart.py
 
 check-workflows:
 	cd api && uv run --frozen python scripts/check_workflow_charts.py
