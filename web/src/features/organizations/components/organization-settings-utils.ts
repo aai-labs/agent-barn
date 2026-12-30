@@ -3,6 +3,7 @@ import {
   Cable,
   FileCode2,
   FolderSync,
+  Globe,
   KeyRound,
   Layers,
   PlugZap,
@@ -28,6 +29,7 @@ export type OrganizationSettingsSectionKey =
   | "sync"
   | "tier"
   | "unusual-activity"
+  | "network-access"
   | "shared-chats";
 
 export type OrganizationSettingsSection = {
@@ -129,6 +131,13 @@ export const ORGANIZATION_SETTINGS_SECTIONS: OrganizationSettingsSection[] = [
     membershipAdminOnly: true,
   },
   {
+    key: "network-access",
+    label: "Network access",
+    description: "See which sites your Agents connect to.",
+    adminOnly: true,
+    membershipAdminOnly: true,
+  },
+  {
     key: "tier",
     label: "Tier",
     description: "What your organization's tier covers, and which agents and features are on hold.",
@@ -153,6 +162,7 @@ export const ORGANIZATION_SETTINGS_ICONS = {
   sync: FolderSync,
   tier: Layers,
   "unusual-activity": ShieldAlert,
+  "network-access": Globe,
   "shared-chats": Share2,
 } as const;
 

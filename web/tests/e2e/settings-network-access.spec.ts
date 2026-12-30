@@ -1,0 +1,142 @@
+import { expect, Page, test } from "@playwright/test";
+
+import { TEST_ORG_ID } from "../constants";
+import UserContext from "../fixtures/user-context.json";
+import { DataSupport } from "../pages/data-support/data-support.po";
+
+const NORA = { id: "33333333-3333-4333-8333-333333333333", name: "Nora" };
+
+function destination(host: string, fields: object = {}) {
+  const now = new Date().toISOString();
+  return {
+    agent_id: NORA.id,
+    agent_name: NORA.name,
+    host,
+    provider: null,
+    route: "PROXY",
+    outcome: "ALLOWED",
+    connections: 1,
+    first_seen_at: now,
+    last_seen_at: now,
+    ...fields,
+  };
+}
+
+async function openSettings(
+  page: Page,
+  {
+    mode = "OFF",
+    role = "OWNER",
+    destinations = [],
+    truncated = false,
+    failChange = false,
+  }: { mode?: string; role?: string; destinations?: object[]; truncated?: boolean; failChange?: boolean } = {},
+) {
+  const data = new DataSupport(page);
+  await data.auth.interceptRefreshRequest();
+  await data.users.interceptGetUserContextRequest({
+    userContext: {
+      ...UserContext,
+      is_platform_admin: false,
+      organization_users: UserContext.organization_users.map((membership) => ({ ...membership, role })),
+    },
+  });
+  await data.users.interceptGetOrganizationsRequest();
+  await data.organizations.interceptGetOrganization();
+
+  const changes: unknown[] = [];
+  let current = { mode, can_manage: true, agents_to_restart: [] as object[] };
+  const base = `**/api/v1/organizations/${TEST_ORG_ID}/network-access`;
+  await page.route(base, async (route) => {
+    if (route.request().method() === "PUT") {
+      if (failChange) return route.fulfill({ status: 500, json: { detail: "The change could not be saved." } });
+      const body = route.request().postDataJSON();
+      changes.push(body);
+      current = { ...current, ...body, agents_to_restart: [NORA] };
+    }
+    return route.fulfill({ json: current });
+  });
+  await page.route(`${base}/destinations`, (route) =>
+    route.fulfill({ json: { since: "2026-12-01T00:00:00Z", truncated, items: destinations } }),
+  );
+  await page.goto(`/dashboard/${TEST_ORG_ID}/settings?tab=network-access`);
+
+  return {
+    changes,
+    toggle: page.getByRole("switch", { name: "Watch where Agents connect" }),
+    dialog: page.getByRole("dialog"),
+    table: page.getByRole("table", { name: "Destinations" }),
+  };
+}
+
+test.describe("Settings · Network access", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("an Owner turns Watch on after confirming, and sees which Agents to restart", async ({ page }) => {
+    const { changes, toggle, dialog } = await openSettings(page);
+    await expect(page.getByText("Turn Watch on to see where your Agents connect.")).toBeVisible();
+
+    await toggle.click();
+    await expect(dialog).toContainText("Running Agents aren't restarted for you");
+    expect(changes).toEqual([]);
+    await dialog.getByRole("button", { name: "Turn on" }).click();
+
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(changes).toEqual([{ mode: "WATCH" }]);
+    const restart = page.getByRole("region", { name: "Agents to restart" });
+    await expect(restart).toContainText("Restart these Agents to start watching them");
+    await expect(restart.getByRole("link", { name: "Nora" })).toHaveAttribute(
+      "href",
+      `/dashboard/${TEST_ORG_ID}/agents/${NORA.id}`,
+    );
+  });
+
+  test("cancelling leaves Watch on, and turning it off is confirmed too", async ({ page }) => {
+    const { changes, toggle, dialog } = await openSettings(page, { mode: "WATCH" });
+
+    await toggle.click();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(changes).toEqual([]);
+
+    await toggle.click();
+    await dialog.getByRole("button", { name: "Turn off" }).click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(changes).toEqual([{ mode: "OFF" }]);
+  });
+
+  test("a change that fails is reported and the mode stays", async ({ page }) => {
+    const { toggle, dialog } = await openSettings(page, { failChange: true });
+
+    await toggle.click();
+    await dialog.getByRole("button", { name: "Turn on" }).click();
+
+    await expect(page.getByText("The change could not be saved.")).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+  });
+
+  test("destinations say who connected, through what, and what was refused", async ({ page }) => {
+    const { table } = await openSettings(page, {
+      mode: "WATCH",
+      truncated: true,
+      destinations: [
+        destination("api.github.com", { provider: "github", route: "GATEWAY", connections: 1200 }),
+        destination("169.254.169.254", { outcome: "REFUSED" }),
+      ],
+    });
+
+    const github = table.getByRole("row", { name: /api\.github\.com/ });
+    await expect(github).toContainText("Through GitHub");
+    await expect(github).toContainText("Nora");
+    await expect(github).not.toContainText("Refused");
+    await expect(table.getByRole("row", { name: /169\.254\.169\.254/ })).toContainText("Refused");
+    await expect(page.getByText("Only the 2 most recent destinations are shown.")).toBeVisible();
+  });
+
+  test("a Member does not get the section", async ({ page }) => {
+    await openSettings(page, { role: "MEMBER" });
+
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Templates");
+    await expect(page.getByRole("complementary").getByRole("link", { name: "Network access" })).toHaveCount(0);
+  });
+});
