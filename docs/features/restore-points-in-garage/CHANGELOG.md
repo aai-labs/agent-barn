@@ -20,9 +20,17 @@ Related context: [`../../adr/2026-12-02-restore-points-stored-in-garage.md`](../
   point is left on a volume; then prod and the public deploy the same way; then the grace period
   everywhere. After that, AF-523 removes the volume path, the switch and the transfer, with a
   migration that refuses to run while any restore point is still on a volume.
-- Blockers: a storage move through Garage has not yet finished on staging; repeat it once the
-  fix below is deployed. Captures and restores have run there, up to 5.2 GB. No transfer Job has
-  run in a cluster, and nothing is switched on in prod.
+- Staging has stored new restore points in Garage since 2026-12-29. Eight scheduled captures of
+  seven Agents had run by that evening, and one Agent was restored from Garage with a safety
+  backup taken first: a file made after the capture was gone, and no Job key was left. Captures
+  and restores have since run there up to 5.2 GB.
+- Blockers: the week of scheduled captures on staging is not over, a storage move through Garage
+  has not yet finished there (repeat it once the fix below is deployed), no restore point has been
+  moved there, and nothing is switched on in prod. Locally, against k3d and the Compose Garage, a
+  capture onto a volume, a capture and a scheduled snapshot into Garage, a restore from Garage,
+  a move and a restore from the moved copy, the rollback and a move after it, and the old
+  volume's release all ran, with restored files matching byte for byte and no Job key, unfinished
+  upload or orphan object left. No moved archive was over 40 MB; moving a large one is untested.
 
 ## Changes
 
