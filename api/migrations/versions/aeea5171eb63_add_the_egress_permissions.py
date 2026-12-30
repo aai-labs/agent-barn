@@ -1,7 +1,7 @@
 """Add the Organization Permissions `egress.read` and `egress.manage`
 
 Revision ID: aeea5171eb63
-Revises: a7d3c9e2f150
+Revises: b3e9d1f47a20
 Create Date: 2026-12-29
 
 Organization Owners and Admins hold both through their role, from code.
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "aeea5171eb63"
-down_revision: str | Sequence[str] | None = "a7d3c9e2f150"
+down_revision: str | Sequence[str] | None = "b3e9d1f47a20"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
