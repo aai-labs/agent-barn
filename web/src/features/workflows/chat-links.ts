@@ -36,3 +36,27 @@ export function workflowLinksIn(text: string, organizationId: string): WorkflowC
   }
   return found;
 }
+
+/** Names one message's link to one proposal. */
+export function proposalLinkKey(messageId: string, proposalId: string): string {
+  return `${messageId}/${proposalId}`;
+}
+
+/**
+ * The proposal links in `messages`, oldest first, that an earlier message already shows as a card.
+ *
+ * Agent Barn posts each proposal itself and the Agent may link to it again, but there is one
+ * thing to confirm, so the conversation shows it once.
+ */
+export function repeatedProposalLinks(messages: { id: string; content: string }[], organizationId: string): string[] {
+  const shown = new Set<string>();
+  const repeated: string[] = [];
+  for (const message of messages) {
+    for (const link of workflowLinksIn(message.content, organizationId)) {
+      if (link.kind !== "proposal") continue;
+      if (shown.has(link.id)) repeated.push(proposalLinkKey(message.id, link.id));
+      shown.add(link.id);
+    }
+  }
+  return repeated;
+}

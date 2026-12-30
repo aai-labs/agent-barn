@@ -336,3 +336,12 @@ def test_the_instructions_ask_for_a_run_s_inputs_in_one_message() -> None:
         " ".join(WORKFLOW_TOOL_INSTRUCTIONS.split()),
         contains_string("ask the person for every required input in one message, then `start` it"),
     )
+
+
+def test_the_instructions_leave_the_proposal_s_link_to_agent_barn() -> None:
+    instructions = " ".join(WORKFLOW_TOOL_INSTRUCTIONS.split())
+    assert_that(
+        instructions,
+        contains_string("Agent Barn itself posts the proposal with its link, so do not repeat the link."),
+    )
+    assert_that(instructions, contains_string("Share workflow and run links as they are"))

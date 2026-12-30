@@ -157,9 +157,29 @@ test.describe("Web Chat workflow and run cards", () => {
 
       await card.getByRole("button", { name: "Confirm and start" }).click();
 
-      expect(decisions).toEqual(["/confirm"]);
+      await expect.poll(() => decisions).toEqual(["/confirm"]);
       await expect(page.getByRole("region", { name: "Workflow run: Weekly pipeline report" })).toBeVisible();
       await expect(page.getByRole("region", { name: /^Proposal:/ })).toHaveCount(0);
+    });
+
+    test("shows one card when the Agent repeats the link Agent Barn posted", async ({ page }) => {
+      const link = `${pages}?workflowProposal=${PROPOSAL_ID}`;
+      await data.agents.interceptWebChatHistory([
+        agentSays(`I'd like to start a run. Nothing happens until you confirm it on the card below.\n\n${link}`),
+        agentSays(`I have proposed the run. Please confirm it: ${link}`, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"),
+      ]);
+      await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);
+
+      const cards = page.getByRole("region", { name: /^Proposal:/ });
+      await expect(cards.first()).toBeVisible();
+      await expect(page.getByText("I have proposed the run.")).toBeVisible();
+      await expect(page.getByRole("link", { name: link })).toHaveCount(2);
+      await expect(cards).toHaveCount(1);
+
+      await cards.getByRole("button", { name: "Confirm and start" }).click();
+
+      await expect.poll(() => decisions).toEqual(["/confirm"]);
+      await expect(page.getByRole("region", { name: "Workflow run: Weekly pipeline report" })).toHaveCount(1);
     });
 
     test("cancelling it starts nothing and leaves no buttons", async ({ page }) => {
@@ -168,7 +188,7 @@ test.describe("Web Chat workflow and run cards", () => {
       const card = page.getByRole("region", { name: /^Proposal:/ });
       await card.getByRole("button", { name: "Cancel" }).click();
 
-      expect(decisions).toEqual(["/cancel"]);
+      await expect.poll(() => decisions).toEqual(["/cancel"]);
       await expect(card.getByText("Cancelled")).toBeVisible();
       await expect(card.getByRole("button")).toHaveCount(0);
     });
@@ -180,7 +200,7 @@ test.describe("Web Chat workflow and run cards", () => {
       await expect(dialog.getByText("Sales Assistant proposed this in chat for you.")).toBeVisible();
       await dialog.getByRole("button", { name: "Confirm and start" }).click();
 
-      expect(decisions).toEqual(["/confirm"]);
+      await expect.poll(() => decisions).toEqual(["/confirm"]);
       await expect(dialog.getByText("Confirmed")).toBeVisible();
       await dialog.getByRole("button", { name: "Open run" }).click();
       await expect(page).toHaveURL(new RegExp(`workflowRun=${RUN_ID}`));

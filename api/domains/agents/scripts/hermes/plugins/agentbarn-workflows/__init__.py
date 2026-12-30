@@ -42,10 +42,10 @@ _SCHEMA = {
         "until the person confirms it themselves, on its card in Web Chat or by replying `confirm` in Slack, which "
         "`confirm` passes on; `proposal` shows what became of one. In Slack, when the person replies to a run "
         "waiting at an Approval step with approve, reject or changes, `decide` passes that on. Agent Barn reads "
-        "their replies itself. You cannot confirm or decide on your own, cancel or re-run: otherwise give the "
-        "person the proposal's `page_url` or the run's `run_page_url`. In Slack, when the person asks you to link "
-        "their Slack account to Agent Barn, `link` has Agent Barn send them a link in their direct messages with "
-        "you; tell them what it answers."
+        "their replies itself. You cannot confirm or decide on your own, cancel or re-run: otherwise point "
+        "the person to the proposal Agent Barn posted, or give them the run's `run_page_url`. In Slack, when the "
+        "person asks you to link their Slack account to Agent Barn, `link` has Agent Barn send them a link in "
+        "their direct messages with you; tell them what it answers."
     ),
     "parameters": {
         "type": "object",

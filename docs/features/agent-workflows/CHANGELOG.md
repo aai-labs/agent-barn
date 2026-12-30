@@ -19,6 +19,12 @@ Related context: [Feature specification](../agent-workflows.md), [live architect
 
 ## Changes
 
+### 2026-12-29 — AF-504 — One card per proposal
+
+- Fixed: a proposal showed as two identical cards in Web Chat when the Agent repeated the link Agent Barn had just posted. Web Chat now shows [each proposal's card once](../agent-workflows.md#cards-in-web-chat) in a conversation.
+- Changed: the Agents' workflow instructions and the `agentbarn_workflow` tool description of both plugins say not to repeat a proposal's link. Running Agents get them at their next restart. No migration.
+- Verification: the Web Chat workflow card Playwright spec, with a case that showed two cards before the fix; the command and plugin unit tests.
+
 ### 2026-12-09 — Slack Links by asking the Agent
 
 - Delivered: a Slack user [links their Slack account](../slack-links.md#linking-from-slack) by asking an Agent in Slack; its tool's new `link` action has Agent Barn send them the one-time link once Slack shows they asked there. New Slack app manifests no longer declare `/agentbarn` or the `commands` scope, since every Agent's app declaring it made each install take the command from the last one. Why: [ADR](../../adr/2026-12-09-slack-users-link-by-asking-the-agent.md).

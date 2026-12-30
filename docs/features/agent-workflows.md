@@ -334,8 +334,8 @@ OpenClaw `agentbarn-workflows` plugins sets that variable for the turn's convers
 command; `AGENTS.md` tells the Agent to agree on a new workflow and a run's inputs with the person
 first, that `create` and `start` only propose and the person confirms themselves (on the Web Chat
 card, or in Slack by replying `confirm`, which it passes on with `confirm PROPOSAL_ID`), never to
-say anything was created or started until `proposal` shows it confirmed, to share links as they
-are, to pass on a Slack reply that decides an Approval step with
+say anything was created or started until `proposal` shows it confirmed, to share workflow and run
+links as they are but not repeat a proposal's, to pass on a Slack reply that decides an Approval step with
 `decide RUN_ID --decision approve|changes|reject`, and to send them to `run_page_url` for any
 other decision. OpenClaw names the conversation to
 its tools. Hermes binds an API-server turn's tools to its run id instead, so the Communications
@@ -356,9 +356,10 @@ a person; after that it is read again when the window regains focus. Its Open bu
 shows the name, version and number of steps, and opens the workflow's page. A proposal card shows
 what would be done (the run's version, Agent and inputs, or the new workflow's steps) with its
 Confirm and Cancel buttons while it waits, read again every 10 seconds; once confirmed it becomes
-the new run's or workflow's card. A link the viewer cannot read keeps no card. Messages from the person get no cards. Agent Barn's proposal
-message and run news always carry their page links, and Agents are told to share the links they
-get, so all show as cards.
+the new run's or workflow's card. Each proposal has one card in a conversation, under the first of the
+loaded Agent messages that links to it; later links to it stay plain links. A link the viewer cannot
+read keeps no card. Messages from the person get no cards. Agent Barn's proposal message and run news always carry their page links, and Agents are told to share the workflow and run
+links they get, so all show as cards, and not to repeat the link of a proposal Agent Barn posted.
 
 ## Availability
 
