@@ -184,6 +184,7 @@ services:
       # Communications gateway through the same host hop as Ingest and LiteLLM.
       COMMUNICATIONS_BASE_URL: ${COMMUNICATIONS_BASE_URL:-http://host.docker.internal:${COMMUNICATIONS_PORT:-8002}/communications/v1}
       CREDENTIAL_GATEWAY_BASE_URL: ${CREDENTIAL_GATEWAY_BASE_URL:-http://host.docker.internal:${GATEWAY_PORT:-8004}/gateway/v1}
+      EGRESS_PROXY_URL: http://host.docker.internal:${EGRESS_PROXY_PORT:-3128}
       MEMORY_BASE_URL: ${MEMORY_BASE_URL:-http://host.docker.internal:${MEMORY_PORT:-8003}/memory/v1}
       MEMORY_VIEW_BASE_URL: ${MEMORY_VIEW_BASE_URL:-http://memory:8003/memory/view/v1}
       # The API container cannot resolve k3d cluster DNS, so runtime-owned Teams

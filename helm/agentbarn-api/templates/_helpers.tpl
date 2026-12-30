@@ -129,6 +129,8 @@ memory settings key. The API deployment and the jobs worker, which starts Agents
   value: "http://{{ .Release.Name }}-communications:{{ .Values.communications.service.port }}/communications/v1"
 - name: CREDENTIAL_GATEWAY_BASE_URL
   value: "http://{{ .Release.Name }}-gateway:{{ .Values.gateway.service.port }}/gateway/v1"
+- name: EGRESS_PROXY_URL
+  value: "http://{{ .Release.Name }}-egress:{{ .Values.egress.service.port }}"
 - name: ORGANIZATION_LLM_BUDGET_ALERT_THRESHOLDS
   value: {{ .Values.organizationLlmBudgets.alertThresholds | quote }}
 - name: AGENT_MODEL_ALLOWLIST
