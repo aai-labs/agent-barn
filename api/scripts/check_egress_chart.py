@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PROCESS = ROOT / "api/egress_main.py"
 CHART = ROOT / "helm/agentbarn-api"
 NAME = "agentbarn-api-egress"
+STATUS_PORT_NAME = "egress-status"
 COMMAND = ["python", "-m", "api.egress_main"]
 MIN_DRAIN_SECONDS = 30
 MIN_STOP_SECONDS = 10
@@ -79,6 +80,9 @@ def check_access(pod: dict[str, Any], container: dict[str, Any]) -> None:
 
 def check_ports(documents: list[dict[str, Any]], pod_labels: dict[str, str], container: dict[str, Any]) -> None:
     ports = {entry["name"]: entry["containerPort"] for entry in container["ports"]}
+    assert ports.get(STATUS_PORT_NAME) == port("STATUS_PORT"), (
+        f"Prometheus finds the proxy by its {STATUS_PORT_NAME} port (helm/monitoring/values.yaml), the pod has {ports}"
+    )
     for name in ("readinessProbe", "livenessProbe"):
         probe = container[name]["httpGet"]
         assert probe["path"] == "/health" and ports.get(probe["port"]) == port("STATUS_PORT"), f"{name} checks {probe}"

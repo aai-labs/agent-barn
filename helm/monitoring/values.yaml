@@ -296,6 +296,22 @@ prometheus:
               regex: hatchet;metrics
               action: keep
 
+        # The egress proxy (helm/agentbarn-api, egress-deployment.yaml), found by its
+        # pod's health and metrics port; its Service exposes only the proxy itself.
+        - job_name: egress-proxy
+          kubernetes_sd_configs:
+            - role: pod
+              namespaces:
+                own_namespace: true
+          relabel_configs:
+            - source_labels:
+                [
+                  __meta_kubernetes_pod_label_app_kubernetes_io_name,
+                  __meta_kubernetes_pod_container_port_name,
+                ]
+              regex: agentbarn-api;egress-status
+              action: keep
+
         # Garage reports its disks' free and total space on the admin port's
         # /metrics, without a token (its NetworkPolicy admits this server).
         # Only those series are kept, each named for its claim, the
@@ -532,6 +548,18 @@ prometheus:
               annotations:
                 summary: LiteLLM is not responding to scrapes.
                 description: The LiteLLM proxy is unreachable — agents cannot make LLM calls.
+
+            # True when no proxy answers, whether its pod fails its scrapes or is gone.
+            # One that answers is enough: a rollout and a leftover failed pod both
+            # leave a second target behind.
+            - alert: EgressProxyDown
+              expr: absent(up{job="egress-proxy"} == 1)
+              for: 3m
+              labels:
+                severity: critical
+              annotations:
+                summary: The egress proxy is not responding to scrapes.
+                description: No agentbarn-api-egress pod is answering — Agents in Watch mode have no internet access or native chat until one is back.
 
             - alert: OpenRouterCreditsLow
               # Gate on scrape_ok so a never-polled gauge (defaults to 0)

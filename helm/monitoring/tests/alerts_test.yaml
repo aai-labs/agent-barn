@@ -590,6 +590,51 @@ tests:
               summary: LiteLLM is not responding to scrapes.
               description: The LiteLLM proxy is unreachable — agents cannot make LLM calls.
 
+  # --- EgressProxyDown: failing scrapes ---
+  - interval: 1m
+    input_series:
+      - series: 'up{job="egress-proxy", instance="a"}'
+        values: "1x2 0x12"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: EgressProxyDown
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: EgressProxyDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The egress proxy is not responding to scrapes.
+              description: No agentbarn-api-egress pod is answering — Agents in Watch mode have no internet access or native chat until one is back.
+
+  # --- EgressProxyDown: no target at all is the same incident ---
+  - interval: 1m
+    input_series:
+      - series: 'up{job="agentbarn-api", endpoint="http"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: EgressProxyDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The egress proxy is not responding to scrapes.
+              description: No agentbarn-api-egress pod is answering — Agents in Watch mode have no internet access or native chat until one is back.
+
+  # --- EgressProxyDown: one answering pod is enough (a rollout, a leftover failed pod) ---
+  - interval: 1m
+    input_series:
+      - series: 'up{job="egress-proxy", instance="a"}'
+        values: "1x3 0x20"
+      - series: 'up{job="egress-proxy", instance="b"}'
+        values: "_x2 1x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: EgressProxyDown
+        exp_alerts: []
+
   # --- JobEngineDown: failing scrapes, and only the engine's alert ---
   - interval: 1m
     input_series:
