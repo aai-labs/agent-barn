@@ -80,6 +80,10 @@ class EgressAuthority:
 
     repository: EgressRepository
 
+    def mode(self, organization_id: UUID) -> NetworkAccessMode:
+        """The mode an Agent of this Organization starts in now."""
+        return self.repository.mode(organization_id)
+
     def issue_token(self, agent_id: UUID, organization_id: UUID, generation: UUID, mode: NetworkAccessMode) -> str:
         """The proxy password for one Agent generation, replacing the one before it. Only its hash is stored."""
         token = TOKEN_PREFIX + secrets.token_urlsafe(TOKEN_ENTROPY_BYTES)

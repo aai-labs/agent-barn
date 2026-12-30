@@ -4,6 +4,15 @@ from api.core.config import Config
 
 PROXY_USERNAME = "agent"
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+PROXY_ENVIRONMENT_NAMES = (
+    "HTTP_PROXY",
+    "http_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "NO_PROXY",
+    "no_proxy",
+    "NODE_USE_ENV_PROXY",
+)
 
 
 def proxy_environment(config: Config, token: str) -> dict[str, str]:

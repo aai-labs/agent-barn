@@ -6,7 +6,7 @@ from hamcrest import assert_that, contains_exactly, equal_to, has_entries, has_i
 
 from api.core.config import Config
 from api.domains.egress.authority import TOKEN_PREFIX, _token
-from api.domains.egress.pod_settings import proxy_environment
+from api.domains.egress.pod_settings import PROXY_ENVIRONMENT_NAMES, proxy_environment
 
 TOKEN = TOKEN_PREFIX + "a-B_9"
 PLATFORM_URLS = {
@@ -34,6 +34,10 @@ def test_sends_web_traffic_to_the_proxy_with_the_agents_token():
         environment,
         has_entries(HTTP_PROXY=url, http_proxy=url, HTTPS_PROXY=url, https_proxy=url, NODE_USE_ENV_PROXY="1"),
     )
+
+
+def test_the_listed_names_are_the_ones_that_are_set():
+    assert_that(set(_environment()), equal_to(set(PROXY_ENVIRONMENT_NAMES)))
 
 
 def test_the_proxy_reads_the_token_a_client_takes_from_the_url():
