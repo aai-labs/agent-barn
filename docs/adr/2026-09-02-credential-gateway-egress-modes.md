@@ -1,7 +1,7 @@
 # Agent pods never hold provider credentials
 
 Status: Accepted
-Transition: [Optional per-Agent isolation](2026-10-08-optional-agent-integration-isolation.md) partly supersedes permanent routing with explicit binding policy; native messaging follows its separate runtime-owned contract.
+Transition: [Optional per-Agent isolation](2026-10-08-optional-agent-integration-isolation.md) partly supersedes permanent routing with explicit binding policy; native messaging follows its separate runtime-owned contract. [The opt-in egress proxy](2026-12-29-organizations-can-send-agent-traffic-through-an-egress-proxy.md) partly supersedes unrestricted internet access, for Organizations that turn it on; it is not built yet.
 Date: 2026-09-02
 Implemented: 2026-09-03
 

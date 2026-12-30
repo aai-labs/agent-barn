@@ -297,8 +297,13 @@ def build_hermes_gateway_config(
     slack_allowed_bots: bool = False,
     whatsapp_settings: dict | None = None,
     listen_in_allowed_tools: list[str] | None = None,
+    env_passthrough: Iterable[str] = (),
 ) -> dict:
-    """``listen_in_allowed_tools`` limits the tools a listen-in turn may use; None allows them all."""
+    """``listen_in_allowed_tools`` limits the tools a listen-in turn may use; None allows them all.
+
+    ``env_passthrough`` names the pod's variables that Hermes hands to the code it runs, which it
+    otherwise starts without them.
+    """
     plugins = ["telemetry-push", "agentbarn-tasks", "agentbarn-workflows", "agentbarn-notices"]
     if (
         native_slack
@@ -317,6 +322,8 @@ def build_hermes_gateway_config(
     config = _hermes_config_core(
         model, litellm_base_url, enabled_plugins=plugins, approval_mode=approval_mode, max_turns=max_turns
     )
+    if names := sorted(env_passthrough):
+        config["terminal"]["env_passthrough"] = names
     config["memory"]["provider"] = "hindsight" if memory_enabled else ""
     if memory_enabled:
         config["memory"]["hindsight"] = hermes_memory_settings()

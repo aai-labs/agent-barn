@@ -6,6 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from api.core.config import Config
+from api.domains.egress.pod_settings import proxy_environment
+
 PLUGIN = Path(__file__).resolve().parents[2] / "domains/agents/scripts/openclaw/plugins/agentbarn-bot-env"
 DRIVER = Path(__file__).resolve().parents[1] / "fixtures/openclaw_bot_env_driver.mjs"
 BOT_A = "0000000a-0000-4000-8000-00000000000a"
@@ -20,7 +23,8 @@ PARENT_ENV = {
     "FIRECRAWL_API_KEY": "firecrawl-parent",
     "LITELLM_BASE_URL": "http://localhost:8090",
 }
-PARENT_NAMES = sorted(PARENT_ENV)
+PROXY_ENV = proxy_environment(Config.model_construct(), "aep_parent")
+PARENT_NAMES = sorted({**PARENT_ENV, **PROXY_ENV})
 PLATFORMS = {"main": ["telegram", "msteams"], BOT_A: ["telegram"], BOT_B: ["discord"]}
 BOT_SECRETS = {
     BOT_A: {
@@ -50,7 +54,7 @@ def _run(tmp_path: Path, calls: list[dict], secrets=BOT_SECRETS) -> dict:
     steps.write_text(json.dumps({"config": {"parentNames": PARENT_NAMES, "platforms": PLATFORMS}, "calls": calls}))
     completed = subprocess.run(
         [node, str(DRIVER), str(PLUGIN / "index.js"), str(steps)],
-        env={**os.environ, **PARENT_ENV, "BOT_SECRET_ROOT": str(root)},
+        env={**os.environ, **PARENT_ENV, **PROXY_ENV, "BOT_SECRET_ROOT": str(root)},
         capture_output=True,
         text=True,
         timeout=30,
@@ -91,6 +95,14 @@ def test_a_bot_shares_the_parents_firecrawl_and_proxy_settings(tmp_path):
 
     assert "FIRECRAWL_API_KEY" not in env
     assert "LITELLM_BASE_URL" not in env
+
+
+@pytest.mark.parametrize("agent_id", ["main", BOT_A])
+def test_a_command_inherits_the_egress_proxy_settings_because_openclaw_refuses_them_as_overrides(tmp_path, agent_id):
+    secrets = {BOT_A: {**BOT_SECRETS[BOT_A], **PROXY_ENV}}
+    env = _env(_run(tmp_path, [_exec(agent_id)], secrets=secrets)["results"][0])
+
+    assert not PROXY_ENV.keys() & env.keys()
 
 
 def test_each_bot_sees_only_its_own_secret(tmp_path):

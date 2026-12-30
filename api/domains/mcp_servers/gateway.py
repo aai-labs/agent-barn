@@ -22,6 +22,7 @@ import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
@@ -33,6 +34,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.core.config import Config
 from api.domains.custom_api.request import RequestRefused
+from api.domains.egress.authority import EgressAuthority
 from api.domains.mcp_servers.broker import CredentialUnavailable, McpCredentialBroker
 from api.domains.mcp_servers.models import AgentMcpGatewayToken, OrganizationMcpServer
 from api.domains.mcp_servers.repository import McpServerRepository
@@ -48,6 +50,9 @@ MAX_STREAM_SECONDS = 600
 #: Per server and gateway process, so one slow server cannot hold every connection.
 MAX_CONCURRENT_PER_SERVER = 8
 TIMEOUT = httpx.Timeout(connect=10.0, read=300.0, write=30.0, pool=10.0)
+
+#: How MCP servers are named in the list of an Organization's destinations.
+DESTINATION_PROVIDER = "mcp"
 
 #: Shown to the model verbatim by OpenClaw, so it names nothing internal.
 UNAVAILABLE = "This MCP server is no longer available to this Agent."
@@ -147,10 +152,13 @@ class _Upstream:
 @inject
 @singleton
 class McpGateway:
-    def __init__(self, repository: McpServerRepository, config: Config, broker: McpCredentialBroker) -> None:
+    def __init__(
+        self, repository: McpServerRepository, config: Config, broker: McpCredentialBroker, egress: EgressAuthority
+    ) -> None:
         self.repository = repository
         self.config = config
         self.broker = broker
+        self.egress = egress
         self._slots: dict[UUID, asyncio.Semaphore] = {}
 
     # --- resolution (blocking; run in the thread pool) -------------------------
@@ -176,6 +184,9 @@ class McpGateway:
         """
         credential = self.broker.resolve(server, agent_id)
         pinned = pin_to_public_address(server.url)
+        self.egress.record_gateway_request(
+            agent_id, server.organization_id, urlsplit(server.url).hostname or "", provider=DESTINATION_PROVIDER
+        )
         return _Upstream(
             server=server,
             url=pinned.url,

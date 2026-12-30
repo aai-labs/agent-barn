@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentbarn-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: egress
+spec:
+  replicas: {{ .Values.egress.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "agentbarn-api.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: egress
+  template:
+    metadata:
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        build-sha: {{ .Values.buildSha | quote }}
+      labels:
+        {{- include "agentbarn-api.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: egress
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ add .Values.egress.drainSeconds 15 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      imagePullSecrets:
+        {{- toYaml .Values.imagePullSecrets | nindent 8 }}
+      containers:
+        - name: egress
+          image: "{{ .Values.registryPrefix }}/{{ .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - python
+            - -m
+            - api.egress_main
+          ports:
+            - name: egress-proxy
+              containerPort: 3128
+            - name: egress-status
+              containerPort: 8003
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secretName }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - sleep
+                  - {{ .Values.egress.drainSeconds | quote }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: egress-status
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: egress-status
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.egress.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentbarn-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: egress
+spec:
+  type: ClusterIP
+  ports:
+    - name: egress-proxy
+      port: {{ .Values.egress.service.port }}
+      targetPort: egress-proxy
+  selector:
+    {{- include "agentbarn-api.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: egress

@@ -10,6 +10,15 @@ const UNROUTED_CHANNELS = new Set(["", "last", "current"]);
 const SCHEDULER_WRITES = new Set(["add", "update"]);
 const SESSION_AGENT = /^agent:([^:]+):/;
 const SHARED = new Set(["FIRECRAWL_API_KEY", "FIRECRAWL_API_URL", "LITELLM_BASE_URL", "LITELLM_PROXY_TARGET", "LLM_PROXY_PORT"]);
+const INHERITED = new Set([
+  "HTTP_PROXY",
+  "http_proxy",
+  "HTTPS_PROXY",
+  "https_proxy",
+  "NO_PROXY",
+  "no_proxy",
+  "NODE_USE_ENV_PROXY",
+]);
 
 function readSecret(agentId) {
   const directory = path.join(SECRET_ROOT, agentId);
@@ -30,7 +39,7 @@ function parentEnv(parentNames) {
 function botEnv(agentId, parentNames) {
   const env = {};
   for (const name of parentNames) if (!SHARED.has(name)) env[name] = "";
-  for (const [name, value] of Object.entries(readSecret(agentId))) if (!SHARED.has(name)) env[name] = value;
+  for (const [name, value] of Object.entries(readSecret(agentId))) if (!SHARED.has(name) && !INHERITED.has(name)) env[name] = value;
   env.AAI_CONFIG = `${STATE}/bots/${agentId}/.config/aai-cli/config.toml`;
   env.ARTIFACT_UPLOAD_ROOTS = `${STATE}/workspace-${agentId}`;
   return env;
@@ -105,7 +114,8 @@ export default {
   name: "Agent Barn Bot env",
   description: "Give each agent's commands its own values and keep its posts on its own accounts",
   register(api) {
-    const parentNames = Array.isArray(api.pluginConfig?.parentNames) ? api.pluginConfig.parentNames : [];
+    const configuredNames = Array.isArray(api.pluginConfig?.parentNames) ? api.pluginConfig.parentNames : [];
+    const parentNames = configuredNames.filter((name) => !INHERITED.has(name));
     const platformsByAgent = api.pluginConfig?.platforms || {};
     const platformNames = new Set(
       Object.values(platformsByAgent)

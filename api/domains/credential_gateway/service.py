@@ -6,6 +6,7 @@ import datetime
 import logging
 import threading
 from dataclasses import dataclass, field
+from functools import partial
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
@@ -37,6 +38,7 @@ from api.domains.credential_gateway.sharepoint_broker import (
     SharePointHandoff,
     SharePointHandoffRefused,
 )
+from api.domains.egress.authority import EgressAuthority
 from api.domains.integrations.plugins.base import (
     EgressMode,
     IntegrationPlugin,
@@ -75,6 +77,7 @@ class CredentialGatewayService:
     forwarder: UpstreamForwarder
     integrations: IntegrationRepository
     sharepoint_broker: SharePointBroker
+    egress: EgressAuthority
     _upstream_slots: dict[str, threading.BoundedSemaphore] = field(default_factory=dict, init=False, repr=False)
     _upstream_slots_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
@@ -297,6 +300,12 @@ class CredentialGatewayService:
                 sensitive_headers=outbound.sensitive_headers,
                 timeout=plugin.upstream_timeout_seconds,
                 public_only=plugin.upstream_public_only,
+                on_destination=partial(
+                    self.egress.record_gateway_request,
+                    resolution.agent_id,
+                    resolution.organization_id,
+                    provider=plugin.key,
+                ),
             )
         finally:
             if slot is not None:
@@ -362,6 +371,10 @@ class CredentialGatewayService:
         if content is None:
             raise GatewayForwardRefused(f"no {plugin.key} credential for this agent")
         response = plugin.serve(content, request)
+        if response.contacted_host is not None:
+            self.egress.record_gateway_request(
+                resolution.agent_id, resolution.organization_id, response.contacted_host, provider=plugin.key
+            )
         self.audit.record_lifecycle(
             "served",
             provider=resolution.provider,

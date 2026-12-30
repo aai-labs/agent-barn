@@ -176,6 +176,15 @@ cancelled and runtimes reconnect; PostgreSQL retains pending deliveries. If an
 already running local gateway is stuck, recreate it with
 `docker compose up -d --no-deps communications` to load these launch flags.
 
+## Local egress proxy
+
+`./run.sh` and Compose start the egress proxy (`api/egress_main.py`) as the
+`egress-proxy` service. Its published `EGRESS_PROXY_PORT` defaults to 3128; its
+health and metrics port, 8003, stays inside the container. It does not reload on code
+changes, because each restart ends every connection it carries. After changing it, run
+`docker compose restart egress-proxy`. `make dev-api` does not start it; with host-run
+API processes, start it with `docker compose up -d egress-proxy`.
+
 ## Agent Memory deployment
 
 The gateway runs from the API image as `api.memory_main:app` on port 8003, with

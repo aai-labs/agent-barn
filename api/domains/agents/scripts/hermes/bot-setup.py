@@ -29,6 +29,15 @@ PROFILE_ENV_NAMES = (
     "INGEST_URL",
     "INGEST_API_KEY",
 )
+POD_ENV_NAMES = (
+    "HTTP_PROXY",
+    "http_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "NO_PROXY",
+    "no_proxy",
+    "NODE_USE_ENV_PROXY",
+)
 PLATFORM_PREFIXES = ("SLACK_", "TELEGRAM_", "DISCORD_", "AGENTBARN_SLACK_")
 MEMORY_PREFIXES = ("MEMORY_", "HINDSIGHT_")
 PERSONALITY_FILES = ("IDENTITY.md", "TOOLS.md", "BOOT.md", "HEARTBEAT.md")
@@ -108,6 +117,7 @@ def remove_tree(path):
 def env_values(source, home, passthrough):
     names = [*PROFILE_ENV_NAMES, *passthrough, *[name for name in source if name.startswith(PLATFORM_PREFIXES)]]
     values = {name: source[name] for name in names if source.get(name)}
+    values.update({name: os.environ[name] for name in POD_ENV_NAMES if os.environ.get(name)})
     if source.get("MEMORY_API_KEY"):
         values["HINDSIGHT_API_KEY"] = source["MEMORY_API_KEY"]
     values["AAI_CONFIG"] = str(home / ".config/aai-cli/config.toml")

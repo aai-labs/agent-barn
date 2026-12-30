@@ -15,6 +15,7 @@ export function useStopAgent() {
     mutationFn: async (agentId: string) => {
       const response = await api.post<Agent>(`${orgApiBase}/agents/${agentId}/stop`, undefined, {
         schema: AgentSchema,
+        timeout: 120_000,
       });
       return response.data;
     },

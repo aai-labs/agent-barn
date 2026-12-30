@@ -52,6 +52,7 @@ from api.domains.integrations.plugins.base import (
     UpstreamAuthenticationError,
 )
 from api.infrastructure.google.gmail_imap import (
+    GMAIL_IMAP_HOST,
     MAX_LIST_LIMIT,
     GmailInbox,
     InvalidMailQuery,
@@ -956,8 +957,8 @@ class GmailAppPasswordPlugin(AaiCliPlugin[GmailAppPasswordContent]):
         )
 
 
-def _served_error(status: int, error: str, message: str) -> ServedResponse:
-    return ServedResponse(status, {"error": error, "message": message})
+def _served_error(status: int, error: str, message: str, contacted_host: str | None = None) -> ServedResponse:
+    return ServedResponse(status, {"error": error, "message": message}, contacted_host)
 
 
 _GMAIL_NOT_FOUND = _served_error(
@@ -968,17 +969,20 @@ _GMAIL_NOT_FOUND = _served_error(
 def _read_mail(read: Callable[[], object]) -> ServedResponse:
     """Run one inbox read, mapping Gmail failures to a status the agent can act on."""
     try:
-        return ServedResponse(200, read())
+        return ServedResponse(200, read(), GMAIL_IMAP_HOST)
     except InvalidMailQuery:
         return _served_error(400, "invalid_query", "That search cannot be used.")
     except MailNotFound:
-        return _served_error(404, "not_found", "No inbox message with that id.")
+        return _served_error(404, "not_found", "No inbox message with that id.", GMAIL_IMAP_HOST)
     except MailSignInFailed:
         return _served_error(
-            502, "mail_sign_in_failed", "Gmail rejected the app password. Ask the owner to reconnect Gmail."
+            502,
+            "mail_sign_in_failed",
+            "Gmail rejected the app password. Ask the owner to reconnect Gmail.",
+            GMAIL_IMAP_HOST,
         )
     except MailUnavailable:
-        return _served_error(502, "upstream_unreachable", "Gmail could not be reached.")
+        return _served_error(502, "upstream_unreachable", "Gmail could not be reached.", GMAIL_IMAP_HOST)
 
 
 SHIPPED_PLUGINS: tuple[IntegrationPlugin, ...] = (

@@ -38,6 +38,7 @@ dependencies = [
     "pytest-xdist>=3.8",
     "mcp>=2.3,<3",
     "hatchet-sdk>=2.1.0,<3",
+    "mitmproxy>=12.3.2,<13",
 ]
 
 [tool.pytest.ini_options]

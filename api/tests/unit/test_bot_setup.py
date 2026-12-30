@@ -10,6 +10,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from api.core.config import Config
+from api.domains.egress.pod_settings import proxy_environment
+
 SCRIPTS = Path(__file__).resolve().parents[2] / "domains/agents/scripts/hermes"
 SETUP = SCRIPTS / "bot-setup.py"
 RUN = SCRIPTS / "bot-run.py"
@@ -550,6 +553,19 @@ def test_every_profile_lists_the_same_passthrough_names(pod):
     names = ["AAI_CONFIG", "ARTIFACT_API_KEY", "MEMORY_API_KEY"]
     assert yaml.safe_load((pod.home() / "config.yaml").read_text())["terminal"]["env_passthrough"] == names
     assert yaml.safe_load((pod.root / "config.yaml").read_text())["terminal"]["env_passthrough"] == names
+
+
+def test_every_profile_gets_the_pods_egress_proxy_settings(pod):
+    proxy = proxy_environment(Config.model_construct(), "aep_parent")
+    pod.manifest(passthrough=sorted(proxy))
+    pod.bot(secret={"HTTPS_PROXY": "http://bot-value"})
+
+    _ok(pod.setup(**proxy))
+
+    for name in (BOT_A, "default"):
+        lines = (pod.env_dir / f"{name}.env").read_text().splitlines()
+        assert {f"{key}={value}" for key, value in proxy.items()} <= set(lines)
+        assert "HTTPS_PROXY=http://bot-value" not in lines
 
 
 def test_the_aai_cli_setup_reads_the_bots_own_config(pod):

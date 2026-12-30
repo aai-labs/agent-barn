@@ -9,7 +9,7 @@ from alembic.config import Config
 from hamcrest import assert_that, calling, equal_to, has_item, is_not, none, raises
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from api.core.config import Config as AppConfig
 from api.domains.rbac.catalog import (
@@ -29,6 +29,8 @@ from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
 PRE_RBAC_REVISION = "d3f9a1c7b2e5"
 RBAC_REVISION = "a6f2c9d18e47"
+PRE_EGRESS_PERMISSIONS_REVISION = "a7d3c9e2f150"
+EGRESS_PERMISSIONS_REVISION = "aeea5171eb63"
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 GENERAL_ACCESS_COLUMN = "general_access_role_id"
 
@@ -438,6 +440,26 @@ def test_custom_agent_access_role_grants_remain_mutable(legacy_database):
             {"role_id": custom_role_id},
         ).scalar_one()
     assert_that(count, equal_to(0))
+
+
+def test_egress_permissions_migrate_and_rollback(isolated_database):
+    config = _alembic_config()
+    engine = create_engine(isolated_database)
+
+    def egress_keys() -> set[str]:
+        with engine.connect() as connection:
+            return set(connection.execute(text("SELECT key FROM permissions WHERE key LIKE 'egress.%'")).scalars())
+
+    try:
+        command.upgrade(config, EGRESS_PERMISSIONS_REVISION)
+        assert_that(egress_keys(), equal_to({"egress.read", "egress.manage"}))
+
+        command.downgrade(config, PRE_EGRESS_PERMISSIONS_REVISION)
+        assert_that(egress_keys(), equal_to(set()))
+        with pytest.raises(DBAPIError), engine.begin() as connection:
+            connection.execute(text("DELETE FROM permissions WHERE key = 'agent.read'"))
+    finally:
+        engine.dispose()
 
 
 def test_permission_catalogue_rejects_mutation(fresh_database):

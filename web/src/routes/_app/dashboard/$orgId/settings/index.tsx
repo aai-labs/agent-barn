@@ -18,6 +18,7 @@ import {
   visibleOrganizationSettingsSections,
 } from "@/features/organizations/components/organization-settings-utils";
 import { McpServersPanel } from "@/features/mcp-servers/components/mcp-servers-panel";
+import { NetworkAccessPanel } from "@/features/network-access/components/network-access-panel";
 import { SharedCredentialsPanel } from "@/features/shared-credentials/components/shared-credentials-panel";
 import { SharedTranscriptsPanel } from "@/features/shared-transcripts/components/shared-transcripts-panel";
 import { SkillsPanel } from "@/features/skills/components/skills-panel";
@@ -69,6 +70,9 @@ function SettingsPage() {
             <ConnectAiAppPanel organizationId={selectedOrganization.id} />
           )}
           {section.key === "unusual-activity" && <UnusualActivityPanel />}
+          {section.key === "network-access" && selectedOrganization && (
+            <NetworkAccessPanel key={selectedOrganization.id} organizationId={selectedOrganization.id} />
+          )}
           {/* shared_transcript.manage belongs to Owner and Admin Memberships; Members see their own shares. */}
           {section.key === "shared-chats" && (
             <SharedTranscriptsPanel scope={{ kind: "organization", canManage: isMembershipAdmin }} />

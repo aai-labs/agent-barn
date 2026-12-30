@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-command local dev stack: validates .env, brings up the k3d cluster +
 # LiteLLM, loads agent base images (skipping any already in the cluster),
-# runs migrations, then starts db/pgbouncer/redis/api/worker/sync-engine/communications/memory/credential-gateway/ui
+# runs migrations, then starts db/pgbouncer/redis/api/worker/sync-engine/communications/memory/credential-gateway/egress-proxy/ui
 # in Docker with hot reload, and the job engine with the worker that runs the periodic jobs.
 #
 # Usage:
@@ -112,12 +112,12 @@ ${COMPOSE} run --rm --no-deps --workdir /app/api \
   -e "ALEMBIC_DB_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}" \
   api python -m alembic upgrade head
 
-step "Building and starting api, worker, sync-engine, communications, memory, credential-gateway, ui"
+step "Building and starting api, worker, sync-engine, communications, memory, credential-gateway, egress-proxy, ui"
 if [[ ",${COMPOSE_PROFILES:-}," == *",local-hindsight,"* ]]; then
   step "Starting local Hindsight database and backend"
   ${COMPOSE} up -d hindsight-db hindsight
 fi
-${COMPOSE} up -d --build api worker sync-engine communications memory credential-gateway ui
+${COMPOSE} up -d --build api worker sync-engine communications memory credential-gateway egress-proxy ui
 
 # The periodic jobs (api/jobs_app.py) run only on the engine; see
 # docs/guidelines/operations.md#job-engine.
@@ -143,6 +143,7 @@ box_line "UI  -> $(printf '\033[1mhttp://localhost:3000\033[0m')"
 box_line "API -> $(printf '\033[1mhttp://localhost:%s\033[0m' "${API_PORT}")"
 box_line "Communications -> $(printf '\033[1mhttp://localhost:%s\033[0m' "${COMMUNICATIONS_PORT:-8002}")"
 box_line "Credential gateway -> $(printf '\033[1mhttp://localhost:%s\033[0m' "${GATEWAY_PORT:-8004}")"
+box_line "Egress proxy -> $(printf '\033[1mhttp://localhost:%s\033[0m' "${EGRESS_PROXY_PORT:-3128}")"
 box_line "Memory -> $(printf '\033[1mhttp://localhost:%s\033[0m' "${MEMORY_PORT:-8003}")"
 green "+------------------------------------------------------+"
 printf '\n'

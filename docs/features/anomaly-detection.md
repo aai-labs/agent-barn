@@ -148,8 +148,9 @@ on the Agent's own work as above.
 
 ### Destinations
 
-Destinations come from tool calls only; there is no egress proxy. The UI says they are
-"seen in tool calls". Only the host is kept, never the URL or other arguments.
+Destinations here come from tool calls only, and the UI says they are "seen in tool
+calls". Only the host is kept, never the URL or other arguments. What the
+[egress proxy](agent-egress.md) records is kept separately, and no check reads it.
 
 | Runtime | Tool | Field |
 | --- | --- | --- |

@@ -836,6 +836,16 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/network-access",
+    "get_network_access_organizations__organization_id__network_access_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/network-access/destinations",
+    "list_network_destinations_organizations__organization_id__network_access_destinations_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/playbook-extractions",
     "list_playbook_extractions_organizations__organization_id__playbook_extractions_get"
   ],
@@ -2223,6 +2233,11 @@
     "PUT",
     "/organizations/{organization_id}/llm-budget",
     "set_organization_own_llm_budget_organizations__organization_id__llm_budget_put"
+  ],
+  [
+    "PUT",
+    "/organizations/{organization_id}/network-access",
+    "update_network_access_organizations__organization_id__network_access_put"
   ],
   [
     "PUT",

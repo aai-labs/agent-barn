@@ -1,0 +1,6 @@
+{
+  "runtimes": ["openclaw", "hermes"],
+  "category": "feature",
+  "priority": "passive",
+  "summary": "When Network access is set to Watch, the sites this Agent connects to are listed in Settings."
+}

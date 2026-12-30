@@ -16,6 +16,7 @@ export function useStartAgent() {
     mutationFn: async (agentId: string) => {
       const response = await api.post<Agent>(`${orgApiBase}/agents/${agentId}/start`, undefined, {
         schema: AgentSchema,
+        timeout: 120_000,
       });
       return response.data;
     },

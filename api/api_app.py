@@ -66,6 +66,7 @@ from api.domains.costs.routes import costs_router
 from api.domains.custom_api.routes import custom_api_router
 from api.domains.decisions.routes import platform_decisions_router
 from api.domains.discovery.routes import router as discovery_router
+from api.domains.egress.routes import egress_router
 from api.domains.environment_health.routes import platform_environment_health_router
 from api.domains.events.routes import event_delivery_monitor_router
 from api.domains.file_sync.routes import agent_file_sync_router
@@ -209,6 +210,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(platform_default_model_router)
     subapi.include_router(platform_idle_autostop_router)
     subapi.include_router(anomalies_router)
+    subapi.include_router(egress_router)
     subapi.include_router(platform_memory_router)
     subapi.include_router(platform_llm_providers_router)
     subapi.include_router(platform_agent_sizes_router)
