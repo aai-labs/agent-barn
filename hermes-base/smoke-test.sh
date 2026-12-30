@@ -313,6 +313,26 @@ check whatsapp-bridge-loads node -e "import('/opt/hermes/scripts/whatsapp-bridge
 check whatsapp-pairing-flushes-session grep -q 'authSettled().finally' /opt/hermes/scripts/whatsapp-bridge/bridge.js
 check whatsapp-pairing-tracks-key-writes grep -q 'state.keys.set = (data) => trackAuthWrite' /opt/hermes/scripts/whatsapp-bridge/bridge.js
 check whatsapp-bridge-parses node --check /opt/hermes/scripts/whatsapp-bridge/bridge.js
+# The chat socket, not only the bridge's fetch calls, must follow the pod's egress proxy.
+check whatsapp-chat-uses-the-egress-proxy node -e "
+const { spawn } = require('child_process');
+const { mkdtempSync } = require('fs');
+const server = require('http').createServer();
+server.on('connect', (request, socket) => {
+  socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+  if (request.url === 'web.whatsapp.com:443') finish(0);
+});
+let bridge;
+function finish(code) { bridge.kill('SIGKILL'); process.exit(code); }
+server.listen(0, '127.0.0.1', () => {
+  const proxy = 'http://127.0.0.1:' + server.address().port;
+  bridge = spawn('node', ['/opt/hermes/scripts/whatsapp-bridge/bridge.js', '--session', mkdtempSync('/tmp/wa-')], {
+    env: { ...process.env, HTTPS_PROXY: proxy, HTTP_PROXY: proxy, NODE_USE_ENV_PROXY: '1' },
+  });
+  setTimeout(() => finish(1), 30000);
+});
+"
+check telegram-and-discord-parse env PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m py_compile /opt/hermes/plugins/platforms/telegram/adapter.py /opt/hermes/plugins/platforms/discord/adapter.py /opt/hermes/tools/send_message_tool.py
 
 if [ "$CLOUD_CLIS" = "true" ]; then
     check aws    aws --version

@@ -49,6 +49,9 @@ RUN python3 /tmp/patch-cron-toolsets.py && rm /tmp/patch-cron-toolsets.py
 # WhatsApp pairing must not exit while it is still writing the linked device's credentials.
 COPY patch-whatsapp-pair-flush.py /tmp/patch-whatsapp-pair-flush.py
 RUN python3 /tmp/patch-whatsapp-pair-flush.py && rm /tmp/patch-whatsapp-pair-flush.py
+# In Watch mode WhatsApp must use the egress proxy, and the platform's own Telegram must not.
+COPY patch-egress-proxy.py /tmp/patch-egress-proxy.py
+RUN python3 /tmp/patch-egress-proxy.py && rm /tmp/patch-egress-proxy.py
 
 COPY --from=rust-build /out/bin/ /usr/local/bin/
 
