@@ -282,6 +282,12 @@ activityReview:
   # (docs/features/anomaly-detection.md#activity-review).
   enabled: true
 
+agentLeftoverReport:
+  # Daily at 04:37 UTC: logs one line counting the Kubernetes objects of Agents that no
+  # longer exist (docs/features/agents.md#leftover-report). Read only: it removes nothing.
+  # Minute 37 starts four jobs, the most any minute does.
+  enabled: true
+
 storageMoveResume:
   # Every five minutes, on minutes ending in 3 and 8, the only offset that keeps every minute
   # to four jobs: finishes an Agent's storage move that stopped when the API process
