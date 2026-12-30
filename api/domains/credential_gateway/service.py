@@ -371,6 +371,10 @@ class CredentialGatewayService:
         if content is None:
             raise GatewayForwardRefused(f"no {plugin.key} credential for this agent")
         response = plugin.serve(content, request)
+        if response.contacted_host is not None:
+            self.egress.record_gateway_request(
+                resolution.agent_id, resolution.organization_id, response.contacted_host, provider=plugin.key
+            )
         self.audit.record_lifecycle(
             "served",
             provider=resolution.provider,

@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import httpx
+import pytest
 from fastapi import status
 from sqlalchemy.exc import OperationalError
 
@@ -11,6 +12,7 @@ from api.domains.agents.models import (
     AgentSecret,
     AgentStatus,
     GithubContent,
+    GmailAppPasswordContent,
     SecretProvider,
     encrypt_content,
 )
@@ -21,11 +23,13 @@ from api.domains.custom_api import request as custom_api_request
 from api.domains.custom_api.models import CustomApiConnection
 from api.domains.egress.models import EgressOutcome, EgressRoute, NetworkAccessMode
 from api.domains.egress.repository import EgressRepository
+from api.domains.integrations.plugins.providers import GMAIL_SERVED_BASE_URL
 from api.domains.integrations.repository import IntegrationRepository
 from api.domains.mcp_servers import gateway as mcp_gateway
 from api.domains.mcp_servers.models import McpServerScope, OrganizationMcpServer
 from api.domains.mcp_servers.repository import McpServerRepository
 from api.infrastructure.crypto import encrypt_token
+from api.infrastructure.google.gmail_imap import GmailInbox, MailUnavailable
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.infrastructure.public_http import PinnedRequest
 from api.tests.core.givenpy import given
@@ -54,26 +58,30 @@ def _start(context, agent, mode=None):
 
 
 def _github_token(context, agent):
+    return _integration_token(
+        context, agent, SecretProvider.GITHUB, GithubContent(token="ghp_real", owner="acme", repos=["r1"], org="acme")
+    )
+
+
+def _integration_token(context, agent, provider, content):
     context.injector.get(PostgresRepositoryDelegate).save(
         AgentSecret(
             agent_id=agent.id,
-            provider=SecretProvider.GITHUB,
-            secret_name=PROVIDER_DISPLAY_NAMES[SecretProvider.GITHUB],
-            content=encrypt_content(
-                GithubContent(token="ghp_real", owner="acme", repos=["r1"], org="acme"), TEST_ENCRYPTION_KEY
-            ),
+            provider=provider,
+            secret_name=PROVIDER_DISPLAY_NAMES[provider],
+            content=encrypt_content(content, TEST_ENCRYPTION_KEY),
         )
     )
     integrations = context.injector.get(IntegrationRepository)
-    integrations.set_policy(agent.id, SecretProvider.GITHUB, True)
+    integrations.set_policy(agent.id, provider, True)
     value = issue_token_value()
     context.injector.get(GatewayTokenRepository).save(
         GatewayToken(
             organization_id=agent.organization_id,
             agent_id=agent.id,
-            provider=SecretProvider.GITHUB,
+            provider=provider,
             token_hash=hash_token(value),
-            binding_id=context.injector.get(AgentRepository).get_secret(agent.id, SecretProvider.GITHUB).id,
+            binding_id=context.injector.get(AgentRepository).get_secret(agent.id, provider).id,
         )
     )
     return value
@@ -127,6 +135,23 @@ def _call_custom_api(context, token, url):
             json={"method": "GET", "url": url},
             headers={"Authorization": f"Bearer {token}"},
         )
+
+
+def _gmail_token(context):
+    content = GmailAppPasswordContent(email="someone@gmail.com", app_password="abcd efgh ijkl mnop")
+    token = _integration_token(context, context.agent, SecretProvider.GMAIL_APP_PASSWORD, content)
+    _start(context, context.agent, NetworkAccessMode.WATCH)
+    return token
+
+
+def _call_gmail(context, token, method):
+    response = context.gateway_client.post(
+        "/gateway/v1/served/request",
+        json={"method": method, "url": f"{GMAIL_SERVED_BASE_URL}/messages"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    return response
 
 
 def _destinations(context):
@@ -248,3 +273,25 @@ def test_an_mcp_server_request_is_recorded():
             )
 
         assert [(row.host, row.provider) for row in _destinations(context)] == [("mcp.linear.example.com", "mcp")]
+
+
+@pytest.mark.parametrize("inbox", [{"return_value": []}, {"side_effect": MailUnavailable()}])
+def test_reading_gmail_with_an_app_password_is_recorded_as_the_mail_server(inbox):
+    with given(_GIVEN) as context:
+        token = _gmail_token(context)
+
+        with patch.object(GmailInbox, "list_messages", **inbox):
+            _call_gmail(context, token, "GET")
+
+        assert [(row.host, row.provider) for row in _destinations(context)] == [
+            ("imap.gmail.com", "gmail_app_password")
+        ]
+
+
+def test_a_gmail_request_answered_without_contacting_gmail_is_not_recorded():
+    with given(_GIVEN) as context:
+        token = _gmail_token(context)
+
+        assert _call_gmail(context, token, "POST").json()["status"] == status.HTTP_405_METHOD_NOT_ALLOWED
+
+        assert _destinations(context) == []

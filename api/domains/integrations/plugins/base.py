@@ -116,6 +116,8 @@ class ServedResponse:
     status: int
     #: Any JSON value.
     body: Any
+    #: The host the plugin contacted for this answer. None when it answered without contacting one.
+    contacted_host: str | None = None
 
 
 class UpstreamAuthenticationError(Exception):
