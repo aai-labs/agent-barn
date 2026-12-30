@@ -54,6 +54,7 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.config import ConfigException
 from sqlmodel import Session
 
+from api.domains.agents.leftover_repository import AgentLeftoverReportRepository
 from api.domains.agents.models import Agent, AgentRestorePoint, AgentStatus, RestorePointOrigin, RestorePointStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.conversations.models import MessageDirection
@@ -319,8 +320,8 @@ def test_the_page_names_agents_from_the_database_across_organizations():
                 has_entries(active_agents=1, stopped_agents=1, orphaned=1, infrastructure=1, restore_points=0),
             )
             assert_that(body["volumes"]["total_requested_bytes"], equal_to(13 * _GiB))
-            [orphan] = body["volumes"]["attention"]
-            assert_that(orphan["agent"], has_entries(agent_id=str(gone), agent_name=none(), organization_id=none()))
+            # A Bound orphan is listed with the leftover objects, not with the claims that need a look.
+            assert_that(body["volumes"]["attention"], equal_to([]))
 
 
 def test_a_failed_agent_shows_its_quota_detail():
@@ -409,7 +410,8 @@ _CLUSTER_READS = {
             _CLUSTER_READS - {"list_pvcs", "list_services", "list_resource_quotas"},
             {"restarts"},
         ),
-        ("storage", {"list_pods", "list_pvcs"}, {"last_volumes"}),
+        # Deployments and Services only find the objects deleted Agents left behind.
+        ("storage", {"list_pods", "list_pvcs", "list_deployments", "list_services"}, {"last_volumes"}),
     ],
 )
 def test_each_part_reads_only_what_it_shows(section, expected, slow_queries):
@@ -814,6 +816,121 @@ def test_refused_cron_jobs_say_so_and_leave_the_rest():
         assert_that(_sources(body)["cron_jobs"], equal_to("forbidden"))
         assert_that(body["cron_jobs"], equal_to([]))
         assert_that(body["level"], equal_to("ok"))
+
+
+def _left_behind(name: str, kind, labels: dict[str, str], age: timedelta):
+    """A Deployment, Service or claim created `age` ago."""
+    metadata = V1ObjectMeta(name=name, labels=labels, creation_timestamp=datetime.now(UTC) - age)
+    if kind is V1PersistentVolumeClaim:
+        claim = _claim(name, "1Gi", labels)
+        claim.metadata = metadata
+        return claim
+    return kind(metadata=metadata)
+
+
+def test_deleted_agents_objects_are_listed_with_what_the_last_leftover_report_found():
+    with given(
+        [
+            *_BASE_GIVEN,
+            there_is_an_organization_with_user_and_access_token(email="env-leftovers-owner@example.com"),
+            *_platform_admin("env-admin-leftovers@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        there_is_an_agent(name="Live", status=AgentStatus.RUNNING)(context)
+        live = context.agent
+        there_is_an_agent(name="Deleted")(context)
+        deleted = context.agent
+        # Only its ConfigMap and Secret are left, as with a Bot: the report found them.
+        there_is_an_agent(name="Deleted Earlier")(context)
+        bot = context.agent
+        unknown = uuid4()
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            for agent in (deleted, bot):
+                row = session.get(Agent, agent.id)
+                assert row is not None
+                row.deleted_at = datetime.now(UTC) - timedelta(hours=1)
+                session.add(row)
+            session.commit()
+
+        old = timedelta(hours=2)
+        k8s = _cluster(context)
+        k8s.list_deployments.return_value = [
+            _left_behind(f"agent-{live.id}", V1Deployment, _agent_labels(live.id), old),
+            _left_behind(f"agent-{deleted.id}", V1Deployment, _agent_labels(deleted.id), old),
+        ]
+        k8s.list_services.return_value = [
+            _left_behind(f"agent-{deleted.id}", V1Service, _agent_labels(deleted.id), old)
+        ]
+        k8s.list_pvcs.return_value = [
+            _left_behind(f"agent-{deleted.id}", V1PersistentVolumeClaim, _agent_labels(deleted.id), old),
+            _left_behind(f"agent-{unknown}", V1PersistentVolumeClaim, _agent_labels(unknown), old),
+        ]
+        reported_at = datetime.now(UTC) - timedelta(hours=3)
+        context.injector.get(AgentLeftoverReportRepository).save(
+            "agent-farm",
+            reported_at,
+            [
+                # Judged now as well: the newer verdict stands, and the report adds its ConfigMap.
+                {"agent_id": str(deleted.id), "verdict": "too_new", "kinds": ["deployment", "config_map"]},
+                # Its volume has gone since: only what the page may not list is taken from the report.
+                {"agent_id": str(bot.id), "verdict": "leftover", "kinds": ["volume", "config_map", "secret"]},
+                {"agent_id": str(uuid4()), "verdict": "bot_of_running_parent", "kinds": ["secret"]},
+            ],
+        )
+
+        with when("the platform admin opens the storage part"):
+            response = _get(context, "storage")
+
+        with then("leftovers come first, then those without proof, and a live Agent is never one"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            body = response.json()
+            assert_that(datetime.fromisoformat(body["leftovers"]["reported_at"]), equal_to(reported_at))
+            leftovers = sorted(
+                (row for row in body["leftovers"]["agents"] if row["verdict"] == "leftover"),
+                key=lambda row: row["agent_id"],
+            )
+            expected = sorted(
+                [
+                    {
+                        "agent_id": str(deleted.id),
+                        "verdict": "leftover",
+                        "kinds": ["deployment", "service", "volume", "config_map"],
+                    },
+                    {"agent_id": str(bot.id), "verdict": "leftover", "kinds": ["config_map", "secret"]},
+                ],
+                key=lambda row: row["agent_id"],
+            )
+            assert_that(leftovers, equal_to(expected))
+            assert_that(
+                body["leftovers"]["agents"][-1],
+                equal_to({"agent_id": str(unknown), "verdict": "no_proof", "kinds": ["volume"]}),
+            )
+            assert_that(len(body["leftovers"]["agents"]), equal_to(3))
+            assert_that(body["totals"]["leftovers"], equal_to(3))
+
+
+def test_before_any_leftover_report_the_page_judges_what_it_lists():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-no-report@example.com")]) as context:
+        _quiet_cluster(context)
+        unknown, starting = uuid4(), uuid4()
+        _cluster(context).list_services.return_value = [
+            _left_behind(f"agent-{unknown}", V1Service, _agent_labels(unknown), timedelta(hours=2)),
+            # Too new to judge: a start may still be making it.
+            _left_behind(f"agent-{starting}", V1Service, _agent_labels(starting), timedelta(minutes=5)),
+        ]
+
+        body = _get(context, "storage").json()
+
+        assert_that(
+            body["leftovers"],
+            equal_to(
+                {
+                    "reported_at": None,
+                    "agents": [{"agent_id": str(unknown), "verdict": "no_proof", "kinds": ["service"]}],
+                }
+            ),
+        )
 
 
 def _backdate(context, agent, age: timedelta) -> None:

@@ -4,6 +4,7 @@ export const ENV_ACME_ID = "00000000-0000-7000-8000-0000000000aa";
 export const ENV_ADA_ID = "11111111-1111-4111-8111-111111111111";
 export const ENV_CY_ID = "22222222-2222-4222-8222-222222222222";
 export const ENV_ORPHAN_ID = "99999999-9999-4999-8999-999999999999";
+export const ENV_NO_PROOF_ID = "88888888-8888-4888-8888-888888888888";
 
 const GIB = 1024 ** 3;
 const NOW = new Date().toISOString();
@@ -127,19 +128,14 @@ export function mockEnvironmentHealth(overrides: Record<string, unknown> = {}): 
         { group: "restore_points", claims: 0, requested_bytes: 0 },
         { group: "orphaned", claims: 1, requested_bytes: GIB },
       ],
+      // Only claims that are not Bound: the Bound orphan is under the leftover objects.
       attention: [
         {
-          name: `agent-${ENV_ORPHAN_ID}`,
-          group: "orphaned",
-          phase: "Bound",
-          requested_bytes: GIB,
-          agent: {
-            agent_id: ENV_ORPHAN_ID,
-            agent_name: null,
-            organization_id: null,
-            organization_name: null,
-            status: null,
-          },
+          name: "data-postgres-app-0",
+          group: "infrastructure",
+          phase: "Pending",
+          requested_bytes: 10 * GIB,
+          agent: null,
           created_at: "2026-10-01T12:00:00Z",
         },
       ],
@@ -177,6 +173,13 @@ export function mockEnvironmentHealth(overrides: Record<string, unknown> = {}): 
       },
     ],
     events: [],
+    leftovers: {
+      reported_at: "2026-10-01T04:37:00Z",
+      agents: [
+        { agent_id: ENV_ORPHAN_ID, verdict: "leftover", kinds: ["deployment", "volume", "config_map"] },
+        { agent_id: ENV_NO_PROOF_ID, verdict: "no_proof", kinds: ["service"] },
+      ],
+    },
     attention: ["agents", "workloads", "storage"],
     backups: { enabled: false, interval_minutes: 0 },
     totals: {},

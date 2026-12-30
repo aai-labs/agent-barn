@@ -948,7 +948,8 @@ stopped like anywhere else. To keep yours running, list every other job in `JOBS
 
 The `agent-leftover-report` job (`agentLeftoverReport` chart values, daily at 04:37 UTC) logs
 one line counting the Kubernetes objects of Agents that no longer exist
-([Agents](../features/agents.md#leftover-report)). It only reads, through the API's
+([Agents](../features/agents.md#leftover-report)), and keeps the result in
+`agent_leftover_report` for the environment health page. It only reads the cluster, through the API's
 kubeconfig: list on Deployments, Services and PersistentVolumeClaims, as environment health
 does, and get on ConfigMaps and Secrets. It never lists ConfigMaps or Secrets, and logs no
 Secret's contents. It reads the ConfigMap and Secret of every deleted Bot on every run, two

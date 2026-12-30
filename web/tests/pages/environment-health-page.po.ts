@@ -93,6 +93,14 @@ export class EnvironmentHealthPage {
     return this.page.getByTestId("volume-attention");
   }
 
+  leftovers(): Locator {
+    return this.page.getByTestId("environment-leftovers");
+  }
+
+  leftoverAgent(verdict: "leftover" | "no_proof"): Locator {
+    return this.page.locator(`[data-testid="leftover-agent"][data-verdict="${verdict}"]`);
+  }
+
   async openQuotaDialog() {
     await this.page.getByTestId("environment-quota-open").click();
   }

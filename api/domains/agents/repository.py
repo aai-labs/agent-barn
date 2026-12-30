@@ -2895,8 +2895,8 @@ class AgentRepository:
             )
 
     def find_including_deleted(self, agent_ids: Collection[UUID]) -> list[Agent]:
-        """The Agents with these ids, deleted ones included. Background work only (the leftover
-        report): no authorization scope."""
+        """The Agents with these ids, deleted ones included. Only for the leftover report and the
+        environment health page's leftovers, Platform Oversight Data: no authorization scope."""
         if not agent_ids:
             return []
         with Session(self.delegate.engine) as session:
