@@ -27,6 +27,8 @@ from api.tests.helpers.artifacts import ComposeGarageProvisioner, registered_com
 from api.tests.integration.test_artifacts import CONTENT, publish, staged
 from api.tests.integration.test_workflows import _GIVEN, agent_base, auth
 
+RUNNING_IMAGE = os.environ.get("TESTCONTAINERS_POSTGRES_IMAGE", "postgres:18")
+
 
 @pytest.mark.xdist_group("heavy_containers")
 def test_persistent_compose_api_download_restart_and_purge(tmp_path):
@@ -225,7 +227,7 @@ def test_failed_first_start_can_retry_with_another_port(tmp_path, explicit_endpo
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         # Hold the port with Docker itself: some engines (OrbStack) still publish over a host socket.
-        with DockerContainer("redis:7-alpine").with_command("sleep 300").with_bind_ports(6379, port):
+        with DockerContainer(RUNNING_IMAGE).with_command("sleep 300").with_bind_ports(5432, port):
             command = [sys.executable, str(script), "up", "--state-dir", str(directory)]
             failed = subprocess.run(
                 [
@@ -397,8 +399,8 @@ def test_garage_backup_and_status_ignore_other_project_services(tmp_path, capsys
     private_file(directory / "server.env", "")
     fixture = tmp_path / "compose.yml"
     fixture.write_text(
-        "services:\n  other:\n    image: redis:7-alpine\n    command: ['sleep', '300']\n"
-        "  garage:\n    image: redis:7-alpine\n    command: ['sleep', '300']\n"
+        f"services:\n  other:\n    image: {RUNNING_IMAGE}\n    command: ['sleep', '300']\n"
+        f"  garage:\n    image: {RUNNING_IMAGE}\n    command: ['sleep', '300']\n"
     )
     command = ["docker", "compose", "-p", project, "-f", str(fixture)]
     try:
