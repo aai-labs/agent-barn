@@ -235,6 +235,10 @@ from api.domains.custom_api.runtime import (
     connection_snapshot,
     materialize_custom_api,
 )
+from api.domains.egress.authority import TOKEN_ENTROPY_BYTES, TOKEN_PREFIX
+from api.domains.egress.models import NetworkAccessMode
+from api.domains.egress.pod_settings import proxy_environment
+from api.domains.egress.repository import EgressRepository
 from api.domains.events import ActorIdentity, ActorIdentityType, EventDeliveryDispatcher, resolve_actor_identity
 from api.domains.events.catalog import (
     AGENT_SECRET_ADDED,
@@ -750,6 +754,7 @@ class AgentService:
     model_images: ModelImageLookup
     key_models: AgentKeyModelService
     checks: TemplateCheckService
+    egress: EgressRepository
 
     def _org_id(self, context: CurrentUserContext) -> UUID:
         return context.require_current_user_organization().organization_id
@@ -3692,6 +3697,13 @@ class AgentService:
                 )
         self._require_pool_to_start(org_id, lambda: self.llm_provider_access.check_models([effective_model], org_id))
 
+        # Bots run in their parent's pod and share its proxy settings.
+        network_access = (
+            NetworkAccessMode.OFF if preflight or agent.parent_agent_id is not None else self.egress.mode(org_id)
+        )
+        egress_token = f"{TOKEN_PREFIX}{secrets.token_urlsafe(TOKEN_ENTROPY_BYTES)}"
+        proxy_env = {} if network_access == NetworkAccessMode.OFF else proxy_environment(self.config, egress_token)
+
         runtime_api_key = secrets.token_urlsafe(32)
         runtime_teams = self._native_connection_configuration(agent.id, "teams")
         agentbarn_telegram = self._agentbarn_telegram_runtime(agent.id)
@@ -3752,6 +3764,7 @@ class AgentService:
                 custom_slack=bool(native_slack and native_slack[0].get("api_url")),
                 slack_allowed_bots=bool(native_slack and slack_bot_policy(native_slack[0]) != "off"),
                 whatsapp_settings=native_whatsapp.settings if native_whatsapp else None,
+                env_passthrough=proxy_env,
             )
             if agent.parent_agent_id is not None:
                 hermes_cfg = bot_gateway_config(
@@ -4012,6 +4025,11 @@ class AgentService:
             )
         secret.string_data.update(custom_artifacts.env)
         secret.string_data.update(artifacts.env)
+        if proxy_env and runtime is not None:
+            self.egress.set_token(
+                agent.id, org_id, hashlib.sha256(egress_token.encode()).hexdigest(), runtime.generation, network_access
+            )
+            secret.string_data.update(proxy_env)
         if overlay is not None:
             if self.model_images.accepts_images(effective_model, org_id):
                 declare_image_input(overlay)
@@ -4170,7 +4188,7 @@ class AgentService:
             )
         )
 
-        tool_env_names = frozenset(artifacts.env) | frozenset(custom_artifacts.env)
+        tool_env_names = frozenset(artifacts.env) | frozenset(custom_artifacts.env) | frozenset(proxy_env)
         hermes_pod_with_bots = agent.agent_type == AgentType.HERMES and (
             agent.parent_agent_id is not None or bool(self.repository.find_live_bots(agent.id))
         )
@@ -4242,6 +4260,9 @@ class AgentService:
             ]
             secret.string_data.update(multi_agent_runtime_env(secret.string_data, openclaw_bots))
             overlay = multi_agent_gateway_config(overlay, openclaw_bots, parent_env_names=list(secret.string_data))
+            if proxy_env and "discord" in overlay["channels"]:
+                # OpenClaw's Discord connection ignores the environment. Bots' accounts inherit this.
+                overlay["channels"]["discord"]["proxy"] = "${HTTPS_PROXY}"
             config_map = build_config_map(
                 agent_id=agent.id,
                 org_id=org_id,
