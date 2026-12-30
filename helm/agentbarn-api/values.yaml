@@ -416,6 +416,24 @@ gateway:
       memory: 512Mi
       cpu: 500m
 
+# The proxy that Agents in Watch mode reach the internet through (api/egress_main.py).
+egress:
+  enabled: true
+  replicaCount: 1
+  service:
+    port: 3128
+  # How long a replaced pod keeps carrying its open connections, while new ones already
+  # go to its replacement. Whatever is still open after that is reset.
+  drainSeconds: 30
+  # It held about 220Mi at rest in the API image (2026-12-29).
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
+    limits:
+      memory: 512Mi
+      cpu: 1000m
+
 memory:
   defaultModel: "openrouter/openai/gpt-4.1-mini"
   litellmKeyHashes: ""

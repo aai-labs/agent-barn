@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import socket
+import struct
 from concurrent.futures import ThreadPoolExecutor
 from weakref import WeakKeyDictionary
 
@@ -13,6 +15,7 @@ from mitmproxy.master import Master
 from mitmproxy.options import Options
 from mitmproxy.proxy import layer
 from mitmproxy.proxy.layers import TCPLayer
+from mitmproxy.proxy.mode_servers import ProxyConnectionHandler
 from mitmproxy.proxy.server_hooks import ServerConnectionHookData
 from mitmproxy.tcp import TCPFlow
 
@@ -22,6 +25,7 @@ QUIET_CONNECTION_SECONDS = 2 * 60 * 60
 DECISION_THREADS = 32
 MAX_REFUSED_BODY_BYTES = 64 * 1024
 HTTP_PORT = 80
+RESET_ON_CLOSE = struct.pack("ii", 1, 0)
 CREDENTIAL_HEADER = "Proxy-Authorization"
 PROXY_HEADERS = (CREDENTIAL_HEADER, "Proxy-Connection")
 CHALLENGE_HEADERS = {"Proxy-Authenticate": 'Basic realm="agent-egress"'}
@@ -42,8 +46,9 @@ REFUSAL_STATUS = {
 class EgressAddon:
     """Carries out what `EgressAuthority` decides about each connection, and holds no rules of its own."""
 
-    def __init__(self, authority: EgressAuthority) -> None:
+    def __init__(self, authority: EgressAuthority, server: Proxyserver) -> None:
         self._authority = authority
+        self._server = server
         self._threads = ThreadPoolExecutor(DECISION_THREADS, thread_name_prefix="egress-decision")
         self._checked: WeakKeyDictionary[Client, set[tuple[str, int]]] = WeakKeyDictionary()
 
@@ -89,6 +94,8 @@ class EgressAddon:
         flow.messages.clear()
 
     def done(self) -> None:
+        for connection in list(self._server.connections.values()):
+            _reset_client(connection)
         self._threads.shutdown(wait=False, cancel_futures=True)
 
     async def _decide(self, flow: HTTPFlow) -> Passage:
@@ -110,7 +117,8 @@ def create_proxy(authority: EgressAuthority, host: str, port: int) -> Master:
     logging.getLogger("mitmproxy").setLevel(logging.WARNING)
     options = Options(listen_host=host, listen_port=port, tcp_timeout=QUIET_CONNECTION_SECONDS, websocket=False)
     proxy = Master(options)
-    proxy.addons.add(EgressAddon(authority), DisableH2C(), NextLayer(), Proxyserver(), ErrorCheck())
+    server = Proxyserver()
+    proxy.addons.add(EgressAddon(authority, server), DisableH2C(), NextLayer(), server, ErrorCheck())
     return proxy
 
 
@@ -118,6 +126,15 @@ def listening_port(proxy: Master) -> int | None:
     """The port the proxy accepts connections on, or None while it is not listening."""
     addresses = proxy.addons.get("proxyserver").listen_addrs()
     return addresses[0][1] if addresses else None
+
+
+def _reset_client(connection: ProxyConnectionHandler) -> None:
+    """Closes with a reset, which reaches a client that still has unread data waiting."""
+    client = connection.transports.get(connection.client)
+    if client is None or not isinstance(client.writer, asyncio.StreamWriter):
+        return
+    client.writer.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, RESET_ON_CLOSE)
+    client.writer.transport.abort()
 
 
 def _answer(status: int, message: str, headers: dict[str, str] | None = None) -> Response:

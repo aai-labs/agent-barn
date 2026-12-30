@@ -1,4 +1,7 @@
 import asyncio
+import contextlib
+import socket
+import sys
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -28,6 +31,7 @@ HOST = "api.example.com"
 CREDENTIAL = "Basic YWdlbnQ6YWVwX3Rva2Vu"
 TLS_CLIENT_HELLO_START = bytes.fromhex("16030100050100000100")
 WAIT_SECONDS = 10
+UNREAD_BYTES = 20_000_000
 
 
 @dataclass
@@ -77,9 +81,10 @@ async def _upstream(greeting: bytes = b"", reply: Callable[[bytes], bytes] = lam
 
     async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         writer.write(greeting)
-        while data := await reader.read(65536):
-            upstream.received.append(data)
-            writer.write(reply(data))
+        with contextlib.suppress(ConnectionError):
+            while data := await reader.read(65536):
+                upstream.received.append(data)
+                writer.write(reply(data))
         writer.close()
 
     server = await asyncio.start_server(serve, LOCAL, 0)
@@ -260,6 +265,27 @@ def test_a_quiet_connection_is_kept_for_two_hours():
 
             assert_that(connection.timeout_watchdog.timeout, equal_to(7200))
             writer.close()
+
+    _run(scenario)
+
+
+def _read_until_closed(client: socket.socket) -> None:
+    while client.recv(65536):
+        pass
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="asyncio on Windows never closes with a reset")
+def test_stopping_resets_a_client_that_has_not_read_everything():
+    async def scenario():
+        async with _upstream(greeting=b"x" * UNREAD_BYTES) as upstream:
+            with socket.socket() as client:
+                async with _proxy(DecidingAuthority(_tunnel)) as (_, port):
+                    client.connect((LOCAL, port))
+                    client.sendall(f"CONNECT {HOST}:{upstream.port} HTTP/1.1\r\nHost: {HOST}\r\n\r\n".encode())
+                    await asyncio.sleep(0.5)
+
+                with pytest.raises(ConnectionResetError):
+                    await asyncio.to_thread(_read_until_closed, client)
 
     _run(scenario)
 
