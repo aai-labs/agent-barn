@@ -27,7 +27,7 @@ HOST_NAME = re.compile(r"[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})*")
 
 RECORDING_FAILURES = Counter(
     "agentbarn_egress_recording_failures",
-    "Connections the egress proxy decided on without being able to record the destination.",
+    "Connections of the egress proxy or the credential gateway whose destination could not be recorded.",
 )
 
 logger = logging.getLogger(__name__)
@@ -111,6 +111,30 @@ class EgressAuthority:
             return Refused(RefusalReason.UNRESOLVED_DESTINATION)
         self._record(caller, name, EgressOutcome.ALLOWED)
         return Tunnel(agent_id=caller.agent_id, host=name, port=port, address=address)
+
+    def record_gateway_request(self, agent_id: UUID, organization_id: UUID, host: str, *, provider: str) -> None:
+        """Records a host the credential gateway contacts for an Agent, unless the Agent started with the mode Off.
+
+        Never raises: the request goes ahead whether or not it could be recorded.
+        """
+        name = _host_name(host)
+        if name is None:
+            return
+        try:
+            if self.repository.started_mode(agent_id) == NetworkAccessMode.OFF:
+                return
+            self.repository.record_destination(
+                agent_id,
+                organization_id,
+                name,
+                route=EgressRoute.GATEWAY,
+                outcome=EgressOutcome.ALLOWED,
+                at=datetime.now(UTC),
+                provider=provider,
+            )
+        except SQLAlchemyError as exc:
+            RECORDING_FAILURES.inc()
+            logger.error("Could not record a gateway destination of agent %s: %s", agent_id, type(exc).__name__)
 
     def _record(self, caller: AgentEgressToken, host: str, outcome: EgressOutcome) -> None:
         try:

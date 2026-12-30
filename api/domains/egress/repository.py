@@ -163,6 +163,24 @@ class EgressRepository:
                 )
             ).first()
 
+    def started_mode(self, agent_id: UUID) -> NetworkAccessMode:
+        """The mode the Agent's current pod started in. A Bot runs in its parent's pod."""
+        with Session(self.delegate.engine) as session:
+            mode = session.exec(
+                select(AgentEgressToken.mode)
+                .join(
+                    Agent,
+                    col(AgentEgressToken.agent_id) == sa.func.coalesce(col(Agent.parent_agent_id), col(Agent.id)),
+                )
+                .join(
+                    AgentIntegrationRuntime,
+                    (col(AgentIntegrationRuntime.agent_id) == col(AgentEgressToken.agent_id))
+                    & (col(AgentIntegrationRuntime.generation) == col(AgentEgressToken.generation)),
+                )
+                .where(Agent.id == agent_id)
+            ).first()
+        return NetworkAccessMode(mode) if mode else NetworkAccessMode.OFF
+
     def agents_to_restart(self, organization_id: UUID) -> list[AgentToRestart]:
         """Running Agents whose pod started in another mode than the Organization's. Bots follow their Parent."""
         with Session(self.delegate.engine) as session:

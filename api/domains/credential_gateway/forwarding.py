@@ -5,6 +5,7 @@ Kept behind an injectable seam so the forward path is testable without patching
 circuit breaking) is a binding change rather than a rewrite.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import httpx
@@ -82,6 +83,7 @@ class UpstreamForwarder:
         sensitive_headers: frozenset[str] = frozenset({"authorization"}),
         timeout: float = DEFAULT_TIMEOUT,
         public_only: bool = False,
+        on_destination: Callable[[str], None] | None = None,
     ) -> UpstreamResponse:
         """Send one upstream request, following redirects with care.
 
@@ -95,6 +97,8 @@ class UpstreamForwarder:
 
         ``public_only`` is for providers whose host the user chose: each hop, redirects
         included, is resolved, refused unless public HTTPS, and pinned to what was checked.
+
+        ``on_destination`` is told the host of each hop just before it is contacted.
         """
         try:
             with httpx.Client(timeout=timeout, follow_redirects=False) as client:
@@ -104,6 +108,8 @@ class UpstreamForwarder:
                 origin_key = (origin.scheme, origin.host, origin.port)
                 for _ in range(_MAX_REDIRECTS + 1):
                     pinned = pin_to_public_address(current_url) if public_only else None
+                    if on_destination is not None:
+                        on_destination(httpx.URL(current_url).host)
                     response = client.request(
                         method,
                         pinned.url if pinned else current_url,
