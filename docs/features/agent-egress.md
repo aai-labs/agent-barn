@@ -40,7 +40,7 @@ One row per Agent, host, provider, route, outcome and hour, in `agent_egress_des
 
 `GET /organizations/{organization_id}/network-access/destinations` returns the last 30 days for Agents that are not deleted, at most 500 entries, and sets `truncated` when it left some out.
 
-Nothing deletes old rows yet. The decision is to keep 90 days of history; the job that enforces it comes with a later slice.
+Nothing deletes old rows yet. The decision is to keep 90 days of history; [AF-613](https://aai-labs.atlassian.net/browse/AF-613) adds the job that enforces it.
 
 ## What is refused
 
@@ -51,7 +51,7 @@ Nothing deletes old rows yet. The decision is to keep 90 days of history; the jo
 | No token, or one that is not the Agent's current one | `407` |
 | The caller could not be checked because the database did not answer | `503` |
 | A host or port that is not valid | `400` |
-| A name that does not resolve | `502` |
+| A name that does not resolve within 10 seconds | `502` |
 | A private or internal address | `403` |
 
 Of these, only a private address is recorded. The proxy connects to the address it checked, so a name cannot resolve to another one in between.
@@ -62,6 +62,7 @@ Of these, only a private address is recorded. The proxy connects to the address 
 - **Agents depend on the proxy while they are in Watch.** If it stops, they lose internet access and native chat until it is back. The `EgressProxyDown` alert reports this. A deploy of the API replaces the proxy, and open chats reconnect.
 - **Native chat is tunnelled and never decrypted**, and its tokens stay in the pod.
 - **A quiet connection is closed after two hours.**
+- **An Agent looks up at most 8 names at once**, its Bots included, and its other new connections wait. Lookups have their own threads (`../../api/domains/egress/lookups.py`), so one Agent opening dead names does not hold up the others. Several Agents doing it at the same time still can, until those lookups end.
 - **Platform services stay direct**, so model calls, memory and the credential gateway are not listed.
 
 ## Change impact
