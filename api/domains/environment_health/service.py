@@ -19,6 +19,7 @@ from kubernetes.client import (
 
 from api.core.config import Config
 from api.domains.activity.service import ActivityService
+from api.domains.agents.leftover_report import LeftoverFinder, ObjectKind
 from api.domains.agents.models import PlatformAgentIdentity
 from api.domains.agents.repository import AgentRepository
 from api.domains.conversations.service import ConversationService
@@ -42,6 +43,10 @@ from api.domains.environment_health.models import (
     HealthLevel,
     HealthSection,
     IdleAgentRead,
+    LeftoverAgentRead,
+    LeftoverKind,
+    LeftoversRead,
+    LeftoverVerdict,
     PlatformVolumeUsageRead,
     RolloutState,
     ScheduledBackupsRead,
@@ -220,6 +225,7 @@ class EnvironmentHealthService:
 
     repository: EnvironmentHealthRepository
     agent_repository: AgentRepository
+    leftover_finder: LeftoverFinder
     # Composed as services, never through their repositories, as the stats service does.
     resource_limits_service: ResourceLimitsService
     platform_usage_service: PlatformResourceUsageService
@@ -444,16 +450,19 @@ class EnvironmentHealthService:
         with ConcurrentReads(repository) as reads:
             pods_read = reads.cluster(EnvironmentSource.PODS, repository.pods)
             claims_read = reads.cluster(EnvironmentSource.VOLUME_CLAIMS, repository.volume_claims)
+            # These only find the objects deleted Agents left behind.
+            deployments_read = reads.cluster(EnvironmentSource.DEPLOYMENTS, repository.deployments)
+            services_read = reads.cluster(EnvironmentSource.SERVICES, repository.services)
             agent_read = reads.prometheus("agent_volumes", lambda: repository.agent_volumes(at=now))
             # Only a stopped Agent's figure depends on it, so a failure leaves monitoring available.
             last_read = reads.prometheus(
                 "last_agent_volumes", lambda: repository.last_agent_volumes(at=now), optional=True
             )
             platform_read = reads.prometheus("platform_volumes", lambda: repository.platform_volumes(at=now))
-            pods = pods_read()
+            pods, claims = pods_read(), claims_read()
             kubelet_read = reads.kubelets(pods)
             volumes = self._volumes(
-                claims_read(),
+                claims,
                 identities,
                 pods,
                 kubelet_summaries=kubelet_read(),
@@ -461,6 +470,7 @@ class EnvironmentHealthService:
                 last_samples=last_read() or [],
                 platform_samples=platform_read() or [],
             )
+            leftovers = self._leftovers(now, deployments_read(), services_read(), claims)
 
         limit = cluster.LIST_LIMIT
         return StorageHealthRead(
@@ -468,7 +478,37 @@ class EnvironmentHealthService:
             namespace=repository.namespace,
             sources=_source_rows(reads.sources),
             volumes=volumes.model_copy(update={"attention": volumes.attention[:limit], "usage": volumes.usage[:limit]}),
-            totals=StorageTotalsRead(volume_claims=len(volumes.attention), volume_usage=len(volumes.usage)),
+            leftovers=leftovers.model_copy(update={"agents": leftovers.agents[:limit]}),
+            totals=StorageTotalsRead(
+                volume_claims=len(volumes.attention), volume_usage=len(volumes.usage), leftovers=len(leftovers.agents)
+            ),
+        )
+
+    def _leftovers(
+        self,
+        now: datetime,
+        deployments: list[V1Deployment] | None,
+        services: list[V1Service] | None,
+        claims: list[V1PersistentVolumeClaim] | None,
+    ) -> LeftoversRead:
+        """Deleted Agents' objects, judged as the leftover report judges them. A list that could not
+        be read adds nothing, and `sources` says so."""
+        listed = [
+            (ObjectKind.DEPLOYMENT, deployments or []),
+            (ObjectKind.SERVICE, services or []),
+            (ObjectKind.VOLUME, claims or []),
+        ]
+        found = timed("leftovers", lambda: self.leftover_finder.find(listed, self.repository.namespace, now))
+        return LeftoversRead(
+            reported_at=found.reported_at,
+            agents=[
+                LeftoverAgentRead(
+                    agent_id=agent.agent_id,
+                    verdict=LeftoverVerdict(agent.verdict.value),
+                    kinds=[LeftoverKind(kind.value) for kind in agent.kinds],
+                )
+                for agent in found.agents
+            ],
         )
 
     def _identities(self) -> dict[UUID, PlatformAgentIdentity]:

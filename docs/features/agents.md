@@ -316,7 +316,7 @@ Stop snapshots logs before removing active runtime resources and marking the Age
 
 ### Leftover report
 
-The `agent-leftover-report` job (daily, 04:37 UTC) finds the Kubernetes objects of Agents that no longer exist and logs one summary line. It only reads: nothing removes what it finds yet. It lists Deployments, Services and volumes named `agent-<id>` that carry the same `app` label, leaving out restore point objects, and reads a ConfigMap or Secret only by that name, for an Agent whose row is deleted or missing, an Agent deleted in the last 7 days, or any deleted Bot however long ago, since a Bot's ConfigMap and Secret are its only objects. An object the cluster is already removing (it has a deletion time) gets no verdict and is counted apart. Each Agent with objects gets one verdict:
+The `agent-leftover-report` job (daily, 04:37 UTC) finds the Kubernetes objects of Agents that no longer exist and logs one summary line. It only reads the cluster: nothing removes what it finds yet. It lists Deployments, Services and volumes named `agent-<id>` that carry the same `app` label, leaving out restore point objects, and reads a ConfigMap or Secret only by that name, for an Agent whose row is deleted or missing, an Agent deleted in the last 7 days, or any deleted Bot however long ago, since a Bot's ConfigMap and Secret are its only objects. An object the cluster is already removing (it has a deletion time) gets no verdict and is counted apart. Each Agent with objects gets one verdict:
 
 - `live`: its row is live.
 - `bot_of_running_parent`: a deleted Bot whose Parent Agent is running. Its ConfigMap and Secret stay until that Parent Agent stops.
@@ -325,6 +325,8 @@ The `agent-leftover-report` job (daily, 04:37 UTC) finds the Kubernetes objects 
 - `no_proof`: no row and no `agent.deleted` event. Nothing shows the Agent is gone, so these are reported apart and are never to be removed.
 
 The line counts each verdict, each kind of leftover object and each kind of object being removed, and lists the ids of leftover Agents and of Agents without proof, 50 of each at most. A database or cluster error fails the pass; leftovers and objects without proof do not.
+
+Each pass also keeps its result in `agent_leftover_report`, one row per namespace that the next pass replaces: when it ran, and every Agent it judged anything but `live`, with its verdict and the kinds of object found. The [environment health page](environment-health.md#what-the-page-shows) takes the ConfigMaps and Secrets it shows from there, and judges the Deployments, Services and volumes it lists itself by the same rules (`judge` in `leftover_report.py`).
 
 ### Idle autostop
 

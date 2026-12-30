@@ -298,8 +298,37 @@ export const WorkloadsHealthSchema = SectionHeadSchema.extend({
 });
 export type WorkloadsHealth = z.infer<typeof WorkloadsHealthSchema>;
 
+export const LeftoverVerdictSchema = z.enum(["leftover", "no_proof"]);
+export type LeftoverVerdict = z.infer<typeof LeftoverVerdictSchema>;
+
+export const LeftoverKindSchema = z.enum(["deployment", "service", "volume", "config_map", "secret"]);
+export type LeftoverKind = z.infer<typeof LeftoverKindSchema>;
+
+/** A deleted agent's objects still in the namespace. Only its id is known: it is not live. */
+export const LeftoverAgentSchema = z.object({
+  agentId: z.string().uuid(),
+  verdict: LeftoverVerdictSchema,
+  kinds: z.array(LeftoverKindSchema).default([]),
+});
+export type LeftoverAgent = z.infer<typeof LeftoverAgentSchema>;
+
+/**
+ * Deleted agents' objects, leftovers first. Deployments, Services and volumes are judged on each
+ * load; ConfigMaps and Secrets are as the last leftover report found them, at `reportedAt`.
+ */
+export const LeftoversSchema = z.object({
+  reportedAt: z.string().nullable().default(null),
+  agents: z.array(LeftoverAgentSchema).default([]),
+});
+export type Leftovers = z.infer<typeof LeftoversSchema>;
+
 export const StorageHealthSchema = SectionHeadSchema.extend({
   volumes: VolumeAllocationSchema,
-  totals: z.object({ volumeClaims: z.number().int().default(0), volumeUsage: z.number().int().default(0) }),
+  leftovers: LeftoversSchema.default({ reportedAt: null, agents: [] }),
+  totals: z.object({
+    volumeClaims: z.number().int().default(0),
+    volumeUsage: z.number().int().default(0),
+    leftovers: z.number().int().default(0),
+  }),
 });
 export type StorageHealth = z.infer<typeof StorageHealthSchema>;

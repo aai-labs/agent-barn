@@ -1,7 +1,8 @@
 """Leftover report: the Kubernetes objects of Agents that no longer exist, reported, never removed.
 
-`main()` is one pass: the `agent-leftover-report` job (`api/jobs_app.py`) runs it daily and logs
-one summary line. Nothing here deletes. See docs/features/agents.md#leftover-report.
+`main()` is one pass: the `agent-leftover-report` job (`api/jobs_app.py`) runs it daily, logs one
+summary line and keeps the result for the environment health page, which judges what it lists
+itself through `LeftoverFinder`. Nothing here deletes. See docs/features/agents.md#leftover-report.
 
 An Agent's objects are named `agent-<id>`. Deployments, Services and volumes are listed; a
 ConfigMap or Secret is only read by that name, for an Agent the report already suspects, so the
@@ -20,17 +21,20 @@ A database or cluster error fails the pass; leftovers and objects without proof 
 import logging
 import re
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Protocol
 from uuid import UUID
 
+from injector import inject, singleton
 from kubernetes.client import V1ObjectMeta
 
 from api.core.config import Config
 from api.domains.agents.builders.restore_point import COMPONENT_LABEL as RESTORE_POINT_COMPONENT
 from api.domains.agents.builders.restore_point import COMPONENT_LABEL_KEY
+from api.domains.agents.leftover_repository import AgentLeftoverReportRepository
 from api.domains.agents.models import Agent, AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.infrastructure.kubernetes.client import KubernetesClient
@@ -111,6 +115,15 @@ class LeftoverReport:
     def leftover_kinds(self) -> Counter[ObjectKind]:
         return Counter(kind for agent_id in self.ids(Verdict.LEFTOVER) for kind in self.objects[agent_id].created)
 
+    def stored(self) -> list[dict[str, Any]]:
+        """What a pass keeps: every Agent it judged anything but live, and the kinds it found."""
+        return [
+            {"agent_id": str(agent_id), "verdict": verdict.value, "kinds": [kind.value for kind in found.created]}
+            for agent_id, verdict in sorted(self.verdicts.items())
+            for found in [self.objects[agent_id]]
+            if verdict != Verdict.LIVE
+        ]
+
     def summary(self) -> str:
         counts = Counter(self.verdicts.values())
         kinds = self.leftover_kinds()
@@ -175,32 +188,62 @@ def classify(
     return Verdict.TOO_NEW if now - proof < PROOF_MIN_AGE else Verdict.LEFTOVER
 
 
+Created = dict[UUID, dict[ObjectKind, datetime | None]]
+
+
+def record(
+    created: Created, being_deleted: Counter[ObjectKind], agent_id: UUID, kind: ObjectKind, metadata: V1ObjectMeta
+) -> None:
+    """Add one of an Agent's objects to `created`, or to `being_deleted` when the cluster is already
+    removing it."""
+    if metadata.deletion_timestamp is not None:
+        being_deleted[kind] += 1
+    else:
+        created[agent_id][kind] = metadata.creation_timestamp
+
+
+def collect(created: Created, being_deleted: Counter[ObjectKind], kind: ObjectKind, items: Iterable[Any]) -> None:
+    """Record the Agent objects among listed `items`."""
+    for item in items:
+        agent_id = agent_id_of(item.metadata.name, item.metadata.labels)
+        if agent_id is not None:
+            record(created, being_deleted, agent_id, kind, item.metadata)
+
+
+def judge(
+    repository: AgentRepository, created: Created, now: datetime, rows: dict[UUID, Agent] | None = None
+) -> dict[UUID, Verdict]:
+    """The verdict for each Agent in `created`. `rows`, when given, already holds the row of every
+    Agent in `created` that has one; else they are read here. The Parent Agents' rows and the
+    deletion events are always read here."""
+    rows = dict(rows) if rows is not None else {row.id: row for row in repository.find_including_deleted(set(created))}
+    parent_ids = {row.parent_agent_id for row in rows.values() if row.parent_agent_id is not None}
+    rows.update({row.id: row for row in repository.find_including_deleted(parent_ids - set(rows))})
+    deletion_events = repository.deletion_events([agent_id for agent_id in created if agent_id not in rows])
+
+    verdicts: dict[UUID, Verdict] = {}
+    for agent_id, kinds in created.items():
+        row = rows.get(agent_id)
+        parent = rows.get(row.parent_agent_id) if row is not None and row.parent_agent_id else None
+        verdicts[agent_id] = classify(AgentObjects(agent_id, kinds), row, parent, deletion_events.get(agent_id), now)
+    return verdicts
+
+
 @dataclass
 class LeftoverReportService:
     repository: AgentRepository
+    store: AgentLeftoverReportRepository
     k8s: LeftoverReportCluster
     namespace: str
 
     def run(self, now: datetime | None = None) -> LeftoverReport:
+        """One pass: judge every Agent with objects, and keep the result for the health page."""
         now = now or datetime.now(UTC)
         report = LeftoverReport()
-        created: dict[UUID, dict[ObjectKind, datetime | None]] = defaultdict(dict)
-
-        def found(agent_id: UUID, kind: ObjectKind, metadata: V1ObjectMeta) -> None:
-            if metadata.deletion_timestamp is not None:
-                report.being_deleted[kind] += 1
-            else:
-                created[agent_id][kind] = metadata.creation_timestamp
-
-        for kind, listed in (
-            (ObjectKind.DEPLOYMENT, self.k8s.list_deployments(self.namespace)),
-            (ObjectKind.SERVICE, self.k8s.list_services(self.namespace)),
-            (ObjectKind.VOLUME, self.k8s.list_pvcs(self.namespace)),
-        ):
-            for item in listed:
-                agent_id = agent_id_of(item.metadata.name, item.metadata.labels)
-                if agent_id is not None:
-                    found(agent_id, kind, item.metadata)
+        created: Created = defaultdict(dict)
+        collect(created, report.being_deleted, ObjectKind.DEPLOYMENT, self.k8s.list_deployments(self.namespace))
+        collect(created, report.being_deleted, ObjectKind.SERVICE, self.k8s.list_services(self.namespace))
+        collect(created, report.being_deleted, ObjectKind.VOLUME, self.k8s.list_pvcs(self.namespace))
 
         rows = {row.id: row for row in self.repository.find_including_deleted(set(created))}
         rows.update({row.id: row for row in self.repository.find_deleted_since(now - DELETED_LOOKBACK)})
@@ -215,24 +258,74 @@ class LeftoverReportService:
             ):
                 metadata = read(name, self.namespace)
                 if metadata is not None:
-                    found(agent_id, kind, metadata)
+                    record(created, report.being_deleted, agent_id, kind, metadata)
 
-        parent_ids = {row.parent_agent_id for row in rows.values() if row.parent_agent_id is not None}
-        missing_parents = parent_ids - set(rows)
-        rows.update({row.id: row for row in self.repository.find_including_deleted(missing_parents)})
-        deletion_events = self.repository.deletion_events([agent_id for agent_id in created if agent_id not in rows])
-
-        for agent_id, kinds in created.items():
-            objects = AgentObjects(agent_id, kinds)
-            row = rows.get(agent_id)
-            parent = rows.get(row.parent_agent_id) if row is not None and row.parent_agent_id else None
-            report.objects[agent_id] = objects
-            report.verdicts[agent_id] = classify(objects, row, parent, deletion_events.get(agent_id), now)
+        report.verdicts.update(judge(self.repository, created, now, rows))
+        report.objects.update({agent_id: AgentObjects(agent_id, kinds) for agent_id, kinds in created.items()})
+        self.store.save(self.namespace, now, report.stored())
         return report
 
 
 def _live(row: Agent | None) -> bool:
     return row is not None and row.deleted_at is None
+
+
+# What the health page shows: the Agents a pass would call leftovers, and those without proof.
+SHOWN = (Verdict.LEFTOVER, Verdict.NO_PROOF)
+# The kinds the page may not list, so takes from the last pass.
+REPORTED_KINDS = (ObjectKind.CONFIG_MAP, ObjectKind.SECRET)
+
+
+@dataclass(frozen=True)
+class LeftoverAgent:
+    agent_id: UUID
+    verdict: Verdict
+    kinds: tuple[ObjectKind, ...]
+
+
+@dataclass(frozen=True)
+class Leftovers:
+    """The leftovers the health page shows, leftovers first. Deployments, Services and volumes are
+    judged now; ConfigMaps and Secrets come from the last pass, which ran at `reported_at`."""
+
+    agents: list[LeftoverAgent] = field(default_factory=list)
+    reported_at: datetime | None = None
+
+
+@inject
+@singleton
+@dataclass
+class LeftoverFinder:
+    """The leftover report's verdicts for the environment health page, which lists Deployments,
+    Services and volumes itself and must never read a ConfigMap or Secret per Agent."""
+
+    repository: AgentRepository
+    store: AgentLeftoverReportRepository
+
+    def find(self, listed: Iterable[tuple[ObjectKind, Iterable[Any]]], namespace: str, now: datetime) -> Leftovers:
+        created: Created = defaultdict(dict)
+        for kind, items in listed:
+            collect(created, Counter(), kind, items)
+        verdicts = judge(self.repository, created, now)
+
+        kinds: dict[UUID, set[ObjectKind]] = {agent_id: set(found) for agent_id, found in created.items()}
+        last = self.store.latest(namespace)
+        for entry in last.agents if last is not None else []:
+            agent_id, reported = UUID(entry["agent_id"]), Verdict(entry["verdict"])
+            reported_kinds = {ObjectKind(kind) for kind in entry["kinds"]} & set(REPORTED_KINDS)
+            if not reported_kinds:
+                continue
+            # An Agent this read judged keeps that verdict: it is the newer one.
+            verdicts.setdefault(agent_id, reported)
+            kinds.setdefault(agent_id, set()).update(reported_kinds)
+
+        agents = [
+            LeftoverAgent(agent_id, verdict, tuple(kind for kind in ObjectKind if kind in kinds[agent_id]))
+            for agent_id, verdict in verdicts.items()
+            if verdict in SHOWN
+        ]
+        agents.sort(key=lambda agent: (SHOWN.index(agent.verdict), str(agent.agent_id)))
+        return Leftovers(agents=agents, reported_at=last.ran_at if last is not None else None)
 
 
 def main() -> None:
@@ -242,6 +335,9 @@ def main() -> None:
 
     injector = create_injector()
     service = LeftoverReportService(
-        injector.get(AgentRepository), injector.get(KubernetesClient), injector.get(Config).k8s_namespace
+        injector.get(AgentRepository),
+        injector.get(AgentLeftoverReportRepository),
+        injector.get(KubernetesClient),
+        injector.get(Config).k8s_namespace,
     )
     logger.info(service.run().summary())

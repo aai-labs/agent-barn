@@ -12,6 +12,7 @@ from kubernetes.client.exceptions import ApiException
 from pydantic import BaseModel, ConfigDict
 
 from api.domains.agents.leftover_report import LeftoverReportService, ObjectKind, Verdict, main
+from api.domains.agents.leftover_repository import AgentLeftoverReportRepository
 from api.domains.agents.models import AgentStatus, AgentType
 from api.domains.agents.repository import AgentRepository
 from api.domains.events.catalog import AGENT_DELETED, AGENT_STARTED
@@ -77,7 +78,10 @@ def _by_name(*agent_ids: UUID):
 
 def _report(context) -> LeftoverReportService:
     return LeftoverReportService(
-        context.injector.get(AgentRepository), context.injector.get(KubernetesClient), "agent-farm"
+        context.injector.get(AgentRepository),
+        context.injector.get(AgentLeftoverReportRepository),
+        context.injector.get(KubernetesClient),
+        "agent-farm",
     )
 
 
@@ -125,7 +129,8 @@ def test_the_report_proves_each_agent_gone_by_its_row_or_its_deletion_event():
         k8s.get_secret_metadata.side_effect = _by_name(bot.id)
 
         with when("the report runs"):
-            report = _report(context).run(datetime.now(UTC) + _LATER)
+            now = datetime.now(UTC) + _LATER
+            report = _report(context).run(now)
 
         with then("each Agent with objects has its verdict, and a restore point's volume is not one"):
             assert_that(
@@ -152,6 +157,22 @@ def test_the_report_proves_each_agent_gone_by_its_row_or_its_deletion_event():
 
         with then("a volume the cluster is already removing is counted apart, with no verdict"):
             assert_that(report.being_deleted[ObjectKind.VOLUME], equal_to(1))
+
+        with then("the pass is kept for the health page, every Agent but the live one"):
+            kept = context.injector.get(AgentLeftoverReportRepository).latest("agent-farm")
+            assert kept is not None
+            assert_that(kept.ran_at, equal_to(now))
+            assert_that(
+                {UUID(entry["agent_id"]): (entry["verdict"], set(entry["kinds"])) for entry in kept.agents},
+                equal_to(
+                    {
+                        deleted.id: ("leftover", {"deployment", "volume", "config_map"}),
+                        gone.id: ("leftover", {"service"}),
+                        bot.id: ("bot_of_running_parent", {"config_map", "secret"}),
+                        unknown: ("no_proof", {"deployment"}),
+                    }
+                ),
+            )
 
         with then("a live Agent's ConfigMap is never read, and nothing is removed"):
             read = [call.args[0] for call in k8s.get_config_map_metadata.call_args_list]

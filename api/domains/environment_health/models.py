@@ -488,11 +488,48 @@ class WorkloadsHealthRead(SectionRead):
     totals: WorkloadTotalsRead = Field(default_factory=WorkloadTotalsRead)
 
 
+class LeftoverVerdict(str, enum.Enum):
+    """The leftover report's verdict on a deleted Agent's objects
+    (docs/features/agents.md#leftover-report)."""
+
+    # The Agent's row is deleted, or there is no row but an `agent.deleted` event.
+    LEFTOVER = "leftover"
+    # No row and no event: nothing proves the Agent gone, so nothing may remove its objects.
+    NO_PROOF = "no_proof"
+
+
+class LeftoverKind(str, enum.Enum):
+    DEPLOYMENT = "deployment"
+    SERVICE = "service"
+    VOLUME = "volume"
+    CONFIG_MAP = "config_map"
+    SECRET = "secret"
+
+
+class LeftoverAgentRead(PydanticBaseModel):
+    """A deleted Agent's objects still in the namespace. Only its id is known: it is not live."""
+
+    agent_id: UUID
+    verdict: LeftoverVerdict
+    kinds: list[LeftoverKind] = Field(default_factory=list)
+
+
+class LeftoversRead(PydanticBaseModel):
+    """Deleted Agents' objects. Deployments, Services and volumes are judged on each load;
+    ConfigMaps and Secrets are as the last leftover report found them, at `reported_at`
+    (None: no report has run)."""
+
+    reported_at: datetime | None = None
+    agents: list[LeftoverAgentRead] = Field(default_factory=list)
+
+
 class StorageTotalsRead(PydanticBaseModel):
     volume_claims: int = 0
     volume_usage: int = 0
+    leftovers: int = 0
 
 
 class StorageHealthRead(SectionRead):
     volumes: VolumeAllocationRead = Field(default_factory=VolumeAllocationRead)
+    leftovers: LeftoversRead = Field(default_factory=LeftoversRead)
     totals: StorageTotalsRead = Field(default_factory=StorageTotalsRead)

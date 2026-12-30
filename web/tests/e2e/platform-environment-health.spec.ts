@@ -4,6 +4,7 @@ import { DataSupport } from "../pages/data-support/data-support.po";
 import {
   ENV_ACME_ID,
   ENV_ADA_ID,
+  ENV_NO_PROOF_ID,
   ENV_ORPHAN_ID,
   mockEnvironmentHealth,
   volumeUsage,
@@ -548,6 +549,18 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(healthPage.volumeGroup("stopped_agents")).toHaveCount(0);
     await expect(healthPage.volumeAttention()).toContainText(`agent-${ENV_ORPHAN_ID}`);
     await expect(healthPage.volumeAttention()).toContainText("Orphaned");
+  });
+
+  test("lists deleted agents' leftover objects apart from those with no proof", async () => {
+    await data.environmentHealth.interceptEnvironmentHealth();
+
+    await healthPage.goto("storage");
+
+    await expect(healthPage.leftovers()).toContainText("from the daily leftover report");
+    await expect(healthPage.leftoverAgent("leftover")).toContainText(`agent-${ENV_ORPHAN_ID}`);
+    await expect(healthPage.leftoverAgent("leftover")).toContainText("Deployment, Volume, ConfigMap");
+    await expect(healthPage.leftoverAgent("no_proof")).toContainText(`agent-${ENV_NO_PROOF_ID}`);
+    await expect(healthPage.leftoverAgent("no_proof")).toContainText("No proof");
   });
 
   test("shows how full each volume is, fullest first, and marks those nearly full", async () => {
