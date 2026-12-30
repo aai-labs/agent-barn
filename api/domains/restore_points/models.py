@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+import enum
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -226,6 +227,19 @@ class AgentRestorePointList(PaginatedItems[AgentRestorePointRead]):
     schedule_interval_minutes: int
 
 
+class StorageRefusal(str, enum.Enum):
+    """Why restore point storage refuses an Agent's next capture into Garage."""
+
+    # No Garage S3 endpoint or admin endpoint is set.
+    NOT_CONFIGURED = "not_configured"
+    # Garage could not be asked for its free space.
+    UNAVAILABLE = "unavailable"
+    # The Agent's archives in Garage are at `RESTORE_POINT_MAX_BYTES_PER_AGENT`.
+    AGENT_FULL = "agent_full"
+    # Garage would keep less than `RESTORE_POINT_GARAGE_MIN_FREE_BYTES` free.
+    GARAGE_FULL = "garage_full"
+
+
 @dataclass(frozen=True)
 class ScheduledBackupFailures:
     """An Agent's scheduled backups that failed within a window: how many, and the latest."""
@@ -233,6 +247,18 @@ class ScheduledBackupFailures:
     agent_id: UUID
     failures: int
     last_failed_at: datetime
+    # As on `OverdueScheduledBackup`.
+    storage_refusal: StorageRefusal | None = None
+
+
+@dataclass(frozen=True)
+class HeldUpScheduledBackup:
+    """A running Agent whose scheduled backup is due and would be refused for storage now."""
+
+    agent_id: UUID
+    # Its newest successful scheduled backup. None when it never had one.
+    last_backup_at: datetime | None
+    storage_refusal: StorageRefusal
 
 
 @dataclass(frozen=True)
@@ -242,6 +268,9 @@ class OverdueScheduledBackup:
     agent_id: UUID
     # Its newest successful scheduled backup. None when it never had one.
     last_backup_at: datetime | None
+    # Why the schedule's next capture of it would be refused now. None when it would not be,
+    # or when new archives go to volumes.
+    storage_refusal: StorageRefusal | None = None
 
 
 @dataclass(frozen=True)
@@ -252,3 +281,18 @@ class ScheduledBackupHealth:
     interval_minutes: int
     failures: list[ScheduledBackupFailures]
     overdue: list[OverdueScheduledBackup]
+    # Neither failing nor overdue yet, but refused. Longest without a backup first.
+    held_up: list[HeldUpScheduledBackup] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class RestorePointStorageHealth:
+    """Where new archives go and what Garage holds of them, for the environment health page."""
+
+    # `pvc` (a volume each) or `garage` (the Agent's bucket).
+    storage: str
+    # Archives in Garage and their bytes, as the rows know them.
+    garage_archives: int
+    garage_archive_bytes: int
+    # Captures into Garage are refused once it would keep less than this free.
+    garage_min_free_bytes: int
