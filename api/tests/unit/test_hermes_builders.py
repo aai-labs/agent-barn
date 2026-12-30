@@ -9,6 +9,7 @@ import pytest
 import yaml
 from kubernetes import client
 
+from api.core.config import Config
 from api.domains.agent_sizes.models import (
     STANDARD_CPU_LIMIT_MILLICORES,
     STANDARD_CPU_REQUEST_MILLICORES,
@@ -48,6 +49,7 @@ from api.domains.agents.builders.hermes import (
 from api.domains.agents.runtime_policy import build_precedence_policy_md, build_scheduled_runs_policy_md
 from api.domains.communications.models import ConversationLocation
 from api.domains.communications.plugins.agentbarn_telegram import AgentBarnTelegramRuntime
+from api.domains.egress.pod_settings import proxy_environment
 from api.domains.file_sync.rules import rules_manifest
 
 _AGENT_ID = UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
@@ -950,6 +952,15 @@ def test_passthrough_covers_every_tool_name_and_never_a_runtime_key():
             "MEMORY_API_KEY",
         ]
     )
+
+
+def test_code_runs_get_the_egress_proxy_settings():
+    proxy = proxy_environment(Config.model_construct(), "aep_parent")
+
+    config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000", env_passthrough=proxy)
+
+    assert config["terminal"]["env_passthrough"] == sorted(proxy)
+    assert set(proxy) <= set(bot_passthrough_names([], proxy))
 
 
 def test_placeholders_fill_only_missing_names():
