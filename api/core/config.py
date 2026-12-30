@@ -133,6 +133,9 @@ class Config(BaseSettings):
     # most any Organization gets. The bounds match the settings' (1 to 90 days).
     agent_idle_autostop_enabled: bool = True
     agent_idle_autostop_days: int = Field(default=DEFAULT_AGENT_IDLE_AUTOSTOP_DAYS, ge=1, le=90)
+    # Whether the daily `agent-leftover-report` job also removes what it proves left behind by
+    # deleted Agents (docs/features/agents.md#leftover-report). Off: it only reports.
+    agent_leftover_cleanup_enabled: bool = False
     # Buying credit with Stripe. A Platform Administrator turns payments on in the billing
     # settings, which needs both. The webhook is served whenever its secret is set, so
     # payments made before payments were turned off, and their refunds and disputes, still land.
@@ -365,6 +368,14 @@ class Config(BaseSettings):
         """Deployments pass the variable through even when it is not set."""
         if value is None or (isinstance(value, str) and not value.strip()):
             return DEFAULT_ORGANIZATION_AGENT_LIMIT
+        return value
+
+    @field_validator("agent_leftover_cleanup_enabled", mode="before")
+    @classmethod
+    def empty_leftover_cleanup_is_off(cls, value: object) -> object:
+        """An empty variable is the default, off."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return False
         return value
 
     @field_validator("agent_idle_autostop_enabled", "agent_idle_autostop_days", mode="before")

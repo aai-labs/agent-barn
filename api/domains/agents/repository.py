@@ -77,6 +77,7 @@ from api.domains.events.catalog import (
     AGENT_STARTED,
     AGENT_UPDATED,
     EVENT_REGISTRY,
+    PLATFORM_AGENT_LEFTOVERS_REMOVED,
 )
 from api.domains.events.models import DomainEventEnvelope
 from api.domains.events.repository import OutboxMessageRepository
@@ -2923,6 +2924,29 @@ class AgentRepository:
         left out. The event outlives the Agent's row."""
         occurred = self.outbox_repository.first_occurrences(AGENT_DELETED, [str(agent_id) for agent_id in agent_ids])
         return {UUID(subject_id): occurred_at for subject_id, occurred_at in occurred.items()}
+
+    def record_leftovers_removed(self, agent_id: UUID, kinds: list[str]) -> None:
+        """Audit that the leftover cleanup removed these kinds of a deleted Agent's objects. Background
+        work only: Platform scope, since the Agent, and maybe its Organization, is gone. The
+        delivery is left for reconciliation to enqueue: the job has no dispatcher."""
+        self.outbox_repository.create(
+            EVENT_REGISTRY.build_event(
+                event_name=PLATFORM_AGENT_LEFTOVERS_REMOVED,
+                schema_version=1,
+                occurred_at=datetime.now(UTC),
+                organization_id=None,
+                actor=ActorIdentity(type=ActorIdentityType.SYSTEM, id="leftover-cleanup"),
+                subject=SubjectIdentity(type=SubjectIdentityType.SYSTEM, id=f"agent-{agent_id}"),
+                correlation_id=uuid4(),
+                payload={
+                    "agent_id": str(agent_id),
+                    "kinds": kinds,
+                    "actor_display": "Leftover cleanup",
+                    "subject_display": f"agent-{agent_id}",
+                },
+            ),
+            EVENT_REGISTRY,
+        )
 
     def find_all_running(self) -> list[Agent]:
         """Live Agents currently eligible for an operator lifecycle cutover."""

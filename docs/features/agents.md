@@ -316,7 +316,7 @@ Stop snapshots logs before removing active runtime resources and marking the Age
 
 ### Leftover report
 
-The `agent-leftover-report` job (daily, 04:37 UTC) finds the Kubernetes objects of Agents that no longer exist and logs one summary line. It only reads the cluster: nothing removes what it finds yet. It lists Deployments, Services and volumes named `agent-<id>` that carry the same `app` label, leaving out restore point objects, and reads a ConfigMap or Secret only by that name, for an Agent whose row is deleted or missing, an Agent deleted in the last 7 days, or any deleted Bot however long ago, since a Bot's ConfigMap and Secret are its only objects. An object the cluster is already removing (it has a deletion time) gets no verdict and is counted apart. Each Agent with objects gets one verdict:
+The `agent-leftover-report` job (daily, 04:37 UTC) finds the Kubernetes objects of Agents that no longer exist and logs one summary line. It only reads the cluster, unless the cleanup below is on. It lists Deployments, Services and volumes named `agent-<id>` that carry the same `app` label, leaving out restore point objects, and reads a ConfigMap or Secret only by that name, for an Agent whose row is deleted or missing, an Agent deleted in the last 7 days, or any deleted Bot however long ago, since a Bot's ConfigMap and Secret are its only objects. An object the cluster is already removing (it has a deletion time) gets no verdict and is counted apart. Each Agent with objects gets one verdict:
 
 - `live`: its row is live.
 - `bot_of_running_parent`: a deleted Bot whose Parent Agent is running. Its ConfigMap and Secret stay until that Parent Agent stops.
@@ -327,6 +327,15 @@ The `agent-leftover-report` job (daily, 04:37 UTC) finds the Kubernetes objects 
 The line counts each verdict, each kind of leftover object and each kind of object being removed, and lists the ids of leftover Agents and of Agents without proof, 50 of each at most. A database or cluster error fails the pass; leftovers and objects without proof do not.
 
 Each pass also keeps its result in `agent_leftover_report`, one row per namespace that the next pass replaces: when it ran, and every Agent it judged anything but `live`, with its verdict and the kinds of object found. The [environment health page](environment-health.md#what-the-page-shows) takes the ConfigMaps and Secrets it shows from there, and judges the Deployments, Services and volumes it lists itself by the same rules (`judge` in `leftover_report.py`).
+
+**Cleanup.** With `AGENT_LEFTOVER_CLEANUP_ENABLED` on (the chart's `agentLeftoverReport.cleanupEnabled`, off by default), the pass then removes the objects of up to ten `leftover` Agents, the lowest ids first; the rest wait for the next day. Nothing of any other verdict is removed. For each Agent:
+
+- It takes the Agent's lifecycle lock (a Bot's is its Parent Agent's). An Agent another start, stop or delete holds is left for the next day.
+- It reads the row and the `agent.deleted` event again and judges once more. An Agent no longer `leftover`, such as a deleted Bot whose Parent Agent has started since, is kept.
+- It deletes the Deployment, Service, volume, Secret and ConfigMap, in that order, as an Agent's own delete does, each only while it still has the uid the pass found. One already gone counts as removed.
+- It records `platform.agent_leftovers.removed` with the kinds it deleted, even when a later delete of that Agent fails.
+
+A volume's data is gone for good; an Agent is never undeleted, and its restore points are separate objects the report never counts. Any database or cluster error stops the cleanup and fails the run. Afterwards the pass is kept again without what was removed, so the health page stops showing it. See [the ADR](../adr/2026-12-30-leftover-cleanup-removes-proven-leftovers.md).
 
 ### Idle autostop
 
