@@ -417,15 +417,18 @@ def test_an_unreachable_upstream_is_a_502_that_names_the_cause_in_the_log_withou
     import logging
     import types
     from typing import cast
+    from unittest.mock import create_autospec
     from uuid import uuid4
 
     from fastapi import HTTPException
     from hamcrest import contains_string, is_not
 
     from api.core.config import Config
+    from api.domains.agents.repository import AgentRepository
     from api.domains.custom_api.gateway import CustomApiGateway
     from api.domains.custom_api.models import CustomApiRequest
     from api.domains.custom_api.repository import CustomApiRepository
+    from api.domains.egress.authority import EgressAuthority
     from api.infrastructure.crypto import encrypt_token
     from api.tests.steps.agent import TEST_ENCRYPTION_KEY
 
@@ -435,12 +438,15 @@ def test_an_unreachable_upstream_is_a_502_that_names_the_cause_in_the_log_withou
     config = {"auth": {"type": "bearer", "token": "fixture-upstream-token"}, "headers": []}
     row = types.SimpleNamespace(
         id=uuid4(),
+        agent_id=uuid4(),
         base_url="https://blog.example.com/wp-json",
         credentials_encrypted=encrypt_token(json.dumps(config), TEST_ENCRYPTION_KEY),
     )
     gateway = CustomApiGateway(
         repository=cast(CustomApiRepository, types.SimpleNamespace(authorize_token=lambda token_hash: row)),
         config=cast(Config, types.SimpleNamespace(agent_token_encryption_key=TEST_ENCRYPTION_KEY)),
+        agents=create_autospec(AgentRepository),
+        egress=create_autospec(EgressAuthority),
     )
     monkeypatch.setattr(engine, "public_addresses", lambda host, port: ["92.113.16.49"])
     monkeypatch.setattr(socket, "create_connection", unreachable)
@@ -461,15 +467,18 @@ def test_an_upstream_answer_quoted_by_a_protocol_error_stays_out_of_the_log(monk
     import logging
     import types
     from typing import cast
+    from unittest.mock import create_autospec
     from uuid import uuid4
 
     from fastapi import HTTPException
     from hamcrest import contains_string, is_not
 
     from api.core.config import Config
+    from api.domains.agents.repository import AgentRepository
     from api.domains.custom_api.gateway import CustomApiGateway
     from api.domains.custom_api.models import CustomApiRequest
     from api.domains.custom_api.repository import CustomApiRepository
+    from api.domains.egress.authority import EgressAuthority
     from api.infrastructure.crypto import encrypt_token
     from api.tests.steps.agent import TEST_ENCRYPTION_KEY
 
@@ -480,12 +489,15 @@ def test_an_upstream_answer_quoted_by_a_protocol_error_stays_out_of_the_log(monk
     config = {"auth": {"type": "bearer", "token": "fixture-upstream-token"}, "headers": []}
     row = types.SimpleNamespace(
         id=uuid4(),
+        agent_id=uuid4(),
         base_url="https://blog.example.com/wp-json",
         credentials_encrypted=encrypt_token(json.dumps(config), TEST_ENCRYPTION_KEY),
     )
     gateway = CustomApiGateway(
         repository=cast(CustomApiRepository, types.SimpleNamespace(authorize_token=lambda token_hash: row)),
         config=cast(Config, types.SimpleNamespace(agent_token_encryption_key=TEST_ENCRYPTION_KEY)),
+        agents=create_autospec(AgentRepository),
+        egress=create_autospec(EgressAuthority),
     )
     monkeypatch.setattr(engine, "public_addresses", lambda host, port: ["92.113.16.49"])
     monkeypatch.setattr(engine, "PinnedHTTPSConnection", Garbled)

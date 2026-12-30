@@ -6,6 +6,7 @@ import json
 import re
 import socket
 import ssl
+from collections.abc import Callable
 from urllib.parse import unquote, urlencode, urlsplit
 
 from api.infrastructure import public_http
@@ -295,8 +296,17 @@ def fetch_access_token(auth: dict, *, timeout: int = TOKEN_EXCHANGE_TIMEOUT) -> 
     return token, max(0, min(lifetime, MAX_TOKEN_LIFETIME))
 
 
-def execute(config: dict, request: dict, *, access_token: str | None = None) -> dict:
-    """Attach credentials only after scope validation and pin the validated DNS address."""
+def execute(
+    config: dict,
+    request: dict,
+    *,
+    access_token: str | None = None,
+    on_destination: Callable[[str], None] | None = None,
+) -> dict:
+    """Attach credentials only after scope validation and pin the validated DNS address.
+
+    ``on_destination`` is told the host just before it is contacted.
+    """
     url = request.get("url", "")
     check_scope(config["base_url"], url)
     parsed = parse_url(url)
@@ -329,6 +339,8 @@ def execute(config: dict, request: dict, *, access_token: str | None = None) -> 
             raise RequestRefused("Request body exceeds 1 MiB")
     addresses = public_addresses(parsed.hostname, parsed.port or 443)
     connection = PinnedHTTPSConnection(parsed.hostname, public_http.preferred_address(addresses), parsed.port or 443)
+    if on_destination is not None:
+        on_destination(parsed.hostname)
     try:
         connection.request(method, path, body=body, headers=headers)
         response = connection.getresponse()

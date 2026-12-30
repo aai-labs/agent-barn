@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -8,6 +9,7 @@ from sqlalchemy.exc import OperationalError
 from api.domains.agents.models import (
     PROVIDER_DISPLAY_NAMES,
     AgentSecret,
+    AgentStatus,
     GithubContent,
     SecretProvider,
     encrypt_content,
@@ -15,10 +17,17 @@ from api.domains.agents.models import (
 from api.domains.agents.repository import AgentRepository
 from api.domains.credential_gateway.models import GatewayToken, hash_token, issue_token_value
 from api.domains.credential_gateway.repository import GatewayTokenRepository
+from api.domains.custom_api import request as custom_api_request
+from api.domains.custom_api.models import CustomApiConnection
 from api.domains.egress.models import EgressOutcome, EgressRoute, NetworkAccessMode
 from api.domains.egress.repository import EgressRepository
 from api.domains.integrations.repository import IntegrationRepository
+from api.domains.mcp_servers import gateway as mcp_gateway
+from api.domains.mcp_servers.models import McpServerScope, OrganizationMcpServer
+from api.domains.mcp_servers.repository import McpServerRepository
+from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
+from api.infrastructure.public_http import PinnedRequest
 from api.tests.core.givenpy import given
 from api.tests.core.modules import prepare_gateway_server, prepare_injector, set_env_variable
 from api.tests.steps.agent import TEST_ENCRYPTION_KEY, MockK8sModule, MockLiteLLMModule, there_is_an_agent
@@ -32,7 +41,7 @@ _GIVEN = [
     database_repo_is_ready(),
     database_is_clean(),
     there_is_an_organization(),
-    there_is_an_agent(),
+    there_is_an_agent(status=AgentStatus.RUNNING),
 ]
 
 
@@ -79,6 +88,43 @@ def _call_github(context, token, *answers):
     with patch("api.domains.credential_gateway.forwarding.httpx.Client", return_value=client):
         return context.gateway_client.get(
             "/gateway/v1/p/github/repos/acme/r1/pulls/7?state=private-query",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+
+def _custom_api_token(context, agent):
+    """A Custom API connection issued to the Agent's current start."""
+    token = "custom-api-token"
+    integrations = context.injector.get(IntegrationRepository)
+    connection = CustomApiConnection(
+        agent_id=agent.id,
+        name="Weather",
+        slug="weather",
+        base_url="https://weather.example.com/v1",
+        isolated=True,
+        credentials_encrypted=encrypt_token(json.dumps({"auth": {"type": "none"}}), TEST_ENCRYPTION_KEY),
+        token_hash=hash_token(token),
+    )
+    runtime = integrations.begin(agent.id, {"custom_api:weather": {"binding_id": str(connection.id), "isolated": True}})
+    connection.generation = runtime.generation
+    context.injector.get(PostgresRepositoryDelegate).save(connection)
+    context.injector.get(EgressRepository).set_token(
+        agent.id, agent.organization_id, hash_token("proxy"), runtime.generation, NetworkAccessMode.WATCH
+    )
+    return token
+
+
+def _call_custom_api(context, token, url):
+    connection = MagicMock()
+    connection.getresponse.return_value.status = 200
+    connection.getresponse.return_value.read.return_value = b"{}"
+    with (
+        patch.object(custom_api_request, "public_addresses", return_value=["93.184.216.34"]),
+        patch.object(custom_api_request, "PinnedHTTPSConnection", return_value=connection),
+    ):
+        return context.gateway_client.post(
+            "/gateway/v1/custom-api/request",
+            json={"method": "GET", "url": url},
             headers={"Authorization": f"Bearer {token}"},
         )
 
@@ -151,3 +197,54 @@ def test_a_request_goes_ahead_when_it_cannot_be_recorded():
             assert _call_github(context, token).status_code == status.HTTP_200_OK
 
         assert _destinations(context) == []
+
+
+def test_a_custom_api_request_is_recorded():
+    with given(_GIVEN) as context:
+        token = _custom_api_token(context, context.agent)
+
+        response = _call_custom_api(context, token, "https://weather.example.com/v1/today")
+
+        assert response.status_code == status.HTTP_200_OK
+        assert [(row.host, row.provider) for row in _destinations(context)] == [("weather.example.com", "custom_api")]
+
+
+def test_a_custom_api_request_outside_its_scope_is_not_recorded():
+    with given(_GIVEN) as context:
+        token = _custom_api_token(context, context.agent)
+
+        response = _call_custom_api(context, token, "https://elsewhere.example.com/v1/today")
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert _destinations(context) == []
+
+
+def test_an_mcp_server_request_is_recorded():
+    with given(_GIVEN) as context:
+        agent = context.agent
+        _start(context, agent, NetworkAccessMode.WATCH)
+        generation = context.injector.get(IntegrationRepository).runtime(agent.id).generation
+        context.injector.get(McpServerRepository).set_gateway_token(
+            agent.id, agent.organization_id, hash_token("mcp-token"), generation
+        )
+        context.injector.get(PostgresRepositoryDelegate).save(
+            OrganizationMcpServer(
+                organization_id=agent.organization_id,
+                identifier="linear",
+                name="Linear",
+                url="https://mcp.linear.example.com/mcp",
+                scope=McpServerScope.ALL_AGENTS.value,
+                credentials_encrypted=encrypt_token(
+                    json.dumps({"auth": {"type": "none"}, "headers": []}), TEST_ENCRYPTION_KEY
+                ),
+            )
+        )
+
+        with patch.object(mcp_gateway, "pin_to_public_address", return_value=PinnedRequest(url="http://127.0.0.1:1/")):
+            context.gateway_client.post(
+                "/gateway/v1/mcp/linear",
+                json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+                headers={"Authorization": "Bearer mcp-token"},
+            )
+
+        assert [(row.host, row.provider) for row in _destinations(context)] == [("mcp.linear.example.com", "mcp")]

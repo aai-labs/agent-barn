@@ -5,6 +5,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Annotated
 from uuid import UUID
 
@@ -14,10 +15,12 @@ from injector import inject, singleton
 from starlette.concurrency import run_in_threadpool
 
 from api.core.config import Config
+from api.domains.agents.repository import AgentRepository
 from api.domains.custom_api import request as engine
 from api.domains.custom_api.models import CustomApiRequest
 from api.domains.custom_api.repository import CustomApiRepository
 from api.domains.custom_api.request import OAUTH2_CLIENT_CREDENTIALS, RequestRefused, TokenExchangeFailed, execute
+from api.domains.egress.authority import EgressAuthority
 from api.infrastructure.crypto import decrypt_token
 
 logger = logging.getLogger(__name__)
@@ -26,6 +29,9 @@ logger = logging.getLogger(__name__)
 #: so a request never goes out with a token that expires in flight. A token that lives for
 #: less than twice this keeps half its lifetime as the margin instead, so it is still reused.
 TOKEN_EXPIRY_MARGIN = 60
+
+#: How Custom APIs are named in the list of an Organization's destinations.
+DESTINATION_PROVIDER = "custom_api"
 
 
 @dataclass
@@ -85,6 +91,8 @@ class AccessTokenCache:
 class CustomApiGateway:
     repository: CustomApiRepository
     config: Config
+    agents: AgentRepository
+    egress: EgressAuthority
     tokens: AccessTokenCache = field(default_factory=AccessTokenCache, init=False)
 
     def request(self, authorization: str | None, data: CustomApiRequest) -> dict:
@@ -94,7 +102,8 @@ class CustomApiGateway:
             if scheme.lower() == "bearer" and token
             else None
         )
-        if row is None:
+        agent = self.agents.get_by_id(row.agent_id) if row is not None else None
+        if row is None or agent is None:
             raise HTTPException(403, "Invalid Custom API connection credential")
         credentials = json.loads(decrypt_token(row.credentials_encrypted, self.config.agent_token_encryption_key))
         access_token = None
@@ -109,7 +118,17 @@ class CustomApiGateway:
             except RequestRefused, ValueError, KeyError, TypeError:
                 raise HTTPException(400, "Custom API token request refused; check the configured token URL") from None
         try:
-            result = execute({"base_url": row.base_url, **credentials}, data.model_dump(), access_token=access_token)
+            result = execute(
+                {"base_url": row.base_url, **credentials},
+                data.model_dump(),
+                access_token=access_token,
+                on_destination=partial(
+                    self.egress.record_gateway_request,
+                    agent.id,
+                    agent.organization_id,
+                    provider=DESTINATION_PROVIDER,
+                ),
+            )
         except RequestRefused, ValueError, KeyError, TypeError:
             raise HTTPException(400, "Custom API request refused; check the configured scope and request") from None
         except Exception as exc:
