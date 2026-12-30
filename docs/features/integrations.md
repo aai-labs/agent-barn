@@ -142,7 +142,7 @@ Pod readiness establishes successful credential setup; isolated SharePoint addit
 
 Direct Google imports its OAuth client and refresh token into a disposable encrypted gog keyring with a fresh password. Only Secret environment carries credentials. Setup removes an older broker wrapper and rebuilds the fixed state directory. Isolated Google uses the per-invocation broker and receives only expiring access tokens. Both modes retain the read-only guard. The real offline import contracts run in both runtime images.
 
-Startup retains Firecrawl's Hermes web/browser overlay and TTL, the OpenClaw plugin overlay, and `tools_md` integration context. The runtime fingerprint now includes activated adapters. Native Slack, Telegram, Discord and Teams credentials remain governed by their Platform contract and are unaffected by these choices.
+Startup retains Firecrawl's Hermes `web` overlay (it no longer sets a browser; see [Agent Browser](agent-browser.md)), the OpenClaw plugin overlay, and `tools_md` integration context. The runtime fingerprint now includes activated adapters. Native Slack, Telegram, Discord and Teams credentials remain governed by their Platform contract and are unaffected by these choices.
 
 ### SharePoint broker and handoff
 

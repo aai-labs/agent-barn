@@ -91,13 +91,25 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # Hermes, but make the CLI load Debian's matching library explicitly.
 COPY --chmod=0755 sqlite3-wrapper /usr/local/bin/sqlite3
 
-# Chromium and the playwright package are deliberately absent. service.py sets
-# browser.cloud_provider=firecrawl for every agent, and firecrawl is a registered
-# provider in this runtime (tools/browser_tool.py maps "firecrawl" ->
-# FirecrawlProvider; agent/browser_registry.py documents the config key), so the
-# browser tool routes to the shared service instead of a local browser.
-# browser_tool.py imports playwright lazily -- only on the local-mode path -- so
-# the package itself is unused here. Removing both drops ~1.24GB.
+# Browser (docs/features/agent-browser.md). The upstream image already carries Playwright's
+# Chrome headless shell under /opt/hermes/.playwright; Hermes's own browser_* tools drive it
+# through the agent-browser CLI. agent-browser is pinned to the version Hermes's tool is
+# written against (AGENT_BROWSER_NPX_SPEC in tools/browser_tool.py; the smoke test fails when
+# the two part). Only the linux-x64 binary is kept: the package ships one per platform.
+#
+# The Chrome is hidden by default: with PLAYWRIGHT_BROWSERS_PATH cleared, Hermes finds no
+# browser and offers no browser tools. An Agent with Browser on is pointed at the link below
+# through AGENT_BROWSER_EXECUTABLE_PATH; the link sits off PATH so nothing finds it by name.
+ARG AGENT_BROWSER_VERSION=0.26.0
+RUN npm install -g --no-audit --no-fund "agent-browser@${AGENT_BROWSER_VERSION}" && \
+    find /usr/local/lib/node_modules/agent-browser/bin -name 'agent-browser-*' \
+      ! -name 'agent-browser-linux-x64' -delete && \
+    npm cache clean --force && \
+    mkdir -p /opt/agentbarn && \
+    chrome="$(ls -d /opt/hermes/.playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell)" && \
+    [ "$(printf '%s\n' "$chrome" | wc -l)" -eq 1 ] && \
+    ln -s "$chrome" /opt/agentbarn/chrome-headless-shell
+ENV PLAYWRIGHT_BROWSERS_PATH=
 
 # gog (gogcli) — Google Workspace CLI used by the google_workspace integration. Pinned:
 # the OAuth scopes the API requests mirror this version's service map, and auth-state

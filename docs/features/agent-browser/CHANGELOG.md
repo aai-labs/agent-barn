@@ -1,19 +1,27 @@
 # Agent Browser — change log
 
 Status: Active
-Epic: Agent Browser (requested 2026-12-09; no ticket yet)
+Epic: Agent Browser (requested 2026-12-09; AF-538, Hermes AF-602)
 Related context: [Agent Browser](../agent-browser.md), [Agent Sizes](../agent-sizes.md), [runtime and deployment](../../architecture/runtime-and-deployment.md), [ADR (proposed)](../../adr/2026-12-09-agents-install-their-own-browser.md), [RBAC brief](../rbac/IMPLEMENTATION-BRIEF.md)
 
-An Organization turns Browser on for an Agent; at its next start the Agent gets agent-browser and Chrome for Testing on its volume and is told how to use them. The first user is a developer Agent that checks features in our own dashboard.
+An Organization turns Browser on for an Agent; at its next start an OpenClaw Agent gets agent-browser and Chrome for Testing on its volume and is told how to use them, and a Hermes Agent gets Hermes's own browser tools on its image's Chrome. The first user is a developer Agent that checks features in our own dashboard.
 
 ## Current state
 
-- Delivered (on branch `agent-browser-setting`, not merged): the Chrome libraries in `openclaw-base` 0.7.10; the per-Agent setting with `agent.browser.manage`, the 2Gi memory and storage rules, `pending_browser` and its audit Event; the background install, kept current at each start, and the `AGENTS.md` section; the Browser tile.
-- In transition: nothing. Agents without Browser on start exactly as before, apart from the new image's libraries.
-- Next: merge; then turn it on for a test Agent on a deployed stack and check `agent-browser open` and a screenshot from the Agent itself before turning it on for the developer Agent.
-- Blockers: the ADR is Proposed until maintainers confirm the points it lists. Egress containment is decided and follows separately. Open, none blocking: whether Hermes follows.
+- Delivered (PR #481, on staging): the Chrome libraries in `openclaw-base` 0.7.10; the per-Agent setting with `agent.browser.manage`, the 2Gi memory and storage rules, `pending_browser` and its audit Event; the background install, kept current at each start, and the `AGENTS.md` section; the Browser tile.
+- In transition: Hermes (AF-602), on branch `AF-602-hermes-browser`, not merged.
+- Next: merge AF-602; then on staging turn Browser on for a Hermes Agent and check a screenshot through chat, a Bot browsing at the same time, and that an Agent with Browser off has no browser tool.
+- Blockers: the ADR is Proposed until maintainers confirm the points it lists. Egress containment is decided and follows separately.
 
 ## Changes
+
+### 2026-12-21 — Browser for Hermes (AF-602) — branch `AF-602-hermes-browser`
+
+- Found on staging: every Hermes Agent had a browser tool that could not work, because our self-hosted Firecrawl has no browser backend; the Hermes image already carried a headless Chrome, although `hermes-base/Dockerfile` said it did not and its smoke test looked in the wrong place.
+- Measured in a throwaway pod: Hermes's own `browser_*` tools opened, read, clicked and captured pages with that Chrome and agent-browser 0.26.0 and 0.45.0, sandbox on, about 500MiB for the browser. Hermes's default Browser Use mode downloaded 340MB onto the volume and then failed.
+- Decided with the user: Hermes's own tools; agent-browser in the image at Hermes's version; the memory rule but not the storage rule; no browser tool with Browser off; Bots get the tools with their parent.
+- Changed: `hermes-base` 0.2.16 (agent-browser, the Chrome link, Chrome hidden by default, real-page image test); the API accepts Browser for Hermes and writes its config and env; the Firecrawl browser override is gone; the Browser tile. No migration.
+- Not verified yet: the built image (no Docker where this was written; CI builds and tests it), and the staging check above.
 
 ### 2026-12-15 — Egress decision for PR #481 — branch `agent-browser-setting`
 

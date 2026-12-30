@@ -1,0 +1,6 @@
+{
+  "runtimes": ["openclaw", "hermes"],
+  "category": "feature",
+  "priority": "passive",
+  "summary": "Hermes Agents can be given a real browser with the Browser setting; a browser tool that never worked is gone."
+}
