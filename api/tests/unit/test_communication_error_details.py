@@ -135,3 +135,17 @@ def test_http_transport_failure_remains_retryable_without_retaining_exception_te
     assert_that(normalized.details, has_properties(category=CommunicationErrorCategory.NETWORK, retryable=is_(True)))
     assert_that(normalized.summary, not_(contains_string("fixture-secret")))
     assert_that(str(normalized.details), not_(contains_string("fixture-secret")))
+
+
+def test_a_turn_without_a_reply_says_the_work_may_be_done() -> None:
+    normalized = normalize_communication_error(
+        error_code="EMPTY_REPLY", error_message="The turn ended without a reply", operation="runtime_processing"
+    )
+
+    assert_that(normalized.code, equal_to("EMPTY_REPLY"))
+    assert_that(
+        normalized.summary,
+        equal_to(
+            "The agent finished without a reply. It may have done the work, so check before you send your message again."
+        ),
+    )

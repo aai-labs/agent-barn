@@ -103,7 +103,9 @@ _RUNTIME_CODES = {
         "The agent stopped while working on this. Check what it finished, then send your message again."
     ),
     AGENT_DOWN: "The agent isn't running, so it can't reply. Send your message again once it's back.",
-    "EMPTY_REPLY": "The agent finished without a reply. Try sending your message again.",
+    "EMPTY_REPLY": (
+        "The agent finished without a reply. It may have done the work, so check before you send your message again."
+    ),
 }
 _RUNTIME_CODE_CATEGORIES = {
     "MODEL_KEY_REJECTED": CommunicationErrorCategory.AUTHENTICATION,

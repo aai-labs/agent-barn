@@ -219,3 +219,93 @@ def test_no_reminder_where_the_tool_cannot_post(opened, run, result):
     )
 
     assert_that(_reminders(output), equal_to([False]))
+
+
+_DRIVE_RESULTS = """
+import { readFileSync } from "node:fs";
+const { default: plugin } = await import(process.argv[1]);
+const middlewares = [];
+const hooks = {};
+plugin.register({ on: (name, handler) => { hooks[name] = handler; }, registerTool() {}, registerAgentToolResultMiddleware: (handler) => middlewares.push(handler) });
+const answers = JSON.parse(readFileSync(0, "utf8")).map(({ runId, ends, ...event }) => {
+  if (ends) return hooks.agent_end({ runId }, { runId }) ?? null;
+  const before = JSON.stringify(event.result);
+  let result = event.result;
+  for (const handler of middlewares) result = handler({ ...event, result }, { sessionKey: "s", runId })?.result ?? result;
+  const { terminate, ...rest } = result;
+  return { terminate: terminate ?? null, same: JSON.stringify(rest) === before };
+});
+console.log(JSON.stringify(answers));
+"""
+_NO_FILES = {"added": [], "modified": [], "deleted": []}
+
+
+def _tool_result(tool: str = "write", details: dict | None = None, run_id: str | None = "r1", **event) -> dict:
+    result = {"content": [{"type": "text", "text": "output"}], "details": details or {"changed": False}}
+    return {"toolName": tool, "result": result, "runId": run_id, **event}
+
+
+def _terminates(*results: dict) -> list[bool | None]:
+    node = shutil.which("node")
+    assert node is not None, "node is required to exercise the OpenClaw plugin"
+    completed = subprocess.run(
+        [node, "--input-type=module", "-e", _DRIVE_RESULTS, (_PLUGIN / "index.js").as_uri()],
+        input=json.dumps(results),
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    answers = [answer for answer in json.loads(completed.stdout) if answer]
+    assert_that([answer["same"] for answer in answers], equal_to([True] * len(answers)))
+    return [answer["terminate"] for answer in answers]
+
+
+@pytest.mark.parametrize(
+    ("tool", "details"),
+    [("write", {"changed": False}), ("edit", {"changed": False}), ("apply_patch", {"summary": _NO_FILES})],
+)
+def test_a_file_tool_that_changed_nothing_does_not_end_the_turn(tool, details):
+    assert_that(_terminates(_tool_result(tool, details)), equal_to([False]))
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        _tool_result("write", {"changed": True}),
+        _tool_result("apply_patch", {"summary": {**_NO_FILES, "deleted": ["a.txt"]}}),
+        _tool_result("apply_patch", {"summary": {}}),
+        _tool_result("write", {"status": "error"}),
+        _tool_result("write", isError=True),
+        _tool_result("message", {"changed": False}),
+        _tool_result("exec", {"summary": _NO_FILES}),
+        _tool_result("write", run_id=None),
+    ],
+)
+def test_any_other_result_is_left_as_it_is(result):
+    assert_that(_terminates(result), equal_to([None]))
+
+
+def test_a_turn_is_kept_going_three_times_and_each_turn_has_its_own_count():
+    results = [_tool_result(tool) for tool in ("write", "edit", "write", "write")]
+
+    assert_that(_terminates(*results, _tool_result(run_id="r2")), equal_to([False, False, False, None, False]))
+
+
+def test_a_later_turn_with_the_same_run_id_starts_a_new_count():
+    turn = [_tool_result()] * 3
+
+    assert_that(_terminates(*turn, {"runId": "r1", "ends": True}, *turn), equal_to([False] * 6))
+
+
+def test_changed_files_do_not_use_up_the_count():
+    changed = _tool_result("write", {"changed": True})
+
+    assert_that(_terminates(*[changed] * 3, _tool_result()), equal_to([None, None, None, False]))
+
+
+def test_the_counts_of_old_turns_are_forgotten():
+    others = [_tool_result(run_id=f"other-{number}") for number in range(1000)]
+    answers = _terminates(*[_tool_result()] * 4, *others, _tool_result())
+
+    assert_that([*answers[:4], answers[-1]], equal_to([False, False, False, None, False]))
