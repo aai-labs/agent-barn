@@ -231,6 +231,37 @@ def test_a_plain_http_request_is_forwarded_without_the_proxy_token():
     _run(scenario)
 
 
+def test_a_plain_http_response_is_passed_on_before_it_ends():
+    async def scenario():
+        def unfinished(_data: bytes) -> bytes:
+            return b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nfirst part"
+
+        async with _upstream(reply=unfinished) as upstream, _proxy(DecidingAuthority(_tunnel)) as (_, port):
+            reader, writer = await asyncio.open_connection(LOCAL, port)
+            writer.write(f"GET http://{HOST}:{upstream.port}/ HTTP/1.1\r\nHost: {HOST}\r\n\r\n".encode())
+
+            await reader.readuntil(b"first part")
+            writer.close()
+
+    _run(scenario)
+
+
+def test_a_plain_http_request_is_passed_on_before_it_ends():
+    async def scenario():
+        async with _upstream(reply=_http_reply) as upstream, _proxy(DecidingAuthority(_tunnel)) as (_, port):
+            _reader, writer = await asyncio.open_connection(LOCAL, port)
+            writer.write(
+                f"POST http://{HOST}:{upstream.port}/ HTTP/1.1\r\nHost: {HOST}\r\n"
+                "Content-Length: 1000\r\n\r\nfirst part".encode()
+            )
+
+            while b"first part" not in b"".join(upstream.received):
+                await asyncio.sleep(0.01)
+            writer.close()
+
+    _run(scenario)
+
+
 def test_each_request_on_a_kept_connection_is_decided():
     async def scenario():
         def only_the_first_host(host: str, port: int) -> Passage:
