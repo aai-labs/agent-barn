@@ -3,6 +3,8 @@ from enum import StrEnum
 from uuid import UUID
 
 import sqlalchemy as sa
+from pydantic import BaseModel as PydanticBaseModel
+from pydantic import ConfigDict
 from sqlmodel import Field as SqlField
 
 from api.infrastructure.postgres.models import BaseModel
@@ -100,3 +102,44 @@ class AgentEgressDestination(BaseModel, table=True):
     connections: int = SqlField(sa_column=sa.Column(sa.BigInteger(), nullable=False))
     first_seen_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
     last_seen_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
+
+
+class AgentToRestartRead(PydanticBaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+
+
+class NetworkAccessRead(PydanticBaseModel):
+    mode: NetworkAccessMode
+    can_manage: bool
+    # Running Agents that started in another mode.
+    agents_to_restart: list[AgentToRestartRead]
+
+
+class NetworkAccessUpdate(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: NetworkAccessMode
+
+
+class DestinationRead(PydanticBaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    agent_id: UUID
+    agent_name: str
+    host: str
+    provider: str | None
+    route: EgressRoute
+    outcome: EgressOutcome
+    connections: int
+    first_seen_at: datetime
+    last_seen_at: datetime
+
+
+class DestinationsRead(PydanticBaseModel):
+    since: datetime
+    # Whether older destinations were left out because there are too many to list.
+    truncated: bool
+    items: list[DestinationRead]
