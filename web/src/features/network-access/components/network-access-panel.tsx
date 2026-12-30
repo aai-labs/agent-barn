@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Globe, Loader2 } from "lucide-react";
+import { Globe, Loader2, RotateCcw } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
@@ -10,6 +10,7 @@ import { Link } from "@/shared/link";
 import { toastError } from "@/shared/toast";
 
 import { useNetworkAccess, useUpdateNetworkAccess } from "../hooks/use-network-access";
+import { useRestartAgents } from "../hooks/use-restart-agents";
 import type { NetworkAccess, NetworkAccessMode } from "../schemas";
 import { NetworkDestinationsSection } from "./network-destinations-section";
 
@@ -65,7 +66,7 @@ export function NetworkAccessPanel({ organizationId }: { organizationId: string 
               setConfirming(true);
             }}
           />
-          <AgentsToRestart organizationId={organizationId} networkAccess={networkAccess} />
+          <AgentsToRestart key={organizationId} organizationId={organizationId} networkAccess={networkAccess} />
         </div>
       </SettingsSection>
 
@@ -96,19 +97,72 @@ export function NetworkAccessPanel({ organizationId }: { organizationId: string 
 }
 
 function AgentsToRestart({ organizationId, networkAccess }: { organizationId: string; networkAccess: NetworkAccess }) {
+  const { restartAll, progress, failed } = useRestartAgents(organizationId);
+  const [confirming, setConfirming] = useState(false);
   const agents = networkAccess.agentsToRestart;
-  if (agents.length === 0) return null;
+  if (agents.length === 0 && !progress && failed.length === 0) return null;
 
   return (
     <section
       aria-label="Agents to restart"
-      className="rounded-xl px-4 py-3 text-[0.84rem]"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 text-[0.84rem]"
       style={{ background: "var(--warn-soft)", color: "var(--ink-2)" }}
     >
+      <div className="flex min-w-0 flex-col gap-3">
+        {agents.length > 0 && (
+          <AgentNames
+            organizationId={organizationId}
+            title={
+              networkAccess.mode === "WATCH"
+                ? "Restart these Agents to start watching them"
+                : "Restart these Agents to stop watching them"
+            }
+            agents={agents}
+          />
+        )}
+        {failed.length > 0 && (
+          <AgentNames
+            organizationId={organizationId}
+            title="These Agents couldn't be restarted. Open each one to check it."
+            agents={failed}
+          />
+        )}
+      </div>
+      {networkAccess.canManage && (progress || agents.length > 0) && (
+        <button type="button" className="af-btn" disabled={progress !== null} onClick={() => setConfirming(true)}>
+          <RotateCcw size={14} className={progress ? "animate-spin [animation-direction:reverse]" : undefined} />
+          {progress ? `Restarting ${progress.done} of ${progress.total}…` : "Restart all"}
+        </button>
+      )}
+      <ConfirmationDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={agents.length === 1 ? "Restart 1 Agent?" : `Restart ${agents.length} Agents?`}
+        description="Anything these Agents are doing now is interrupted. Keep this page open until they have restarted."
+        confirmLabel="Restart all"
+        icon={<RotateCcw size={18} />}
+        onConfirm={() => {
+          setConfirming(false);
+          void restartAll(agents);
+        }}
+      />
+    </section>
+  );
+}
+
+function AgentNames({
+  organizationId,
+  title,
+  agents,
+}: {
+  organizationId: string;
+  title: string;
+  agents: NetworkAccess["agentsToRestart"];
+}) {
+  return (
+    <div>
       <p className="m-0 font-medium" style={{ color: "var(--ink)" }}>
-        {networkAccess.mode === "WATCH"
-          ? "Restart these Agents to start watching them"
-          : "Restart these Agents to stop watching them"}
+        {title}
       </p>
       <ul className="m-0 mt-1 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
         {agents.map((agent) => (
@@ -119,6 +173,6 @@ function AgentsToRestart({ organizationId, networkAccess }: { organizationId: st
           </li>
         ))}
       </ul>
-    </section>
+    </div>
   );
 }

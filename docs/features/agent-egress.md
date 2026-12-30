@@ -24,7 +24,7 @@ How the proxy runs, how a pod is pointed at it and what the runtime images patch
 
 ## Changing the mode
 
-- An Agent follows the mode from its next start. Nothing is restarted automatically.
+- An Agent follows the mode from its next start. Nothing is restarted automatically. Settings lists the Agents that still need a restart, and **Restart all** stops and starts them from the browser, three at a time, through the ordinary Agent routes. Closing the page stops the ones still waiting.
 - `GET /organizations/{organization_id}/network-access` lists the running Agents whose pod started in another mode, and the settings page links to each one.
 - Bots run in their parent's pod, so they follow the mode the parent started in and are not listed themselves.
 
