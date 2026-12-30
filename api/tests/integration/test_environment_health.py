@@ -1099,6 +1099,34 @@ def test_failing_and_overdue_scheduled_backups_are_counted_and_named_by_agent():
         assert_that(body["level"], equal_to("warning"))
 
 
+def test_a_bot_is_never_overdue_for_a_backup_but_its_parent_agent_is():
+    with given(
+        [
+            *_BASE_GIVEN,
+            _two_organizations("env-bot-backups-1@example.com", "env-bot-backups-2@example.com"),
+            *_platform_admin("env-admin-bot-backups@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        ada = context.ada
+        there_is_an_agent(name="Eve", status=AgentStatus.RUNNING)(context)
+        eve = context.agent
+        there_is_an_agent(name="Ada's Bot", status=AgentStatus.RUNNING, parent_agent_id=ada.id, bot_slot=1)(context)
+        adas_bot = context.agent
+        there_is_an_agent(name="Eve's Bot", status=AgentStatus.RUNNING, parent_agent_id=eve.id, bot_slot=1)(context)
+        eves_bot = context.agent
+        for agent in (ada, eve, adas_bot, eves_bot):
+            _backdate(context, agent, timedelta(days=3))
+        _scheduled(context, ada, RestorePointStatus.READY, timedelta(hours=1))
+        _scheduled(context, eve, RestorePointStatus.READY, timedelta(days=2))
+
+        backups = _every_part(context)["backups"]
+
+        # Only the two Parent Agents are backed up on the schedule, so only they are counted.
+        assert_that(backups, has_entries(running_agents=2, failed_total=0, overdue_total=1, held_up_total=0))
+        assert_that(backups["overdue"], contains_exactly(has_entries(agent=has_entries(agent_name="Eve"))))
+
+
 def _in_garage(
     context,
     agent,
@@ -1252,6 +1280,37 @@ def test_a_failing_or_due_backup_that_storage_would_refuse_is_named_with_the_rea
             ),
         )
         assert_that(body["attention"], has_items("agents"))
+
+
+def test_a_bot_is_never_held_up_by_storage_but_its_parent_agent_is():
+    with given(
+        [
+            # Less free than the 20 GiB reserve, so Garage would refuse any backup.
+            *_base_given(GarageDiskSpace(available=10 * _GiB, total=500 * _GiB), storage="garage"),
+            _two_organizations("env-bot-garage-1@example.com", "env-bot-garage-2@example.com"),
+            *_platform_admin("env-admin-bot-garage@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        ada = context.ada
+        there_is_an_agent(name="Eve", status=AgentStatus.RUNNING)(context)
+        eve = context.agent
+        for agent in (ada, eve):
+            _backdate(context, agent, timedelta(days=3))
+        # Too new to be overdue, and with no backup of their own.
+        there_is_an_agent(name="Ada's Bot", status=AgentStatus.RUNNING, parent_agent_id=ada.id, bot_slot=1)(context)
+        there_is_an_agent(name="Eve's Bot", status=AgentStatus.RUNNING, parent_agent_id=eve.id, bot_slot=1)(context)
+        # Ada has had her turn; Eve is due hers.
+        _in_garage(context, ada, _GiB, timedelta(hours=1))
+        _in_garage(context, eve, _GiB, timedelta(hours=11))
+
+        backups = _every_part(context)["backups"]
+
+        assert_that(backups, has_entries(overdue_total=0, held_up_total=1, storage_refused_total=1))
+        assert_that(
+            backups["held_up"],
+            contains_exactly(has_entries(agent=has_entries(agent_name="Eve"), storage_refusal="garage_full")),
+        )
 
 
 def test_a_backup_held_up_by_storage_alone_points_to_the_agents_part():

@@ -405,6 +405,26 @@ def test_an_agent_with_no_running_pod_is_skipped_without_holding_back_the_next()
             assert_that(job.metadata.labels["agentbarn.io/agent-id"], equal_to(str(due.id)))
 
 
+def test_a_bot_is_never_due_a_snapshot_but_its_parent_agent_is():
+    with given(_GIVEN) as context:
+        recent = _agent(context, "Recently snapshotted", AgentStatus.RUNNING)
+        _seed(context, recent, RestorePointOrigin.SCHEDULED, age_minutes=30)
+        due = _agent(context, "Due", AgentStatus.RUNNING)
+        _seed(context, due, RestorePointOrigin.SCHEDULED, age_minutes=400)
+        for parent in (recent, due):
+            there_is_an_agent(name="Bot", status=AgentStatus.RUNNING, parent_agent_id=parent.id, bot_slot=1)(context)
+        k8s = context.injector.get(KubernetesClient)
+        k8s.get_pod_name_for_deployment.return_value = "agent-pod"
+
+        with when("the schedule runs with one slot, neither Bot ever snapshotted"):
+            result = context.injector.get(ScheduledSnapshotRunner).run_once()
+
+        with then("the slot goes to the Parent Agent whose own snapshot is late"):
+            assert_that(result.started, equal_to(1))
+            in_flight = context.injector.get(RestorePointRepository).find_in_flight_scheduled()
+            assert_that([row.agent_id for row in in_flight], equal_to([due.id]))
+
+
 def test_an_agent_whose_files_are_moving_gets_no_snapshot():
     with given(_GIVEN) as context:
         moving = _agent(context, "Moving", AgentStatus.RUNNING)
