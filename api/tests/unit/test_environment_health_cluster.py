@@ -68,6 +68,7 @@ from api.domains.environment_health.models import (
 from api.domains.environment_health.service import overall_level
 from api.domains.resource_usage.models import PlatformCapacityRead
 from api.domains.restore_points.models import (
+    HeldUpScheduledBackup,
     OverdueScheduledBackup,
     RestorePointStorageHealth,
     ScheduledBackupFailures,
@@ -1488,3 +1489,33 @@ def test_an_overdue_backup_says_when_storage_would_refuse_the_next_one():
         ("Fine", None),
     ]
     assert (backups.overdue_total, backups.storage_refused_total) == (3, 2)
+
+
+def test_backups_held_up_by_storage_are_named_whether_failing_or_only_due():
+    failing, never, waiting = _agent("Failing"), _agent("Never"), _agent("Waiting")
+
+    backups = cluster.scheduled_backups(
+        ScheduledBackupHealth(
+            interval_minutes=360,
+            failures=[
+                ScheduledBackupFailures(
+                    failing.id, failures=1, last_failed_at=_NOW, storage_refusal=StorageRefusal.AGENT_FULL
+                )
+            ],
+            overdue=[],
+            held_up=[
+                HeldUpScheduledBackup(waiting.id, _NOW - timedelta(hours=11), StorageRefusal.GARAGE_FULL),
+                HeldUpScheduledBackup(never.id, None, StorageRefusal.GARAGE_FULL),
+            ],
+        ),
+        _identities(failing, never, waiting),
+        failure_window_hours=24,
+        limit=1,
+    )
+
+    assert backups.failed[0].storage_refusal == StorageRefusal.AGENT_FULL
+    # Never backed up first; the rest are only counted.
+    assert [(row.agent.agent_name, row.storage_refusal) for row in backups.held_up] == [
+        ("Never", StorageRefusal.GARAGE_FULL)
+    ]
+    assert (backups.overdue_total, backups.held_up_total, backups.storage_refused_total) == (0, 2, 3)

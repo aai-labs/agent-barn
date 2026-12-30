@@ -412,6 +412,88 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(backups.getByTestId("backup-overdue").nth(1).getByTestId("backup-storage-refusal")).toHaveCount(0);
   });
 
+  test("says a failing agent's and a due agent's next backup is held up by storage", async () => {
+    const ada = {
+      agent_id: ENV_ADA_ID,
+      agent_name: "Ada",
+      organization_id: ENV_ACME_ID,
+      organization_name: "Acme",
+      status: "RUNNING",
+    };
+    const bo = { ...ada, agent_id: ENV_ORPHAN_ID, agent_name: "Bo" };
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000 - 60_000).toISOString();
+    const base = { enabled: true, interval_minutes: 360, failure_window_hours: 24, running_agents: 10 };
+    await data.environmentHealth.interceptEnvironmentHealth({
+      body: mockEnvironmentHealth({
+        backups: {
+          ...base,
+          failed_total: 1,
+          overdue_total: 0,
+          held_up_total: 1,
+          storage_refused_total: 2,
+          failed: [{ agent: ada, failures: 1, last_failed_at: hoursAgo(7), storage_refusal: "agent_full" }],
+          overdue: [],
+          held_up: [{ agent: bo, last_backup_at: hoursAgo(11), storage_refusal: "garage_full" }],
+        },
+      }),
+    });
+
+    await healthPage.goto("agents");
+
+    const backups = healthPage.backups();
+    await expect(backups.getByTestId("backups-summary")).toHaveText(
+      "1 of 10 running agents failed a backup in the last 24 hours · 2 held up by restore point storage",
+    );
+    await expect(backups.getByTestId("backup-failed")).toContainText(
+      "held up: its restore points are at their storage limit",
+    );
+    await expect(backups.getByTestId("backup-held-up")).toContainText(
+      "Due · last backed up 11 h ago · held up: Garage is low on free space",
+    );
+  });
+
+  test("says backups are held up by storage when none has failed or is overdue yet", async () => {
+    await data.environmentHealth.interceptEnvironmentHealth({
+      body: mockEnvironmentHealth({
+        backups: {
+          enabled: true,
+          interval_minutes: 360,
+          failure_window_hours: 24,
+          running_agents: 10,
+          failed_total: 0,
+          overdue_total: 0,
+          held_up_total: 1,
+          storage_refused_total: 1,
+          failed: [],
+          overdue: [],
+          held_up: [
+            {
+              agent: {
+                agent_id: ENV_ADA_ID,
+                agent_name: "Ada",
+                organization_id: ENV_ACME_ID,
+                organization_name: "Acme",
+                status: "RUNNING",
+              },
+              last_backup_at: null,
+              storage_refusal: "unavailable",
+            },
+          ],
+        },
+      }),
+    });
+
+    await healthPage.goto("agents");
+
+    const backups = healthPage.backups();
+    await expect(backups.getByTestId("backups-summary")).toHaveText(
+      "1 of 10 running agents has its next backup held up by restore point storage",
+    );
+    await expect(backups.getByTestId("backup-held-up")).toContainText(
+      "Due · never backed up · held up: Garage can't be reached",
+    );
+  });
+
   test("lists agents no one has written to as cleanup candidates, with what they hold", async () => {
     const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000 - 60_000).toISOString();
     const ada = {

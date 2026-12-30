@@ -73,6 +73,7 @@ from api.domains.resource_usage.models import NamespacePeaksRead, PlatformCapaci
 from api.domains.resource_usage.platform_service import PlatformResourceUsageService
 from api.domains.restore_points.service import RestorePointService
 from api.infrastructure.prometheus.client import PrometheusError, PrometheusSample
+from api.infrastructure.s3.provisioner import GarageDiskSpace
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +102,11 @@ def sections_needing_attention(
 ) -> list[HealthSection]:
     """The parts of the page with something in them that needs a look, so the overview can point there."""
     needs: dict[HealthSection, object] = {
-        HealthSection.AGENTS: unhealthy_runtimes or failed_agents or backups.failed_total or backups.overdue_total,
+        HealthSection.AGENTS: unhealthy_runtimes
+        or failed_agents
+        or backups.failed_total
+        or backups.overdue_total
+        or backups.held_up_total,
         HealthSection.WORKLOADS: workloads.issues
         or events
         or any(cron.state in {CronJobState.FAILING, CronJobState.STALLED} for cron in cron_jobs),
@@ -114,7 +119,7 @@ def sections_needing_attention(
             for row in volumes.usage
         )
         or (garage is not None and garage.level in {CapacityLevel.WARNING, CapacityLevel.CRITICAL})
-        # Only the storage part says so: the overview does not read Garage.
+        # Its disk is the storage part's, though the Agents part says when it could not be read too.
         or garage_state == SourceState.UNAVAILABLE,
     }
     return [section for section, needed in needs.items() if needed]
@@ -399,7 +404,13 @@ class EnvironmentHealthService:
             pods_read = reads.cluster(EnvironmentSource.PODS, repository.pods)
             claims_read = reads.cluster(EnvironmentSource.VOLUME_CLAIMS, repository.volume_claims)
             runtime_read = reads.prometheus("runtime_health", lambda: repository.runtime_health(at=now))
+            # Whether storage holds a backup up is worked out from this same reading, further down.
+            garage_read = (
+                self._start_garage_disk(reads) if self.restore_point_service.scheduled_backups_use_garage else None
+            )
             pods, claims, runtime_samples = pods_read(), claims_read(), runtime_read()
+            if garage_read is not None:
+                garage_read()
 
         unhealthy = cluster.unhealthy_runtimes(
             runtime_samples or [], identities, cluster.agent_pod_readiness(pods or [])
@@ -461,7 +472,7 @@ class EnvironmentHealthService:
         )
 
     def get_storage(self) -> StorageHealthRead:
-        """What the volume claims ask for, by owner, how full each volume is, and Garage's disk."""
+        """What the volume claims ask for, by owner, how full each volume is, Garage's disk, and deleted Agents' leftovers."""
         now = datetime.now(UTC)
         repository = self.repository
         identities = self._identities()
@@ -534,13 +545,20 @@ class EnvironmentHealthService:
 
     def _start_garage(self, reads: ConcurrentReads) -> Callable[[], GarageStorageRead]:
         """Garage's disk, started. What restore points take of it is known without Garage."""
+        disk_read = self._start_garage_disk(reads)
+        return lambda: cluster.garage_storage(
+            timed("restore_points", self.restore_point_service.storage_health), disk_read()
+        )
+
+    def _start_garage_disk(self, reads: ConcurrentReads) -> Callable[[], GarageDiskSpace | None]:
+        """Garage's free space, started, with how it went in the load's `sources`."""
         disk_read = reads.cluster(EnvironmentSource.GARAGE, self.restore_point_service.garage_disk_space)
 
-        def settle() -> GarageStorageRead:
+        def settle() -> GarageDiskSpace | None:
             disk = disk_read()
             if disk is None and reads.sources[EnvironmentSource.GARAGE] == SourceState.AVAILABLE:
                 reads.sources[EnvironmentSource.GARAGE] = SourceState.NOT_CONFIGURED
-            return cluster.garage_storage(timed("restore_points", self.restore_point_service.storage_health), disk)
+            return disk
 
         return settle
 

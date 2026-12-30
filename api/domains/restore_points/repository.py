@@ -302,6 +302,22 @@ class RestorePointRepository:
                 for agent_id, taken_at in session.exec(query).all()
             ]
 
+    def last_scheduled_backup_at_for_agents(self, agent_ids: list[UUID]) -> dict[UUID, datetime]:
+        """When each Agent's newest READY scheduled backup was taken. Agents with none are left out."""
+        if not agent_ids:
+            return {}
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(col(AgentRestorePoint.agent_id), func.max(AgentRestorePoint.created_at))
+                .where(
+                    col(AgentRestorePoint.agent_id).in_(agent_ids),
+                    col(AgentRestorePoint.origin) == RestorePointOrigin.SCHEDULED,
+                    col(AgentRestorePoint.status) == RestorePointStatus.READY,
+                )
+                .group_by(col(AgentRestorePoint.agent_id))
+            )
+            return {agent_id: taken_at for agent_id, taken_at in session.exec(query).all() if taken_at is not None}
+
     def ready_totals_for_agents(self, agent_ids: list[UUID]) -> dict[UUID, tuple[int, int]]:
         """Per Agent, how many READY restore points it keeps and their archive bytes. Platform-wide."""
         if not agent_ids:

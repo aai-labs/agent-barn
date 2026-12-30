@@ -143,6 +143,8 @@ class BackupFailureRead(PydanticBaseModel):
     agent: AgentRefRead
     failures: int
     last_failed_at: datetime
+    # As on `OverdueBackupRead`.
+    storage_refusal: StorageRefusal | None = None
 
 
 class OverdueBackupRead(PydanticBaseModel):
@@ -154,6 +156,15 @@ class OverdueBackupRead(PydanticBaseModel):
     # Why the schedule's next backup of it would be refused for storage now, a fixed word.
     # None when it would not be.
     storage_refusal: StorageRefusal | None = None
+
+
+class HeldUpBackupRead(PydanticBaseModel):
+    """A running Agent whose scheduled backup is due but would be refused for storage now."""
+
+    agent: AgentRefRead
+    # None when it never had one.
+    last_backup_at: datetime | None = None
+    storage_refusal: StorageRefusal
 
 
 class ScheduledBackupsRead(PydanticBaseModel):
@@ -169,12 +180,16 @@ class ScheduledBackupsRead(PydanticBaseModel):
     # quota, say) that is the news, so only the worst few are named in the lists below.
     failed_total: int = 0
     overdue_total: int = 0
-    # Of `overdue_total`, the Agents whose next backup restore point storage would refuse.
+    # Agents that neither fail nor are overdue yet, but whose due backup storage would refuse.
+    held_up_total: int = 0
+    # Across all three, the Agents whose next backup restore point storage would refuse.
     storage_refused_total: int = 0
-    # Most failures first. An Agent named here is not named again under `overdue`.
+    # Most failures first. An Agent is named in one list only: the first it belongs in.
     failed: list[BackupFailureRead] = Field(default_factory=list)
     # Never backed up first, then the longest without one.
     overdue: list[OverdueBackupRead] = Field(default_factory=list)
+    # Never backed up first, then the longest without one.
+    held_up: list[HeldUpBackupRead] = Field(default_factory=list)
 
 
 class FiringAlertRead(PydanticBaseModel):

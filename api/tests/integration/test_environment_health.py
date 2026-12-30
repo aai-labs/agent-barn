@@ -105,8 +105,10 @@ class _FakeGarage(GarageProvisioner):
 
     def __init__(self, disk: GarageDiskSpace | Exception) -> None:
         self.disk = disk
+        self.reads = 0
 
     def disk_space(self) -> GarageDiskSpace:
+        self.reads += 1
         if isinstance(self.disk, Exception):
             raise self.disk
         return self.disk
@@ -121,7 +123,10 @@ class _GarageModule(Module):
 
 
 def _base_given(
-    garage: GarageDiskSpace | Exception | None = None, storage: str = "pvc", kubelet_stats: bool = True
+    garage: _FakeGarage | GarageDiskSpace | Exception | None = None,
+    storage: str = "pvc",
+    kubelet_stats: bool = True,
+    **env: str,
 ) -> list:
     """The scenario's API. With `garage`, Garage is configured and its admin API answers with it."""
     modules: list[Module] = [MockK8sModule(), MockLiteLLMModule(), MockPrometheusModule()]
@@ -135,14 +140,14 @@ def _base_given(
         "RESTORE_POINT_STORAGE": storage,
     }
     if garage is not None:
-        modules.append(_GarageModule(_FakeGarage(garage)))
+        modules.append(_GarageModule(garage if isinstance(garage, _FakeGarage) else _FakeGarage(garage)))
         variables |= {
             "ARTIFACT_PROVISIONER_URL": "http://garage:3903",
             "ARTIFACT_S3_ENDPOINT_URL": "http://garage:3900",
             "RESTORE_POINT_GARAGE_MIN_FREE_BYTES": str(20 * _GiB),
         }
     return [
-        set_env_variable(variables),
+        set_env_variable(variables | env),
         prepare_injector(modules=modules),
         prepare_api_server(),
         create_test_client(),
@@ -1101,6 +1106,7 @@ def _in_garage(
     age: timedelta,
     status=RestorePointStatus.READY,
     origin=RestorePointOrigin.SCHEDULED,
+    reserved_bytes: int | None = None,
 ) -> None:
     restore_point_id = uuid4()
     context.injector.get(RestorePointRepository).save(
@@ -1114,6 +1120,7 @@ def _in_garage(
             object_key=f"{restore_point_id}/archive.tar.zst",
             archive_format=RestorePointArchiveFormat.TAR_ZST,
             archive_bytes=archive_bytes,
+            archive_reserved_bytes=reserved_bytes,
             config_manifest={},
             created_at=datetime.now(UTC) - age,
             captured_at=datetime.now(UTC) - age,
@@ -1198,6 +1205,167 @@ def test_garage_that_cannot_be_asked_warns_and_says_backups_into_it_are_held_up(
         )
         assert_that(body["level"], equal_to("warning"))
         assert_that(body["attention"], has_items("agents", "storage"))
+
+
+def test_a_failing_or_due_backup_that_storage_would_refuse_is_named_with_the_reason():
+    with given(
+        [
+            *_base_given(GarageDiskSpace(available=100 * _GiB, total=500 * _GiB), storage="garage"),
+            _two_organizations("env-garage-due-1@example.com", "env-garage-due-2@example.com"),
+            *_platform_admin("env-admin-garage-due@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        ada = context.ada
+        agents = {}
+        for name in ("Bo", "Dee", "Eve", "Fay"):
+            there_is_an_agent(name=name, status=AgentStatus.RUNNING)(context)
+            agents[name] = context.agent
+        for agent in (ada, *agents.values()):
+            _backdate(context, agent, timedelta(days=3))
+        # Ada is at her 200 GiB, and a backup of her failed since.
+        _in_garage(context, ada, 200 * _GiB, timedelta(hours=9))
+        _in_garage(context, ada, 0, timedelta(hours=7), status=RestorePointStatus.FAILED)
+        # Bo and Dee are both due their next one, but not overdue: only Bo's would not fit.
+        _in_garage(context, agents["Bo"], 70 * _GiB, timedelta(hours=11))
+        _in_garage(context, agents["Dee"], _GiB, timedelta(hours=11))
+        # Eve's would not fit either, but she is not due one yet.
+        _in_garage(context, agents["Eve"], 70 * _GiB, timedelta(hours=2))
+        _in_garage(context, agents["Fay"], _GiB, timedelta(hours=2))
+
+        body = _every_part(context)
+
+        backups = body["backups"]
+        assert_that(
+            backups, has_entries(failed_total=1, overdue_total=0, held_up_total=1, storage_refused_total=2, overdue=[])
+        )
+        assert_that(
+            backups["failed"],
+            contains_exactly(has_entries(agent=has_entries(agent_name="Ada"), storage_refusal="agent_full")),
+        )
+        assert_that(
+            backups["held_up"],
+            contains_exactly(
+                has_entries(
+                    agent=has_entries(agent_name="Bo"), last_backup_at=not_none(), storage_refusal="garage_full"
+                )
+            ),
+        )
+        assert_that(body["attention"], has_items("agents"))
+
+
+def test_a_backup_held_up_by_storage_alone_points_to_the_agents_part():
+    with given(
+        [
+            *_base_given(GarageDiskSpace(available=200 * _GiB, total=500 * _GiB), storage="garage"),
+            _two_organizations("env-garage-held-1@example.com", "env-garage-held-2@example.com"),
+            *_platform_admin("env-admin-garage-held@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        _backdate(context, context.ada, timedelta(days=3))
+        _in_garage(context, context.ada, 200 * _GiB, timedelta(hours=11))
+
+        body = _every_part(context)
+
+        assert_that(body["garage"], has_entries(level="ok"))
+        assert_that(body["backups"], has_entries(failed_total=0, overdue_total=0, held_up_total=1))
+        assert_that((body["level"], body["attention"]), equal_to(("warning", ["agents"])))
+
+
+def test_space_set_aside_for_a_capture_still_running_holds_up_other_backups():
+    with given(
+        [
+            *_base_given(GarageDiskSpace(available=100 * _GiB, total=500 * _GiB), storage="garage"),
+            _two_organizations("env-garage-busy-1@example.com", "env-garage-busy-2@example.com"),
+            *_platform_admin("env-admin-garage-busy@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        there_is_an_agent(name="Bo", status=AgentStatus.RUNNING)(context)
+        for agent in (context.ada, context.agent):
+            _backdate(context, agent, timedelta(days=3))
+        _in_garage(context, context.ada, 10 * _GiB, timedelta(days=2))
+
+        def refusal() -> str | None:
+            (row,) = [
+                r for r in _get(context, "agents").json()["backups"]["overdue"] if r["agent"]["agent_name"] == "Ada"
+            ]
+            return row["storage_refusal"]
+
+        assert_that(refusal(), none())
+
+        # Bo's running capture may write 75 of the 80 GiB above the reserve, and Ada's needs 12.
+        _in_garage(
+            context,
+            context.agent,
+            0,
+            timedelta(minutes=1),
+            status=RestorePointStatus.CAPTURING,
+            reserved_bytes=75 * _GiB,
+        )
+
+        assert_that(refusal(), equal_to("garage_full"))
+
+
+@pytest.mark.parametrize("section", ["status", "agents"])
+def test_garage_that_hangs_is_waited_for_once_per_load(section):
+    garage = _FakeGarage(OSError("timed out"))
+    with given(
+        [
+            *_base_given(garage, storage="garage"),
+            _two_organizations(f"env-garage-hang-{section}-1@example.com", f"env-garage-hang-{section}-2@example.com"),
+            *_platform_admin(f"env-admin-garage-hang-{section}@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        _backdate(context, context.ada, timedelta(days=3))
+
+        body = _get(context, section).json()
+
+        assert_that(garage.reads, equal_to(1))
+        assert_that(_sources(body)["garage"], equal_to("unavailable"))
+
+
+@pytest.mark.parametrize(
+    ("storage", "interval", "listed"), [("garage", "360", True), ("pvc", "360", False), ("garage", "0", False)]
+)
+def test_the_agents_part_lists_garage_as_a_source_only_when_its_backups_depend_on_it(storage, interval, listed):
+    garage = _FakeGarage(GarageDiskSpace(available=400 * _GiB, total=500 * _GiB))
+    with given(
+        [
+            *_base_given(garage, storage=storage, RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES=interval),
+            _two_organizations(
+                f"env-garage-src-{storage}-{interval}-1@example.com",
+                f"env-garage-src-{storage}-{interval}-2@example.com",
+            ),
+            *_platform_admin(f"env-admin-garage-src-{storage}-{interval}@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        _backdate(context, context.ada, timedelta(days=3))
+
+        sources = _sources(_get(context, "agents").json())
+
+        assert_that(garage.reads, equal_to(1 if listed else 0))
+        assert_that(sources.get("garage"), equal_to("available" if listed else None))
+
+
+def test_garage_with_no_admin_address_reads_as_not_set_up_everywhere():
+    with given(
+        [
+            *_base_given(ValueError("not configured"), storage="garage", ARTIFACT_PROVISIONER_URL=""),
+            _two_organizations("env-garage-noadmin-1@example.com", "env-garage-noadmin-2@example.com"),
+            *_platform_admin("env-admin-garage-noadmin@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        _backdate(context, context.ada, timedelta(days=3))
+
+        body = _every_part(context)
+
+        assert_that(_sources(body)["garage"], equal_to("not_configured"))
+        assert_that(body["backups"]["overdue"][0]["storage_refusal"], equal_to("not_configured"))
 
 
 def test_while_archives_go_to_volumes_no_backup_is_held_up_by_garage():

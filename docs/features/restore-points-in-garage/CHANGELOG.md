@@ -26,8 +26,13 @@ Related context: [`../../adr/2026-12-02-restore-points-stored-in-garage.md`](../
   restore point archives it holds, where new restore points go and the reserve captures keep
   free. Its level follows the quota lines' thresholds; while restore points go to Garage, free
   space at or below the reserve is a warning too.
-- Delivered: an overdue scheduled backup says why storage would refuse the next one, decided at
-  read time by the same check a capture runs.
+- Delivered: a failing, overdue or due scheduled backup says why storage would refuse the next one,
+  decided at read time by the same check a capture runs. An Agent that is only due one is listed
+  once storage would refuse it, not after two missed intervals.
+- Delivered: Garage not answering is remembered for ten seconds, so a page load waits out its
+  timeout once. Captures are refused for those ten seconds too.
+- Decided: what the page may carry about Garage
+  ([ADR](../../adr/2026-12-30-environment-health-shows-garage-and-held-up-backups.md), proposed).
 - Changed: idle Agents count only their own volume claims and restore points are counted from the
   database, so a restore point's volume is no longer counted twice. Docs: environment health.
 - Follow-up: AF-521, moving existing restore points into Garage.

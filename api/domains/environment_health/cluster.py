@@ -57,6 +57,7 @@ from api.domains.environment_health.models import (
     FiringAlertRead,
     GarageStorageRead,
     HealthLevel,
+    HeldUpBackupRead,
     IdleAgentRead,
     OverdueBackupRead,
     PodIssueRead,
@@ -792,7 +793,7 @@ def scheduled_backups(
     failure_window_hours: int,
     limit: int = LIST_LIMIT,
 ) -> ScheduledBackupsRead:
-    """Failing and overdue scheduled backups: how many Agents, and the worst `limit` of each by name.
+    """Failing, overdue and held-up scheduled backups: how many Agents, and the worst `limit` of each by name.
 
     An Agent whose backups fail is usually overdue too, so it is counted and named once,
     as failing.
@@ -803,6 +804,7 @@ def scheduled_backups(
         (row for row in health.overdue if row.agent_id not in failing),
         key=lambda row: row.last_backup_at or _NEVER,
     )
+    held_up = sorted(health.held_up, key=lambda row: row.last_backup_at or _NEVER)
     return ScheduledBackupsRead(
         enabled=health.interval_minutes > 0,
         interval_minutes=health.interval_minutes,
@@ -810,10 +812,14 @@ def scheduled_backups(
         running_agents=sum(1 for identity in identities.values() if identity.status == AgentStatus.RUNNING),
         failed_total=len(failures),
         overdue_total=len(overdue),
-        storage_refused_total=sum(1 for row in overdue if row.storage_refusal is not None),
+        held_up_total=len(held_up),
+        storage_refused_total=sum(1 for row in (*failures, *overdue, *held_up) if row.storage_refusal is not None),
         failed=[
             BackupFailureRead(
-                agent=agent_ref(row.agent_id, identities), failures=row.failures, last_failed_at=row.last_failed_at
+                agent=agent_ref(row.agent_id, identities),
+                failures=row.failures,
+                last_failed_at=row.last_failed_at,
+                storage_refusal=row.storage_refusal,
             )
             for row in failures[:limit]
         ],
@@ -824,6 +830,14 @@ def scheduled_backups(
                 storage_refusal=row.storage_refusal,
             )
             for row in overdue[:limit]
+        ],
+        held_up=[
+            HeldUpBackupRead(
+                agent=agent_ref(row.agent_id, identities),
+                last_backup_at=row.last_backup_at,
+                storage_refusal=row.storage_refusal,
+            )
+            for row in held_up[:limit]
         ],
     )
 

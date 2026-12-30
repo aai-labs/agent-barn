@@ -17,6 +17,9 @@ from api.infrastructure.s3.provisioner import GarageDiskSpace, GarageProvisioner
 
 # How long one reading of Garage's free space is trusted.
 _DISK_SPACE_TTL_SECONDS = 30.0
+# How long Garage not answering is remembered. Long enough that one page load waits out its
+# timeout once, however often it asks; short because captures are refused meanwhile.
+_DISK_SPACE_FAILURE_TTL_SECONDS = 10.0
 # An Agent's next archive is assumed to be up to this much larger than its last one.
 _GROWTH_FACTOR = 1.2
 
@@ -56,13 +59,28 @@ class GarageCapacity:
         self.provider = provider
         self._lock = threading.Lock()
         self._reading: tuple[float, GarageDiskSpace] | None = None
+        self._failed_at: float | None = None
 
     def disk_space(self) -> GarageDiskSpace:
+        """Garage's free space, at most `_DISK_SPACE_TTL_SECONDS` old. Raises when it can't be read.
+
+        Callers wait for one read rather than each starting their own, and a failed one answers
+        those who waited for it, so a Garage that hangs costs them its timeout once.
+        """
         with self._lock:
             now = time.monotonic()
-            if self._reading is None or now - self._reading[0] > _DISK_SPACE_TTL_SECONDS:
-                self._reading = (now, self.provider.disk_space())
-            return self._reading[1]
+            if self._reading is not None and now - self._reading[0] <= _DISK_SPACE_TTL_SECONDS:
+                return self._reading[1]
+            if self._failed_at is not None and now - self._failed_at <= _DISK_SPACE_FAILURE_TTL_SECONDS:
+                raise OSError("Garage did not answer a moment ago")
+            try:
+                reading = self.provider.disk_space()
+            except Exception:
+                # Counted from when it failed: a timeout can take longer than it is remembered.
+                self._failed_at = time.monotonic()
+                raise
+            self._reading, self._failed_at = (now, reading), None
+            return reading
 
     def allowance(
         self, *, estimate: int, in_flight: int, agent_stored_bytes: int, storage_bytes: int = 0

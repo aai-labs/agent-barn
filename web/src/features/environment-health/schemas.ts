@@ -85,11 +85,21 @@ export const ScheduledBackupsSchema = z.object({
   /** How many agents fail or are overdue. The lists name only the worst few. */
   failedTotal: z.number().int().default(0),
   overdueTotal: z.number().int().default(0),
-  /** Of `overdueTotal`, the agents whose next backup restore point storage would refuse. */
+  /** Neither failing nor overdue yet, but storage would refuse the backup they are due. */
+  heldUpTotal: z.number().int().default(0),
+  /** Across all three, the agents whose next backup restore point storage would refuse. */
   storageRefusedTotal: z.number().int().default(0),
-  /** Most failures first. An agent named here is not named again under `overdue`. */
+  /** Most failures first. An agent is named in one list only: the first it belongs in. */
   failed: z
-    .array(z.object({ agent: AgentRefSchema, failures: z.number().int(), lastFailedAt: z.string() }))
+    .array(
+      z.object({
+        agent: AgentRefSchema,
+        failures: z.number().int(),
+        lastFailedAt: z.string(),
+        /** Why storage would refuse its next backup now. Null when it would not. */
+        storageRefusal: StorageRefusalSchema.nullable().default(null),
+      }),
+    )
     .default([]),
   /** Running agents with no successful scheduled backup for two intervals or more. */
   overdue: z
@@ -99,6 +109,16 @@ export const ScheduledBackupsSchema = z.object({
         lastBackupAt: z.string().nullable().default(null),
         /** Why storage would refuse its next backup now. Null when it would not. */
         storageRefusal: StorageRefusalSchema.nullable().default(null),
+      }),
+    )
+    .default([]),
+  /** Running agents due a backup that storage would refuse now. */
+  heldUp: z
+    .array(
+      z.object({
+        agent: AgentRefSchema,
+        lastBackupAt: z.string().nullable().default(null),
+        storageRefusal: StorageRefusalSchema,
       }),
     )
     .default([]),
