@@ -695,3 +695,33 @@ def test_metadata_reads_by_name_raise_any_other_error():
     core.read_namespaced_secret.side_effect = ApiException(status=403)
     k8s = _make_client(core_api=core)
     assert_that(calling(k8s.get_secret_metadata).with_args("agent-x", "agent-farm"), raises(ApiException))
+
+
+def test_a_delete_by_uid_sends_the_uid_as_a_precondition_and_answers_whether_it_deleted():
+    apps, core = MagicMock(), MagicMock()
+    core.delete_namespaced_persistent_volume_claim.side_effect = ApiException(status=404)
+    k8s = _make_client(apps_api=apps, core_api=core)
+
+    with when("a Deployment that exists and a claim already gone are deleted by uid"):
+        deployment = k8s.delete_if_uid("deployment", "agent-x", "agent-farm", "uid-1")
+        claim = k8s.delete_if_uid("persistentvolumeclaim", "agent-x", "agent-farm", "uid-2")
+
+    with then("each delete carried its uid and a timeout, and only the Deployment counts as deleted"):
+        assert_that(deployment, equal_to(True))
+        assert_that(claim, equal_to(False))
+        for delete, uid in (
+            (apps.delete_namespaced_deployment, "uid-1"),
+            (core.delete_namespaced_persistent_volume_claim, "uid-2"),
+        ):
+            assert_that(delete.call_args.args, equal_to(("agent-x", "agent-farm")))
+            assert_that(delete.call_args.kwargs["body"].preconditions.uid, equal_to(uid))
+            assert_that(delete.call_args.kwargs["_request_timeout"], equal_to(10))
+
+
+def test_a_delete_by_uid_raises_when_the_object_was_made_again():
+    core = MagicMock()
+    core.delete_namespaced_secret.side_effect = ApiException(status=409)
+    k8s = _make_client(core_api=core)
+    assert_that(
+        calling(k8s.delete_if_uid).with_args("secret", "agent-x", "agent-farm", "old-uid"), raises(ApiException)
+    )

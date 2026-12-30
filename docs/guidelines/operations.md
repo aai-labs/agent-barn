@@ -958,6 +958,18 @@ deleted Bots. That number has not been measured; a run that reaches its 900-seco
 stopped and fails, which shows as a failing job.
 `agentLeftoverReport.enabled: false` takes it out of the worker.
 
+`agentLeftoverReport.cleanupEnabled: true` (the jobs worker's `AGENT_LEFTOVER_CLEANUP_ENABLED`,
+off by default) makes each run also remove the objects of up to ten Agents it judges
+`leftover`, volumes included ([Agents](../features/agents.md#leftover-report)). A volume's data
+cannot be brought back. Turn it on per environment only after reading that environment's report
+for a few days: every id listed as `leftover` will be removed, ten a day. It needs delete on
+Deployments, Services, PersistentVolumeClaims, Secrets and ConfigMaps, which the API already
+uses to delete Agents. Each run logs `Leftover cleanup:` with the Agents cleaned, the objects
+deleted, the Agents passed over and how many wait for the next day, and a line per object
+deleted. Each cleaned Agent is audited as `platform.agent_leftovers.removed`. A refused delete,
+such as one for an object made again under the same name, stops the run, which fails; find
+why before the next day's run. Set it back to `false` to stop removing.
+
 Find the line by `Leftover report (read only)` in the jobs worker's log. `leftover` counts
 Agents whose deletion is proven by their row or an `agent.deleted` event; `no_proof` counts
 Agents with objects but no row and no event, which need a person to look. A failed run is

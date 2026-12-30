@@ -1,8 +1,11 @@
-"""Leftover report: the Kubernetes objects of Agents that no longer exist, reported, never removed.
+"""Leftover report: the Kubernetes objects of Agents that no longer exist, reported, and removed
+only when the cleanup is switched on.
 
 `main()` is one pass: the `agent-leftover-report` job (`api/jobs_app.py`) runs it daily, logs one
 summary line and keeps the result for the environment health page, which judges what it lists
-itself through `LeftoverFinder`. Nothing here deletes. See docs/features/agents.md#leftover-report.
+itself through `LeftoverFinder`. With `AGENT_LEFTOVER_CLEANUP_ENABLED`, `LeftoverCleanup` then
+removes the objects of up to `MAX_CLEANED_AGENTS` leftover Agents. See
+docs/features/agents.md#leftover-report.
 
 An Agent's objects are named `agent-<id>`. Deployments, Services and volumes are listed; a
 ConfigMap or Secret is only read by that name, for an Agent the report already suspects, so the
@@ -16,12 +19,16 @@ objects gets one verdict:
 - no row and no event: no proof either way, reported apart and never to be removed.
 
 A database or cluster error fails the pass; leftovers and objects without proof do not.
+
+The cleanup removes only `leftover` Agents' objects. For each, under its lifecycle lock, it
+reads the row and the deletion event again and judges once more, and deletes each object only
+while it is still the one the pass found (its uid). Any database or cluster error stops it.
 """
 
 import logging
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -54,6 +61,8 @@ PROOF_MIN_AGE = timedelta(minutes=15)
 DELETED_LOOKBACK = timedelta(days=7)
 # The most Agent ids each list of the summary line carries.
 MAX_LOGGED_IDS = 50
+# The most leftover Agents one pass of the cleanup removes objects of.
+MAX_CLEANED_AGENTS = 10
 
 _NAME = re.compile(r"agent-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
 
@@ -94,6 +103,8 @@ class AgentObjects:
 
     agent_id: UUID
     created: dict[ObjectKind, datetime | None]
+    # Each object's uid, so a delete can be refused for an object made again since.
+    uids: dict[ObjectKind, str | None] = field(default_factory=dict)
 
     @property
     def newest(self) -> datetime | None:
@@ -115,14 +126,16 @@ class LeftoverReport:
     def leftover_kinds(self) -> Counter[ObjectKind]:
         return Counter(kind for agent_id in self.ids(Verdict.LEFTOVER) for kind in self.objects[agent_id].created)
 
-    def stored(self) -> list[dict[str, Any]]:
-        """What a pass keeps: every Agent it judged anything but live, and the kinds it found."""
-        return [
-            {"agent_id": str(agent_id), "verdict": verdict.value, "kinds": [kind.value for kind in found.created]}
-            for agent_id, verdict in sorted(self.verdicts.items())
-            for found in [self.objects[agent_id]]
-            if verdict != Verdict.LIVE
-        ]
+    def stored(self, removed: Mapping[UUID, Collection[ObjectKind]] | None = None) -> list[dict[str, Any]]:
+        """What a pass keeps: every Agent it judged anything but live, and the kinds it found, less
+        those the cleanup `removed`. An Agent with nothing left is left out."""
+        removed = removed or {}
+        stored = []
+        for agent_id, verdict in sorted(self.verdicts.items()):
+            kinds = [kind for kind in self.objects[agent_id].created if kind not in removed.get(agent_id, ())]
+            if verdict != Verdict.LIVE and kinds:
+                stored.append({"agent_id": str(agent_id), "verdict": verdict.value, "kinds": [k.value for k in kinds]})
+        return stored
 
     def summary(self) -> str:
         counts = Counter(self.verdicts.values())
@@ -189,25 +202,39 @@ def classify(
 
 
 Created = dict[UUID, dict[ObjectKind, datetime | None]]
+Uids = dict[UUID, dict[ObjectKind, str | None]]
 
 
 def record(
-    created: Created, being_deleted: Counter[ObjectKind], agent_id: UUID, kind: ObjectKind, metadata: V1ObjectMeta
+    created: Created,
+    being_deleted: Counter[ObjectKind],
+    agent_id: UUID,
+    kind: ObjectKind,
+    metadata: V1ObjectMeta,
+    uids: Uids | None = None,
 ) -> None:
-    """Add one of an Agent's objects to `created`, or to `being_deleted` when the cluster is already
-    removing it."""
+    """Add one of an Agent's objects to `created`, and its uid to `uids`, or to `being_deleted`
+    when the cluster is already removing it."""
     if metadata.deletion_timestamp is not None:
         being_deleted[kind] += 1
-    else:
-        created[agent_id][kind] = metadata.creation_timestamp
+        return
+    created[agent_id][kind] = metadata.creation_timestamp
+    if uids is not None:
+        uids.setdefault(agent_id, {})[kind] = metadata.uid
 
 
-def collect(created: Created, being_deleted: Counter[ObjectKind], kind: ObjectKind, items: Iterable[Any]) -> None:
+def collect(
+    created: Created,
+    being_deleted: Counter[ObjectKind],
+    kind: ObjectKind,
+    items: Iterable[Any],
+    uids: Uids | None = None,
+) -> None:
     """Record the Agent objects among listed `items`."""
     for item in items:
         agent_id = agent_id_of(item.metadata.name, item.metadata.labels)
         if agent_id is not None:
-            record(created, being_deleted, agent_id, kind, item.metadata)
+            record(created, being_deleted, agent_id, kind, item.metadata, uids)
 
 
 def judge(
@@ -241,9 +268,13 @@ class LeftoverReportService:
         now = now or datetime.now(UTC)
         report = LeftoverReport()
         created: Created = defaultdict(dict)
-        collect(created, report.being_deleted, ObjectKind.DEPLOYMENT, self.k8s.list_deployments(self.namespace))
-        collect(created, report.being_deleted, ObjectKind.SERVICE, self.k8s.list_services(self.namespace))
-        collect(created, report.being_deleted, ObjectKind.VOLUME, self.k8s.list_pvcs(self.namespace))
+        uids: Uids = {}
+        for kind, listed in (
+            (ObjectKind.DEPLOYMENT, self.k8s.list_deployments(self.namespace)),
+            (ObjectKind.SERVICE, self.k8s.list_services(self.namespace)),
+            (ObjectKind.VOLUME, self.k8s.list_pvcs(self.namespace)),
+        ):
+            collect(created, report.being_deleted, kind, listed, uids)
 
         rows = {row.id: row for row in self.repository.find_including_deleted(set(created))}
         rows.update({row.id: row for row in self.repository.find_deleted_since(now - DELETED_LOOKBACK)})
@@ -258,16 +289,104 @@ class LeftoverReportService:
             ):
                 metadata = read(name, self.namespace)
                 if metadata is not None:
-                    record(created, report.being_deleted, agent_id, kind, metadata)
+                    record(created, report.being_deleted, agent_id, kind, metadata, uids)
 
         report.verdicts.update(judge(self.repository, created, now, rows))
-        report.objects.update({agent_id: AgentObjects(agent_id, kinds) for agent_id, kinds in created.items()})
+        report.objects.update(
+            {agent_id: AgentObjects(agent_id, kinds, uids.get(agent_id, {})) for agent_id, kinds in created.items()}
+        )
         self.store.save(self.namespace, now, report.stored())
         return report
 
 
 def _live(row: Agent | None) -> bool:
     return row is not None and row.deleted_at is None
+
+
+class LeftoverCleanupCluster(Protocol):
+    """The one cluster change the cleanup makes: deleting an object while it still has its uid."""
+
+    def delete_if_uid(self, resource: str, name: str, namespace: str, uid: str) -> bool: ...
+
+
+# The order an Agent's own delete removes its objects in: the runtime first, its volume after it.
+_DELETE_ORDER = (ObjectKind.DEPLOYMENT, ObjectKind.SERVICE, ObjectKind.VOLUME, ObjectKind.SECRET, ObjectKind.CONFIG_MAP)
+_RESOURCE = {
+    ObjectKind.DEPLOYMENT: "deployment",
+    ObjectKind.SERVICE: "service",
+    ObjectKind.VOLUME: "persistentvolumeclaim",
+    ObjectKind.SECRET: "secret",
+    ObjectKind.CONFIG_MAP: "configmap",
+}
+
+
+@dataclass
+class CleanupResult:
+    # The kinds removed from each Agent, or found already gone.
+    removed: dict[UUID, set[ObjectKind]] = field(default_factory=dict)
+    deleted: Counter[ObjectKind] = field(default_factory=Counter)
+    # Agents passed over: another lifecycle change held the lock, or the verdict changed.
+    locked: list[UUID] = field(default_factory=list)
+    changed: list[UUID] = field(default_factory=list)
+    # Leftover Agents past `MAX_CLEANED_AGENTS`, left for the next pass.
+    deferred: int = 0
+
+    def summary(self) -> str:
+        return (
+            f"Leftover cleanup: {len(self.removed)} agents cleaned; deleted objects: "
+            + ", ".join(f"{kind.value}={self.deleted[kind]}" for kind in ObjectKind)
+            + f"; locked: {_logged(self.locked)}; no longer leftover: {_logged(self.changed)}"
+            + f"; left for the next pass: {self.deferred}"
+        )
+
+
+@dataclass
+class LeftoverCleanup:
+    """Removes leftover Agents' objects, a few Agents a pass. Never an Agent of any other verdict."""
+
+    repository: AgentRepository
+    k8s: LeftoverCleanupCluster
+    namespace: str
+
+    def run(self, report: LeftoverReport, now: datetime) -> CleanupResult:
+        result = CleanupResult()
+        leftovers = report.ids(Verdict.LEFTOVER)
+        result.deferred = max(0, len(leftovers) - MAX_CLEANED_AGENTS)
+        for agent_id in leftovers[:MAX_CLEANED_AGENTS]:
+            objects = report.objects[agent_id]
+            with self.repository.lifecycle_lock(agent_id) as acquired:
+                if not acquired:
+                    result.locked.append(agent_id)
+                    continue
+                # Read again under the lock: a delete or start may have moved on since the pass.
+                if judge(self.repository, {agent_id: dict(objects.created)}, now)[agent_id] != Verdict.LEFTOVER:
+                    result.changed.append(agent_id)
+                    continue
+                result.removed[agent_id] = self._delete(agent_id, objects, result)
+        return result
+
+    def _delete(self, agent_id: UUID, objects: AgentObjects, result: CleanupResult) -> set[ObjectKind]:
+        """Delete the Agent's objects, and audit those this pass deleted, even when a later delete
+        fails. One found already gone counts as removed, but is not audited."""
+        removed: set[ObjectKind] = set()
+        deleted: list[ObjectKind] = []
+        try:
+            for kind in _DELETE_ORDER:
+                if kind not in objects.created:
+                    continue
+                uid = objects.uids.get(kind)
+                if uid is None:
+                    # Every object the cluster returns has a uid; without one nothing proves it is the same.
+                    raise RuntimeError(f"Leftover {kind.value} of agent {agent_id} has no uid")
+                if self.k8s.delete_if_uid(_RESOURCE[kind], f"agent-{agent_id}", self.namespace, uid):
+                    result.deleted[kind] += 1
+                    deleted.append(kind)
+                    logger.info("Deleted the leftover %s of agent %s", kind.value, agent_id)
+                removed.add(kind)
+        finally:
+            if deleted:
+                self.repository.record_leftovers_removed(agent_id, [kind.value for kind in deleted])
+        return removed
 
 
 # What the health page shows: the Agents a pass would call leftovers, and those without proof.
@@ -334,10 +453,19 @@ def main() -> None:
     from api.core.utils import create_injector
 
     injector = create_injector()
-    service = LeftoverReportService(
+    config = injector.get(Config)
+    repository, store, k8s = (
         injector.get(AgentRepository),
         injector.get(AgentLeftoverReportRepository),
         injector.get(KubernetesClient),
-        injector.get(Config).k8s_namespace,
     )
-    logger.info(service.run().summary())
+    now = datetime.now(UTC)
+    report = LeftoverReportService(repository, store, k8s, config.k8s_namespace).run(now)
+    logger.info(report.summary())
+    if not config.agent_leftover_cleanup_enabled:
+        logger.info("Leftover cleanup is off (AGENT_LEFTOVER_CLEANUP_ENABLED): nothing was removed")
+        return
+    cleanup = LeftoverCleanup(repository, k8s, config.k8s_namespace).run(report, now)
+    logger.info(cleanup.summary())
+    # The health page drops what was removed now, not a day later.
+    store.save(config.k8s_namespace, now, report.stored(cleanup.removed))

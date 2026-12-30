@@ -284,9 +284,13 @@ activityReview:
 
 agentLeftoverReport:
   # Daily at 04:37 UTC: logs one line counting the Kubernetes objects of Agents that no
-  # longer exist (docs/features/agents.md#leftover-report). Read only: it removes nothing.
+  # longer exist (docs/features/agents.md#leftover-report).
   # Minute 37 starts four jobs, the most any minute does.
   enabled: true
+  # Also remove the objects of up to ten Agents a day proven deleted: their Deployment,
+  # Service, volume, ConfigMap and Secret. A volume's data is gone for good. Off: it only
+  # reports. Turn it on per environment once its report has been read.
+  cleanupEnabled: false
 
 storageMoveResume:
   # Every five minutes, on minutes ending in 3 and 8, the only offset that keeps every minute

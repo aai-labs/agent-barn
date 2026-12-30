@@ -402,6 +402,31 @@ class KubernetesClient:
         )
         return found.metadata if found is not None else None
 
+    def delete_if_uid(self, resource: str, name: str, namespace: str, uid: str) -> bool:
+        """Delete one object only while it is still the one with `uid`: one made again under the
+        same name since is refused with a 409, which is raised. `resource` is `deployment`,
+        `service`, `persistentvolumeclaim`, `secret` or `configmap`. Returns False when it is
+        already gone."""
+        delete = {
+            "deployment": self._apps_v1.delete_namespaced_deployment,
+            "service": self._core_v1.delete_namespaced_service,
+            "persistentvolumeclaim": self._core_v1.delete_namespaced_persistent_volume_claim,
+            "secret": self._core_v1.delete_namespaced_secret,
+            "configmap": self._core_v1.delete_namespaced_config_map,
+        }[resource]
+        try:
+            delete(
+                name,
+                namespace,
+                body=client.V1DeleteOptions(preconditions=client.V1Preconditions(uid=uid)),
+                _request_timeout=10,
+            )
+        except ApiException as e:
+            if e.status == 404:
+                return False
+            raise
+        return True
+
     def create_job(self, namespace: str, manifest: client.V1Job) -> client.V1Job:
         return self._batch_v1.create_namespaced_job(namespace, manifest)
 

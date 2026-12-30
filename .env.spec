@@ -184,6 +184,9 @@ AGENT_DEFAULT_LLM_BUDGET_USD=
 # and 7.
 AGENT_IDLE_AUTOSTOP_ENABLED=
 AGENT_IDLE_AUTOSTOP_DAYS=
+# Whether the daily agent-leftover-report job also removes the Kubernetes objects of up to
+# ten Agents it proves deleted, volumes included. Empty is false: it only reports.
+AGENT_LEFTOVER_CLEANUP_ENABLED=
 # Administrator sets its own on the Organization's page, until a Platform
 # Administrator saves a default on the platform settings page. Empty is 10.
 ORGANIZATION_DEFAULT_AGENT_LIMIT=
