@@ -2894,6 +2894,36 @@ class AgentRepository:
                 ).all()
             )
 
+    def find_including_deleted(self, agent_ids: Collection[UUID]) -> list[Agent]:
+        """The Agents with these ids, deleted ones included. Background work only (the leftover
+        report): no authorization scope."""
+        if not agent_ids:
+            return []
+        with Session(self.delegate.engine) as session:
+            return list(session.exec(select(Agent).where(col(Agent.id).in_(list(agent_ids)))).all())
+
+    def find_deleted_since(self, since: datetime) -> list[Agent]:
+        """Agents and Bots deleted at or after `since`. Background work only (the leftover
+        report): no authorization scope."""
+        with Session(self.delegate.engine) as session:
+            return list(session.exec(select(Agent).where(col(Agent.deleted_at) >= since)).all())
+
+    def find_all_deleted_bots(self) -> list[Agent]:
+        """Every deleted Bot, however long ago. Background work only (the leftover report): no
+        authorization scope."""
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(Agent).where(col(Agent.parent_agent_id).is_not(None), col(Agent.deleted_at).is_not(None))
+                ).all()
+            )
+
+    def deletion_events(self, agent_ids: Collection[UUID]) -> dict[UUID, datetime]:
+        """When `agent.deleted` was first recorded for each of these Agents; one without it is
+        left out. The event outlives the Agent's row."""
+        occurred = self.outbox_repository.first_occurrences(AGENT_DELETED, [str(agent_id) for agent_id in agent_ids])
+        return {UUID(subject_id): occurred_at for subject_id, occurred_at in occurred.items()}
+
     def find_all_running(self) -> list[Agent]:
         """Live Agents currently eligible for an operator lifecycle cutover."""
         with Session(self.delegate.engine) as session:
