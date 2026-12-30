@@ -31,11 +31,11 @@ This was written before implementation. The [epic change log](../features/agent-
 Trials on local k3d on 2026-12-29, with mitmproxy 12.3.2 and test code that is not part of this repository:
 
 - A new connection took about 5 ms longer when tunnelled and 10 ms longer when decrypted. 200 WebSockets ran at once without a failure. Memory peaked at 107 MB.
+- A WebSocket that exchanged a message every 15 seconds stayed open for 65 minutes.
 - With direct internet access blocked, Slack worked through the proxy on both runtimes, and Discord and Telegram worked on OpenClaw. OpenClaw needed a patch before it downloaded Slack files through the proxy.
 - The local cluster enforced a NetworkPolicy.
 
 ## Not verified at decision time
 
-- An hour-long WebSocket through the proxy.
 - Teams messages, WhatsApp messages on either runtime, and Discord and Telegram on Hermes.
 - Whether staging and the public cluster enforce NetworkPolicies.

@@ -466,6 +466,14 @@ _Avoid_: credential
 The Agent-specific choice of whether a tool Integration keeps long-lived provider credentials outside its runtime. It is independent of credential ownership; Agents sharing a Shared Credential can choose independently. New bindings default OFF, and running changes require explicit application and restart. See [Integrations](docs/features/integrations.md#optional-credential-isolation) for routing, applied generations and recovery.
 _Avoid_: encryption toggle, Shared Credential setting
 
+**Network Access Mode**:
+An Organization's choice of how its Agents reach the internet. Off, the default, is directly. Watch is through the egress proxy, which records each Network Destination. Owners and Admins change it, and each Agent follows it from its next start. See [Agent egress proxy](docs/features/agent-egress.md).
+_Avoid_: firewall, network policy
+
+**Network Destination**:
+A host an Agent connected to, or that the credential gateway contacted for it, recorded with how often and when while the Agent runs in Watch. Never a path, query, header or content. It is separate from the destinations anomaly detection reads from Tool Calls.
+_Avoid_: visited URL, browsing history
+
 **Organization MCP Server**:
 A remote MCP server an Organization registers once, with one Organization-owned credential, an MCP Server Scope, and an optional tool filter, so its Agents can call the server's tools through their runtime's MCP client. Owners and Admins manage it. Agents reach it only through the credential gateway, so the credential never enters a pod. It is not an Integration or Shared Credential: no Agent Secret is created. See the [ADR](docs/adr/2026-11-10-organization-mcp-servers-are-gateway-only.md).
 _Avoid_: connector, MCP integration, MCP credential
