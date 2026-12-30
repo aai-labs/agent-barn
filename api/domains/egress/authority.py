@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -6,21 +7,26 @@ import logging
 import re
 import secrets
 import socket
-from dataclasses import dataclass
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
+from functools import partial
 from uuid import UUID
 
 from injector import inject, singleton
 from prometheus_client import Counter
 from sqlalchemy.exc import SQLAlchemyError
 
+from api.domains.egress.lookups import AddressLookups
 from api.domains.egress.models import AgentEgressToken, EgressOutcome, EgressRoute, NetworkAccessMode
 from api.domains.egress.repository import EgressRepository
-from api.infrastructure.public_http import NonPublicDestination, preferred_address, public_addresses
+from api.infrastructure.public_http import NonPublicDestination
 
 TOKEN_PREFIX = "aep_"
 TOKEN_ENTROPY_BYTES = 32
+DATABASE_THREADS = 32
 MAX_HOST_LENGTH = 253
 MAX_PORT = 65535
 HOST_NAME = re.compile(r"[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})*")
@@ -79,6 +85,10 @@ class EgressAuthority:
     """Decides which connections the egress proxy accepts. The proxy only carries them out."""
 
     repository: EgressRepository
+    lookups: AddressLookups
+    _threads: ThreadPoolExecutor = field(
+        init=False, default_factory=lambda: ThreadPoolExecutor(DATABASE_THREADS, thread_name_prefix="egress-database")
+    )
 
     def mode(self, organization_id: UUID) -> NetworkAccessMode:
         """The mode an Agent of this Organization starts in now."""
@@ -90,30 +100,26 @@ class EgressAuthority:
         self.repository.set_token(agent_id, organization_id, _hash(token), generation, mode)
         return token
 
-    def admit(self, proxy_authorization: str | None, host: str, port: int) -> Passage:
+    async def admit(self, proxy_authorization: str | None, host: str, port: int) -> Passage:
         """Decides on one connection, given its `Proxy-Authorization` header and destination, and records it."""
         token = _token(proxy_authorization)
         if token is None:
             return Refused(RefusalReason.UNKNOWN_CALLER)
-        try:
-            caller = self.repository.authorize_token(_hash(token))
-        except SQLAlchemyError as exc:
-            logger.error("Could not check an egress proxy caller: %s", type(exc).__name__)
-            return Refused(RefusalReason.CALLER_NOT_CHECKED)
-        if caller is None:
-            return Refused(RefusalReason.UNKNOWN_CALLER)
+        caller = await self._in_thread(self._caller, token)
+        if isinstance(caller, Refused):
+            return caller
 
         name = _host_name(host)
         if name is None or not 0 < port <= MAX_PORT:
             return Refused(RefusalReason.INVALID_DESTINATION)
         try:
-            address = preferred_address(public_addresses(name, port))
+            address = await self.lookups.find(caller.agent_id, name, port)
         except NonPublicDestination:
-            self._record(caller, name, EgressOutcome.REFUSED)
+            await self._in_thread(self._record, caller, name, EgressOutcome.REFUSED)
             return Refused(RefusalReason.PRIVATE_DESTINATION)
-        except socket.gaierror, UnicodeError:
+        except socket.gaierror, UnicodeError, TimeoutError:
             return Refused(RefusalReason.UNRESOLVED_DESTINATION)
-        self._record(caller, name, EgressOutcome.ALLOWED)
+        await self._in_thread(self._record, caller, name, EgressOutcome.ALLOWED)
         return Tunnel(agent_id=caller.agent_id, host=name, port=port, address=address)
 
     def record_gateway_request(self, agent_id: UUID, organization_id: UUID, host: str, *, provider: str) -> None:
@@ -139,6 +145,21 @@ class EgressAuthority:
         except SQLAlchemyError as exc:
             RECORDING_FAILURES.inc()
             logger.error("Could not record a gateway destination of agent %s: %s", agent_id, type(exc).__name__)
+
+    def close(self) -> None:
+        self.lookups.close()
+        self._threads.shutdown(wait=False, cancel_futures=True)
+
+    async def _in_thread[**P, R](self, work: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
+        return await asyncio.get_running_loop().run_in_executor(self._threads, partial(work, *args, **kwargs))
+
+    def _caller(self, token: str) -> AgentEgressToken | Refused:
+        try:
+            caller = self.repository.authorize_token(_hash(token))
+        except SQLAlchemyError as exc:
+            logger.error("Could not check an egress proxy caller: %s", type(exc).__name__)
+            return Refused(RefusalReason.CALLER_NOT_CHECKED)
+        return caller or Refused(RefusalReason.UNKNOWN_CALLER)
 
     def _record(self, caller: AgentEgressToken, host: str, outcome: EgressOutcome) -> None:
         try:

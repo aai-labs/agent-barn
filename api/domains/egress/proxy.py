@@ -2,7 +2,6 @@ import asyncio
 import logging
 import socket
 import struct
-from concurrent.futures import ThreadPoolExecutor
 from weakref import WeakKeyDictionary
 
 from mitmproxy.addons.disable_h2c import DisableH2C
@@ -22,7 +21,6 @@ from mitmproxy.tcp import TCPFlow
 from api.domains.egress.authority import EgressAuthority, Passage, RefusalReason, Refused, Tunnel
 
 QUIET_CONNECTION_SECONDS = 2 * 60 * 60
-DECISION_THREADS = 32
 MAX_REFUSED_BODY_BYTES = 64 * 1024
 HTTP_PORT = 80
 RESET_ON_CLOSE = struct.pack("ii", 1, 0)
@@ -49,7 +47,6 @@ class EgressAddon:
     def __init__(self, authority: EgressAuthority, server: Proxyserver) -> None:
         self._authority = authority
         self._server = server
-        self._threads = ThreadPoolExecutor(DECISION_THREADS, thread_name_prefix="egress-decision")
         self._checked: WeakKeyDictionary[Client, set[tuple[str, int]]] = WeakKeyDictionary()
 
     async def http_connect(self, flow: HTTPFlow) -> None:
@@ -96,17 +93,11 @@ class EgressAddon:
     def done(self) -> None:
         for connection in list(self._server.connections.values()):
             _reset_client(connection)
-        self._threads.shutdown(wait=False, cancel_futures=True)
+        self._authority.close()
 
     async def _decide(self, flow: HTTPFlow) -> Passage:
         request = flow.request
-        passage = await asyncio.get_running_loop().run_in_executor(
-            self._threads,
-            self._authority.admit,
-            request.headers.get(CREDENTIAL_HEADER),
-            request.host,
-            request.port,
-        )
+        passage = await self._authority.admit(request.headers.get(CREDENTIAL_HEADER), request.host, request.port)
         if isinstance(passage, Tunnel):
             self._checked.setdefault(flow.client_conn, set()).add((passage.address, passage.port))
         return passage

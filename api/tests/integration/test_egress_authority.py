@@ -1,6 +1,8 @@
+import asyncio
 import base64
 import logging
 import socket
+import threading
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -14,10 +16,12 @@ from hamcrest import (
     has_properties,
     instance_of,
     not_,
+    only_contains,
 )
 from sqlalchemy.exc import OperationalError
 
 from api.domains.egress.authority import RECORDING_FAILURES, EgressAuthority, RefusalReason, Refused, Tunnel
+from api.domains.egress.lookups import LOOKUPS_PER_AGENT
 from api.domains.egress.models import AgentEgressToken, EgressOutcome, EgressRoute, NetworkAccessMode
 from api.domains.egress.repository import EgressRepository
 from api.domains.integrations.repository import IntegrationRepository
@@ -28,6 +32,7 @@ from api.tests.steps.agent import TEST_ENCRYPTION_KEY, MockK8sModule, MockLiteLL
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
 
+WAIT_SECONDS = 10
 RESOLVE = "api.infrastructure.public_http.socket.getaddrinfo"
 PUBLIC = "140.82.121.6"
 DATABASE_DOWN = OperationalError("SELECT host", {"host": "secret-host.example.com"}, Exception("down"))
@@ -66,7 +71,7 @@ def _resolves_to(*addresses: str):
 
 
 def _admit(context, credential: str | None, host: str = "api.github.com", port: int = 443):
-    return context.injector.get(EgressAuthority).admit(credential, host, port)
+    return asyncio.run(context.injector.get(EgressAuthority).admit(credential, host, port))
 
 
 def _recorded(context):
@@ -122,7 +127,7 @@ def test_only_the_hash_of_a_token_is_stored():
     ],
 )
 def test_an_unknown_caller_is_refused_before_anything_is_resolved(credential):
-    with given(_GIVEN) as context, patch("api.domains.egress.authority.public_addresses") as resolve:
+    with given(_GIVEN) as context, patch("api.domains.egress.lookups.public_addresses") as resolve:
         assert_that(_admit(context, credential), equal_to(Refused(RefusalReason.UNKNOWN_CALLER)))
 
         resolve.assert_not_called()
@@ -182,7 +187,7 @@ def test_a_name_that_does_not_resolve_is_refused_and_not_recorded():
     with given(_GIVEN) as context:
         credential = _started(context)
 
-        with patch("api.domains.egress.authority.public_addresses", side_effect=socket.gaierror):
+        with patch("api.domains.egress.lookups.public_addresses", side_effect=socket.gaierror):
             passage = _admit(context, credential, "nope.example.com")
 
         assert_that(passage, equal_to(Refused(RefusalReason.UNRESOLVED_DESTINATION)))
@@ -197,11 +202,73 @@ def test_international_names_and_ipv6_addresses_are_recorded_in_one_form(host, r
     with given(_GIVEN) as context:
         credential = _started(context)
 
-        with patch("api.domains.egress.authority.public_addresses", return_value=[PUBLIC]) as resolve:
+        with patch("api.domains.egress.lookups.public_addresses", return_value=[PUBLIC]) as resolve:
             assert_that(_admit(context, credential, host), instance_of(Tunnel))
 
         resolve.assert_called_once_with(recorded, 443)
         assert_that(_recorded(context), contains_exactly(has_properties(host=recorded)))
+
+
+def test_slow_lookups_of_one_agent_do_not_hold_up_another():
+    with given(_GIVEN) as context:
+        slow = _started(context)
+        there_is_an_agent(name="Second Agent")(context)
+        quick = _started(context)
+        authority = context.injector.get(EgressAuthority)
+        release = threading.Event()
+        started: list[str] = []
+
+        def resolve(host, _port):
+            started.append(host)
+            if host == "slow.example.com":
+                release.wait(WAIT_SECONDS)
+            return [PUBLIC]
+
+        async def scenario():
+            waiting = [asyncio.create_task(authority.admit(slow, "slow.example.com", 443)) for _ in range(100)]
+            try:
+                while len(started) < LOOKUPS_PER_AGENT:
+                    await asyncio.sleep(0.01)
+                passage = await authority.admit(quick, "api.github.com", 443)
+                assert_that(passage, instance_of(Tunnel))
+                assert_that(started, equal_to(["slow.example.com"] * LOOKUPS_PER_AGENT + ["api.github.com"]))
+            finally:
+                release.set()
+            assert_that(await asyncio.gather(*waiting), only_contains(instance_of(Tunnel)))
+
+        with patch("api.domains.egress.lookups.public_addresses", side_effect=resolve):
+            asyncio.run(asyncio.wait_for(scenario(), WAIT_SECONDS))
+
+
+def test_a_lookup_that_takes_too_long_is_refused_and_keeps_its_place_until_it_ends():
+    with given(_GIVEN) as context:
+        credential = _started(context)
+        authority = context.injector.get(EgressAuthority)
+        release = threading.Event()
+
+        def resolve(host, _port):
+            if host == "slow.example.com":
+                release.wait(WAIT_SECONDS)
+            return [PUBLIC]
+
+        async def scenario():
+            try:
+                passage = await authority.admit(credential, "slow.example.com", 443)
+                assert_that(passage, equal_to(Refused(RefusalReason.UNRESOLVED_DESTINATION)))
+                assert_that(_recorded(context), empty())
+                following = asyncio.create_task(authority.admit(credential, "api.github.com", 443))
+                done, _ = await asyncio.wait({following}, timeout=0.3)
+                assert_that(done, empty())
+            finally:
+                release.set()
+            assert_that(await following, instance_of(Tunnel))
+
+        with (
+            patch("api.domains.egress.lookups.public_addresses", side_effect=resolve),
+            patch("api.domains.egress.lookups.LOOKUPS_PER_AGENT", 1),
+            patch("api.domains.egress.lookups.LOOKUP_SECONDS", 0.2),
+        ):
+            asyncio.run(asyncio.wait_for(scenario(), WAIT_SECONDS))
 
 
 def test_a_caller_that_cannot_be_checked_is_refused():

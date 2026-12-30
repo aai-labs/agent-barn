@@ -39,9 +39,12 @@ class DecidingAuthority:
     decide: Callable[[str, int], Passage]
     asked: list[tuple[str | None, str, int]] = field(default_factory=list)
 
-    def admit(self, proxy_authorization: str | None, host: str, port: int) -> Passage:
+    async def admit(self, proxy_authorization: str | None, host: str, port: int) -> Passage:
         self.asked.append((proxy_authorization, host, port))
         return self.decide(host, port)
+
+    def close(self) -> None:
+        pass
 
 
 @dataclass
