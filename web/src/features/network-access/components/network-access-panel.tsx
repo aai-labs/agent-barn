@@ -4,8 +4,8 @@ import { Globe, Loader2 } from "lucide-react";
 import { AppErrorState } from "@/components/app-error-state";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { SettingsSection } from "@/components/settings/settings-section";
+import { SettingsSwitch } from "@/components/settings/settings-switch";
 import { agentLink } from "@/features/agents/links";
-import { Switch } from "@/features/anomalies/components/unusual-activity-panel";
 import { Link } from "@/shared/link";
 import { toastError } from "@/shared/toast";
 
@@ -55,7 +55,7 @@ export function NetworkAccessPanel({ organizationId }: { organizationId: string 
               <li key={limit}>{limit}</li>
             ))}
           </ul>
-          <Switch
+          <SettingsSwitch
             labelId={TOGGLE_LABEL_ID}
             label="Watch where Agents connect"
             checked={watching}

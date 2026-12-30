@@ -2,6 +2,7 @@ import { Loader2 } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { SettingsSection } from "@/components/settings/settings-section";
+import { SettingsSwitch } from "@/components/settings/settings-switch";
 import { Fact } from "@/features/spend-limits/components/fact";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
@@ -18,42 +19,6 @@ const ALERTS =
   "Owners and Admins are emailed when something unusual is flagged, unless it is low severity or probably fine.";
 const DETECTION_LABEL_ID = "unusual-activity-toggle-label";
 const ALERTS_LABEL_ID = "unusual-activity-alerts-toggle-label";
-
-export function Switch({
-  labelId,
-  label,
-  checked,
-  disabled,
-  onChange,
-}: {
-  labelId: string;
-  label: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <span id={labelId} className="text-[0.9rem] font-medium" style={{ color: "var(--ink)" }}>
-        {label}
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-labelledby={labelId}
-        aria-checked={checked}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className="relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-        style={{ backgroundColor: checked ? "var(--ink)" : "var(--line)" }}
-      >
-        <span
-          className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform ${checked ? "translate-x-4" : ""}`}
-        />
-      </button>
-    </div>
-  );
-}
 
 /** Whether the Organization's Agents are checked for unusual activity, and whether what the
  * checks flag is emailed. Owners and Admins only. */
@@ -90,7 +55,7 @@ export function UnusualActivityPanel() {
         </p>
         {!settings.tierAllows && <TierLockedNote tierName={tier?.name} what="unusual activity checks" />}
         {settings.canManage ? (
-          <Switch
+          <SettingsSwitch
             labelId={DETECTION_LABEL_ID}
             label="Check Agents for unusual activity"
             checked={enabled}
@@ -111,7 +76,7 @@ export function UnusualActivityPanel() {
         )}
         {!settings.tierAllows ? null : settings.canManage ? (
           // Nothing is flagged while checks are off, so there is nothing to email.
-          <Switch
+          <SettingsSwitch
             labelId={ALERTS_LABEL_ID}
             label="Email Owners and Admins about unusual activity"
             checked={alertsEnabled}

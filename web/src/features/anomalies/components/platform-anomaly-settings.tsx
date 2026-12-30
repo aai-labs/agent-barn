@@ -3,11 +3,11 @@ import { ShieldAlert } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
+import { SettingsSwitch } from "@/components/settings/settings-switch";
 
 import { usePlatformAnomalyDetection } from "../hooks/use-platform-anomaly-detection";
 import { BASELINE_DAYS } from "../utils";
 import { AnomalyAlert, errorMessage } from "./anomaly-alert";
-import { Switch } from "./unusual-activity-panel";
 
 const LABEL_ID = "platform-unusual-activity-toggle-label";
 const WHAT_IT_DOES = `Each Agent's activity is compared with what is normal for that Agent over the last ${BASELINE_DAYS} days. Organizations whose tier includes the checks get them unless they turn them off.`;
@@ -32,7 +32,7 @@ export function PlatformAnomalySettings() {
       <p className="m-0 max-w-2xl text-[0.86rem]" style={{ color: "var(--ink-2)" }}>
         {WHAT_IT_DOES} {COST}
       </p>
-      <Switch
+      <SettingsSwitch
         labelId={LABEL_ID}
         label="Check Agents for unusual activity"
         checked={pendingEnabled ?? settings.enabled}
