@@ -6,12 +6,15 @@ import os
 import posixpath
 import re
 import shutil
+import socket
 import stat
 import sys
 import tarfile
+import time
 from contextlib import closing
 from pathlib import Path
 from typing import Any, Literal, cast
+from urllib.parse import urlsplit
 
 from botocore.exceptions import ClientError
 
@@ -94,6 +97,11 @@ EXIT_RESTORE_FAILED = 3
 # The archive's files would not fit the volume they were to be restored onto. Checked before
 # anything else runs, so the volume and any safety copy are untouched.
 EXIT_RESTORE_TOO_LARGE = 4
+
+# How long a Job waits for Garage to accept a connection before it starts.
+GARAGE_WAIT_SECONDS = 60
+_GARAGE_CONNECT_SECONDS = 5
+_GARAGE_RETRY_SECONDS = 1
 
 _GIB = 1024**3
 
@@ -688,6 +696,27 @@ def _required_text(name: str) -> str:
     return value
 
 
+def wait_for_garage(endpoint: str) -> None:
+    """Wait until Garage accepts a connection, for at most GARAGE_WAIT_SECONDS.
+
+    A pod can start before the cluster's network lets it reach Garage, and the S3 client gives up
+    within a second or two of being refused. Past the wait the Job goes on, so whatever needs
+    Garage first fails with its own reason and exit code. Nothing is printed: the Job's last line
+    is what a failure is explained with.
+    """
+    url = urlsplit(endpoint)
+    address = (url.hostname or "", url.port or (443 if url.scheme == "https" else 80))
+    deadline = time.monotonic() + GARAGE_WAIT_SECONDS
+    while True:
+        try:
+            with socket.create_connection(address, timeout=_GARAGE_CONNECT_SECONDS):
+                return
+        except OSError:
+            if time.monotonic() >= deadline:
+                return
+            time.sleep(_GARAGE_RETRY_SECONDS)
+
+
 def _bucket() -> tuple[Any, str]:
     client = garage_s3_client(
         _required_text(ENV_S3_ENDPOINT),
@@ -752,6 +781,10 @@ def _apply(target: Path, recorded_owner: bool) -> None:
 def main() -> None:
     mode = os.environ.get(ENV_MODE, MODE_CAPTURE)
     runtime = os.environ.get(ENV_RUNTIME, RUNTIME_HERMES)
+
+    # Set only on a Job that uses Garage, and before anything on the volume is touched.
+    if endpoint := os.environ.get(ENV_S3_ENDPOINT):
+        wait_for_garage(endpoint)
 
     if mode == MODE_CAPTURE:
         source = _required_env(ENV_SOURCE)

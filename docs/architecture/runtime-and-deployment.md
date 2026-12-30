@@ -699,7 +699,11 @@ from their volumes.
 Each Job reaches Garage with a key of its own, valid for that one bucket and expiring a
 little after the Job's own time limit. The key is in a Secret the Job owns, created just
 after the Job (its pod waits for it), so the Secret goes when the Job does. The API
-revokes the key as soon as it sees the Job finish. The API and reconciliation reach
+revokes the key as soon as it sees the Job finish. A capture Job gets a second try, so one
+failed pod does not finish it: the API waits for the Job's `Failed` condition before it fails
+the restore point, revokes the key or lets the Agent start again. A Job first waits up to a
+minute for Garage to accept a connection, since a pod can start before the cluster's network
+lets it reach Garage and a restore gets no second try. The API and reconciliation reach
 Garage's admin port; Job pods reach only its S3 port, through
 `RESTORE_POINT_S3_JOB_ENDPOINT_URL` when that differs from the API's endpoint.
 

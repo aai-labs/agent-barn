@@ -16,7 +16,7 @@ from botocore.exceptions import EndpointConnectionError
 from fastapi import status
 from hamcrest import assert_that, contains_string, equal_to, has_length, none, not_none
 from injector import Module
-from kubernetes.client import V1Job, V1JobStatus
+from kubernetes.client import V1Job, V1JobCondition, V1JobStatus
 from sqlmodel import Session, select
 
 from api.domains.agents.models import (
@@ -475,6 +475,33 @@ def test_deleting_while_garage_is_unreachable_keeps_the_restore_point_to_delete_
             assert_that(_stored_keys(context), equal_to([]))
 
 
+def test_a_capture_whose_first_try_failed_keeps_its_key_for_the_second(storage, tmp_path):
+    garage = storage[1]
+    with given(_given(storage)) as context:
+        k8s = context.injector.get(KubernetesClient)
+        context.client.post(_url(context), json={}, headers=_auth(context))
+        job = _RunningJob(context)
+
+        with when("the first try has failed and I read the restore point while the second starts"):
+            k8s.get_job.return_value = V1Job(status=V1JobStatus(failed=1, active=1))
+            k8s.read_job_logs.return_value = "Could not connect to the endpoint URL"
+            listed = context.client.get(_url(context), headers=_auth(context)).json()["items"]
+
+        with then("it is still being captured and the Job keeps its key"):
+            assert_that(listed[0]["status"], equal_to(RestorePointStatus.CAPTURING.value))
+            assert_that(garage.key(job.access_key), not_none())
+
+        with when("the second try stores the archive"):
+            job.succeed(job.capture(_volume(tmp_path / "agent", "second try")))
+            context.client.get(_url(context), headers=_auth(context))
+
+        with then("the restore point is ready and the key is revoked"):
+            (row,) = _rows(context)
+            assert_that(row.status, equal_to(RestorePointStatus.READY))
+            assert_that(_stored_keys(context), equal_to([row.object_key]))
+            assert_that(garage.key(job.access_key), none())
+
+
 def test_a_restore_that_fails_after_its_safety_copy_keeps_both_archives_and_counts_them(storage, tmp_path):
     with given(_given(storage)) as context:
         target = _ready(context, tmp_path)
@@ -485,7 +512,9 @@ def test_a_restore_that_fails_after_its_safety_copy_keeps_both_archives_and_coun
 
         with when("the extraction fails after the safety copy was stored"):
             k8s.get_job.return_value = V1Job(
-                metadata=restore.job.metadata, spec=restore.job.spec, status=V1JobStatus(failed=1)
+                metadata=restore.job.metadata,
+                spec=restore.job.spec,
+                status=V1JobStatus(failed=1, conditions=[V1JobCondition(type="Failed", status="True")]),
             )
             k8s.get_pod_name_for_job.return_value = "rp-res-pod"
             k8s.get_job_exit_code.return_value = EXIT_RESTORE_FAILED

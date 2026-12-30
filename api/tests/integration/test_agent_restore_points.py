@@ -455,6 +455,11 @@ def _job_with(status_kwargs) -> V1Job:
     return V1Job(status=V1JobStatus(**status_kwargs))
 
 
+def _failed_status(reason: str | None = "BackoffLimitExceeded") -> V1JobStatus:
+    """A Job that has given up, as the cluster reports it once it has no tries left."""
+    return V1JobStatus(failed=1, conditions=[V1JobCondition(type="Failed", status="True", reason=reason)])
+
+
 def _reconcilable(context, job_name="rp-cap-test"):
     repository: RestorePointRepository = context.injector.get(RestorePointRepository)
     row = _seed(context, status_value=RestorePointStatus.PENDING)
@@ -569,7 +574,7 @@ def test_a_failed_job_moves_the_row_to_failed_with_a_bounded_reason():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
         seeded = _reconcilable(context)
         k8s = context.injector.get(KubernetesClient)
-        k8s.get_job.return_value = _job_with({"failed": 1})
+        k8s.get_job.return_value = V1Job(status=_failed_status())
         k8s.read_job_logs.return_value = "x" * 5000
 
         with when("I read the restore point"):
@@ -580,11 +585,28 @@ def test_a_failed_job_moves_the_row_to_failed_with_a_bounded_reason():
             assert_that(len(body["failure_reason"]), equal_to(500))
 
 
+@pytest.mark.parametrize("active", [None, 1], ids=["between tries", "second try running"])
+def test_a_capture_with_a_try_left_is_not_failed(active):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        seeded = _reconcilable(context)
+        k8s = context.injector.get(KubernetesClient)
+        k8s.get_job.return_value = _job_with({"failed": 1, "active": active})
+        k8s.read_job_logs.return_value = "the first try failed"
+        k8s.delete_pvc.reset_mock()
+
+        with when("the first try failed and I read the restore point before the second has ended"):
+            body = context.client.get(f"{_url(context)}/{seeded.id}", headers=_auth(context)).json()
+
+        with then("it is still under way and the volume it writes into is kept"):
+            assert_that(body["status"] != RestorePointStatus.FAILED.value, equal_to(True))
+            assert_that(k8s.delete_pvc.called, equal_to(False))
+
+
 def test_a_failed_capture_releases_its_destination_volume():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
         seeded = _reconcilable(context)
         k8s = context.injector.get(KubernetesClient)
-        k8s.get_job.return_value = _job_with({"failed": 1})
+        k8s.get_job.return_value = V1Job(status=_failed_status())
         k8s.read_job_logs.return_value = "capture failed"
         k8s.delete_pvc.reset_mock()
 
@@ -600,7 +622,7 @@ def test_a_failed_capture_reports_the_exception_without_its_module_path():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
         seeded = _reconcilable(context)
         k8s = context.injector.get(KubernetesClient)
-        k8s.get_job.return_value = _job_with({"failed": 1})
+        k8s.get_job.return_value = V1Job(status=_failed_status())
         k8s.read_job_logs.return_value = (
             "Traceback (most recent call last):\n"
             "api.domains.agents.restore_point_job.DestinationFullError: the volume is full\n"
@@ -787,7 +809,7 @@ def test_a_failed_extraction_without_a_backup_keeps_the_target_restorable():
         k8s = context.injector.get(KubernetesClient)
         context.client.post(_restore_url(context, target.id), json={"skip_backup": True}, headers=_auth(context))
         created = k8s.create_job.call_args.args[1]
-        k8s.get_job.return_value = V1Job(metadata=created.metadata, spec=created.spec, status=V1JobStatus(failed=1))
+        k8s.get_job.return_value = V1Job(metadata=created.metadata, spec=created.spec, status=_failed_status())
         k8s.get_pod_name_for_job.return_value = "rp-res-pod"
         k8s.get_job_exit_code.return_value = EXIT_RESTORE_FAILED
         k8s.read_job_logs.return_value = "restore failed: corrupt archive"
@@ -880,7 +902,7 @@ def test_a_failed_safety_net_leaves_the_target_intact():
         context.client.post(_restore_url(context, target.id), headers=_auth(context))
 
         k8s = context.injector.get(KubernetesClient)
-        k8s.get_job.return_value = _job_with({"failed": 1})
+        k8s.get_job.return_value = V1Job(status=_failed_status())
         k8s.get_job_exit_code.return_value = EXIT_BACKUP_FAILED
         k8s.read_job_logs.return_value = "pre-restore capture failed: disk full"
 
@@ -901,7 +923,7 @@ def test_a_failed_extraction_keeps_the_safety_net_usable():
         context.client.post(_restore_url(context, target.id), headers=_auth(context))
 
         k8s = context.injector.get(KubernetesClient)
-        k8s.get_job.return_value = _job_with({"failed": 1})
+        k8s.get_job.return_value = V1Job(status=_failed_status())
         k8s.get_job_exit_code.return_value = EXIT_RESTORE_FAILED
         k8s.read_job_logs.return_value = '{"bytes": 500, "file_count": 2}\nrestore failed: corrupt archive'
 
@@ -919,11 +941,11 @@ def test_a_failed_extraction_keeps_the_safety_net_usable():
 def _restore_failed(context, *, pod=True, exit_code=None, logs=None, deadline=False):
     target = _seed(context, status_value=RestorePointStatus.READY)
     context.client.post(_restore_url(context, target.id), headers=_auth(context))
-    conditions = [V1JobCondition(type="Failed", status="True", reason="DeadlineExceeded")] if deadline else None
+    failed = _failed_status("DeadlineExceeded") if deadline else _failed_status()
     k8s = context.injector.get(KubernetesClient)
     # The Job the service built, so the reconciler sees it ran a safety copy first.
     created = k8s.create_job.call_args.args[1]
-    k8s.get_job.return_value = V1Job(spec=created.spec, status=V1JobStatus(failed=1, conditions=conditions))
+    k8s.get_job.return_value = V1Job(spec=created.spec, status=failed)
     k8s.get_pod_name_for_job.return_value = "rp-res-pod" if pod else None
     k8s.get_job_exit_code.return_value = exit_code
     k8s.read_job_logs.return_value = logs
@@ -1509,7 +1531,7 @@ def test_a_failed_restore_job_leaves_the_configuration_alone():
         _restoring_with_replay(context, _manifest_for(context, template_key="recorded-template"))
 
         k8s = context.injector.get(KubernetesClient)
-        k8s.get_job.return_value = _job_with({"failed": 1})
+        k8s.get_job.return_value = V1Job(status=_failed_status())
         k8s.read_job_logs.return_value = "restore failed: boom"
 
         with when("the Job failed and somebody reads the list"):
@@ -2066,7 +2088,7 @@ def test_wait_until_terminal_returns_a_failed_row():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
         seeded = _reconcilable(context)
         k8s = context.injector.get(KubernetesClient)
-        k8s.get_job.return_value = _job_with({"failed": 1})
+        k8s.get_job.return_value = V1Job(status=_failed_status())
         k8s.read_job_logs.return_value = "capture failed"
         service = context.injector.get(RestorePointService)
 
@@ -2136,7 +2158,7 @@ def _managed_update_restore_failed(context, *, exit_code, logs):
     )
     k8s = context.injector.get(KubernetesClient)
     created = k8s.create_job.call_args.args[1]
-    k8s.get_job.return_value = V1Job(spec=created.spec, status=V1JobStatus(failed=1))
+    k8s.get_job.return_value = V1Job(spec=created.spec, status=_failed_status())
     k8s.get_pod_name_for_job.return_value = "rp-res-pod"
     k8s.get_job_exit_code.return_value = exit_code
     k8s.read_job_logs.return_value = logs

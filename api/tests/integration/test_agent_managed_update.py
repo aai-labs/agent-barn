@@ -227,6 +227,13 @@ def _job_with(status_kwargs):
     return V1Job(status=V1JobStatus(**status_kwargs))
 
 
+def _failed_job():
+    """A Job that has given up, as the cluster reports it once it has no tries left."""
+    from kubernetes.client import V1JobCondition
+
+    return _job_with({"failed": 1, "conditions": [V1JobCondition(type="Failed", status="True")]})
+
+
 def _user_context(context) -> CurrentUserContext:
     return CurrentUserContext(
         user=context.user,
@@ -377,7 +384,7 @@ def test_a_rollback_with_no_pod_image_to_read_falls_back_to_the_effective_image(
 def test_a_managed_update_that_cannot_capture_leaves_the_agent_stopped_and_unchanged():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
         k8s = _k8s(context)
-        k8s.get_job.return_value = _job_with({"failed": 1})
+        k8s.get_job.return_value = _failed_job()
         k8s.read_job_logs.return_value = "capture failed: disk full"
         k8s.read_pod_logs.return_value = ""
         _pin(context, _OLD_IMAGE)
@@ -664,7 +671,7 @@ def _capture_succeeds_then_restore_fails(context, *, exit_code, logs):
         if captured is not None:
             return captured
         created = k8s.create_job.call_args.args[1]
-        created.status = _job_with({"failed": 1}).status
+        created.status = _failed_job().status
         return created
 
     k8s.get_job.side_effect = get_job
@@ -917,7 +924,7 @@ def test_an_update_without_a_backup_that_never_comes_up_leaves_the_agent_stopped
 
 def _capture_fails(context) -> None:
     k8s = _k8s(context)
-    k8s.get_job.return_value = _job_with({"failed": 1})
+    k8s.get_job.return_value = _failed_job()
     k8s.read_job_logs.return_value = "capture failed: disk full"
     k8s.read_pod_logs.return_value = ""
 
