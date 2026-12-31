@@ -1,0 +1,6 @@
+{
+  "runtimes": ["openclaw"],
+  "category": "fix",
+  "priority": "recommended",
+  "summary": "Pressing an option button in Telegram sends the choice to the Agent, instead of saying the action is no longer available."
+}
