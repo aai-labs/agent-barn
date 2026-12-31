@@ -22,7 +22,8 @@ from api.domains.communications.listen_in_post_repository import ListenInPostRep
 from api.domains.communications.models import CommunicationPlatform, ListenInPost, ListenInPostRead
 from api.domains.communications.repository import CommunicationConnectionRepository
 
-_MAX_AGE_SECONDS = 6 * 60 * 60
+# How long posts are kept, so also the oldest message a check can cover.
+LISTEN_IN_POST_RETENTION = timedelta(hours=6)
 _ROOM_SETTINGS = {
     CommunicationPlatform.SLACK: "listen_in_channel_ids",
     CommunicationPlatform.DISCORD: "listen_in_channel_ids",
@@ -38,7 +39,7 @@ class ListenInPostCreate(PydanticBaseModel):
     # The thread or topic inside the room; empty when the room has none.
     conversation_id: str = Field(default="", max_length=255)
     # How long ago the message being answered arrived; an age, because the Agent's clock may differ from ours.
-    age_seconds: float = Field(ge=0, le=_MAX_AGE_SECONDS)
+    age_seconds: float = Field(ge=0, le=LISTEN_IN_POST_RETENTION.total_seconds())
     # Empty for a message without text, such as an image.
     question: str = Field(default="", max_length=2000)
     text: str = Field(min_length=1, max_length=8000)
