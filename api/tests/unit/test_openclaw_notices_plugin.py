@@ -10,7 +10,7 @@ _PLUGIN = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "opencl
 _DRIVE = """
 const { default: plugin } = await import(process.argv[1]);
 let hook;
-plugin.register({ on: (name, handler) => { if (name === "before_agent_reply") hook = handler; }, registerTool() {}, registerAgentToolResultMiddleware() {} });
+plugin.register({ on: (name, handler) => { if (name === "before_agent_reply") hook = handler; }, registerTool() {}, registerAgentToolResultMiddleware() {}, registerTrustedToolPolicy() {} });
 console.log(JSON.stringify(hook(...JSON.parse(process.argv[2])) ?? null));
 """
 _DRIVE_PROGRESS = """
@@ -22,6 +22,7 @@ plugin.register({
   on: (name, handler) => { hooks[name] = handler; },
   registerTool: (made) => { factory = made; },
   registerAgentToolResultMiddleware: (handler) => { middleware = handler; },
+  registerTrustedToolPolicy() {},
 });
 const realNow = Date.now;
 let offset = 0;
@@ -49,6 +50,14 @@ for (const step of JSON.parse(process.argv[2])) {
   results.push(JSON.parse((await tool.execute("call", { message })).content[0].text));
 }
 console.log(JSON.stringify({ sent, results }));
+"""
+_DRIVE_BUTTONS = """
+const { default: plugin } = await import(process.argv[1]);
+let policy;
+plugin.register({ on() {}, registerTool() {}, registerAgentToolResultMiddleware() {}, registerTrustedToolPolicy: (made) => { policy = made; } });
+const [params, ctx] = JSON.parse(process.argv[2]);
+const changed = policy.evaluate({ toolName: "message", params }, ctx);
+console.log(JSON.stringify({ id: policy.id, matcher: policy.matcher, params: changed?.params ?? null }));
 """
 _MINUTE_MS = 60_000
 _SLACK = "agent:main:slack:channel:c1:thread:17.1"
@@ -163,11 +172,18 @@ def test_progress_is_refused_where_nobody_needs_it(ctx, answer):
     assert_that(output["sent"], equal_to([]))
 
 
-def test_the_manifest_declares_the_tool():
+def test_the_manifest_declares_what_the_plugin_registers():
     manifest = json.loads((_PLUGIN / "openclaw.plugin.json").read_text())
 
     assert_that(
-        manifest["contracts"], equal_to({"tools": ["agentbarn_progress"], "agentToolResultMiddleware": ["openclaw"]})
+        manifest["contracts"],
+        equal_to(
+            {
+                "tools": ["agentbarn_progress"],
+                "agentToolResultMiddleware": ["openclaw"],
+                "trustedToolPolicies": ["agentbarn-telegram-buttons"],
+            }
+        ),
     )
 
 
@@ -226,7 +242,7 @@ import { readFileSync } from "node:fs";
 const { default: plugin } = await import(process.argv[1]);
 const middlewares = [];
 const hooks = {};
-plugin.register({ on: (name, handler) => { hooks[name] = handler; }, registerTool() {}, registerAgentToolResultMiddleware: (handler) => middlewares.push(handler) });
+plugin.register({ on: (name, handler) => { hooks[name] = handler; }, registerTool() {}, registerAgentToolResultMiddleware: (handler) => middlewares.push(handler), registerTrustedToolPolicy() {} });
 const answers = JSON.parse(readFileSync(0, "utf8")).map(({ runId, ends, ...event }) => {
   if (ends) return hooks.agent_end({ runId }, { runId }) ?? null;
   const before = JSON.stringify(event.result);
@@ -309,3 +325,72 @@ def test_the_counts_of_old_turns_are_forgotten():
     answers = _terminates(*[_tool_result()] * 4, *others, _tool_result())
 
     assert_that([*answers[:4], answers[-1]], equal_to([False, False, False, None, False]))
+
+
+def _buttons_policy(params: dict, channel: str | None = "telegram") -> dict:
+    node = shutil.which("node")
+    assert node is not None, "node is required to exercise the OpenClaw plugin"
+    call = json.dumps([params, {"requester": {"channel": channel}} if channel else {}])
+    result = subprocess.run(
+        [node, "--input-type=module", "-e", _DRIVE_BUTTONS, (_PLUGIN / "index.js").as_uri(), call],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    return json.loads(result.stdout)
+
+
+def _lunch(*controls: dict, kind: str = "buttons", **params) -> dict:
+    return {
+        "action": "send",
+        "message": "Pick one",
+        **params,
+        "presentation": {"title": "Lunch", "blocks": [{"type": kind, kind: list(controls)}]},
+    }
+
+
+_CALLBACK = {"label": "Sushi", "action": {"type": "callback", "value": "lunch_sushi"}, "style": "primary"}
+_PLAIN = {"label": "Sushi", "value": "lunch_sushi", "style": "primary"}
+
+
+@pytest.mark.parametrize("kind", ["buttons", "options"])
+def test_a_telegram_choice_is_sent_as_a_plain_value(kind):
+    assert_that(_buttons_policy(_lunch(_CALLBACK, kind=kind))["params"], equal_to(_lunch(_PLAIN, kind=kind)))
+
+
+def test_a_choice_sent_to_telegram_from_another_chat_is_a_plain_value():
+    sent = _buttons_policy(_lunch(_CALLBACK, channel="telegram"), channel="slack")["params"]
+
+    assert_that(sent, equal_to(_lunch(_PLAIN, channel="telegram")))
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        _PLAIN,
+        {"label": "Menu", "action": {"type": "url", "url": "https://example.com"}},
+        {"label": "Status", "action": {"type": "command", "command": "/status"}},
+    ],
+)
+def test_other_telegram_buttons_keep_their_action(control):
+    assert_that(_buttons_policy(_lunch(control))["params"], equal_to(_lunch(control)))
+
+
+@pytest.mark.parametrize(
+    ("params", "channel"),
+    [
+        (_lunch(_CALLBACK), "slack"),
+        (_lunch(_CALLBACK, channel="slack"), "telegram"),
+        (_lunch(_CALLBACK), None),
+        ({"action": "send", "message": "Hello"}, "telegram"),
+    ],
+)
+def test_messages_without_telegram_buttons_are_not_changed(params, channel):
+    assert_that(_buttons_policy(params, channel)["params"], equal_to(None))
+
+
+def test_the_buttons_policy_uses_its_declared_name_and_covers_only_messages():
+    policy = _buttons_policy(_lunch(_CALLBACK))
+
+    assert_that([policy["id"], policy["matcher"]], equal_to(["agentbarn-telegram-buttons", ["message"]]))
