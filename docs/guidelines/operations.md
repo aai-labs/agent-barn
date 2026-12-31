@@ -134,10 +134,10 @@ comments on the pull request.
   webhook's history in Agent Barn. Re-running the job does not retry it.
 - **Setup:** the Agent needs a GitHub credential that can comment on this
   repository's pull requests, a read-only Jira credential, and its own Agent
-  Webhook for this repository in `token` mode. Store the webhook's URL and token
-  as the GitHub Actions secrets `AGENT_BARN_WEBHOOK_URL` and
-  `AGENT_BARN_WEBHOOK_SECRET`, and create the `agent-review` label. After
-  rotating the token, update the secret.
+  Webhook for this repository in `token` mode. Store the webhook's URL as the
+  GitHub Actions variable `AGENT_BARN_WEBHOOK_URL` and its token as the secret
+  `AGENT_BARN_WEBHOOK_SECRET`. Create the `agent-review` label to allow repeat
+  reviews. After rotating the token, update the secret.
 
 ## Deployment shape
 
