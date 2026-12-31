@@ -1,0 +1,6 @@
+{
+  "runtimes": ["hermes", "openclaw"],
+  "category": "improvement",
+  "priority": "recommended",
+  "summary": "Agents listening in on the same channel check what others already wrote before posting, so they repeat each other less."
+}
