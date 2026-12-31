@@ -69,6 +69,9 @@ const POSTING_ACTIONS = new Set([
 const QUESTION = /\?(?:\s|$)/;
 const DISCORD_SESSION = /:discord:channel:([^:]+)$/;
 const TELEGRAM_SESSION = /:telegram:group:([^:]+)(?::topic:([^:]+))?$/;
+// OpenClaw's own pattern for a Telegram target that names a topic (2026.8.2 parseTelegramTarget).
+const TELEGRAM_TOPIC_TARGET = /^(.+?):(?:(?:direct-topic|topic):)?(\d+)$/;
+const POST_WITHOUT_TEXT = "[a post without text]"; // the API rejects a room check without text
 const MESSAGE_WITHOUT_TEXT = "[User sent media without caption]"; // OpenClaw's own words for it
 const CHECK_TIMEOUT_MS = 3000;
 // The API rejects a room check over these limits.
@@ -273,12 +276,12 @@ function firstNamed(...values) {
   return values.map((value) => String(value ?? "").trim()).find(Boolean) ?? "";
 }
 
-function postTarget(params) {
-  const [id, topic = ""] = firstNamed(params?.target, params?.to, params?.channelId)
+function postTarget(params, platform) {
+  const target = firstNamed(params?.target, params?.to, params?.channelId)
     .toLowerCase()
-    .replace(/^(slack|discord|telegram):/, "")
-    .replace(/^(channel|group):/, "")
-    .split(":topic:");
+    .replace(/^(slack|discord|telegram|tg):/, "")
+    .replace(/^(channel|group):/, "");
+  const [, id = target, topic = ""] = (platform === "telegram" && TELEGRAM_TOPIC_TARGET.exec(target)) || [];
   return { id, topic };
 }
 
@@ -289,14 +292,14 @@ function postsToOneRoom(params) {
 
 function postsToRoom(params, room) {
   if (!postsToOneRoom(params)) return false;
-  const { id } = postTarget(params);
+  const { id } = postTarget(params, room.platform);
   // A Discord thread is a channel of its own, so either ID names where the run is.
   return !id || id === room.roomId.toLowerCase() || (room.platform === "discord" && id === room.conversationId);
 }
 
 function namesAnotherThread(run, params) {
   const { platform, roomId, conversationId } = run.room;
-  const { id, topic } = postTarget(params);
+  const { id, topic } = postTarget(params, platform);
   if (!postsToRoom(params, run.room)) {
     const isSibling = ({ room }) => room.platform === platform && room.roomId === roomId && room.conversationId === id;
     return platform === "discord" && postsToOneRoom(params) && [...heard.values()].some(isSibling);
@@ -312,7 +315,7 @@ function namesAnotherThread(run, params) {
 }
 
 function postText(params) {
-  return String(params?.message ?? params?.text ?? params?.caption ?? params?.pollQuestion ?? "");
+  return firstNamed(params?.message, params?.text, params?.caption, params?.pollQuestion) || POST_WITHOUT_TEXT;
 }
 
 // What people wrote in the run's conversation, or at the top level of its Slack channel, after its message.
@@ -323,14 +326,14 @@ function peopleSince(run) {
   // A Slack message ID is the time it was sent. Elsewhere the order OpenClaw handed them over has to do.
   const isLater = onSlack ? ({ id }) => id > run.message.id : ({ order }) => order > run.heardOrder;
   const later = [...heard.values()].filter(
-    ({ id, agent, room, fromPerson, text }) =>
+    ({ id, agent, room, fromPerson, text, fullText }) =>
       fromPerson &&
       text &&
       agent === run.agent &&
       room.platform === platform &&
       room.roomId === roomId &&
       ((onSlack && room.conversationId === conversationId) ||
-        (room.conversationId === (onSlack ? id : conversationId) && !QUESTION.test(text))),
+        (room.conversationId === (onSlack ? id : conversationId) && !QUESTION.test(fullText))),
   );
   const people = run.message?.id ? later.filter(isLater) : [];
   if (onSlack) people.sort((a, b) => (a.id < b.id ? -1 : 1));

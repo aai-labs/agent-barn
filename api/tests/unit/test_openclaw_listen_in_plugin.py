@@ -959,6 +959,10 @@ def test_a_session_that_names_no_known_conversation_is_not_checked(session: str,
         (_SLACK_SESSION, {"threadId": "1699.1", "replyTo": _ROOT_TS}, True),
         (_SLACK_SESSION, {"replyTo": "not-a-timestamp"}, True),
         ("agent:main:telegram:group:-100:topic:7", {"target": "telegram:group:-100:topic:7"}, True),
+        ("agent:main:telegram:group:-100:topic:7", {"target": "-100:7"}, True),
+        ("agent:main:telegram:group:-100:topic:7", {"target": "tg:-100:direct-topic:7"}, True),
+        ("agent:main:telegram:group:-100", {"target": "-100"}, True),
+        ("agent:main:telegram:group:-100:topic:7", {"target": "-200:7"}, False),
         (_SLACK_SESSION, {"target": "channel:COTHER"}, False),
         (_SLACK_SESSION, {"target": "COTHER", "to": _ROOM}, False),
         (_SLACK_SESSION, {"target": "#general"}, False),
@@ -988,6 +992,8 @@ _TELEGRAM_TOPIC = "agent:main:telegram:group:-100:topic:7"
         (_SESSION, {"threadId": "222"}),
         (_TELEGRAM_TOPIC, {"threadId": 8}),
         (_TELEGRAM_TOPIC, {"target": "telegram:group:-100:topic:8"}),
+        (_TELEGRAM_TOPIC, {"target": "-100:8"}),
+        (_TELEGRAM_TOPIC, {"target": "-100:direct-topic:8"}),
     ],
 )
 def test_a_post_to_another_thread_of_the_room_is_refused(session: str, params: dict, tmp_path: Path) -> None:
@@ -1147,6 +1153,23 @@ def test_the_request_stays_within_the_apis_limits(tmp_path: Path) -> None:
     assert_that((len(body["question"]), len(body["text"])), equal_to((2000, 8000)))
 
 
+@pytest.mark.parametrize(
+    ("post", "text"),
+    [
+        ({"action": "sendAttachment", "message": None}, "[a post without text]"),
+        ({"message": " "}, "[a post without text]"),
+        ({"message": "", "caption": "The schema"}, "The schema"),
+    ],
+    ids=["no text", "blank text", "a caption"],
+)
+def test_a_post_without_text_is_checked_like_any_other(post: dict, text: str, tmp_path: Path) -> None:
+    steps = [_room_event("r1", _ASKED), _message(**post), _message(call_id="c2")]
+    done = _with_room(steps, tmp_path, _refused(_ODINS), _ALLOWED)
+
+    assert "Agent Odin" in _reason(done["results"][1])
+    assert_that([check["body"]["text"] for check in done["requests"]], equal_to([text, "Use \\l."]))
+
+
 def test_a_message_without_text_asks_no_question(tmp_path: Path) -> None:
     done = _with_room([_room_event("r1", "#1 ana: [User sent media without caption]"), _message()], tmp_path, _ALLOWED)
 
@@ -1250,6 +1273,7 @@ def test_a_person_does_not_hold_back_a_post_that_cannot_be_checked(env: dict, tm
         (_says("2", "a bot", SenderIsBot=True), False),
         (_says("2", "  "), False),
         (_says("2", "And how do I list tables? Anyone?"), False),
+        (_says("2", "Some background first. " * 25 + "Anyone?"), False),
         (_says("2", "see https://example.test/docs?page=1"), True),
         (_says("2", "a thread", "agent:main:discord:channel:t1", ThreadParentId="c1"), False),
         (_says("2", "elsewhere", "agent:main:discord:channel:c2"), False),
@@ -1261,6 +1285,7 @@ def test_a_person_does_not_hold_back_a_post_that_cannot_be_checked(env: dict, tm
         "a bot",
         "no text",
         "a new question",
+        "a long new question",
         "a link with a query",
         "another thread",
         "another room",
