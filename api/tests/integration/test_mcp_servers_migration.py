@@ -11,7 +11,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from hamcrest import assert_that, empty, equal_to
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import MetaData, create_engine, inspect, text
 from sqlalchemy.engine import make_url
 from sqlmodel import SQLModel
 
@@ -68,7 +68,7 @@ def test_the_migration_creates_tables_matching_the_models_and_the_permission(dat
     command.upgrade(database.config, MCP_SERVERS_REVISION)
 
     with database.engine.connect() as connection:
-        diffs = compare_metadata(MigrationContext.configure(connection, opts={"compare_type": True}), SQLModel.metadata)
+        diffs = compare_metadata(MigrationContext.configure(connection, opts={"compare_type": True}), _models_copy())
     ours = [diff for diff in diffs if _touches(diff, _TABLES)]
     assert_that(ours, empty())
     assert_that(_permission_keys(database.engine), equal_to(["mcp_server.manage"]))
@@ -82,6 +82,19 @@ def test_downgrading_removes_the_tables_and_the_permission(database_before_mcp_s
 
     assert_that(_TABLES & set(inspect(database.engine).get_table_names()), empty())
     assert_that(_permission_keys(database.engine), empty())
+
+
+def _models_copy() -> MetaData:
+    """The models' tables, copied so the comparison can't change the ones the app uses.
+
+    This database is older than the models, and alembic_postgresql_enum replaces the type of
+    each enum column it finds missing. On the real tables, every later test in the process
+    would read those columns as plain strings.
+    """
+    copy = MetaData()
+    for table in SQLModel.metadata.tables.values():
+        table.to_metadata(copy)
+    return copy
 
 
 def _touches(diff, tables: set[str]) -> bool:
