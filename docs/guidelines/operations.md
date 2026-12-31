@@ -110,6 +110,35 @@ Alembic through the API chart migration hook described in
 
 Testing and verification commands live in [`testing.md`](testing.md).
 
+## Agent reviews of pull requests
+
+`../../.github/workflows/agent-review.yml` asks the PR Reviewer Agent on
+`agentbarn.k8s.aai-labs.com` to review pull requests into `staging`. It runs
+`../../api/request_agent_review.py`, which calls the Agent's
+[Agent Webhook](../features/agent-webhooks.md). The Agent posts its findings as
+comments on the pull request.
+
+- **When:** once when a pull request opens or leaves draft. Later pushes do not
+  start a review. To review the latest commit, add the `agent-review` label; to
+  ask again later, remove it and add it back. Drafts, forks (GitHub gives them
+  no secrets) and other target branches are skipped, with or without the label.
+  GitHub does not run the workflow while the pull request has merge conflicts.
+- **Once per commit:** the webhook's `event_id` is the repository, pull request
+  number and head commit, so re-running the job or adding the label again on the
+  same commit starts nothing new.
+- **Advisory:** the job passes once the Agent accepts the request (`SUBMITTED`)
+  and does not wait for the review, so a passing job does not mean the review
+  finished. `ci-gate` does not depend on it; do not make it a required check.
+- **When it fails:** the job log gives the reason. If the Agent did not take the
+  job, for example because it was stopped, retry the invocation from the
+  webhook's history in Agent Barn. Re-running the job does not retry it.
+- **Setup:** the Agent needs a GitHub credential that can comment on this
+  repository's pull requests, a read-only Jira credential, and its own Agent
+  Webhook for this repository in `token` mode. Store the webhook's URL and token
+  as the GitHub Actions secrets `AGENT_BARN_WEBHOOK_URL` and
+  `AGENT_BARN_WEBHOOK_SECRET`, and create the `agent-review` label. After
+  rotating the token, update the secret.
+
 ## Deployment shape
 
 The deployable services have independent Helm charts. `../../helmfile.yaml.gotmpl` controls release ordering, and `../../.github/workflows/deploy.yml` builds images and applies Helmfile. Read `../architecture/runtime-and-deployment.md` before changing runtime images, agent Kubernetes resources, chart wiring, migrations, or deployment order.

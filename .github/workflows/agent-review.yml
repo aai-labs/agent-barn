@@ -1,0 +1,37 @@
+name: Agent review
+
+# Asks the Agent Barn PR Reviewer to review a pull request into staging. It only
+# hands over the request: the review arrives later as comments on the PR.
+# See docs/guidelines/operations.md, "Agent reviews of pull requests".
+on:
+  pull_request:
+    types: [opened, ready_for_review, labeled]
+    branches: [staging]
+
+permissions:
+  contents: read
+
+jobs:
+  request-review:
+    # Forks get no secrets, so their pull requests are skipped.
+    if: >-
+      !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (github.event.action != 'labeled' || github.event.label.name == 'agent-review')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A PR opened with the label sends two events for one commit. One at a time,
+    # the second finds the first already submitted.
+    concurrency:
+      group: agent-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - name: Request agent review
+        env:
+          AGENT_BARN_WEBHOOK_URL: ${{ secrets.AGENT_BARN_WEBHOOK_URL }}
+          AGENT_BARN_WEBHOOK_SECRET: ${{ secrets.AGENT_BARN_WEBHOOK_SECRET }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 -m api.request_agent_review
