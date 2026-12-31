@@ -1247,7 +1247,6 @@ def test_a_person_does_not_hold_back_a_post_that_cannot_be_checked(env: dict, tm
     ("later", "counts"),
     [
         (_says("2", "in the channel"), True),
-        (_says("2", "@Odin a mention", WasMentioned=True), True),
         (_says("2", "a bot", SenderIsBot=True), False),
         (_says("2", "  "), False),
         (_says("2", "And how do I list tables? Anyone?"), False),
@@ -1259,7 +1258,6 @@ def test_a_person_does_not_hold_back_a_post_that_cannot_be_checked(env: dict, tm
     ],
     ids=[
         "the same channel",
-        "a mention",
         "a bot",
         "no text",
         "a new question",
@@ -1275,6 +1273,77 @@ def test_only_people_in_the_same_conversation_count(later: dict, counts: bool, t
 
     assert_that(done["results"][3] is not None, equal_to(counts))
     assert_that(done["requests"][0]["body"], has_entries(check_only=counts))
+
+
+_MENTION = _says("2", "@Odin which one would you pick?", WasMentioned=True)
+
+
+@pytest.mark.parametrize(
+    ("before", "replies"),
+    [
+        ([], []),
+        ([_message()], [_refused(_ODINS)]),
+        ([_message(), _message(call_id="c2")], [_refused(_ODINS), _refused(_THORS)]),
+    ],
+    ids=["before any try", "after a refusal", "after the final refusal"],
+)
+@pytest.mark.parametrize("bot", [False, True], ids=["from a person", "from a bot"])
+def test_a_mention_during_a_run_stops_its_checks(before: list, replies: list, bot: bool, tmp_path: Path) -> None:
+    mention = _says("2", "@Odin which one would you pick?", WasMentioned=True, SenderIsBot=bot)
+    steps = [*_asked_and_answered(*before, mention), _message(call_id="c8"), _message(call_id="c9", threadId="222")]
+    done = _with_room(steps, tmp_path, *replies)
+
+    assert_that(done["results"][-2:], equal_to([None, None]))
+    assert_that(len(done["requests"]), equal_to(len(replies)))
+
+
+def test_a_mention_that_arrives_during_the_check_lets_the_post_through(tmp_path: Path) -> None:
+    done = _with_room([*_asked_and_answered(), {"together": [_message(), _MENTION]}], tmp_path, _refused(_ODINS))
+
+    assert_that(done["results"][2], equal_to([None, None]))
+    assert_that(len(done["requests"]), equal_to(1))
+
+
+def test_a_mention_stops_the_checks_of_a_run_whose_message_was_never_seen(tmp_path: Path) -> None:
+    done = _with_room([_room_event("r1", _ASKED), _MENTION, _message()], tmp_path)
+
+    assert_that((done["results"][2], done["requests"]), equal_to((None, [])))
+
+
+def test_a_mention_in_the_slack_thread_stops_the_checks(tmp_path: Path) -> None:
+    mention = _says("1700000009.000100", "@Odin and you?", _QUESTION_THREAD, WasMentioned=True)
+    steps = [
+        _slack_says(_QUESTION_TS, "How do I list databases?"),
+        _room_event("r1", f"#{_QUESTION_TS} ana: How do I list databases?", session=_QUESTION_THREAD),
+        mention,
+        _message(session=_QUESTION_THREAD),
+    ]
+    done = _with_room(steps, tmp_path)
+
+    assert_that((done["results"][3], done["requests"]), equal_to((None, [])))
+
+
+@pytest.mark.parametrize(
+    "elsewhere",
+    [
+        _says("2", "@Odin hi", "agent:main:discord:channel:t1", ThreadParentId="c1", WasMentioned=True),
+        _says("2", "@Odin hi", "agent:main:discord:channel:c2", WasMentioned=True),
+        _says("2", "@Thor hi", "agent:bot-1:discord:channel:c1", WasMentioned=True),
+        _says("2", "it's \\l", WasMentioned=False),
+    ],
+    ids=["another thread", "another room", "another Agent's session", "not a mention"],
+)
+def test_a_run_is_still_checked_without_a_mention_in_its_conversation(elsewhere: dict, tmp_path: Path) -> None:
+    done = _with_room([*_asked_and_answered(elsewhere), _message()], tmp_path, _refused(_ODINS))
+
+    assert "Agent Odin" in _reason(done["results"][3])
+
+
+def test_a_mention_before_the_message_being_answered_does_not_stop_the_checks(tmp_path: Path) -> None:
+    mention = _says("0", "@Odin hi", WasMentioned=True)
+    done = _with_room([mention, *_asked_and_answered(), _message()], tmp_path, _refused(_ODINS))
+
+    assert "Agent Odin" in _reason(done["results"][3])
 
 
 def test_messages_before_the_one_being_answered_do_not_count(tmp_path: Path) -> None:

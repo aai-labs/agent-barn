@@ -30,6 +30,7 @@ An Agent listens in chosen shared channels without being mentioned, keeps the co
 - Fixed after it: on OpenClaw, the stored question and the shadow screen's message held text other plugins add to the prompt, including the Agent's Task list. Both now use only what the person wrote.
 - Fixed after it: an Agent refused because of a newer, unrelated question answered that one in the wrong thread, even when told not to. Such a question no longer refuses a post or is shown.
 - Fixed after it: on OpenClaw, a post that named another thread was checked against the run's own conversation. It is now refused.
+- Fixed after review: on OpenClaw, a mention that arrived during a listening run was steered into it, and the answer was then refused, with the mention itself shown as the reason. Seen live in Slack. A mention in the run's conversation now ends its checks.
 - Retested in Slack: stored questions held only the message, and unrelated questions sent seconds apart were each answered once, in their own thread.
 - Not verified live: Discord, several Agents in one Telegram group, two Hermes Agents together, and the refusal of a post that names another thread.
 

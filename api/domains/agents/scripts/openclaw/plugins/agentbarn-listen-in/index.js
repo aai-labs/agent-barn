@@ -20,7 +20,8 @@
 // unless it is in the message's own Slack thread. A check that fails or is
 // slow never stops a post. Once a run is allowed, its later posts go through unchecked.
 // A post that names another thread of the room is always refused: the check covers only the
-// conversation the run is in.
+// conversation the run is in. None of this holds once someone mentions the agent in the run's
+// conversation: OpenClaw can steer the mention into the run, and a mention is always answered.
 //
 // Shadow screen: when a room-event run ends, the Agent Barn API's decision model
 // is asked whether the message was worth a turn, and told whether the run posted.
@@ -336,6 +337,19 @@ function peopleSince(run) {
   return people.slice(-HISTORY_LIMIT);
 }
 
+function wasMentionedSince(run) {
+  const { platform, roomId, conversationId } = run.room;
+  return [...heard.values()].some(
+    ({ order, agent, room, mentioned }) =>
+      mentioned &&
+      order > run.heardOrder &&
+      agent === run.agent &&
+      room.platform === platform &&
+      room.roomId === roomId &&
+      room.conversationId === conversationId,
+  );
+}
+
 function refusal(posts, people) {
   const lines = posts.map((post) => {
     const question = oneLine(post.question, HISTORY_TEXT_CHARS);
@@ -433,6 +447,7 @@ export default {
         agent: agentOf({ sessionKey: event.sessionKey }),
         room,
         fromPerson: ctx.SenderIsBot !== true,
+        mentioned: ctx.WasMentioned === true,
         sender: oneLine(ctx.SenderName || ctx.SenderUsername || "Someone", HISTORY_NAME_CHARS),
         text: oneLine(ctx.RawBody ?? "", HISTORY_TEXT_CHARS),
         fullText: String(ctx.RawBody ?? "").trim().slice(0, SCREEN_TEXT_CHARS),
@@ -454,7 +469,7 @@ export default {
         reported: false,
         room: undefined,
         arrived: Date.now(),
-        heardOrder: undefined, // the message's place among those heard; unknown when it was never heard
+        heardOrder: heardCount, // the message's place among those heard; the run's own when it was never heard
         refused: false,
         seenIds: [], // other Agents' posts this run was refused for and shown
         check: undefined, // the room check in progress; posts made at once share it
@@ -471,7 +486,7 @@ export default {
         const text = asked?.fullText || firstParagraph(message.text);
         run.message = text ? { ...message, text } : undefined;
         run.arrived = asked?.arrived ?? run.arrived;
-        run.heardOrder = asked?.order;
+        run.heardOrder = asked?.order ?? run.heardOrder;
         run.room = asked?.room ?? roomOf(ctx.sessionKey ?? "");
         run.recent = earlierRoomMessages(event.messages, ctx.sessionKey);
       } catch (error) {
@@ -497,7 +512,7 @@ export default {
     });
 
     const refusePost = async (run, event, ctx) => {
-      if (!run.room) return undefined;
+      if (!run.room || wasMentionedSince(run)) return undefined;
       if (namesAnotherThread(run, event.params)) return { block: true, blockReason: OTHER_THREAD_REFUSAL };
       if (run.cleared || !postsToRoom(event.params, run.room)) return undefined;
       if (run.refusedForGood) return { block: true, blockReason: FINAL_REFUSAL };
@@ -505,7 +520,7 @@ export default {
         run.check = undefined;
       });
       const blockReason = await run.check;
-      return blockReason ? { block: true, blockReason } : undefined;
+      return blockReason && !wasMentionedSince(run) ? { block: true, blockReason } : undefined;
     };
 
     api.on("before_tool_call", (event, ctx) => {

@@ -425,10 +425,13 @@ Both runtimes name a place the same way, or their Agents would never see each ot
 
 On OpenClaw the guard checks posting actions of the `message` tool that go to the run's own room, in `before_tool_call`. Posts to another room, a room given by name, and `broadcast` go unchecked. A post that names another thread of the run's room is refused every time, without using up a try, because the check covers only the run's own conversation. A Discord thread named as the target is recognized only if the guard has seen a message in it. Two calls made at once share one check, and once a run is allowed, its later posts go unchecked unless the recorded send fails.
 
+**A mention during an OpenClaw listening run** ends its checks: every later post of that run goes through, even after a final refusal. By default OpenClaw steers such a mention into the running turn instead of giving it its own, so a refusal could leave the mention unanswered. The guard goes by `WasMentioned` in `reply_dispatch`, which replies to the Agent also set, for messages in the run's own conversation. The run keeps its [listen-in tools](#listen-in-tools). Hermes queues a mention that arrives during a turn, and a turn that takes one is never a listening turn.
+
 Known limits:
 
 - An Agent may ignore what it is shown and repeat it.
 - A listening Agent can still repeat what another Agent answered to a mention.
+- An OpenClaw Agent mentioned during a listening run can repeat an answer in that run, also when the mention gets a turn of its own.
 - Every Agent still runs its turn, so this doesn't lower cost.
 - If one Agent's send fails just after another went silent because of it, nobody answers.
 - An Agent is never shown its own earlier posts.
