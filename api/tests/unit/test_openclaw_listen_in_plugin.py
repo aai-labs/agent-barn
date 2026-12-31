@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from hamcrest import assert_that, close_to, ends_with, equal_to, has_entries
@@ -1301,7 +1302,7 @@ def test_only_people_in_the_same_conversation_count(later: dict, counts: bool, t
 
 
 _MENTION = _says("2", "@Odin which one would you pick?", WasMentioned=True)
-_RECORD_ONLY = {"age_seconds": 0, "seen_ids": [], "check_only": False}
+_RECORD_ONLY: dict[str, Any] = {"age_seconds": 0, "seen_ids": [], "check_only": False}
 
 
 @pytest.mark.parametrize(
