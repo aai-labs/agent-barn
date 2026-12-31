@@ -15,8 +15,9 @@
 // Before a room-event run posts to its own room, the Agent Barn API is asked whether
 // another Agent has posted in the conversation since the message arrived. If one has,
 // the post is refused and the Agent is shown those posts; it may try once more, and is
-// then stopped only by a post it hasn't seen. A check that fails or is slow never stops
-// a post. Once a run is allowed, its later posts go through unchecked.
+// then stopped only by a post it hasn't seen. What people wrote since then, on Slack also
+// at the top level of the channel, refuses only a run's first try. A check that fails or is
+// slow never stops a post. Once a run is allowed, its later posts go through unchecked.
 //
 // Shadow screen: when a room-event run ends, the Agent Barn API's decision model
 // is asked whether the message was worth a turn, and told whether the run posted.
@@ -77,7 +78,8 @@ const REFUSAL_FOOTER =
   "If this already answers the message, end your turn without posting. Post again only if yours answers a different question, or if this is wrong or missing something important.";
 
 const roomRuns = new Map(); // runId -> the room-event run: agent, message, recent messages, posted, room check
-const arrivals = new Map(); // session key and message ID -> when the message was sent, and a thread's parent channel
+const heard = new Map(); // session key and message ID -> the message, and the room it was sent in
+let heardCount = 0;
 const historyRead = new Map(); // sessionKey -> the channel lines read for it, once
 const slackNames = new Map(); // Slack user ID -> display name
 
@@ -239,7 +241,7 @@ async function listenInRequest(agent, path, method, body, timeoutMs) {
   });
 }
 
-function arrivalKey(sessionKey, messageId) {
+function heardKey(sessionKey, messageId) {
   return `${sessionKey} ${messageId}`;
 }
 
@@ -273,18 +275,40 @@ function postText(params) {
   return String(params?.message ?? params?.text ?? params?.caption ?? params?.pollQuestion ?? "");
 }
 
-function refusal(posts) {
+// What people wrote in the run's conversation, or at the top level of its Slack channel, after its message.
+function peopleSince(run) {
+  const { platform, roomId, conversationId } = run.room;
+  const onSlack = platform === "slack";
+  // A Slack message ID is the time it was sent. Elsewhere the order OpenClaw handed them over has to do.
+  const isLater = onSlack ? ({ id }) => id > run.message.id : ({ order }) => order > run.heardOrder;
+  const later = [...heard.values()].filter(
+    ({ id, agent, room, fromPerson, text }) =>
+      fromPerson &&
+      text &&
+      agent === run.agent &&
+      room.platform === platform &&
+      room.roomId === roomId &&
+      (room.conversationId === conversationId || (onSlack && room.conversationId === id)),
+  );
+  const people = run.message?.id ? later.filter(isLater) : [];
+  if (onSlack) people.sort((a, b) => (a.id < b.id ? -1 : 1));
+  return people.slice(-HISTORY_LIMIT);
+}
+
+function refusal(posts, people) {
   const lines = posts.map((post) => {
     const question = oneLine(post.question, HISTORY_TEXT_CHARS);
     const answering = question ? `, answering "${question}"` : "";
     return `Agent ${oneLine(post.agent_name, HISTORY_NAME_CHARS)}${answering}: "${oneLine(post.text, ANSWER_TEXT_CHARS)}"`;
   });
+  lines.push(...people.map(({ sender, text }) => `${sender}: "${text}"`));
   return [REFUSAL_HEADER, ...lines, REFUSAL_FOOTER].join("\n");
 }
 
 // Why this run may not post now; undefined when it may, which includes a room that could not be checked.
 async function checkRoom(run, params, callId, logger) {
   try {
+    const people = run.refused ? [] : peopleSince(run);
     const question = run.message?.text ?? "";
     const age = Math.max(0, (Date.now() - run.arrived) / 1000);
     const body = {
@@ -295,7 +319,8 @@ async function checkRoom(run, params, callId, logger) {
       question: question === MESSAGE_WITHOUT_TEXT ? "" : question.slice(0, CHECK_QUESTION_CHARS),
       text: postText(params).slice(0, CHECK_TEXT_CHARS),
       seen_ids: run.seenIds,
-      retry: run.seenIds.length > 0,
+      retry: run.refused,
+      check_only: people.length > 0,
     };
     const response = await listenInRequest(run.agent, "posts", "POST", body, CHECK_TIMEOUT_MS);
     if (response && !response.ok) throw new Error(`HTTP ${response.status}`);
@@ -305,8 +330,9 @@ async function checkRoom(run, params, callId, logger) {
       run.record = reply && { postId: reply.post_id, callId };
       return undefined;
     }
-    if (!reply.posts.length) throw new Error("refused without another Agent's post");
-    const reason = refusal(reply.posts);
+    if (!reply.posts.length && !people.length) throw new Error("refused without another Agent's post");
+    const reason = refusal(reply.posts, people);
+    run.refused = true;
     run.refusedForGood = run.seenIds.length > 0;
     run.seenIds = reply.posts.map((post) => post.id);
     return run.refusedForGood ? FINAL_REFUSAL : reason;
@@ -352,11 +378,23 @@ export default {
 
     api.on("reply_dispatch", (event) => {
       const ctx = event.ctx ?? {};
-      if (!event.sessionKey || !ctx.MessageSid) return undefined;
-      // A message can wait in OpenClaw's queue before this hook sees it, so its own time comes first.
-      const arrived = Number.isFinite(ctx.Timestamp) ? ctx.Timestamp : Date.now();
-      const parentId = ctx.ThreadParentId ? String(ctx.ThreadParentId) : undefined;
-      remember(arrivals, arrivalKey(event.sessionKey, ctx.MessageSid), { arrived, parentId });
+      const room = roomOf(event.sessionKey ?? "", ctx.ThreadParentId ? String(ctx.ThreadParentId) : undefined);
+      if (!room || !ctx.MessageSid) return undefined;
+      const key = heardKey(event.sessionKey, ctx.MessageSid);
+      // OpenClaw can hand over the same message twice; it keeps its first place and time.
+      if (heard.has(key)) return undefined;
+      heardCount += 1;
+      remember(heard, key, {
+        id: String(ctx.MessageSid),
+        order: heardCount,
+        // A message can wait in OpenClaw's queue before this hook sees it, so its own time comes first.
+        arrived: Number.isFinite(ctx.Timestamp) ? ctx.Timestamp : Date.now(),
+        agent: agentOf({ sessionKey: event.sessionKey }),
+        room,
+        fromPerson: ctx.SenderIsBot !== true,
+        sender: oneLine(ctx.SenderName || ctx.SenderUsername || "Someone", HISTORY_NAME_CHARS),
+        text: oneLine(ctx.RawBody ?? "", HISTORY_TEXT_CHARS),
+      });
       return undefined;
     });
 
@@ -373,6 +411,8 @@ export default {
         reported: false,
         room: undefined,
         arrived: Date.now(),
+        heardOrder: undefined, // the message's place among those heard; unknown when it was never heard
+        refused: false,
         seenIds: [], // other Agents' posts this run was refused for and shown
         check: undefined, // the room check in progress; posts made at once share it
         cleared: false,
@@ -384,9 +424,10 @@ export default {
       remember(roomRuns, ctx.runId, run);
       try {
         run.message = roomMessage(String(event.prompt ?? ""));
-        const noted = arrivals.get(arrivalKey(ctx.sessionKey, run.message?.id));
-        run.arrived = noted?.arrived ?? run.arrived;
-        run.room = roomOf(ctx.sessionKey ?? "", noted?.parentId);
+        const asked = heard.get(heardKey(ctx.sessionKey, run.message?.id));
+        run.arrived = asked?.arrived ?? run.arrived;
+        run.heardOrder = asked?.order;
+        run.room = asked?.room ?? roomOf(ctx.sessionKey ?? "");
         run.recent = earlierRoomMessages(event.messages, ctx.sessionKey);
       } catch (error) {
         run.message = undefined;
