@@ -12,18 +12,22 @@ from api.domains.communications.plugins.email import EmailPlatformPlugin
 from api.domains.communications.repository import _emits_health_event
 
 
-def maintenance(connections=None, operations=None):
+def maintenance(connections=None, operations=None, listen_in_posts=None):
     repository = connections or Mock()
     if connections is None:
         repository.list_enabled_email_page.return_value = []
     journal = operations or Mock()
     if operations is None:
         journal.prune_journal.return_value = 0
+    posts = listen_in_posts or Mock()
+    if listen_in_posts is None:
+        posts.prune.return_value = 0
     return CommunicationsMaintenance(
         config=Config(agent_token_encryption_key="test-key", communication_journal_retention_days=7),
         connections=repository,
         plugins=Mock(),
         operations=journal,
+        listen_in_posts=posts,
     )
 
 
@@ -117,6 +121,42 @@ def test_journal_backlog_is_batched_until_drained_then_waits_five_minutes():
     assert worker.operations.prune_journal.call_count == 2
     worker.operations.prune_journal.assert_called_with(retention_days=7, batch_size=2500)
     assert worker._next_journal_prune_at > datetime.now(UTC) + timedelta(minutes=4)
+
+
+def test_listen_in_posts_are_deleted_after_six_hours():
+    worker = maintenance()
+    earliest = datetime.now(UTC) - timedelta(hours=6)
+    asyncio.run(worker._reconcile())
+    latest = datetime.now(UTC) - timedelta(hours=6)
+    worker.listen_in_posts.prune.assert_called_once()
+    assert earliest <= worker.listen_in_posts.prune.call_args.kwargs["before"] <= latest
+
+
+def test_listen_in_post_backlog_is_batched_until_drained_then_waits_five_minutes():
+    worker = maintenance()
+    worker.listen_in_posts.prune.side_effect = [2500, 1]
+    for _ in range(3):
+        asyncio.run(worker._reconcile())
+    assert worker.listen_in_posts.prune.call_count == 2
+    assert worker.listen_in_posts.prune.call_args.kwargs["batch_size"] == 2500
+    assert worker._next_listen_in_post_prune_at > datetime.now(UTC) + timedelta(minutes=4)
+
+
+def test_listen_in_post_failure_retries_next_cycle_and_skips_nothing_else():
+    worker = maintenance()
+    worker.listen_in_posts.prune.side_effect = [RuntimeError("database starting"), 0]
+    asyncio.run(worker._reconcile())
+    asyncio.run(worker._reconcile())
+    assert worker.listen_in_posts.prune.call_count == 2
+    assert worker.operations.prune_journal.call_count == 1
+    assert worker.connections.list_enabled_email_page.call_count == 2
+
+
+def test_journal_failure_does_not_skip_listen_in_posts():
+    worker = maintenance()
+    worker.operations.prune_journal.side_effect = RuntimeError("database starting")
+    asyncio.run(worker._reconcile())
+    worker.listen_in_posts.prune.assert_called_once()
 
 
 def test_failed_cycle_retries_and_stop_interrupts_wait():

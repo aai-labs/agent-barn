@@ -9,6 +9,8 @@ from injector import inject, singleton
 
 from api.core.config import Config
 from api.domains.communications.error_details import normalize_communication_error
+from api.domains.communications.listen_in_post_repository import ListenInPostRepository
+from api.domains.communications.listen_in_posts import LISTEN_IN_POST_RETENTION
 from api.domains.communications.models import ConnectionObservedStatus
 from api.domains.communications.operations import CommunicationOperationalRepository
 from api.domains.communications.plugins.registry import PlatformPluginRegistry
@@ -18,6 +20,7 @@ from api.infrastructure.crypto import decrypt_token
 logger = logging.getLogger(__name__)
 _EMAIL_BATCH_SIZE = 100
 _JOURNAL_BATCH_SIZE = 2500
+_LISTEN_IN_POST_BATCH_SIZE = 2500
 
 
 @inject
@@ -30,8 +33,12 @@ class CommunicationsMaintenance:
     connections: CommunicationConnectionRepository
     plugins: PlatformPluginRegistry
     operations: CommunicationOperationalRepository
+    listen_in_posts: ListenInPostRepository
     _email_cursor: UUID | None = field(default=None, init=False)
     _next_journal_prune_at: datetime = field(default_factory=lambda: datetime.min.replace(tzinfo=UTC), init=False)
+    _next_listen_in_post_prune_at: datetime = field(
+        default_factory=lambda: datetime.min.replace(tzinfo=UTC), init=False
+    )
 
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
@@ -57,6 +64,17 @@ class CommunicationsMaintenance:
                     self._next_journal_prune_at = now + timedelta(minutes=5)
             except Exception:
                 logger.exception("Communication journal retention sweep failed; retrying")
+        if now >= self._next_listen_in_post_prune_at:
+            try:
+                removed = await asyncio.to_thread(
+                    self.listen_in_posts.prune,
+                    before=now - LISTEN_IN_POST_RETENTION,
+                    batch_size=_LISTEN_IN_POST_BATCH_SIZE,
+                )
+                if removed < _LISTEN_IN_POST_BATCH_SIZE:
+                    self._next_listen_in_post_prune_at = now + timedelta(minutes=5)
+            except Exception:
+                logger.exception("Listen-in post retention sweep failed; retrying")
         connections = await asyncio.to_thread(
             self.connections.list_enabled_email_page, after_id=self._email_cursor, limit=_EMAIL_BATCH_SIZE
         )
