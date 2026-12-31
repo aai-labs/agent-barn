@@ -1878,7 +1878,8 @@ def test_a_post_is_sent_once_the_room_check_allows_it(plugin, gateway_loop, ledg
     assert _post(plugin, "Use \\l.")["success"] is True
 
     [check] = ingest.requests
-    assert (check.method, check.key, check.timeout) == ("POST", "Bearer ingest-key", 3)
+    assert (check.method, check.key) == ("POST", "Bearer ingest-key")
+    assert 2.5 < check.timeout <= 3
     assert check.url == "http://ingest.test/ingest/v1/agents/agent-1/listen-in/posts"
     assert 0 <= check.body.pop("age_seconds") < 5
     assert check.body == {
@@ -2376,7 +2377,7 @@ def test_a_slack_reply_seen_twice_is_shown_once_in_order(plugin, gateway_loop, l
 def test_a_failed_slack_read_does_not_stop_the_post(
     plugin, gateway_loop, ledger, ingest, unaddressed, monkeypatch, caplog, failure
 ) -> None:
-    monkeypatch.setattr(plugin, "_CHECK_TIMEOUT", 0.05)
+    monkeypatch.setattr(plugin, "_SLACK_REPLIES_TIMEOUT", 0.05)
     ingest.replies = [_ALLOWED]
     _, sent = _slack_thread(plugin, **failure)
     _says_in_slack(plugin, "How do I list databases?", _QUESTION_TS)
@@ -2385,6 +2386,25 @@ def test_a_failed_slack_read_does_not_stop_the_post(
     assert _post(plugin)["success"] is True
     assert len(sent) == 1
     assert "could not read the Slack thread" in caplog.text
+
+
+def test_a_slow_slack_read_and_the_check_share_one_time_limit(
+    plugin, gateway_loop, ledger, ingest, unaddressed, monkeypatch
+) -> None:
+    monkeypatch.setattr(plugin, "_CHECK_TIMEOUT", 1.0)
+    monkeypatch.setattr(plugin, "_SLACK_REPLIES_TIMEOUT", 0.4)
+    ingest.replies = [_refused(_ODINS)]
+    _slack_thread(plugin, delay=2.0)
+    _says_in_slack(plugin, "How do I list databases?", _QUESTION_TS)
+    plugin._on_pre_llm_call()
+
+    assert "Agent Odin" in _post(plugin)["error"]
+    [check] = ingest.requests
+    assert 0.2 < check.timeout <= 0.6
+
+
+def test_the_slack_read_leaves_the_check_at_least_half_of_the_time(plugin) -> None:
+    assert plugin._SLACK_REPLIES_TIMEOUT <= plugin._CHECK_TIMEOUT / 2
 
 
 def test_the_slack_thread_is_read_only_before_the_first_try(plugin, gateway_loop, ledger, ingest, unaddressed) -> None:

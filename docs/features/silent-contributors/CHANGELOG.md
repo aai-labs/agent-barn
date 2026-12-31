@@ -33,6 +33,7 @@ An Agent listens in chosen shared channels without being mentioned, keeps the co
 - Fixed after review: on OpenClaw, a mention that arrived during a listening run was steered into it, and the answer was then refused, with the mention itself shown as the reason. Seen live in Slack. A mention in the run's conversation now ends its checks.
 - Fixed after review, on OpenClaw: a Telegram target written `<chat>:<topic>` went unchecked; a question longer than 450 characters counted as an answer; and a post without text was rejected by the API, which left the rest of the run unchecked.
 - Fixed after review: in a room with one conversation, such as a Discord channel, answers to two other questions could stop an Agent from answering its own. After a turn has been shown a post, only an answer to the same message stops it. Posts left out of a refusal, because more than 15 were new, no longer stop it either.
+- Fixed after review: the Hermes check could take 6 seconds, 3 for reading the Slack thread and 3 for the API. Both now share 3 seconds, and the read gets at most half.
 - Retested in Slack: stored questions held only the message, and unrelated questions sent seconds apart were each answered once, in their own thread.
 - Not verified live: Discord, several Agents in one Telegram group, two Hermes Agents together, and the refusal of a post that names another thread.
 

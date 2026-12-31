@@ -16,8 +16,8 @@ the room in part.
 
 Before sending, the turn asks the Agent Barn API whether another Agent has posted in
 the conversation since the message arrived. If one has, the post is refused and the
-Agent is shown those posts; it may try once more, and is then stopped only by a post
-it hasn't seen. What people wrote since then refuses only a turn's first try. On Slack
+Agent is shown those posts; it may try once more, and is then stopped only by a newer
+answer to the same message. What people wrote since then refuses only a turn's first try. On Slack
 that includes top-level messages in the channel, and the thread is read for it, because
 Hermes drops thread replies that don't mention the Agent. A new question doesn't count
 unless it is in the message's own Slack thread. A check that fails or is slow
@@ -158,6 +158,8 @@ _SCREEN_TEXT_CHARS = 8000
 _SCREEN_RECENT_CHARS = 2000
 _SCREEN_SENDER_CHARS = 200
 _CHECK_TIMEOUT = 3
+# Part of the time above, so a slow Slack still leaves time to ask the API.
+_SLACK_REPLIES_TIMEOUT = 1.5
 # The API rejects a room check over these limits.
 _CHECK_MAX_AGE = 21_600
 _CHECK_QUESTION_CHARS = 2000
@@ -839,7 +841,7 @@ def _slack_replies(asked: _Asked) -> dict[str | None, _Reply]:
         return {}
     future = asyncio.run_coroutine_threadsafe(_fetch_slack_replies(adapter, asked), _loop)
     try:
-        return future.result(timeout=_CHECK_TIMEOUT)
+        return future.result(timeout=_SLACK_REPLIES_TIMEOUT)
     except Exception as exc:
         future.cancel()
         logger.warning("agentbarn-listen-in could not read the Slack thread: %r", exc)
@@ -881,6 +883,7 @@ def _check_room(turn: _Turn, text: str) -> tuple[str | None, list[_Answer], list
     identity = _identity()
     if asked is None or not _has_identity(identity):
         return None, [], []
+    deadline = time.monotonic() + _CHECK_TIMEOUT
     replies = [] if turn.refused else _people_since(asked)
     body = {
         "platform": asked.platform,
@@ -895,7 +898,7 @@ def _check_room(turn: _Turn, text: str) -> tuple[str | None, list[_Answer], list
     }
     try:
         request = _listen_in_request(identity, "posts", "POST", body)
-        with urllib.request.urlopen(request, timeout=_CHECK_TIMEOUT) as response:
+        with urllib.request.urlopen(request, timeout=deadline - time.monotonic()) as response:
             reply = json.loads(response.read())
         if reply["allowed"]:
             return str(reply["post_id"]), [], []

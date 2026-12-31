@@ -15,7 +15,7 @@
 // Before a room-event run posts to its own room, the Agent Barn API is asked whether
 // another Agent has posted in the conversation since the message arrived. If one has,
 // the post is refused and the Agent is shown those posts; it may try once more, and is
-// then stopped only by a post it hasn't seen. What people wrote since then, on Slack also
+// then stopped only by a newer answer to the same message. What people wrote since then, on Slack also
 // at the top level of the channel, refuses only a run's first try. A new question doesn't count
 // unless it is in the message's own Slack thread. A check that fails or is
 // slow never stops a post. Once a run is allowed, its later posts go through unchecked.
