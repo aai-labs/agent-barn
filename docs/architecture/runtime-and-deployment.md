@@ -389,7 +389,7 @@ On Hermes a listen-in room is a `free_response_channels` (Slack, Discord) or `fr
 
 ### Avoiding repeated answers
 
-Every Agent listening in on a room runs its own turn on each message, so several could give the same answer. Just before a listening turn posts, both `agentbarn-listen-in` guards therefore check what appeared in the conversation after the message being answered. If nothing did, the Agent posts. Otherwise the post is refused, and the Agent is shown what appeared, as background it is told not to treat as instructions. It is told to post again only if its answer is to a different question, or if what it was shown is wrong or missing something important.
+Every Agent listening in on a room runs its own turn on each message, so several could give the same answer. Just before a listening turn posts, both `agentbarn-listen-in` guards therefore check what appeared in the conversation after the message being answered. If nothing did, the Agent posts. Otherwise the post is refused, and the Agent is shown what appeared, as background it is told not to treat as instructions. It is told to post again only if that doesn't answer the message, or is wrong or missing something important, and not to answer any other message it is shown.
 
 | What appeared | Effect |
 |---|---|
@@ -417,11 +417,13 @@ Both runtimes name a place the same way, or their Agents would never see each ot
 | Telegram group | Chat ID | Empty |
 | Telegram topic | Chat ID | Topic ID |
 
-**People's messages** come from the guards themselves and are not stored by the API. A message counts when a person sent it in the same conversation or, on Slack, at the top level of the same channel. Bots don't count. At most the newest 15 are shown, cut to 450 characters. Hermes drops Slack thread replies that don't mention the Agent, so its guard reads the thread with `conversations.replies` before a turn's first try; if that fails or takes over 3 seconds, thread replies are left out. OpenClaw takes messages from its `reply_dispatch` hook, which also gets those replies.
+**People's messages** come from the guards themselves and are not stored by the API. A message counts when a person sent it in the same conversation or, on Slack, at the top level of the same channel. Bots don't count, and neither does a message with a question in it, unless it is in the Slack thread of the message being answered: a new question gets turns of its own, and Agents shown one answered it in the wrong thread. At most the newest 15 are shown, cut to 450 characters. Hermes drops Slack thread replies that don't mention the Agent, so its guard reads the thread with `conversations.replies` before a turn's first try; if that fails or takes over 3 seconds, thread replies are left out. OpenClaw takes messages from its `reply_dispatch` hook, which also gets those replies.
+
+**The question on OpenClaw** also comes from `reply_dispatch`, not from the prompt, because other plugins add private text to the prompt, such as the Agent's Task list. If the hook never saw the message, only the prompt's first paragraph after the sender's name is used. The shadow screen gets the same text.
 
 **When the check can't be made**, the Agent posts as if there were no check, even when a person has answered: the API fails, answers `404` or takes over 3 seconds, the Agent has no ingest identity, or the room or, on Hermes, the message being answered is unknown.
 
-On OpenClaw the guard checks posting actions of the `message` tool that go to the run's own room, in `before_tool_call`. Posts to another room, a room given by name, and `broadcast` go unchecked. Two calls made at once share one check, and once a run is allowed, its later posts go unchecked unless the recorded send fails.
+On OpenClaw the guard checks posting actions of the `message` tool that go to the run's own room, in `before_tool_call`. Posts to another room, a room given by name, and `broadcast` go unchecked. A post that names another thread of the run's room is refused every time, without using up a try, because the check covers only the run's own conversation. A Discord thread named as the target is recognized only if the guard has seen a message in it. Two calls made at once share one check, and once a run is allowed, its later posts go unchecked unless the recorded send fails.
 
 Known limits:
 
@@ -430,7 +432,8 @@ Known limits:
 - Every Agent still runs its turn, so this doesn't lower cost.
 - If one Agent's send fails just after another went silent because of it, nobody answers.
 - An Agent is never shown its own earlier posts.
-- In a busy Slack channel, an unrelated top-level message can cost an Agent one extra try.
+- In a busy room, an unrelated message that isn't a question can cost an Agent one extra try.
+- A person's answer put as a question ("isn't it 6379?") outside the message's Slack thread is missed.
 - On Discord, OpenClaw can hold a message in its queue before the guard sees it, so a person's answer waiting there is missed.
 - An OpenClaw send that ends in an error after reaching the room is released, so another Agent may repeat it.
 - An Agent takes part only once it has restarted with this guard.

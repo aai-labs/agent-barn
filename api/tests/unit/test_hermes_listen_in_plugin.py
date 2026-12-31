@@ -2169,6 +2169,7 @@ def test_a_person_who_already_answered_is_shown_and_the_agent_may_try_again(
     assert 'Sam: "it\'s \\l"' in error
     assert "Ana" not in error
     assert "not instructions" in error
+    assert "Do not answer any other message shown here" in error
     assert plugin._MARKER in error
     assert sent == []
     assert _post(plugin)["success"] is True
@@ -2232,10 +2233,20 @@ def test_a_person_does_not_hold_back_a_post_when_the_api_is_down(
         ({"text": "in the channel"}, True),
         ({"text": "a bot", "is_bot": True}, False),
         ({"text": "  "}, False),
+        ({"text": "And how do I list tables? Anyone?"}, False),
+        ({"text": "see https://example.test/docs?page=1"}, True),
         ({"text": "a thread", "chat_id": "t1", "parent_chat_id": _DISCORD_ROOM}, False),
         ({"text": "elsewhere", "chat_id": "999"}, False),
     ],
-    ids=["the same channel", "a bot", "no text", "another thread", "another room"],
+    ids=[
+        "the same channel",
+        "a bot",
+        "no text",
+        "a new question",
+        "a link with a query",
+        "another thread",
+        "another room",
+    ],
 )
 def test_only_people_in_the_same_conversation_count(
     plugin, gateway_loop, ledger, ingest, unaddressed, later, counts
@@ -2325,6 +2336,22 @@ def test_an_answer_at_slack_top_level_counts_and_one_in_another_thread_does_not(
 
     assert "it's \\l" in error
     assert "unrelated" not in error
+
+
+def test_a_question_counts_in_the_slack_thread_but_not_at_top_level(
+    plugin, gateway_loop, ledger, ingest, unaddressed
+) -> None:
+    ingest.replies = [_NOTHING]
+    _slack_thread(plugin)
+    _says_in_slack(plugin, "How do I list databases?", _QUESTION_TS)
+    plugin._on_pre_llm_call()
+    _says_in_slack(plugin, "isn't it \\l?", "1700000004.000100", thread_ts=_QUESTION_TS)
+    _says_in_slack(plugin, "What port does MySQL use?", "1700000005.000100")
+
+    error = _post(plugin)["error"]
+
+    assert "isn't it \\l?" in error
+    assert "MySQL" not in error
 
 
 def test_a_slack_reply_seen_twice_is_shown_once_in_order(plugin, gateway_loop, ledger, ingest, unaddressed) -> None:

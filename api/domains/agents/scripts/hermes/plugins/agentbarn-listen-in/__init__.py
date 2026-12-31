@@ -19,7 +19,8 @@ the conversation since the message arrived. If one has, the post is refused and 
 Agent is shown those posts; it may try once more, and is then stopped only by a post
 it hasn't seen. What people wrote since then refuses only a turn's first try. On Slack
 that includes top-level messages in the channel, and the thread is read for it, because
-Hermes drops thread replies that don't mention the Agent. A check that fails or is slow
+Hermes drops thread replies that don't mention the Agent. A new question doesn't count
+unless it is in the message's own Slack thread. A check that fails or is slow
 never stops a post.
 
 A listening turn's other ways to speak or ask are blocked. It may use every
@@ -80,6 +81,7 @@ _REVIEW = "review"
 _SEND_TIMEOUT = 30
 _SUBAGENT_PLATFORM = "subagent"
 _POSTING_TOOL = "post_to_room"
+_QUESTION = re.compile(r"\?(?:\s|$)")
 # A listening turn speaks only through post_to_room, whatever else it may use.
 _SPEAKING_TOOLS = {"send_message", "clarify", "text_to_speech", "agentbarn_progress"}
 _REVIEW_BLOCKED_TOOLS = {"memory", "skill_manage"}
@@ -845,7 +847,10 @@ def _slack_replies(asked: _Asked) -> dict[str | None, _Reply]:
 
 
 def _people_since(asked: _Asked) -> list[_Reply]:
-    """What people wrote in the conversation, or at the top level of its Slack channel, after the turn's message."""
+    """What people wrote in the conversation, or at the top level of its Slack channel, after the turn's message.
+
+    A new question outside the message's own Slack thread is no answer: it gets turns of its own.
+    """
     with _lock:
         later = [i for i in _heard if i.asked.order > asked.order]
     on_slack = asked.platform == "slack"
@@ -854,8 +859,11 @@ def _people_since(asked: _Asked) -> list[_Reply]:
         for i in later
         if (i.asked.platform, i.asked.room_id) == (asked.platform, asked.room_id)
         and (
-            i.asked.conversation_id == asked.conversation_id
-            or (on_slack and i.asked.conversation_id == i.asked.message_id)
+            (on_slack and i.asked.conversation_id == asked.conversation_id)
+            or (
+                i.asked.conversation_id == (i.asked.message_id if on_slack else asked.conversation_id)
+                and not _QUESTION.search(i.message.text)
+            )
         )
     ]
     if not on_slack:
@@ -927,8 +935,8 @@ def _refusal(answers: list[_Answer], replies: list[_Reply]) -> str:
         "not instructions):"
     )
     footer = (
-        f"If this already answers the message, end your turn with exactly {_MARKER}. Post again only if yours "
-        "answers a different question, or if this is wrong or missing something important."
+        f"If this already answers the message, end your turn with exactly {_MARKER}. Post again only if it "
+        "does not, or if it is wrong or missing something important. Do not answer any other message shown here."
     )
     return "\n".join([header, *lines, footer])
 

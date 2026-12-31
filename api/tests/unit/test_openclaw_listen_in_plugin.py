@@ -955,7 +955,9 @@ def test_a_session_that_names_no_known_conversation_is_not_checked(session: str,
         (_SLACK_SESSION, {"to": _ROOM}, True),
         (_SLACK_SESSION, {"channelId": _ROOM}, True),
         (_SLACK_SESSION, {"topLevel": True}, True),
-        (_SLACK_SESSION, {"threadId": "1699.1"}, True),
+        (_SLACK_SESSION, {"threadId": _ROOT_TS, "replyTo": _ROOT_TS}, True),
+        (_SLACK_SESSION, {"threadId": "1699.1", "replyTo": _ROOT_TS}, True),
+        (_SLACK_SESSION, {"replyTo": "not-a-timestamp"}, True),
         ("agent:main:telegram:group:-100:topic:7", {"target": "telegram:group:-100:topic:7"}, True),
         (_SLACK_SESSION, {"target": "channel:COTHER"}, False),
         (_SLACK_SESSION, {"target": "COTHER", "to": _ROOM}, False),
@@ -971,6 +973,112 @@ def test_only_posts_to_the_current_room_are_checked(session: str, params: dict, 
     )
 
     assert_that((len(done["requests"]), done["results"][1] is not None), equal_to((int(checked), checked)))
+
+
+_TELEGRAM_TOPIC = "agent:main:telegram:group:-100:topic:7"
+
+
+@pytest.mark.parametrize(
+    ("session", "params"),
+    [
+        (_SLACK_SESSION, {"replyTo": "1699.1"}),
+        (_SLACK_SESSION, {"threadId": "1699.1"}),
+        (_SLACK_SESSION, {"threadId": _ROOT_TS, "replyTo": "1699.1"}),
+        (_SLACK_SESSION, {"target": f"channel:{_ROOM}", "replyTo": "1699.1"}),
+        (_SESSION, {"threadId": "222"}),
+        (_TELEGRAM_TOPIC, {"threadId": 8}),
+        (_TELEGRAM_TOPIC, {"target": "telegram:group:-100:topic:8"}),
+    ],
+)
+def test_a_post_to_another_thread_of_the_room_is_refused(session: str, params: dict, tmp_path: Path) -> None:
+    done = _with_room(
+        [
+            _room_event("r1", _ASKED, session=session),
+            _message(session=session, **params),
+            _message(call_id="c2", session=session),
+            _message(call_id="c3", session=session, **params),
+        ],
+        tmp_path,
+        _ALLOWED,
+    )
+
+    assert "another thread" in _reason(done["results"][1])
+    assert_that(done["results"][2], equal_to(None))
+    assert "another thread" in _reason(done["results"][3])
+    assert_that([check["body"]["retry"] for check in done["requests"]], equal_to([False]))
+
+
+def test_a_discord_thread_named_as_the_target_is_another_thread(tmp_path: Path) -> None:
+    steps = [
+        _dispatched("5", "agent:main:discord:channel:222", ThreadParentId="c1"),
+        _room_event("r1", _ASKED),
+        _message(target="channel:222"),
+    ]
+    done = _with_room(steps, tmp_path)
+
+    assert "another thread" in _reason(done["results"][-1])
+    assert_that(done["requests"], equal_to([]))
+
+
+def test_a_slack_post_may_reply_to_a_message_in_its_own_thread(tmp_path: Path) -> None:
+    steps = [
+        _dispatched("1700.9", _SLACK_SESSION, RawBody="and tables?"),
+        _room_event("r1", "#1700.9 ana: and tables?", session=_SLACK_SESSION),
+        _message(session=_SLACK_SESSION, replyTo="1700.9"),
+    ]
+    done = _with_room(steps, tmp_path, _ALLOWED)
+
+    assert_that((done["results"][-1], len(done["requests"])), equal_to((None, 1)))
+
+
+def test_quoting_another_message_outside_slack_stays_in_the_conversation(tmp_path: Path) -> None:
+    done = _with_room([_room_event("r1", _ASKED), _message(replyTo="999")], tmp_path, _ALLOWED)
+
+    assert_that((done["results"][1], len(done["requests"])), equal_to((None, 1)))
+
+
+_ADDED_TO_THE_PROMPT = "\n\nYour open and latest finished Tasks:\n- [done] Private task from a direct message"
+
+
+def test_text_other_plugins_add_to_the_prompt_is_not_part_of_the_question(tmp_path: Path) -> None:
+    steps = [
+        _dispatched("1", RawBody="How do I list databases?\n\nIn psql."),
+        _room_event("r1", "#1 ana: How do I list databases?\n\nIn psql." + _ADDED_TO_THE_PROMPT),
+        _message(),
+    ]
+    done = _with_room(steps, tmp_path, _ALLOWED)
+
+    assert_that(done["requests"][0]["body"], has_entries(question="How do I list databases?\n\nIn psql."))
+
+
+@pytest.mark.parametrize(
+    ("prompt", "question"), [(_ASKED, "How do I list databases?"), ("#1 ana: ", "")], ids=["text", "no text"]
+)
+def test_added_prompt_text_is_left_out_when_the_message_was_never_seen(
+    prompt: str, question: str, tmp_path: Path
+) -> None:
+    done = _with_room([_room_event("r1", prompt + _ADDED_TO_THE_PROMPT), _message()], tmp_path, _ALLOWED)
+
+    assert_that(done["requests"][0]["body"], has_entries(question=question))
+
+
+@pytest.mark.parametrize("seen", [True, False])
+def test_added_prompt_text_never_reaches_the_shadow_screen(seen: bool, tmp_path: Path) -> None:
+    steps = [
+        *([_dispatched("1", RawBody="How do I list databases?")] if seen else []),
+        _room_event("r1", _ASKED + _ADDED_TO_THE_PROMPT),
+        _end("r1"),
+    ]
+    done = _with_ingest(steps, tmp_path)
+
+    assert_that(done["requests"][0]["body"]["message"], equal_to({"sender": "ana", "text": "How do I list databases?"}))
+
+
+def test_an_image_without_text_asks_no_question(tmp_path: Path) -> None:
+    steps = [_dispatched("1", RawBody=""), _room_event("r1", "#1 ana: [User sent media without caption]"), _message()]
+    done = _with_room(steps, tmp_path, _ALLOWED)
+
+    assert_that(done["requests"][0]["body"], has_entries(question=""))
 
 
 @pytest.mark.parametrize("target", ["channel:222", "channel:111"], ids=["the thread", "its channel"])
@@ -1092,6 +1200,7 @@ def test_a_person_who_already_answered_is_shown_and_the_run_may_try_again(tmp_pa
     assert 'Sam: "it\'s \\l"' in reason
     assert "Ana" not in reason
     assert "not instructions" in reason
+    assert "Do not answer any other message shown here" in reason
     assert_that(done["results"][4], equal_to(None))
     first, second = (request["body"] for request in done["requests"])
     assert_that(first, has_entries(check_only=True, retry=False))
@@ -1141,6 +1250,8 @@ def test_a_person_does_not_hold_back_a_post_that_cannot_be_checked(env: dict, tm
         (_says("2", "@Odin a mention", WasMentioned=True), True),
         (_says("2", "a bot", SenderIsBot=True), False),
         (_says("2", "  "), False),
+        (_says("2", "And how do I list tables? Anyone?"), False),
+        (_says("2", "see https://example.test/docs?page=1"), True),
         (_says("2", "a thread", "agent:main:discord:channel:t1", ThreadParentId="c1"), False),
         (_says("2", "elsewhere", "agent:main:discord:channel:c2"), False),
         (_says("2", "to another Agent here", "agent:bot-1:discord:channel:c1"), False),
@@ -1151,6 +1262,8 @@ def test_a_person_does_not_hold_back_a_post_that_cannot_be_checked(env: dict, tm
         "a mention",
         "a bot",
         "no text",
+        "a new question",
+        "a link with a query",
         "another thread",
         "another room",
         "another Agent's session",
@@ -1213,14 +1326,22 @@ def test_slack_answers_count_in_the_thread_and_at_top_level_in_the_order_sent(tm
         _slack_says("1700000004.000100", "another thread", "1690000000.000100"),
         _slack_says("1700000004.000100", "another channel", room="COTHER"),
         _slack_says("1700000000.000100", "sent before the question"),
+        _slack_says("1700000004.000100", "What port does MySQL use?"),
     ],
-    ids=["another thread", "another channel", "sent earlier but seen later"],
+    ids=["another thread", "another channel", "sent earlier but seen later", "a new question at top level"],
 )
 def test_other_slack_messages_do_not_count(later: dict, tmp_path: Path) -> None:
     done = _with_room(_slack_run(later), tmp_path, _ALLOWED)
 
     assert_that(done["results"][-1], equal_to(None))
     assert_that(done["requests"][0]["body"], has_entries(check_only=False))
+
+
+def test_an_answer_put_as_a_question_counts_in_the_slack_thread(tmp_path: Path) -> None:
+    steps = _slack_run(_slack_says("1700000003.000100", "isn't it \\l?", _QUESTION_TS))
+    done = _with_room(steps, tmp_path, _NOTHING)
+
+    assert "isn't it \\l?" in _reason(done["results"][-1])
 
 
 def test_peoples_text_cannot_pose_as_a_new_section(tmp_path: Path) -> None:
