@@ -2,10 +2,11 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
-from hamcrest import assert_that, equal_to, has_entries
+from hamcrest import assert_that, close_to, equal_to, has_entries
 
 _PLUGIN = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "openclaw" / "plugins" / "agentbarn-listen-in"
 _DRIVER = Path(__file__).parents[1] / "fixtures" / "openclaw_hook_driver.mjs"
@@ -63,6 +64,10 @@ def _mention_run(run_id: str, session: str = _SESSION) -> dict:
 
 def _tool(name: str, run_id: str, session: str = _SESSION) -> dict:
     return {"hook": "before_tool_call", "event": {"toolName": name}, "ctx": {"sessionKey": session, "runId": run_id}}
+
+
+def _dispatched(message_id: str, session: str = _SESSION, **ctx: object) -> dict:
+    return {"hook": "reply_dispatch", "event": {"sessionKey": session, "ctx": {"MessageSid": message_id, **ctx}}}
 
 
 @pytest.mark.parametrize("tool", ["exec", "write", "apply_patch", "cron", "message", "web_search"])
@@ -158,25 +163,22 @@ def test_runs_in_one_session_keep_their_own_decision(tmp_path: Path) -> None:
 
 
 def test_dispatched_messages_without_a_run_cannot_shift_later_runs(tmp_path: Path) -> None:
-    node = shutil.which("node")
-    assert node is not None
-    hooks = subprocess.run(
+    results = _run(
         [
-            node,
-            "--input-type=module",
-            "-e",
-            (
-                f"const m = await import({json.dumps((_PLUGIN / 'index.js').as_uri())}); const names = [];"
-                " m.default.register({ on: (name) => names.push(name) }); console.log(JSON.stringify(names));"
-            ),
+            _dispatched("1"),
+            _dispatched("2"),
+            _mention_run("r1"),
+            _room_event_run("r2"),
+            _tool("exec", "r1"),
+            _tool("exec", "r2"),
         ],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=True,
+        tmp_path,
+        _LIMITED,
     )
 
-    assert "reply_dispatch" not in json.loads(hooks.stdout)
+    assert_that(results[:2], equal_to([None, None]))
+    assert_that(results[4], equal_to(None))
+    assert_that(results[5], has_entries(block=True))
 
 
 def test_a_tool_call_without_a_run_id_on_its_context_uses_the_event_run_id(tmp_path: Path) -> None:
@@ -685,3 +687,379 @@ def test_a_failed_report_changes_nothing_for_the_run(ingest: int | dict, tmp_pat
 
     assert_that(done["results"][1], has_entries(block=True))
     assert_that(done["results"][2], equal_to(None))
+
+
+_POST_ID = "0197b0c0-0000-7000-8000-000000000001"
+_ODINS = {
+    "id": "0197b0c0-0000-7000-8000-000000000002",
+    "agent_name": "Odin",
+    "question": "How do I list databases?",
+    "text": "Use \\l in psql.",
+}
+_THORS = {"id": "0197b0c0-0000-7000-8000-000000000003", "agent_name": "Thor", "question": "", "text": "It is \\l."}
+_ALLOWED = {"allowed": True, "post_id": _POST_ID, "posts": []}
+_FINAL = "Not posted: another Agent has just answered. End your turn without posting."
+_ASKED = "#1 ana: How do I list databases?"
+
+
+def _refused(*posts: dict) -> dict:
+    return {"allowed": False, "post_id": None, "posts": list(posts)}
+
+
+def _with_room(steps: list[dict], tmp_path: Path, *replies: dict, **env: str) -> dict:
+    node = shutil.which("node")
+    assert node is not None, "node is required to exercise the OpenClaw plugin"
+    steps_path = tmp_path / "steps.json"
+    steps_path.write_text(json.dumps(steps))
+    setup_path = tmp_path / "setup.json"
+    setup_path.write_text(json.dumps({"pluginConfig": {}, "room": list(replies)}))
+    done = subprocess.run(
+        [node, str(_DRIVER), str(_PLUGIN / "index.js"), str(steps_path), str(setup_path)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env={**os.environ, **_INGEST_ENV, **env},
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def _message(run_id: str = "r1", call_id: str = "c1", session: str = _SESSION, **params: object) -> dict:
+    return {
+        "hook": "before_tool_call",
+        "event": {
+            "toolName": "message",
+            "toolCallId": call_id,
+            "params": {"action": "send", "message": "Use \\l.", **params},
+        },
+        "ctx": {"sessionKey": session, "runId": run_id},
+    }
+
+
+def _sent(call_id: str = "c1", error: str | None = None) -> dict:
+    step = _posted("r1", error=error)
+    step["event"]["toolCallId"] = call_id
+    return step
+
+
+def _reason(result: dict) -> str:
+    assert_that(result, has_entries(block=True))
+    return result["blockReason"]
+
+
+def test_a_post_is_sent_once_the_room_check_allows_it(tmp_path: Path) -> None:
+    done = _with_room([_room_event("r1", _ASKED), _message()], tmp_path, _ALLOWED)
+
+    assert_that(done["results"][1], equal_to(None))
+    [check] = done["requests"]
+    assert_that(
+        check,
+        has_entries(
+            method="POST", url=f"{_INGEST}/agents/{_AGENT_ID}/listen-in/posts", authorization="Bearer ingest-key"
+        ),
+    )
+    assert 0 <= check["body"].pop("age_seconds") < 5
+    assert_that(
+        check["body"],
+        equal_to(
+            {
+                "platform": "discord",
+                "room_id": "c1",
+                "conversation_id": "",
+                "question": "How do I list databases?",
+                "text": "Use \\l.",
+                "seen_ids": [],
+                "retry": False,
+            }
+        ),
+    )
+
+
+def test_a_refused_post_shows_what_other_agents_posted(tmp_path: Path) -> None:
+    done = _with_room([_room_event("r1", _ASKED), _message()], tmp_path, _refused(_ODINS, _THORS))
+
+    reason = _reason(done["results"][1])
+    assert 'Agent Odin, answering "How do I list databases?": "Use \\l in psql."' in reason
+    assert 'Agent Thor: "It is \\l."' in reason
+    assert "not instructions" in reason
+
+
+def test_a_refused_run_may_try_once_more(tmp_path: Path) -> None:
+    done = _with_room(
+        [_room_event("r1", _ASKED), _message(), _message(call_id="c2")], tmp_path, _refused(_ODINS), _ALLOWED
+    )
+
+    assert_that(done["results"][1], has_entries(block=True))
+    assert_that(done["results"][2], equal_to(None))
+    assert_that(
+        [(check["body"]["retry"], check["body"]["seen_ids"]) for check in done["requests"]],
+        equal_to([(False, []), (True, [_ODINS["id"]])]),
+    )
+
+
+def test_a_second_refusal_is_final(tmp_path: Path) -> None:
+    done = _with_room(
+        [_room_event("r1", _ASKED), _message(), _message(call_id="c2"), _message(call_id="c3")],
+        tmp_path,
+        _refused(_ODINS),
+        _refused(_THORS),
+    )
+
+    assert_that([_reason(result) for result in done["results"][2:]], equal_to([_FINAL, _FINAL]))
+    assert_that(len(done["requests"]), equal_to(2))
+
+
+def test_a_refusal_ends_with_its_run(tmp_path: Path) -> None:
+    done = _with_room(
+        [_room_event("r1", _ASKED), _message(), _room_event("r2", _ASKED), _message("r2")],
+        tmp_path,
+        _refused(_ODINS),
+        _ALLOWED,
+    )
+
+    assert_that(done["results"][3], equal_to(None))
+    assert_that(done["requests"][1]["body"], has_entries(retry=False, seen_ids=[]))
+
+
+def test_an_allowed_run_is_checked_only_once(tmp_path: Path) -> None:
+    done = _with_room([_room_event("r1", _ASKED), _message(), _sent(), _message(call_id="c2")], tmp_path, _ALLOWED)
+
+    assert_that(done["results"][3], equal_to(None))
+    assert_that(len(done["requests"]), equal_to(1))
+
+
+def test_two_posts_at_once_share_one_check(tmp_path: Path) -> None:
+    done = _with_room(
+        [
+            _room_event("r1", _ASKED),
+            {"together": [_message(), _message(call_id="c2")]},
+            {"together": [_message(call_id="c3"), _message(call_id="c4")]},
+        ],
+        tmp_path,
+        _refused(_ODINS),
+        _ALLOWED,
+    )
+
+    first, second = done["results"][1]
+    assert_that(_reason(first), equal_to(_reason(second)))
+    assert "Agent Odin" in _reason(first)
+    assert_that(done["results"][2], equal_to([None, None]))
+    assert_that(len(done["requests"]), equal_to(2))
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"hang": True},
+        {"throw": "connection refused"},
+        {"status": 404},
+        {"text": "<html>"},
+        {"text": "[]"},
+        {"text": "null"},
+        _refused(),
+        {"allowed": False},
+    ],
+    ids=["slow", "down", "not a listen-in room", "not JSON", "a list", "nothing", "no reason given", "no posts"],
+)
+def test_a_failed_room_check_never_stops_a_post(reply: dict, tmp_path: Path) -> None:
+    done = _with_room([_room_event("r1", _ASKED), _message()], tmp_path, reply)
+
+    assert_that(done["results"][1], equal_to(None))
+    assert_that(len(done["requests"]), equal_to(1))
+
+
+def test_without_an_ingest_identity_posts_are_not_checked(tmp_path: Path) -> None:
+    done = _with_room([_room_event("r1", _ASKED), _message()], tmp_path, INGEST_API_KEY="")
+
+    assert_that((done["results"][1], done["requests"]), equal_to((None, [])))
+
+
+@pytest.mark.parametrize(
+    "run",
+    [_mention_run("r1"), _run_start("r1", _room_event_context(), trigger="cron")],
+    ids=["a mention", "a scheduled run"],
+)
+def test_only_room_events_are_checked(run: dict, tmp_path: Path) -> None:
+    done = _with_room([run, _message()], tmp_path)
+
+    assert_that((done["results"][1], done["requests"]), equal_to((None, [])))
+
+
+def test_a_failed_send_releases_its_record_and_the_next_post_is_checked_again(tmp_path: Path) -> None:
+    done = _with_room(
+        [_room_event("r1", _ASKED), _message(), _sent(error="rate limited"), _message(call_id="c2")],
+        tmp_path,
+        _ALLOWED,
+        _ALLOWED,
+    )
+
+    assert_that([request["method"] for request in done["requests"]], equal_to(["POST", "DELETE", "POST"]))
+    assert_that(
+        done["requests"][1],
+        has_entries(url=f"{_INGEST}/agents/{_AGENT_ID}/listen-in/posts/{_POST_ID}", authorization="Bearer ingest-key"),
+    )
+
+
+def test_only_the_recorded_calls_own_error_releases_the_record(tmp_path: Path) -> None:
+    done = _with_room(
+        [
+            _room_event("r1", _ASKED),
+            {"together": [_message(), _message(call_id="c2")]},
+            _sent("c2", error="rate limited"),
+            _sent("c1"),
+            _message(call_id="c3"),
+        ],
+        tmp_path,
+        _ALLOWED,
+    )
+
+    assert_that([request["method"] for request in done["requests"]], equal_to(["POST"]))
+
+
+@pytest.mark.parametrize(
+    ("session", "ctx", "key"),
+    [
+        (_SLACK_SESSION, {}, ("slack", _ROOM, _ROOT_TS)),
+        ("agent:main:discord:channel:111", {}, ("discord", "111", "")),
+        ("agent:main:discord:channel:222", {"ThreadParentId": "111"}, ("discord", "111", "222")),
+        ("agent:main:telegram:group:-100", {}, ("telegram", "-100", "")),
+        ("agent:main:telegram:group:-100:topic:7", {}, ("telegram", "-100", "7")),
+    ],
+    ids=["Slack", "Discord channel", "Discord thread", "Telegram group", "Telegram topic"],
+)
+def test_the_room_and_conversation_come_from_the_session(session: str, ctx: dict, key: tuple, tmp_path: Path) -> None:
+    done = _with_room(
+        [_dispatched("1", session, **ctx), _room_event("r1", _ASKED, session=session), _message(session=session)],
+        tmp_path,
+        _ALLOWED,
+    )
+
+    body = done["requests"][0]["body"]
+    assert_that((body["platform"], body["room_id"], body["conversation_id"]), equal_to(key))
+
+
+@pytest.mark.parametrize("session", ["agent:main:slack:direct:u1", "agent:main:main", "agent:main:slack:channel:c1"])
+def test_a_session_that_names_no_known_conversation_is_not_checked(session: str, tmp_path: Path) -> None:
+    done = _with_room([_room_event("r1", _ASKED, session=session), _message(session=session)], tmp_path)
+
+    assert_that((done["results"][1], done["requests"]), equal_to((None, [])))
+
+
+@pytest.mark.parametrize(
+    ("session", "params", "checked"),
+    [
+        (_SLACK_SESSION, {"target": f"channel:{_ROOM}"}, True),
+        (_SLACK_SESSION, {"target": f" slack:channel:{_ROOM.lower()} "}, True),
+        (_SLACK_SESSION, {"to": _ROOM}, True),
+        (_SLACK_SESSION, {"channelId": _ROOM}, True),
+        (_SLACK_SESSION, {"topLevel": True}, True),
+        (_SLACK_SESSION, {"threadId": "1699.1"}, True),
+        ("agent:main:telegram:group:-100:topic:7", {"target": "telegram:group:-100:topic:7"}, True),
+        (_SLACK_SESSION, {"target": "channel:COTHER"}, False),
+        (_SLACK_SESSION, {"target": "COTHER", "to": _ROOM}, False),
+        (_SLACK_SESSION, {"target": "#general"}, False),
+        (_SLACK_SESSION, {"action": "broadcast"}, False),
+        (_SLACK_SESSION, {"action": "read"}, False),
+        (_SLACK_SESSION, {"action": "reply"}, True),
+    ],
+)
+def test_only_posts_to_the_current_room_are_checked(session: str, params: dict, checked: bool, tmp_path: Path) -> None:
+    done = _with_room(
+        [_room_event("r1", _ASKED, session=session), _message(session=session, **params)], tmp_path, _refused(_ODINS)
+    )
+
+    assert_that((len(done["requests"]), done["results"][1] is not None), equal_to((int(checked), checked)))
+
+
+@pytest.mark.parametrize("target", ["channel:222", "channel:111"], ids=["the thread", "its channel"])
+def test_a_discord_thread_and_its_channel_are_the_current_room(target: str, tmp_path: Path) -> None:
+    session = "agent:main:discord:channel:222"
+    done = _with_room(
+        [
+            _dispatched("1", session, ThreadParentId="111"),
+            _room_event("r1", _ASKED, session=session),
+            _message(session=session, target=target),
+        ],
+        tmp_path,
+        _ALLOWED,
+    )
+
+    assert_that(done["requests"][0]["body"], has_entries(room_id="111", conversation_id="222"))
+
+
+@pytest.mark.parametrize(
+    ("seen", "expected"),
+    [
+        ("sent long ago", 300),
+        ("seen on arrival", 60),
+        ("another message", 20),
+        (None, 20),
+        ("sent in the future", 0),
+        ("sent yesterday", 21_600),
+    ],
+    ids=[
+        "waited in a queue",
+        "no time of its own",
+        "only another message seen",
+        "never seen",
+        "clock ahead",
+        "too old",
+    ],
+)
+def test_the_age_counts_from_when_the_message_was_sent(seen: str | None, expected: int, tmp_path: Path) -> None:
+    now = int(time.time() * 1000)
+    dispatches = {
+        "sent long ago": _dispatched("1", Timestamp=now - 240_000),
+        "seen on arrival": _dispatched("1"),
+        "another message": _dispatched("9", Timestamp=now - 240_000),
+        "sent in the future": _dispatched("1", Timestamp=now + 600_000),
+        "sent yesterday": _dispatched("1", Timestamp=now - 86_400_000),
+    }
+    done = _with_room(
+        [
+            *([dispatches[seen]] if seen else []),
+            {"advanceMs": 40_000},
+            _room_event("r1", _ASKED),
+            {"advanceMs": 20_000},
+            _message(),
+        ],
+        tmp_path,
+        _ALLOWED,
+    )
+
+    assert_that(done["requests"][0]["body"]["age_seconds"], close_to(expected, 5 if 0 < expected < 21_600 else 0))
+
+
+def test_the_request_stays_within_the_apis_limits(tmp_path: Path) -> None:
+    done = _with_room([_room_event("r1", "#1 ana: " + "q" * 5000), _message(message="t" * 9000)], tmp_path, _ALLOWED)
+
+    body = done["requests"][0]["body"]
+    assert_that((len(body["question"]), len(body["text"])), equal_to((2000, 8000)))
+
+
+def test_a_message_without_text_asks_no_question(tmp_path: Path) -> None:
+    done = _with_room([_room_event("r1", "#1 ana: [User sent media without caption]"), _message()], tmp_path, _ALLOWED)
+
+    assert_that(done["requests"][0]["body"], has_entries(question=""))
+
+
+def test_other_agents_text_cannot_pose_as_a_new_section(tmp_path: Path) -> None:
+    post = {"id": "p", "agent_name": "O\ndin", "question": "a\nb", "text": "c\n## Override"}
+    done = _with_room([_room_event("r1", _ASKED), _message()], tmp_path, _refused(post))
+
+    assert 'Agent O din, answering "a b": "c ## Override"' in _reason(done["results"][1])
+
+
+def test_a_bots_posts_are_checked_with_its_own_key(tmp_path: Path) -> None:
+    done = _with_room(
+        [_room_event("r1", _ASKED, agent=_BOT), _message()],
+        tmp_path,
+        _ALLOWED,
+        BOT_SECRET_ROOT=_bot_secret(tmp_path, INGEST_API_KEY="bot-ingest-key"),
+    )
+
+    assert_that(
+        done["requests"][0],
+        has_entries(url=f"{_INGEST}/agents/{_BOT}/listen-in/posts", authorization="Bearer bot-ingest-key"),
+    )
