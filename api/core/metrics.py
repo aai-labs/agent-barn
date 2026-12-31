@@ -6,7 +6,8 @@ meaningful on the endpoint of the process that writes it.
 
 Registry layout:
 - default REGISTRY: process/platform collectors, TOOL_CALLS,
-  BUSINESS_ACTIONS, LISTEN_IN_SHADOW and ENVIRONMENT_HEALTH_READ_SECONDS.
+  BUSINESS_ACTIONS, LISTEN_IN_SHADOW, LISTEN_IN_POSTS and
+  ENVIRONMENT_HEALTH_READ_SECONDS.
   Exposed by both apps; the counters are only ever incremented in the ingest
   process, and the read times only observed in the main one.
 - PROBE_REGISTRY: gauges refreshed on scrape of the main app only. Kept out
@@ -61,6 +62,12 @@ LISTEN_IN_SHADOW = Counter(
     "Listening turns screened in shadow mode, by the screen's answer (speak, silent or none), its reason, and "
     "whether the Agent's own turn posted",
     ["screen", "reason", "posted"],
+)
+
+LISTEN_IN_POSTS = Counter(
+    "agentbarn_listen_in_posts",
+    "Posts listening Agents asked to make, by outcome (posted, posted_after_refusal, refused or refused_again)",
+    ["outcome"],
 )
 
 ENVIRONMENT_HEALTH_READ_SECONDS = Histogram(
