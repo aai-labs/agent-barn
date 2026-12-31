@@ -43,7 +43,7 @@ class ListenInPostCreate(PydanticBaseModel):
     # Empty for a message without text, such as an image.
     question: str = Field(default="", max_length=2000)
     text: str = Field(min_length=1, max_length=8000)
-    # Other Agents' posts this turn has already been shown.
+    # Other Agents' posts this turn has already been shown; after them, only answers to `question` count.
     seen_ids: list[UUID] = Field(default_factory=list, max_length=50)
     # This turn was refused before.
     retry: bool = False

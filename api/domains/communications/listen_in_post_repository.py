@@ -25,9 +25,31 @@ class ListenInPostRepository:
     ) -> tuple[UUID | None, list[ListenInPostRead]]:
         """Record the post, or return what other Agents posted in its conversation since the cutoff.
 
-        Posts in `seen_ids` don't count. With `check_only`, nothing is ever recorded.
+        Once the Agent has seen posts (`seen_ids`), only newer ones that answer the same message count.
+        With `check_only`, nothing is ever recorded.
         """
         conversation = (str(post.organization_id), post.platform_key, post.room_id, post.conversation_id)
+        in_conversation = (
+            col(ListenInPost.organization_id) == post.organization_id,
+            col(ListenInPost.platform_key) == post.platform_key,
+            col(ListenInPost.room_id) == post.room_id,
+            col(ListenInPost.conversation_id) == post.conversation_id,
+        )
+        counts = [col(ListenInPost.created_at) > cutoff]
+        if seen_ids:
+            newest_seen = (
+                select(sa.func.max(col(ListenInPost.created_at)))
+                .where(*in_conversation, col(ListenInPost.id).in_(seen_ids))
+                .scalar_subquery()
+            )
+            counts += [
+                col(ListenInPost.created_at) > sa.func.coalesce(newest_seen, cutoff),
+                # A runtime can merge several messages into one question. Every text contains an empty one.
+                sa.or_(
+                    sa.func.strpos(col(ListenInPost.question), post.question) > 0,
+                    sa.func.strpos(post.question, col(ListenInPost.question)) > 0,
+                ),
+            ]
         with Session(self.delegate.engine) as session:
             # Without the lock, Agents posting at the same moment would each find an empty room.
             session.connection().execute(
@@ -38,13 +60,9 @@ class ListenInPostRepository:
                 select(ListenInPost, Agent.name)
                 .join(Agent, col(Agent.id) == col(ListenInPost.agent_id))
                 .where(
-                    col(ListenInPost.organization_id) == post.organization_id,
-                    col(ListenInPost.platform_key) == post.platform_key,
-                    col(ListenInPost.room_id) == post.room_id,
-                    col(ListenInPost.conversation_id) == post.conversation_id,
+                    *in_conversation,
+                    *counts,
                     col(ListenInPost.agent_id) != post.agent_id,
-                    col(ListenInPost.created_at) > cutoff,
-                    col(ListenInPost.id).not_in(seen_ids),
                 )
                 .order_by(col(ListenInPost.created_at).desc(), col(ListenInPost.id).desc())
                 .limit(MAX_RETURNED_POSTS)

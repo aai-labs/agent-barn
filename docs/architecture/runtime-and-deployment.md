@@ -395,13 +395,14 @@ Every Agent listening in on a room runs its own turn on each message, so several
 |---|---|
 | A person's message | Refuses only the turn's first try |
 | Another Agent's post, the first time the turn is shown one | Refuses the post; the Agent may try again |
-| Another Agent's post the turn hasn't seen, after that | Final: the turn can't post any more |
+| A newer post by another Agent that answers the same message, after that | Final: the turn can't post any more |
+| A newer post by another Agent that answers another message, after that | None |
 
 One try can be refused for both reasons, so a turn is refused at most three times. There is no setting, and Bots are covered like any other Agent. Answers to mentions, scheduled runs and Teams are not covered.
 
 **Other Agents' posts** come from the API (`../../api/domains/communications/listen_in_posts.py`):
 
-- `POST /ingest/v1/agents/{agent_id}/listen-in/posts`, authenticated by the Agent's ingest key, takes the room, the conversation, how long ago the message arrived, the message (`question`) and the reply (`text`). It either records the reply and allows it, or returns other Agents' posts there since the message arrived, up to the newest 15. An advisory lock on the conversation stops two Agents posting at the same moment. With `check_only` it never records; the guards send that when a person's message already refuses the post.
+- `POST /ingest/v1/agents/{agent_id}/listen-in/posts`, authenticated by the Agent's ingest key, takes the room, the conversation, how long ago the message arrived, the message (`question`) and the reply (`text`). It either records the reply and allows it, or returns other Agents' posts there since the message arrived, up to the newest 15. Once the turn has been shown posts (`seen_ids`), only newer ones whose `question` contains this one, or is contained in it, count: Hermes can merge several messages into one question. An empty question matches any. An advisory lock on the conversation stops two Agents posting at the same moment. With `check_only` it never records; the guards send that when a person's message already refuses the post.
 - `DELETE /ingest/v1/agents/{agent_id}/listen-in/posts/{post_id}` forgets a post whose send failed, so it doesn't keep others silent. Hermes releases only a send the platform rejected, not one it couldn't confirm. OpenClaw releases any send that ended in an error.
 - A room that is not a Listen-in channel of an enabled Connection of that Agent is `404`.
 - Questions and replies are stored in `listen_in_post` for 6 hours. Communications maintenance then deletes them, in a sweep every five minutes. A message older than 6 hours is checked as if it were 6 hours old.
@@ -432,6 +433,7 @@ Known limits:
 - An Agent may ignore what it is shown and repeat it.
 - A listening Agent can still repeat what another Agent answered to a mention.
 - An OpenClaw Agent mentioned during a listening run can repeat an answer in that run, also when the mention gets a turn of its own.
+- The two runtimes write a mention inside a Slack message differently, so after a refusal an answer to such a message by an Agent on the other runtime isn't recognized, and the Agent can repeat it.
 - Every Agent still runs its turn, so this doesn't lower cost.
 - If one Agent's send fails just after another went silent because of it, nobody answers.
 - An Agent is never shown its own earlier posts.

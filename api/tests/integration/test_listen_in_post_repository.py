@@ -172,16 +172,19 @@ def test_another_agents_answer_is_returned_instead_of_recording():
         assert_that(_stored(context), has_length(1))
 
 
-def test_only_one_of_several_simultaneous_posts_is_recorded():
+@pytest.mark.parametrize("retrying", [False, True], ids=["first tries", "retries"])
+def test_only_one_of_several_simultaneous_posts_is_recorded(retrying: bool):
     names = [f"Agent {number}" for number in range(SIMULTANEOUS_AGENTS)]
-    with given(_given(*names)) as context:
+    with given(_given("Odin", *names)) as context:
         cutoff = datetime.now(UTC) - timedelta(minutes=1)
+        odin = context.agents.pop("Odin")
+        seen_ids = [_record(context, _post(odin))[0]] if retrying else []
         start = Barrier(SIMULTANEOUS_AGENTS)
 
         def record(agent):
             post = _post(agent)
             start.wait(timeout=10)
-            return _record(context, post, cutoff=cutoff)
+            return _record(context, post, cutoff=cutoff, seen_ids=seen_ids)
 
         with (
             _slow_inserts(context.postgres_delegate.engine),
@@ -191,7 +194,7 @@ def test_only_one_of_several_simultaneous_posts_is_recorded():
 
         recorded = [post_id for post_id, _ in results if post_id is not None]
         assert_that(recorded, has_length(1))
-        assert_that([post.id for post in _stored(context)], equal_to(recorded))
+        assert_that([post.id for post in _stored(context) if post.id not in seen_ids], equal_to(recorded))
         for post_id, answers in results:
             if post_id is None:
                 assert_that([answer.id for answer in answers], equal_to(recorded))
@@ -258,6 +261,79 @@ def test_a_post_the_agent_has_seen_no_longer_stops_it_but_a_new_one_does():
         assert_that(refused, is_(none()))
         assert_that([answer.id for answer in answers], equal_to([thor_post]))
         assert_that(allowed, is_(not_none()))
+
+
+MERGED_QUESTION = "How do I list databases?\n\nAnd which port is it?"
+
+
+@pytest.mark.parametrize(
+    ("answered", "asked", "refused"),
+    [
+        ("How do I list databases?", "How do I list databases?", True),
+        ("Which port does Redis use?", "How do I list databases?", False),
+        (MERGED_QUESTION, "How do I list databases?", True),
+        ("How do I list databases?", MERGED_QUESTION, True),
+        ("", "How do I list databases?", True),
+        ("How do I list databases?", "", True),
+        ("How do I list 100% of them?", "How do I list 100 of them?", False),
+    ],
+    ids=["the same", "another", "merged", "part of a merged one", "unknown", "without text", "with a wildcard"],
+)
+def test_after_a_refusal_only_an_answer_to_the_same_message_stops_the_agent(answered, asked, refused):
+    with given(_given("Odin", "Thor", "Loki")) as context:
+        seen, _ = _record(context, _post(context.agents["Odin"], question="What is a schema?"))
+        _insert(context, _post(context.agents["Thor"], question=answered))
+
+        post_id, answers = _record(context, _post(context.agents["Loki"], question=asked), seen_ids=[seen])
+
+        assert_that((post_id is None, len(answers)), equal_to((refused, int(refused))))
+
+
+def test_the_first_refusal_shows_answers_to_other_messages_too():
+    with given(_given("Odin", "Thor")) as context:
+        odin_post, _ = _record(context, _post(context.agents["Odin"], question="Which port does Redis use?"))
+
+        post_id, answers = _record(context, _post(context.agents["Thor"]))
+
+        assert_that(post_id, is_(none()))
+        assert_that([answer.id for answer in answers], equal_to([odin_post]))
+
+
+def test_posts_left_out_of_a_refusal_do_not_stop_the_agent_later():
+    with given(_given("Odin", "Thor")) as context:
+        start = datetime.now(UTC) - timedelta(seconds=30)
+        for number in range(MAX_RETURNED_POSTS + 1):
+            _insert(context, _post(context.agents["Odin"], created_at=start + timedelta(milliseconds=number)))
+        _, shown = _record(context, _post(context.agents["Thor"]))
+
+        post_id, answers = _record(context, _post(context.agents["Thor"]), seen_ids=[answer.id for answer in shown])
+
+        assert_that(shown, has_length(MAX_RETURNED_POSTS))
+        assert_that(post_id, is_(not_none()))
+        assert_that(answers, is_(empty()))
+
+
+@pytest.mark.parametrize("elsewhere", [{"conversation_id": "1767168000.000200"}, {"room_id": "C0OTHER"}])
+def test_a_seen_post_from_another_place_hides_no_answers(elsewhere):
+    with given(_given("Odin", "Thor")) as context:
+        answer_id, _ = _record(context, _post(context.agents["Odin"]))
+        later, _ = _record(context, _post(context.agents["Odin"], **elsewhere))
+
+        _, answers = _record(context, _post(context.agents["Thor"]), seen_ids=[later])
+
+        assert_that([answer.id for answer in answers], equal_to([answer_id]))
+
+
+def test_a_seen_post_that_was_released_hides_no_answers():
+    with given(_given("Odin", "Thor")) as context:
+        odin = context.agents["Odin"]
+        released, _ = _record(context, _post(odin))
+        _repository(context).release(released, odin.id)
+        answer_id, _ = _record(context, _post(odin))
+
+        _, answers = _record(context, _post(context.agents["Thor"]), seen_ids=[released])
+
+        assert_that([answer.id for answer in answers], equal_to([answer_id]))
 
 
 def test_checking_only_records_nothing():
