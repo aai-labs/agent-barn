@@ -359,10 +359,11 @@ def test_a_telegram_choice_is_sent_as_a_plain_value(kind):
     assert_that(_buttons_policy(_lunch(_CALLBACK, kind=kind))["params"], equal_to(_lunch(_PLAIN, kind=kind)))
 
 
-def test_a_choice_sent_to_telegram_from_another_chat_is_a_plain_value():
-    sent = _buttons_policy(_lunch(_CALLBACK, channel="telegram"), channel="slack")["params"]
+@pytest.mark.parametrize(("named", "asked_in"), [("telegram", "slack"), ("current", "telegram"), ("last", "telegram")])
+def test_a_choice_whose_named_channel_is_telegram_is_a_plain_value(named, asked_in):
+    sent = _buttons_policy(_lunch(_CALLBACK, channel=named), channel=asked_in)["params"]
 
-    assert_that(sent, equal_to(_lunch(_PLAIN, channel="telegram")))
+    assert_that(sent, equal_to(_lunch(_PLAIN, channel=named)))
 
 
 @pytest.mark.parametrize(

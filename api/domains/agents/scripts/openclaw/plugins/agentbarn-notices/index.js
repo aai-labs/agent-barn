@@ -4,6 +4,7 @@ const RESUME_MESSAGE = "Your previous turn was interrupted by a gateway restart"
 const TOOL = "agentbarn_progress";
 const WEB_CHANNEL = "webchat";
 const TELEGRAM_CHANNEL = "telegram";
+const CURRENT_CHANNEL = new Set(["", "last", "current"]);
 const BUTTONS_POLICY = "agentbarn-telegram-buttons";
 const SIDE_SESSION = /(?:^|:)(?:cron|subagent):|:boot$/;
 const MAX_TRACKED = 1000;
@@ -144,7 +145,8 @@ function plainBlock(block) {
 }
 
 function sendPlainTelegramButtons({ params }, ctx) {
-  const channel = String(params.channel || ctx.requester?.channel || "").trim().toLowerCase();
+  const named = String(params.channel ?? "").trim().toLowerCase();
+  const channel = CURRENT_CHANNEL.has(named) ? ctx.requester?.channel : named;
   const blocks = params.presentation?.blocks;
   if (channel !== TELEGRAM_CHANNEL || !Array.isArray(blocks)) return undefined;
   return { params: { ...params, presentation: { ...params.presentation, blocks: blocks.map(plainBlock) } } };

@@ -526,7 +526,7 @@ OpenClaw ends a turn, with no reply, when `write`, `edit` or `apply_patch` finds
 
 ### Option buttons in Telegram
 
-An OpenClaw Agent offers choices with the `message` tool. OpenClaw 2026.8.2 lets only a plugin handle a press on a Telegram button that has an explicit `callback` action, and answers "This action is no longer available." when none does. A button with only a `value` reaches the Agent as the message `callback_data: <value>`. The OpenClaw `agentbarn-notices` plugin therefore turns `callback` actions into plain values when the Agent sends buttons or options to Telegram. Link and command buttons, and messages to other chat apps, are left as they are.
+An OpenClaw Agent offers choices with the `message` tool. OpenClaw 2026.8.2 lets only a plugin handle a press on a Telegram button that has an explicit `callback` action, and answers "This action is no longer available." when none does. A button with only an ordinary `value` reaches the Agent as the message `callback_data: <value>`; a value that starts with `/` is sent as it is. The OpenClaw `agentbarn-notices` plugin therefore turns `callback` actions into plain values when the Agent sends buttons or options to Telegram. Link and command buttons, and messages to other chat apps, are left as they are.
 
 It does this in a trusted tool policy (`contracts.trustedToolPolicies`), not a `before_tool_call` hook. OpenClaw gives every such hook the original call and keeps only the last hook's parameters, so on an Agent with Bots `agentbarn-bot-env` would undo the change. OpenClaw 2026.11.35 delivers these presses itself; check whether the policy is still needed when the OpenClaw version changes.
 
