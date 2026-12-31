@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 import pytest
-from hamcrest import assert_that, close_to, equal_to, has_entries
+from hamcrest import assert_that, close_to, ends_with, equal_to, has_entries
 
 _PLUGIN = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "openclaw" / "plugins" / "agentbarn-listen-in"
 _DRIVER = Path(__file__).parents[1] / "fixtures" / "openclaw_hook_driver.mjs"
@@ -1301,6 +1301,7 @@ def test_only_people_in_the_same_conversation_count(later: dict, counts: bool, t
 
 
 _MENTION = _says("2", "@Odin which one would you pick?", WasMentioned=True)
+_RECORD_ONLY = {"age_seconds": 0, "seen_ids": [], "check_only": False}
 
 
 @pytest.mark.parametrize(
@@ -1313,29 +1314,54 @@ _MENTION = _says("2", "@Odin which one would you pick?", WasMentioned=True)
     ids=["before any try", "after a refusal", "after the final refusal"],
 )
 @pytest.mark.parametrize("bot", [False, True], ids=["from a person", "from a bot"])
-def test_a_mention_during_a_run_stops_its_checks(before: list, replies: list, bot: bool, tmp_path: Path) -> None:
+def test_a_post_after_a_mention_is_recorded_and_never_refused(
+    before: list, replies: list, bot: bool, tmp_path: Path
+) -> None:
     mention = _says("2", "@Odin which one would you pick?", WasMentioned=True, SenderIsBot=bot)
-    steps = [*_asked_and_answered(*before, mention), _message(call_id="c8"), _message(call_id="c9", threadId="222")]
-    done = _with_room(steps, tmp_path, *replies)
+    steps = [*_asked_and_answered(*before, mention), _message(call_id="c8"), _message(call_id="c9")]
+    done = _with_room(steps, tmp_path, *replies, _ALLOWED)
 
     assert_that(done["results"][-2:], equal_to([None, None]))
-    assert_that(len(done["requests"]), equal_to(len(replies)))
+    assert_that(len(done["requests"]), equal_to(len(replies) + 1))
+    assert_that(done["requests"][-1]["body"], has_entries(**_RECORD_ONLY, question="How do I list databases?"))
+
+
+@pytest.mark.parametrize("reply", [_refused(_ODINS), {"throw": "timed out"}], ids=["refused", "the API is down"])
+def test_a_post_after_a_mention_goes_through_whatever_the_api_says(reply: dict, tmp_path: Path) -> None:
+    done = _with_room([*_asked_and_answered(_MENTION), _message()], tmp_path, reply)
+
+    assert_that((done["results"][3], len(done["requests"])), equal_to((None, 1)))
+
+
+def test_a_post_to_another_thread_after_a_mention_is_not_recorded(tmp_path: Path) -> None:
+    done = _with_room([*_asked_and_answered(_MENTION), _message(threadId="222")], tmp_path)
+
+    assert_that((done["results"][3], done["requests"]), equal_to((None, [])))
+
+
+def test_a_post_after_a_mention_that_fails_to_send_is_released(tmp_path: Path) -> None:
+    done = _with_room([*_asked_and_answered(_MENTION), _message(), _sent(error="boom")], tmp_path, _ALLOWED, {})
+
+    assert_that(done["requests"][-1], has_entries(method="DELETE", url=ends_with(_POST_ID)))
 
 
 def test_a_mention_that_arrives_during_the_check_lets_the_post_through(tmp_path: Path) -> None:
-    done = _with_room([*_asked_and_answered(), {"together": [_message(), _MENTION]}], tmp_path, _refused(_ODINS))
+    steps = [*_asked_and_answered(), {"together": [_message(), _MENTION]}]
+    done = _with_room(steps, tmp_path, _refused(_ODINS), _ALLOWED)
 
     assert_that(done["results"][2], equal_to([None, None]))
-    assert_that(len(done["requests"]), equal_to(1))
+    assert_that(len(done["requests"]), equal_to(2))
+    assert_that(done["requests"][-1]["body"], has_entries(**_RECORD_ONLY))
 
 
-def test_a_mention_stops_the_checks_of_a_run_whose_message_was_never_seen(tmp_path: Path) -> None:
-    done = _with_room([_room_event("r1", _ASKED), _MENTION, _message()], tmp_path)
+def test_a_mention_counts_for_a_run_whose_message_was_never_seen(tmp_path: Path) -> None:
+    done = _with_room([_room_event("r1", _ASKED), _MENTION, _message()], tmp_path, _refused(_ODINS))
 
-    assert_that((done["results"][2], done["requests"]), equal_to((None, [])))
+    assert_that(done["results"][2], equal_to(None))
+    assert_that(done["requests"][0]["body"], has_entries(**_RECORD_ONLY))
 
 
-def test_a_mention_in_the_slack_thread_stops_the_checks(tmp_path: Path) -> None:
+def test_a_mention_in_the_slack_thread_counts(tmp_path: Path) -> None:
     mention = _says("1700000009.000100", "@Odin and you?", _QUESTION_THREAD, WasMentioned=True)
     steps = [
         _slack_says(_QUESTION_TS, "How do I list databases?"),
@@ -1343,9 +1369,10 @@ def test_a_mention_in_the_slack_thread_stops_the_checks(tmp_path: Path) -> None:
         mention,
         _message(session=_QUESTION_THREAD),
     ]
-    done = _with_room(steps, tmp_path)
+    done = _with_room(steps, tmp_path, _refused(_ODINS))
 
-    assert_that((done["results"][3], done["requests"]), equal_to((None, [])))
+    assert_that(done["results"][3], equal_to(None))
+    assert_that(done["requests"][0]["body"], has_entries(**_RECORD_ONLY))
 
 
 @pytest.mark.parametrize(

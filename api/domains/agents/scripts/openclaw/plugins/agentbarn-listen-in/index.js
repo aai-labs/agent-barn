@@ -20,8 +20,9 @@
 // unless it is in the message's own Slack thread. A check that fails or is
 // slow never stops a post. Once a run is allowed, its later posts go through unchecked.
 // A post that names another thread of the room is always refused: the check covers only the
-// conversation the run is in. None of this holds once someone mentions the agent in the run's
+// conversation the run is in. No post is refused once someone mentions the agent in the run's
 // conversation: OpenClaw can steer the mention into the run, and a mention is always answered.
+// Its next post is still recorded, so that other Agents don't repeat it.
 //
 // Shadow screen: when a room-event run ends, the Agent Barn API's decision model
 // is asked whether the message was worth a turn, and told whether the run posted.
@@ -364,11 +365,12 @@ function refusal(posts, people) {
 }
 
 // Why this run may not post now; undefined when it may, which includes a room that could not be checked.
-async function checkRoom(run, params, callId, logger) {
+// After a mention, an age of 0 has the API record the post whatever came before it.
+async function checkRoom(run, params, callId, mentioned, logger) {
   try {
-    const people = run.refused ? [] : peopleSince(run);
+    const people = run.refused || mentioned ? [] : peopleSince(run);
     const question = run.message?.text ?? "";
-    const age = Math.max(0, (Date.now() - run.arrived) / 1000);
+    const age = mentioned ? 0 : Math.max(0, (Date.now() - run.arrived) / 1000);
     const body = {
       platform: run.room.platform,
       room_id: run.room.roomId,
@@ -376,7 +378,7 @@ async function checkRoom(run, params, callId, logger) {
       age_seconds: Math.min(age, CHECK_MAX_AGE_SECONDS),
       question: question === MESSAGE_WITHOUT_TEXT ? "" : question.slice(0, CHECK_QUESTION_CHARS),
       text: postText(params).slice(0, CHECK_TEXT_CHARS),
-      seen_ids: run.seenIds,
+      seen_ids: mentioned ? [] : run.seenIds,
       retry: run.refused,
       check_only: people.length > 0,
     };
@@ -515,15 +517,21 @@ export default {
     });
 
     const refusePost = async (run, event, ctx) => {
-      if (!run.room || wasMentionedSince(run)) return undefined;
-      if (namesAnotherThread(run, event.params)) return { block: true, blockReason: OTHER_THREAD_REFUSAL };
+      if (!run.room) return undefined;
+      const mentioned = wasMentionedSince(run);
+      if (namesAnotherThread(run, event.params)) {
+        return mentioned ? undefined : { block: true, blockReason: OTHER_THREAD_REFUSAL };
+      }
       if (run.cleared || !postsToRoom(event.params, run.room)) return undefined;
-      if (run.refusedForGood) return { block: true, blockReason: FINAL_REFUSAL };
-      run.check ??= checkRoom(run, event.params, event.toolCallId ?? ctx.toolCallId, api.logger).finally(() => {
+      if (run.refusedForGood && !mentioned) return { block: true, blockReason: FINAL_REFUSAL };
+      const callId = event.toolCallId ?? ctx.toolCallId;
+      run.check ??= checkRoom(run, event.params, callId, mentioned, api.logger).finally(() => {
         run.check = undefined;
       });
       const blockReason = await run.check;
-      return blockReason && !wasMentionedSince(run) ? { block: true, blockReason } : undefined;
+      if (!blockReason || mentioned) return undefined;
+      // A mention can arrive during the check; the post then still has to be recorded.
+      return wasMentionedSince(run) ? refusePost(run, event, ctx) : { block: true, blockReason };
     };
 
     api.on("before_tool_call", (event, ctx) => {
