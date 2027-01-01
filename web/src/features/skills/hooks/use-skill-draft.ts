@@ -28,6 +28,8 @@ export function useSkillDraft(skillId: string | null, enabled: boolean, scope: S
   return {
     draft: query.data,
     isLoading: query.isPending,
+    isFetching: query.isFetching,
     error: query.error,
+    refetch: query.refetch,
   };
 }
