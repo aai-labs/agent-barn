@@ -13,6 +13,7 @@ from api.domains.restore_points.constants import (
     RESTORE_POINT_RECONCILIATION_BATCH_SIZE,
     RESTORE_POINT_RECONCILIATION_STALE_SECONDS,
 )
+from api.domains.restore_points.garage_maintenance import GarageMaintenanceResult
 from api.domains.restore_points.reconciliation import (
     RESTORE_POINT_SELECTOR,
     RestorePointReconciler,
@@ -383,3 +384,32 @@ def test_one_malformed_resource_does_not_abort_the_sweep():
     assert_that(result.failed, equal_to(1))
     assert_that(result.orphans_deleted, equal_to(1))
     assert_that(cluster.deleted_pvcs, equal_to(["restore-point-orphan"]))
+
+
+def test_a_capture_between_its_two_tries_still_counts_as_running_for_its_garage_key():
+    def job(name, **status):
+        item = _resource(name)
+        item.status = SimpleNamespace(**status)
+        return item
+
+    done = SimpleNamespace(type="Complete", status="True")
+    given_up = SimpleNamespace(type="Failed", status="True")
+    cluster = FakeCluster(
+        jobs=[
+            job("between-tries", failed=1, conditions=None),
+            job("done", succeeded=1, conditions=[done]),
+            job("given-up", failed=2, conditions=[given_up]),
+        ]
+    )
+    seen: list[set[str]] = []
+
+    class FakeGarage:
+        def run(self, live_job_names, expired):
+            seen.append(live_job_names)
+            return GarageMaintenanceResult()
+
+    reconciler = _reconciler(cluster=cluster)
+    reconciler.garage = FakeGarage()
+    reconciler.run_once()
+
+    assert seen == [{"between-tries"}]

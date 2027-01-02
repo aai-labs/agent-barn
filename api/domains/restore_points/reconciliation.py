@@ -22,6 +22,7 @@ from api.domains.restore_points.constants import (
 )
 from api.domains.restore_points.garage_maintenance import GarageMaintenanceResult
 from api.domains.restore_points.models import TERMINAL_STATUSES
+from api.domains.restore_points.transfer import RestorePointTransferResult
 
 logger = logging.getLogger(__name__)
 
@@ -40,10 +41,17 @@ class RestorePointReconciliationResult:
     orphans_unidentified: int = 0
     trimmed_agents: int = 0
     archives_missing: int = 0
+    archives_returned: int = 0
     orphan_objects_deleted: int = 0
     uploads_aborted: int = 0
     keys_revoked: int = 0
     bucket_operations: int = 0
+    transfers_moved: int = 0
+    transfers_failed: int = 0
+    transfers_started: int = 0
+    transfers_skipped_storage: int = 0
+    transfer_volumes_released: int = 0
+    transfers_given_up: int = 0
     failed: int = 0
 
 
@@ -81,6 +89,10 @@ class RestorePointReconciliationGarage(Protocol):
     def run(self, live_job_names: set[str] | None, expired: Any) -> GarageMaintenanceResult: ...
 
 
+class RestorePointReconciliationTransfers(Protocol):
+    def run(self, expired: Any) -> RestorePointTransferResult: ...
+
+
 class RestorePointReconciliationCluster(Protocol):
     def list_pvcs(self, namespace: str, label_selector: str = "") -> list[Any]: ...
 
@@ -116,8 +128,10 @@ def _restore_point_id(item: Any) -> UUID | None:
 
 
 def _finished(job: Any) -> bool:
-    status = getattr(job, "status", None)
-    return bool(getattr(status, "succeeded", None) or getattr(status, "failed", None))
+    """Whether the Job has ended, read from its conditions: a capture between its two tries
+    already counts a failed pod, and its second one still needs the Job's Garage key."""
+    conditions = getattr(getattr(job, "status", None), "conditions", None)
+    return any(c.type in ("Complete", "Failed") and c.status == "True" for c in conditions or [])
 
 
 def _created_before(item: Any, cutoff: datetime) -> bool:
@@ -135,6 +149,7 @@ class RestorePointReconciler:
     k8s: RestorePointReconciliationCluster
     namespace: str
     garage: RestorePointReconciliationGarage | None = None
+    transfers: RestorePointReconciliationTransfers | None = None
 
     def run_once(self) -> RestorePointReconciliationResult:
         started = time.monotonic()
@@ -145,8 +160,29 @@ class RestorePointReconciler:
             result = self._fail_rows_without_volumes(objects, started, result)
             result = self._reclaim_orphans(objects, started, result)
         result = self._maintain_garage(objects, started, result)
+        result = self._transfer(started, result)
         self._log_summary(result)
         return result
+
+    def _transfer(self, started: float, result: RestorePointReconciliationResult) -> RestorePointReconciliationResult:
+        """Move restore points still on volumes into Garage, after everything above has settled."""
+        if self.transfers is None or self._expired(started):
+            return result
+        try:
+            done = self.transfers.run(lambda: self._expired(started))
+        except Exception:
+            logger.warning("Could not move restore points into Garage", exc_info=True)
+            return replace(result, failed=result.failed + 1)
+        return replace(
+            result,
+            transfers_moved=done.moved,
+            transfers_failed=done.failed,
+            transfers_started=done.started,
+            transfers_skipped_storage=done.skipped_storage,
+            transfer_volumes_released=done.volumes_released,
+            transfers_given_up=done.given_up,
+            failed=result.failed + done.errors,
+        )
 
     def _maintain_garage(
         self,
@@ -165,6 +201,7 @@ class RestorePointReconciler:
         return replace(
             result,
             archives_missing=done.archives_missing,
+            archives_returned=done.archives_returned,
             orphan_objects_deleted=done.orphan_objects_deleted,
             uploads_aborted=done.uploads_aborted,
             keys_revoked=done.keys_revoked,
@@ -325,8 +362,9 @@ class RestorePointReconciler:
         logger.info(
             "Restore point reconciliation summary: claimed=%s resolved=%s replays_attempted=%s "
             "volumes_missing=%s orphans_deleted=%s orphans_unidentified=%s trimmed_agents=%s "
-            "archives_missing=%s orphan_objects_deleted=%s uploads_aborted=%s keys_revoked=%s "
-            "bucket_operations=%s failed=%s",
+            "archives_missing=%s archives_returned=%s orphan_objects_deleted=%s uploads_aborted=%s keys_revoked=%s "
+            "bucket_operations=%s transfers_moved=%s transfers_failed=%s transfers_started=%s "
+            "transfers_skipped_storage=%s transfer_volumes_released=%s transfers_given_up=%s failed=%s",
             result.claimed,
             result.resolved,
             result.replays_attempted,
@@ -335,10 +373,17 @@ class RestorePointReconciler:
             result.orphans_unidentified,
             result.trimmed_agents,
             result.archives_missing,
+            result.archives_returned,
             result.orphan_objects_deleted,
             result.uploads_aborted,
             result.keys_revoked,
             result.bucket_operations,
+            result.transfers_moved,
+            result.transfers_failed,
+            result.transfers_started,
+            result.transfers_skipped_storage,
+            result.transfer_volumes_released,
+            result.transfers_given_up,
             result.failed,
         )
 

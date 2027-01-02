@@ -7,17 +7,50 @@ Related context: [`../../adr/2026-12-02-restore-points-stored-in-garage.md`](../
 ## Current state
 
 - Delivered: the decision ([ADR](../../adr/2026-12-02-restore-points-stored-in-garage.md)), the groundwork, new archives stored in Garage behind
-  `RESTORE_POINT_STORAGE` (default `pvc`), and Garage's free space and storage refusals on
-  environment health.
-- In transition: two storage backends side by side, both always readable and restorable, so
-  switching back to `pvc` is the rollback. `RESTORE_POINT_STORAGE` and `RESTORE_POINT_SIZE` are
-  temporary. Restore points taken before the switch stay on their volumes.
-- Next: AF-521, moving existing restore points off their volumes into Garage.
-- Blockers: a storage move through Garage has not yet finished on staging; repeat it once the
-  fix below is deployed. Captures and restores have run there, up to 5.2 GB. No transfer Job has
-  run in a cluster, and nothing is switched on in prod.
+  `RESTORE_POINT_STORAGE` (default `pvc`), Garage's free space and storage refusals on
+  environment health, and the move of existing restore points into Garage behind
+  `RESTORE_POINT_TRANSFER_ENABLED` (default off).
+- In transition: a restore point lives on a volume or in Garage, and both are readable and
+  restorable. `RESTORE_POINT_STORAGE`, `RESTORE_POINT_SIZE` and the four
+  `RESTORE_POINT_TRANSFER_*` settings are temporary. A moved restore point keeps its volume for
+  the grace period, so `make return-restore-points-to-volumes` can roll the move back.
+- Next: AF-522, the rollout in each environment following
+  [the operations guide](../../guidelines/operations.md#moving-an-environments-restore-points-into-garage):
+  staging on `garage` for a week, a test with a large Agent, then transfers on until no restore
+  point is left on a volume; then prod and the public deploy the same way; then the grace period
+  everywhere. After that, AF-523 removes the volume path, the switch and the transfer, with a
+  migration that refuses to run while any restore point is still on a volume.
+- Staging has stored new restore points in Garage since 2026-12-29. Eight scheduled captures of
+  seven Agents had run by that evening, and one Agent was restored from Garage with a safety
+  backup taken first: a file made after the capture was gone, and no Job key was left. Captures
+  and restores have since run there up to 5.2 GB.
+- Blockers: the week of scheduled captures on staging is not over, a storage move through Garage
+  has not yet finished there (repeat it once the fix below is deployed), no restore point has been
+  moved there, and nothing is switched on in prod. Locally, against k3d and the Compose Garage, a
+  capture onto a volume, a capture and a scheduled snapshot into Garage, a restore from Garage,
+  a move and a restore from the moved copy, the rollback and a move after it, and the old
+  volume's release all ran, with restored files matching byte for byte and no Job key, unfinished
+  upload or orphan object left. No moved archive was over 40 MB; moving a large one is untested.
 
 ## Changes
+
+### 2027-01-02 — AF-521 — A move can no longer lose an archive
+
+- Fixed: when two passes overlapped (the job and a run by hand), the slower one could take a
+  finished move for a failed one and delete its copy from Garage. Only the pass that settles a
+  transfer now cleans up after it.
+- Fixed: the old volume was deleted after the grace period without checking Garage. It now goes
+  only once Garage holds the whole archive. A copy found missing or damaged sends the restore
+  point back to its volume, in the release and in the regular archive check.
+- Fixed: the rollback could point a restore point at a volume being deleted, and read only the
+  operator's own setting. A release is now recorded before the volume goes, and the rollback
+  checks the cluster for the setting and the volumes.
+- Fixed: 50 restore points that could not move held up every other one. All are now considered
+  on each run, and one whose volume is gone is reported as stopped.
+- Fixed: a capture between its two tries could lose its Garage key to reconciliation.
+- Changed: a grace period of 0 is refused, failed captures no longer count as still on volumes,
+  and a move also needs the archive at the size its capture recorded.
+- Verified with tests against the local Compose Garage. No transfer Job has run in a cluster.
 
 ### 2026-12-30 — A Job refused by Garage at its start
 
@@ -33,6 +66,27 @@ Related context: [`../../adr/2026-12-02-restore-points-stored-in-garage.md`](../
 - Tested on staging: a 5.2 GB Agent (21,208 files) was captured in 2 min 1 s to a 4.8 GB archive
   and restored in 4 min 29 s including its safety copy, every file identical. The Job's own
   memory peaked near 256 MB of its 768 MB limit. 15 GB and 40 GB Agents are untested.
+
+### 2026-12-04 — AF-521 — Moving existing restore points into Garage
+
+- Delivered: with `RESTORE_POINT_TRANSFER_ENABLED` on, reconciliation moves ready restore points,
+  and failed restore targets that still hold an intact archive, from their volumes into Garage,
+  up to `RESTORE_POINT_TRANSFER_MAX_CONCURRENT` at a time: manual and pre-update ones first, then
+  the oldest. Each copy is read back and its SHA-256 checked before the row points at Garage.
+  Agents with a capture or restore running, or in a storage move or managed update (whose backup
+  may be restored at any moment), are skipped, and every move passes the capacity guard. A moved
+  archive carries the owner and permissions its capture recorded in the object's metadata.
+  While a restore point is moving, restore and delete answer 409 and retention leaves it alone.
+- Delivered: a failed move is retried with a doubling wait and stops after
+  `RESTORE_POINT_TRANSFER_MAX_ATTEMPTS`; stopped moves are counted in the reconciliation summary
+  and turn Garage's environment health card to a warning. The old volume is deleted after
+  `RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS`, and only while transfers are on.
+- Changed: a migration adds `transfer_attempted_at` and `transferred_at`; the downgrade refuses
+  while a restore point is moving or still holds its old volume. `make transfer-restore-points`
+  runs one pass by hand and `make return-restore-points-to-volumes` is the rollback.
+- Changed: the operations guide has the cutover runbook, the Garage sizing rule and the rollback.
+  Docs: runtime and deployment, Agents, environment health.
+- Follow-up: AF-522, the rollout.
 
 ### 2026-12-04 — AF-520 — Garage on environment health
 

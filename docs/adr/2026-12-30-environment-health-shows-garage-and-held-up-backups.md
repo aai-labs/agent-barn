@@ -16,6 +16,7 @@ Restore points move into Garage ([ADR](2026-12-02-restore-points-stored-in-garag
   - for Garage, the size, used and free bytes and used ratio of its fullest node's disk, and a level;
   - where new restore points go (`pvc` or `garage`) and the free space captures keep in reserve, both configuration;
   - how many restore point archives Garage holds and their bytes, summed across every Agent;
+  - while restore points move off their volumes (AF-521), whether the move is on, and how many are still on a volume, moving, stopped after their last attempt, or moved but still holding their old volume;
   - for an Agent whose scheduled backups fail, are overdue or are due, why storage would refuse the next one: `not_configured`, `unavailable`, `agent_full` or `garage_full`; and how many Agents that holds up.
 - `agent_full` tells a Platform Administrator that one Agent's restore points reached the limit every Agent shares. The Agent is named as failing and overdue backups already name it, and its own byte count is not carried here.
 - It carries no bucket, key, object or node name, no Garage address, no error text from Garage and no `failure_reason` of a restore point.

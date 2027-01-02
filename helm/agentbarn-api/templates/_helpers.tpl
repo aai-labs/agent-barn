@@ -67,6 +67,16 @@ always rendered, since 0 (schedule off) is a value an `if` would drop.
 - name: RESTORE_POINT_S3_JOB_ENDPOINT_URL
   value: "{{ .Values.restorePoints.s3JobEndpointUrl }}"
 {{- end }}
+- name: RESTORE_POINT_TRANSFER_ENABLED
+  value: {{ .Values.restorePoints.transfer.enabled | default false | quote }}
+- name: RESTORE_POINT_TRANSFER_MAX_CONCURRENT
+  value: {{ .Values.restorePoints.transfer.maxConcurrent | default 1 | quote }}
+- name: RESTORE_POINT_TRANSFER_MAX_ATTEMPTS
+  value: {{ .Values.restorePoints.transfer.maxAttempts | default 5 | quote }}
+{{- if not (has (toString .Values.restorePoints.transfer.pvcGraceDays) (list "" "<nil>")) }}
+- name: RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS
+  value: {{ .Values.restorePoints.transfer.pvcGraceDays | quote }}
+{{- end }}
 {{- end }}
 
 {{/*

@@ -43,6 +43,7 @@ from api.domains.restore_points.garage_maintenance import RestorePointGarageMain
 from api.domains.restore_points.reconciliation import RestorePointReconciler
 from api.domains.restore_points.repository import RestorePointRepository
 from api.domains.restore_points.service import RestorePointService
+from api.domains.restore_points.transfer import RestorePointTransfers
 from api.domains.subscriptions.plans import TierPlans
 from api.domains.sync_provider.plugins.providers import shipped_plugins
 from api.domains.sync_provider.plugins.registry import SyncProviderPluginRegistry
@@ -204,6 +205,7 @@ class AppModule(Module):
         service: RestorePointService,
         k8s: KubernetesClient,
         garage: RestorePointGarageMaintenance,
+        transfers: RestorePointTransfers,
     ) -> RestorePointReconciler:
         return RestorePointReconciler(
             repository=repository,
@@ -211,6 +213,7 @@ class AppModule(Module):
             k8s=k8s,
             namespace=config.k8s_namespace,
             garage=garage,
+            transfers=transfers,
         )
 
     @provider

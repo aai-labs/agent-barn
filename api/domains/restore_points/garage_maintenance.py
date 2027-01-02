@@ -13,7 +13,7 @@ from injector import inject, singleton
 
 from api.core.config import Config
 from api.domains.restore_points.buckets import RestorePointBucketRepository
-from api.domains.restore_points.constants import RESTORE_POINT_ORPHAN_MIN_AGE_SECONDS
+from api.domains.restore_points.constants import RESTORE_POINT_COPY_LOST_DETAIL, RESTORE_POINT_ORPHAN_MIN_AGE_SECONDS
 from api.domains.restore_points.garage import (
     ABORT_INCOMPLETE_UPLOADS_DAYS,
     RestorePointBuckets,
@@ -34,6 +34,8 @@ SWEEP_BUCKETS = 5
 @dataclass
 class GarageMaintenanceResult:
     archives_missing: int = 0
+    # Moved restore points whose copy was lost, pointed back at the old volume they still held.
+    archives_returned: int = 0
     orphan_objects_deleted: int = 0
     uploads_aborted: int = 0
     keys_revoked: int = 0
@@ -112,6 +114,9 @@ class RestorePointGarageMaintenance:
                 stored = self.buckets.objects(self.bucket_repository.credentials(bucket)).head(row.object_key)
                 if stored is not None:
                     self.repository.mark_verified(row.id)
+                elif row.pvc_name and self.repository.return_to_volume(row.id, RESTORE_POINT_COPY_LOST_DETAIL):
+                    result.archives_returned += 1
+                    logger.error("Garage lost the archive of restore point %s; it is back on its old volume", row.id)
                 elif self.repository.mark_ready_row_failed(row.id, MISSING_ARCHIVE_REASON):
                     result.archives_missing += 1
             except Exception:

@@ -421,6 +421,14 @@ releases:
         value: {{ env "RESTORE_POINT_GARAGE_MIN_FREE_BYTES" | default "21474836480" | quote }}
       - name: restorePoints.s3JobEndpointUrl
         value: {{ env "RESTORE_POINT_S3_JOB_ENDPOINT_URL" | default "" | quote }}
+      - name: restorePoints.transfer.enabled
+        value: {{ env "RESTORE_POINT_TRANSFER_ENABLED" | default "false" | quote }}
+      - name: restorePoints.transfer.maxConcurrent
+        value: {{ env "RESTORE_POINT_TRANSFER_MAX_CONCURRENT" | default "1" | quote }}
+      - name: restorePoints.transfer.maxAttempts
+        value: {{ env "RESTORE_POINT_TRANSFER_MAX_ATTEMPTS" | default "5" | quote }}
+      - name: restorePoints.transfer.pvcGraceDays
+        value: {{ env "RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS" | default "7" | quote }}
       - name: workflows.runtimeBaseUrl
         value: {{ env "WORKFLOW_RUNTIME_BASE_URL" | default "" | quote }}
       - name: agentDefaultModel

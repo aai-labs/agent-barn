@@ -771,10 +771,26 @@ Garage's admin port; Job pods reach only its S3 port, through
 
 Reconciliation adds a Garage pass. It checks that the archives of ready restore points
 still exist, oldest-checked first and a bounded number per run, and fails the ones that
-are gone. It deletes objects in a sample of buckets that no restore point owns, once they
+are gone, except a moved one that still holds its old volume: that goes back to the volume. It deletes objects in a sample of buckets that no restore point owns, once they
 are older than the same minimum age, and aborts unfinished uploads older than a day. It
 revokes Job keys that have expired or whose Job is no longer running, and skips that step
-when the Job listing failed. Why the archives moved is recorded in
+when the Job listing failed.
+
+With `RESTORE_POINT_TRANSFER_ENABLED`, reconciliation then moves restore points still on
+volumes into Garage. A transfer Job (mode `transfer`) mounts the old volume read-only,
+uploads its `archive.tar.gz` unchanged to `<restore-point-id>/archive.tar.gz` and reads it
+back to compare the SHA-256 before printing the manifest. One conditional update then
+switches the row to Garage, once the API has seen the object there at the size the capture
+recorded. Passes can overlap (the job and a run by hand), so only the pass whose update
+settles a transfer cleans up after it: to a pass holding a stale row, the object may already
+be the only archive. The row keeps naming the old volume, which reconciliation deletes after
+`RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS`. It first checks that Garage still holds the whole
+archive, and points the row back at its volume when it does not. It then records
+`pvc_released_at` before it deletes the volume, and from that moment the rollback leaves the
+row in Garage; a release cut short is finished by the next run. A row with a transfer Job is neither
+restored, deleted nor trimmed by retention, because two Jobs cannot share its
+ReadWriteOnce volume across nodes. The operations guide has the settings, the cutover and
+the rollback. Why the archives moved is recorded in
 [`../adr/2026-12-02-restore-points-stored-in-garage.md`](../adr/2026-12-02-restore-points-stored-in-garage.md).
 
 CSI `VolumeSnapshot` is deliberately unused; see

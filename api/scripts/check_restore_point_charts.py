@@ -30,6 +30,10 @@ RESTORE_POINT_VARIABLES = (
     "RESTORE_POINT_MAX_BYTES_PER_AGENT",
     "RESTORE_POINT_GARAGE_MIN_FREE_BYTES",
     "RESTORE_POINT_S3_JOB_ENDPOINT_URL",
+    "RESTORE_POINT_TRANSFER_ENABLED",
+    "RESTORE_POINT_TRANSFER_MAX_CONCURRENT",
+    "RESTORE_POINT_TRANSFER_MAX_ATTEMPTS",
+    "RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS",
     "AGENT_STORAGE_CLASS",
     "GARAGE_DATA_SIZE",
 )
@@ -130,15 +134,19 @@ def check_agent_storage_class() -> None:
 
 
 def check_byte_counts() -> None:
-    """A byte count in a values file reaches the API as a whole number, and a reserve of 0 as 0."""
+    """A byte count in a values file reaches the API as a whole number, and a 0 as 0.
+
+    A grace period of 0 must arrive as 0 too, so the API refuses it instead of it turning into 7."""
     with tempfile.NamedTemporaryFile("w", suffix=".yaml") as values:
         values.write("restorePoints:\n  maxBytesPerAgent: 214748364800\n  garageMinFreeBytes: 0\n")
+        values.write("  transfer:\n    pvcGraceDays: 0\n")
         values.flush()
         documents = render("--values", values.name)
     api = next(d for d in documents if d["kind"] == "Deployment" and d["metadata"]["name"] == "restore-points-test")
     env = {entry["name"]: entry.get("value") for entry in api["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert env["RESTORE_POINT_MAX_BYTES_PER_AGENT"] == "214748364800", env["RESTORE_POINT_MAX_BYTES_PER_AGENT"]
     assert env["RESTORE_POINT_GARAGE_MIN_FREE_BYTES"] == "0", "a Garage reserve of 0 is dropped"
+    assert env["RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS"] == "0", "a grace period of 0 is replaced"
 
 
 def main() -> None:
