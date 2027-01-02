@@ -10,11 +10,33 @@ An Agent listens in chosen shared channels without being mentioned, keeps the co
 
 - Delivered: the PR 0 spike on OpenClaw 2026.8.2, recorded below. Discord keeps its "Require @mention" setting; PR 1's removal was undone before it shipped, and migration `16ac819db080` is a no-op. PR 3: OpenClaw turns unmentioned chatter into room events, and Slack Connections have Listen-in channels. PR 4: Discord Connections have Listen-in channels. PR 5: Telegram Connections have Listen-in groups. PR 5b: OpenClaw transcripts record replies in their inbound channel and thread, with sender and channel names. O1: unmentioned OpenClaw turns are limited to posting and web lookups. H1: the Hermes guard plugin core ships in the ConfigMap, not enabled. H2: it adds `post_to_room` and the per-turn rules, still not enabled. H3: it limits tools on listening turns and keeps them out of memory, still not enabled. H3b: Conversations records busy Hermes turns on every Hermes Agent. H4: listen-in rooms are live on Hermes. H5: Hermes reads recent messages in Slack listen-in channels. H6: image tests pin the private Hermes code the guard and observer rely on.
 - In transition (branch `listen-in-tools`, not merged): listen-in turns use every tool unless an Owner or Admin lists the ones an Agent may use. Before release, list the Agents with listen-in channels on staging and production, since each gets every tool at its next start.
+- In transition (branch `AF-626-listen-in-fix`, not merged): listening Agents check a room before posting, so they don't repeat each other or a person. The live round passed in Slack; next is one in a Discord channel.
 - In transition: screening listen-in messages with a decision model before a turn. D0 (spike), D1 (the API's screen route) and D2 (both guards report every listening turn to it in shadow mode) are done; nothing acts on the answer yet.
 - Next: deploy D2 and watch `agentbarn_listen_in_shadow_total` on real rooms. Then D3 skips screened-out turns, and D4 covers Bots, docs and a live round. PR 6, the end-to-end check with Agents built by the real builder, then closes ticket 1. PR 2 (a telemetry fix) was dropped after the spike.
 - Blockers: none. Not verified: Hindsight memory on listen-in turns (the spike Agent had Memory off).
 
 ## Changes
+
+### 2026-12-31 — AF-626 — Listening Agents stop repeating each other
+
+- Found: with several Agents listening in on one channel, each answered the same question with much the same text.
+- Added: just before a listening turn posts, both guards check what other Agents and people wrote after the message being answered. The post is refused if there is something, and the Agent is shown it. See [Avoiding repeated answers](../../architecture/runtime-and-deployment.md#avoiding-repeated-answers) for the rules and limits.
+- Added: `POST` and `DELETE /ingest/v1/agents/{agent_id}/listen-in/posts`, the `listen_in_post` table (migration `8d3f5b1c7e42`), kept for 6 hours, and `agentbarn_listen_in_posts_total{outcome}`.
+- Decided: people's replies count, not only Agents'. An Agent may try once more after being shown another Agent's post, so it can correct a wrong one. The live round kept this: no Agent repeated another in 10 questions. Answers to mentions are left for later.
+- Decided: a check that fails never stops a post, so an API outage costs repeats, not answers.
+- Changed: Runtime: both guards, so running Agents take part from their next restart. No new settings.
+- Evidence: `test_listen_in_post_repository.py` (two Agents posting at once record one post), `test_listen_in_posts.py`, `test_communications_maintenance.py`, `test_hermes_listen_in_plugin.py` and `test_openclaw_listen_in_plugin.py`. Breaking the rules on purpose in each guard failed a test. The Hermes image contract still holds on v2026.8.19, but has no network, so it doesn't make the check.
+- Live round: one Hermes and two OpenClaw Agents in one Slack channel on local k3d, and one OpenClaw Agent in a Telegram group. In 10 ordinary questions no Agent repeated another. With the API down the Agents still answered. An Agent sometimes adds detail after a person has answered.
+- Fixed after it: on OpenClaw, the stored question and the shadow screen's message held text other plugins add to the prompt, including the Agent's Task list. Both now use only what the person wrote.
+- Fixed after it: an Agent refused because of a newer, unrelated question answered that one in the wrong thread, even when told not to. Such a question no longer refuses a post or is shown.
+- Fixed after it: on OpenClaw, a post that named another thread was checked against the run's own conversation. It is now refused.
+- Fixed after a second Slack round: an OpenClaw Agent mentioned during a listening run posted without being recorded, so another Agent repeated its answer. The post is now recorded, and still never refused. Covered by unit tests, not repeated live.
+- Fixed after review: on OpenClaw, a mention that arrived during a listening run was steered into it, and the answer was then refused, with the mention itself shown as the reason. Seen live in Slack. A mention in the run's conversation now ends its checks.
+- Fixed after review, on OpenClaw: a Telegram target written `<chat>:<topic>` went unchecked; a question longer than 450 characters counted as an answer; and a post without text was rejected by the API, which left the rest of the run unchecked.
+- Fixed after review: in a room with one conversation, such as a Discord channel, answers to two other questions could stop an Agent from answering its own. After a turn has been shown a post, only an answer to the same message stops it. Posts left out of a refusal, because more than 15 were new, no longer stop it either.
+- Fixed after review: the Hermes check could take 6 seconds, 3 for reading the Slack thread and 3 for the API. Both now share 3 seconds, and the read gets at most half.
+- Retested in Slack: stored questions held only the message, and unrelated questions sent seconds apart were each answered once, in their own thread.
+- Not verified live: Discord, several Agents in one Telegram group, two Hermes Agents together, and the refusal of a post that names another thread.
 
 ### 2026-12-17 — Hermes listening turns show no "working" status
 

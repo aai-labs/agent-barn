@@ -1004,6 +1004,48 @@ class CommunicationConnectionUpdate(PydanticBaseModel):
         return self
 
 
+class ListenInPost(BaseModel, table=True):
+    """What an Agent posted on a listening turn, so that other Agents in the room don't repeat it.
+
+    Holds message text, so rows are kept only for hours.
+    """
+
+    __tablename__: str = "listen_in_post"
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["agent_id", "organization_id"],
+            ["agent.id", "agent.organization_id"],
+            name="fk_listen_in_post_agent_organization",
+            ondelete="CASCADE",
+        ),
+        sa.Index(
+            "ix_listen_in_post_conversation_created",
+            "organization_id",
+            "platform_key",
+            "room_id",
+            "conversation_id",
+            "created_at",
+        ),
+        sa.Index("ix_listen_in_post_created", "created_at"),
+    )
+
+    organization_id: UUID = SqlField(nullable=False)
+    agent_id: UUID = SqlField(nullable=False)
+    platform_key: str = SqlField(nullable=False, max_length=64)
+    room_id: str = SqlField(nullable=False, max_length=255)
+    # The thread or topic inside the room. Empty when the room has none.
+    conversation_id: str = SqlField(nullable=False, max_length=255)
+    question: str = SqlField(nullable=False, sa_type=sa.Text)
+    text: str = SqlField(nullable=False, sa_type=sa.Text)
+
+
+class ListenInPostRead(PydanticBaseModel):
+    id: UUID
+    agent_name: str
+    question: str
+    text: str
+
+
 class CommunicationConnectionRead(PydanticBaseModel):
     model_config = ConfigDict(from_attributes=True)
 

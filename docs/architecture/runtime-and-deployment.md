@@ -387,6 +387,62 @@ With OpenClaw Bots, room events are set per agent. Each Bot's entry in `agents.e
 
 On Hermes a listen-in room is a `free_response_channels` (Slack, Discord) or `free_response_chats` (Telegram) entry. Those alone would answer every message, so the builder also enables the `agentbarn-listen-in` plugin. Discord's Require @mention maps to Hermes' `require_mention` and `thread_require_mention`, which Hermes checks per channel and which free-response rooms bypass, so on Hermes it can be off while the Agent has listen-in rooms: other channels then answer every message, and listen-in rooms stay guarded. It classifies each message at `BasePlatformAdapter.handle_message`, before the busy queue. While a session is busy Hermes merges the messages that arrive into one turn, so a turn takes every queued classification up to the last message whose text is in its own (`pre_llm_call`'s `user_message`), or the oldest one when none is; the turn is addressed when any of them addressed the Agent, and messages that never got a turn of their own are dropped with it. A room turn never classified counts as listening. A listening turn gets its rules from `pre_llm_call`, has its final answer replaced with `NO_REPLY`, and speaks only through the plugin's `post_to_room` tool, once. It may use every other tool except the other ways to speak or ask (`send_message`, `clarify`, `text_to_speech`, `agentbarn_progress`), or, when the Agent has [listen-in tools](#listen-in-tools) listed, only those; the plugin reads the list from `_agentbarn_listen_in.allowed_tools` in the profile's `config.yaml`, a top-level key Hermes leaves alone because it starts with `_`. Anything that needs approval is denied without a prompt, as for a scheduled job: the plugin wraps `tools.approval._is_cron_approval_context` to also answer true on a listening turn, and every Agent Barn profile sets `approvals.cron_mode: deny`. It shows no typing or "working" status, which the room would otherwise see on every message: the plugin marks the task that runs `BasePlatformAdapter._process_message_background` for a message whose turn will be listening, and the typing loop that task starts inherits the mark, so the platform's `send_typing` does nothing; a turn that takes a mention keeps its status. It can't run slash commands and isn't sent to the memory provider; background review of a room's session can't save memory or skills. Mentions and replies to the Agent are normal turns. Discord threads under a listen-in channel are listened to as well, whatever the thread mention setting says. Slack gives each top-level message its own session, so the first turn of a Slack room session reads up to 15 recent channel messages with `conversations.history`, as background the model is told not to treat as instructions. If that call fails, for example on a missing scope or a rate limit, the turn runs without them. Discord and Telegram rooms share one session, so they need no fetch. Before the gateway starts, `listen-in-check.py` loads Hermes the way the gateway does and asks its plugin manager whether the plugin loaded; if not, it removes the rooms and the plugin from `config.yaml`, so the Agent only answers mentions instead of answering everything.
 
+### Avoiding repeated answers
+
+Every Agent listening in on a room runs its own turn on each message, so several could give the same answer. Just before a listening turn posts, both `agentbarn-listen-in` guards therefore check what appeared in the conversation after the message being answered. If nothing did, the Agent posts. Otherwise the post is refused, and the Agent is shown what appeared, as background it is told not to treat as instructions. It is told to post again only if that doesn't answer the message, or is wrong or missing something important, and not to answer any other message it is shown.
+
+| What appeared | Effect |
+|---|---|
+| A person's message | Refuses only the turn's first try |
+| Another Agent's post, the first time the turn is shown one | Refuses the post; the Agent may try again |
+| A newer post by another Agent that answers the same message, after that | Final: the turn can't post any more |
+| A newer post by another Agent that answers another message, after that | None |
+
+One try can be refused for both reasons, so a turn is refused at most three times. There is no setting, and Bots are covered like any other Agent. Answers to mentions, scheduled runs and Teams are not covered.
+
+**Other Agents' posts** come from the API (`../../api/domains/communications/listen_in_posts.py`):
+
+- `POST /ingest/v1/agents/{agent_id}/listen-in/posts`, authenticated by the Agent's ingest key, takes the room, the conversation, how long ago the message arrived, the message (`question`) and the reply (`text`). It either records the reply and allows it, or returns other Agents' posts there since the message arrived, up to the newest 15. Once the turn has been shown posts (`seen_ids`), only newer ones whose `question` contains this one, or is contained in it, count: Hermes can merge several messages into one question. An empty question matches any. An advisory lock on the conversation stops two Agents posting at the same moment. With `check_only` it never records; the guards send that when a person's message already refuses the post.
+- `DELETE /ingest/v1/agents/{agent_id}/listen-in/posts/{post_id}` forgets a post whose send failed, so it doesn't keep others silent. Hermes releases only a send the platform rejected, not one it couldn't confirm. OpenClaw releases any send that ended in an error.
+- A room that is not a Listen-in channel of an enabled Connection of that Agent is `404`.
+- Questions and replies are stored in `listen_in_post` for 6 hours. Communications maintenance then deletes them, in a sweep every five minutes. A message older than 6 hours is checked as if it were 6 hours old.
+- `agentbarn_listen_in_posts_total{outcome}` counts the checks: `posted`, `posted_after_refusal`, `refused` and `refused_again`.
+
+Both runtimes name a place the same way, or their Agents would never see each other's posts:
+
+| Place | `room_id` | `conversation_id` |
+|---|---|---|
+| Slack | Channel ID | The thread's first message `ts`; a top-level message starts its own |
+| Discord channel | Channel ID | Empty |
+| Discord thread | Parent channel ID | Thread ID |
+| Telegram group | Chat ID | Empty |
+| Telegram topic | Chat ID | Topic ID |
+
+**People's messages** come from the guards themselves and are not stored by the API. A message counts when a person sent it in the same conversation or, on Slack, at the top level of the same channel. Bots don't count, and neither does a message with a question in it, unless it is in the Slack thread of the message being answered: a new question gets turns of its own, and Agents shown one answered it in the wrong thread. At most the newest 15 are shown, cut to 450 characters. Hermes drops Slack thread replies that don't mention the Agent, so its guard reads the thread with `conversations.replies` before a turn's first try; if that fails or takes over 1.5 seconds, thread replies are left out. The API then gets what is left of the check's 3 seconds. OpenClaw takes messages from its `reply_dispatch` hook, which also gets those replies.
+
+**The question on OpenClaw** also comes from `reply_dispatch`, not from the prompt, because other plugins add private text to the prompt, such as the Agent's Task list. If the hook never saw the message, only the prompt's first paragraph after the sender's name is used. The shadow screen gets the same text.
+
+**When the check can't be made**, the Agent posts as if there were no check, even when a person has answered: the API fails, answers `404` or does not answer in time, the Agent has no ingest identity, or the room or, on Hermes, the message being answered is unknown.
+
+On OpenClaw the guard checks posting actions of the `message` tool that go to the run's own room, in `before_tool_call`. Posts to another room, a room given by name, and `broadcast` go unchecked. A post that names another thread of the run's room is refused every time, without using up a try, because the check covers only the run's own conversation. A Discord thread named as the target is recognized only if the guard has seen a message in it. A Telegram topic is recognized in every form OpenClaw takes: `<chat>:<topic>`, `<chat>:topic:<topic>` and `<chat>:direct-topic:<topic>`. A post without text, such as an image, is checked and recorded as `[a post without text]`. Two calls made at once share one check, and once a run is allowed, its later posts go unchecked unless the recorded send fails.
+
+**A mention during an OpenClaw listening run** ends its refusals: every later post of that run goes through, even after a final refusal. Unless the run already has a recorded post, the next one to its own conversation is still sent to the API, with an age of 0 so that it is recorded whatever came before it, and other Agents are shown it. By default OpenClaw steers such a mention into the running turn instead of giving it its own, so a refusal could leave the mention unanswered. The guard goes by `WasMentioned` in `reply_dispatch`, which replies to the Agent also set, for messages in the run's own conversation. The run keeps its [listen-in tools](#listen-in-tools). Hermes queues a mention that arrives during a turn, and a turn that takes one is never a listening turn.
+
+Known limits:
+
+- An Agent may ignore what it is shown and repeat it.
+- A listening Agent can still repeat what another Agent answered to a mention.
+- An OpenClaw Agent mentioned during a listening run can repeat an answer in that run, also when the mention gets a turn of its own.
+- The two runtimes write a mention inside a Slack message differently, so after a refusal an answer to such a message by an Agent on the other runtime isn't recognized, and the Agent can repeat it.
+- Every Agent still runs its turn, so this doesn't lower cost.
+- If one Agent's send fails just after another went silent because of it, nobody answers.
+- An Agent is never shown its own earlier posts.
+- In a busy room, an unrelated message that isn't a question can cost an Agent one extra try.
+- A person's answer put as a question ("isn't it 6379?") outside the message's Slack thread is missed.
+- On Discord, OpenClaw can hold a message in its queue before the guard sees it, so a person's answer waiting there is missed.
+- An OpenClaw send that ends in an error after reaching the room is released, so another Agent may repeat it.
+- An Agent takes part only once it has restarted with this guard.
+
 ### Listen-in tools
 
 By default a listen-in turn may use every tool the Agent has. Organization Owners and Admins can limit it per Agent with `PUT /organizations/{organization_id}/agents/{agent_id}/listen-in-tools`, body `{"allowed_tools": null | [...]}`: `null` for every tool, or up to 50 tool names (`^[A-Za-z0-9_.:-]{1,64}$`, repeats dropped) to allow only those, plus the tool the Agent posts with (`message` on OpenClaw, `post_to_room` on Hermes). The UI shows the setting in the Agent's Messaging connections, below its Connections, once an enabled Connection has listen-in rooms, and offers "Post and web search only" as a preset: `web_search`, `web_fetch` and `x_search` on OpenClaw, `web_search` and `web_extract` on Hermes. The route needs `agent.listen_in.manage` (see the [RBAC brief](../features/rbac/IMPLEMENTATION-BRIEF.md)), refuses a Bot with `409` (a Bot's listen-in turns use all of its tools), takes the lifecycle lock, and stages `agent.listen_in_tools.changed` unless nothing changed. It never restarts the Agent: the start records `running_listen_in_tools`, and `AgentRead.pending_listen_in_tools` is true while that differs from `listen_in_allowed_tools`. Every Agent that existed before the setting has `null`, so every tool, from its next start; the new guard code already shows those running as having an update. The code is in `../../api/domains/agents/listen_in_tools.py`; the decision is in [Listening turns use every tool unless limited](../adr/2026-12-17-listening-turns-use-every-tool-unless-limited.md).
@@ -523,6 +579,12 @@ Hermes' own "Working" line is off for every connected chat app (`long_running_no
 ### Turns that change no file
 
 OpenClaw ends a turn, with no reply, when `write`, `edit` or `apply_patch` finds nothing to change: it doesn't call the model again. That happens when an Agent saves a file that already has the same content. The OpenClaw `agentbarn-notices` plugin lets the model answer instead, by returning `terminate: false` from its tool-result middleware. It does so for every session, chat apps and scheduled runs included, for at most 3 such results in a turn. After that OpenClaw's own stop applies, because it also breaks a model that repeats the same call. Failed calls and results of other tools are left as they are.
+
+### Option buttons in Telegram
+
+An OpenClaw Agent offers choices with the `message` tool. OpenClaw 2026.8.2 lets only a plugin handle a press on a Telegram button that has an explicit `callback` action, and answers "This action is no longer available." when none does. A button with only an ordinary `value` reaches the Agent as the message `callback_data: <value>`; a value that starts with `/` is sent as it is. The OpenClaw `agentbarn-notices` plugin therefore turns `callback` actions into plain values when the Agent sends buttons or options to Telegram. Link and command buttons, and messages to other chat apps, are left as they are.
+
+It does this in a trusted tool policy (`contracts.trustedToolPolicies`), not a `before_tool_call` hook. OpenClaw gives every such hook the original call and keeps only the last hook's parameters, so on an Agent with Bots `agentbarn-bot-env` would undo the change. OpenClaw 2026.11.35 delivers these presses itself; check whether the policy is still needed when the OpenClaw version changes.
 
 ## Connection failure recovery
 

@@ -4,6 +4,8 @@ import importlib.util
 import json
 import sys
 import threading
+import urllib.error
+from email.message import Message
 from enum import Enum
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -1788,7 +1790,8 @@ def test_a_chat_outside_the_rooms_keeps_its_typing(plugin) -> None:
 
 def test_a_mention_merged_with_chatter_keeps_its_typing(plugin) -> None:
     adapter = _gateway(plugin)
-    plugin._queues[_KEY] = plugin.deque([plugin._Inbound(True, plugin._RoomMessage("Ann", "hi"))])
+    earlier = plugin._Inbound(True, plugin._RoomMessage("Ann", "hi"), plugin._asked(_event(text="hi")))
+    plugin._queues[_KEY] = plugin.deque([earlier])
     adapter.mentioned = True
 
     _deliver(adapter, _event(text="@agent what changed?"))
@@ -1805,3 +1808,623 @@ def test_typing_is_wrapped_once_per_adapter_class(plugin) -> None:
 
     assert type(adapter).send_typing is wrapped
     assert adapter.typing == []
+
+
+# --- The room check: what other Agents posted since the message arrived ---
+
+_POST_ID = "0197b0c0-0000-7000-8000-000000000001"
+_ODINS = {
+    "id": "0197b0c0-0000-7000-8000-000000000002",
+    "agent_name": "Odin",
+    "question": "How do I list databases?",
+    "text": "Use \\l in psql.",
+}
+_THORS = {"id": "0197b0c0-0000-7000-8000-000000000003", "agent_name": "Thor", "question": "", "text": "It is \\l."}
+_ALLOWED = {"allowed": True, "post_id": _POST_ID, "posts": []}
+
+
+def _refused(*posts) -> dict:
+    return {"allowed": False, "post_id": None, "posts": list(posts)}
+
+
+@pytest.fixture
+def ingest(plugin, monkeypatch):
+    """The ingest API: answers each check with the next reply, and keeps every request."""
+    for name, value in _INGEST_ENV.items():
+        monkeypatch.setenv(name, value)
+    api = SimpleNamespace(replies=[], requests=[])
+
+    class _Response:
+        def __init__(self, body):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            return self.body
+
+    def urlopen(request, timeout):
+        body = json.loads(request.data) if request.data else None
+        api.requests.append(
+            SimpleNamespace(
+                method=request.get_method(),
+                url=request.full_url,
+                key=request.get_header("Authorization"),
+                body=body,
+                timeout=timeout,
+            )
+        )
+        if request.get_method() == "DELETE":
+            return _Response(b"")
+        reply = api.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return _Response(reply if isinstance(reply, bytes) else json.dumps(reply).encode())
+
+    monkeypatch.setattr(plugin.urllib.request, "urlopen", urlopen)
+    return api
+
+
+def test_a_post_is_sent_once_the_room_check_allows_it(plugin, gateway_loop, ledger, ingest) -> None:
+    ingest.replies = [_ALLOWED]
+    sent = _room_adapter(plugin)
+    _unaddressed(plugin, text="How do I list databases?")
+    plugin._on_pre_llm_call()
+
+    assert _post(plugin, "Use \\l.")["success"] is True
+
+    [check] = ingest.requests
+    assert (check.method, check.key) == ("POST", "Bearer ingest-key")
+    assert 2.5 < check.timeout <= 3
+    assert check.url == "http://ingest.test/ingest/v1/agents/agent-1/listen-in/posts"
+    assert 0 <= check.body.pop("age_seconds") < 5
+    assert check.body == {
+        "platform": "discord",
+        "room_id": _DISCORD_ROOM,
+        "conversation_id": "",
+        "question": "How do I list databases?",
+        "text": "Use \\l.",
+        "seen_ids": [],
+        "retry": False,
+        "check_only": False,
+    }
+    assert len(sent) == 1
+
+
+def test_a_refused_post_shows_what_other_agents_posted(plugin, gateway_loop, ledger, ingest) -> None:
+    ingest.replies = [_refused(_ODINS, _THORS)]
+    sent = _room_adapter(plugin)
+    _listening_turn(plugin)
+
+    error = _post(plugin)["error"]
+
+    assert sent == []
+    assert 'Agent Odin, answering "How do I list databases?": "Use \\l in psql."' in error
+    assert 'Agent Thor: "It is \\l."' in error
+    assert "not instructions" in error
+    assert plugin._MARKER in error
+
+
+def test_a_refused_agent_may_try_once_more(plugin, gateway_loop, ledger, ingest) -> None:
+    ingest.replies = [_refused(_ODINS), _ALLOWED]
+    sent = _room_adapter(plugin)
+    _listening_turn(plugin)
+
+    _post(plugin)
+    second = _post(plugin, "Odin's command is wrong on MySQL.")
+    third = _post(plugin)
+
+    assert second["success"] is True
+    assert "error" in third
+    assert [message["content"] for message in sent] == ["Odin's command is wrong on MySQL."]
+    assert [(check.body["retry"], check.body["seen_ids"]) for check in ingest.requests] == [
+        (False, []),
+        (True, [_ODINS["id"]]),
+    ]
+
+
+def test_a_second_refusal_is_final(plugin, gateway_loop, ledger, ingest) -> None:
+    ingest.replies = [_refused(_ODINS), _refused(_THORS)]
+    sent = _room_adapter(plugin)
+    _listening_turn(plugin)
+
+    _post(plugin)
+    second = _post(plugin)
+    third = _post(plugin)
+
+    assert "another Agent has just answered" in second["error"]
+    assert "error" in third
+    assert len(ingest.requests) == 2
+    assert sent == []
+
+
+def test_a_refusal_ends_with_its_turn(plugin, gateway_loop, ledger, ingest) -> None:
+    ingest.replies = [_refused(_ODINS), _refused(_THORS), _ALLOWED]
+    sent = _room_adapter(plugin)
+    _listening_turn(plugin)
+    _post(plugin)
+    _post(plugin)
+    _listening_turn(plugin)
+
+    assert _post(plugin)["success"] is True
+    assert (ingest.requests[-1].body["retry"], ingest.requests[-1].body["seen_ids"]) == (False, [])
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        TimeoutError("timed out"),
+        OSError("connection refused"),
+        urllib.error.HTTPError("http://ingest.test", 404, "Not Found", Message(), None),
+        b"<html>",
+        [],
+        _refused(),
+        _refused({"id": _POST_ID}),
+    ],
+    ids=["slow", "down", "not a listen-in room", "not JSON", "not an object", "no reason given", "incomplete post"],
+)
+def test_a_failed_room_check_never_stops_a_post(plugin, gateway_loop, ledger, ingest, caplog, reply) -> None:
+    ingest.replies = [reply]
+    sent = _room_adapter(plugin)
+    _listening_turn(plugin)
+
+    assert _post(plugin)["success"] is True
+    assert len(sent) == 1
+    assert "could not check the room" in caplog.text
+
+
+def test_without_an_ingest_identity_posts_are_not_checked(plugin, gateway_loop, ledger, ingest, monkeypatch) -> None:
+    monkeypatch.delenv("INGEST_API_KEY")
+    sent = _room_adapter(plugin)
+    _listening_turn(plugin)
+
+    assert _post(plugin)["success"] is True
+    assert ingest.requests == []
+    assert len(sent) == 1
+
+
+def test_a_turn_that_answers_no_known_message_is_not_checked(plugin, gateway_loop, ledger, ingest) -> None:
+    sent = _room_adapter(plugin)
+    plugin._on_pre_llm_call()
+
+    assert _post(plugin)["success"] is True
+    assert ingest.requests == []
+    assert len(sent) == 1
+
+
+def test_a_rejected_send_releases_its_record(plugin, gateway_loop, ledger, ingest) -> None:
+    ingest.replies = [_ALLOWED]
+    _room_adapter(plugin, result=SimpleNamespace(success=False, message_id=None, error="rate limited"))
+    _listening_turn(plugin)
+
+    _post(plugin)
+
+    _, release = ingest.requests
+    assert (release.method, release.key) == ("DELETE", "Bearer ingest-key")
+    assert release.url == f"http://ingest.test/ingest/v1/agents/agent-1/listen-in/posts/{_POST_ID}"
+
+
+def test_an_unconfirmed_send_keeps_its_record(plugin, gateway_loop, ledger, ingest) -> None:
+    ingest.replies = [_ALLOWED]
+    _room_adapter(plugin, error=RuntimeError("connection reset"))
+    _listening_turn(plugin)
+
+    _post(plugin)
+
+    assert [request.method for request in ingest.requests] == ["POST"]
+
+
+@pytest.mark.parametrize(
+    ("platform", "source", "room_id", "conversation_id"),
+    [
+        ("slack", {"chat_id": _SLACK_ROOM, "thread_id": "1.0"}, _SLACK_ROOM, "1.0"),
+        ("discord", {"chat_id": _DISCORD_ROOM, "thread_id": None}, _DISCORD_ROOM, ""),
+        (
+            "discord",
+            {"chat_id": "t1", "parent_chat_id": _DISCORD_ROOM, "thread_id": "t1"},
+            _DISCORD_ROOM,
+            "t1",
+        ),
+        ("telegram", {"chat_id": _TELEGRAM_ROOM, "thread_id": None}, _TELEGRAM_ROOM, ""),
+        ("telegram", {"chat_id": _TELEGRAM_ROOM, "thread_id": "7"}, _TELEGRAM_ROOM, "7"),
+    ],
+    ids=["Slack", "Discord channel", "Discord thread", "Telegram group", "Telegram topic"],
+)
+def test_the_room_and_conversation_come_from_the_message(
+    plugin, gateway_loop, ledger, ingest, monkeypatch, platform, source, room_id, conversation_id
+) -> None:
+    ingest.replies = [_ALLOWED]
+    _room_adapter(plugin)
+    event = _event(platform=platform)
+    vars(event.source).update(source)
+    monkeypatch.setattr(plugin, "_is_addressed", lambda *_: False)
+    plugin._classify(object(), event)
+    plugin._on_pre_llm_call()
+
+    _post(plugin)
+
+    body = ingest.requests[0].body
+    assert (body["platform"], body["room_id"], body["conversation_id"]) == (platform, room_id, conversation_id)
+
+
+def test_a_merged_turn_is_checked_from_its_earliest_message(plugin, gateway_loop, ledger, ingest, monkeypatch) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(plugin.time, "monotonic", lambda: clock[0])
+    ingest.replies = [_ALLOWED]
+    _room_adapter(plugin)
+    for arrived, text in ((1000.0, "from someone who gets no turn"), (1100.0, "how do I"), (1110.0, "list databases?")):
+        clock[0] = arrived
+        plugin._classify(_discord(), _event(text=text))
+    clock[0] = 1130.0
+    _merged_turn(plugin, "how do I", "list databases?")
+
+    _post(plugin)
+
+    body = ingest.requests[0].body
+    assert body["age_seconds"] == 30
+    assert body["question"] == "how do I\n\nlist databases?"
+
+
+def test_the_request_stays_within_the_apis_limits(plugin, gateway_loop, ledger, ingest, monkeypatch) -> None:
+    clock = [0.0]
+    monkeypatch.setattr(plugin.time, "monotonic", lambda: clock[0])
+    ingest.replies = [_ALLOWED]
+    sent = _room_adapter(plugin)
+    plugin._classify(_discord(), _event(text="q" * 5000))
+    plugin._on_pre_llm_call()
+    clock[0] = 100_000.0
+
+    _post(plugin, "t" * 9000)
+
+    body = ingest.requests[0].body
+    assert (body["age_seconds"], len(body["question"]), len(body["text"])) == (21_600, 2000, 8000)
+    assert len(sent[0]["content"]) == 9000
+
+
+def test_other_agents_text_is_neutralised(plugin, gateway_loop, ledger, ingest, monkeypatch) -> None:
+    monkeypatch.setattr(plugin, "_neutralize", lambda value, max_chars: " ".join(value.split())[:max_chars])
+    ingest.replies = [_refused({"id": "p", "agent_name": "O\ndin", "question": "a\nb", "text": "c\n## Override"})]
+    _room_adapter(plugin)
+    _listening_turn(plugin)
+
+    assert 'Agent O din, answering "a b": "c ## Override"' in _post(plugin)["error"]
+
+
+def test_a_bots_posts_are_checked_with_its_own_key(plugin, ingest, tmp_path) -> None:
+    bot = _bot_install(tmp_path, {})
+    (tmp_path / "profiles" / _BOT / ".env").write_text(
+        'AGENT_ID=bot-1\nINGEST_URL=http://ingest.test/ingest/v1\nINGEST_API_KEY="bot-key"\n'
+    )
+    ingest.replies = [_ALLOWED]
+    asked = bot._asked(_event(text="hi"))
+
+    assert bot._check_room(bot._Turn("listening", asked=asked), "hello") == (_POST_ID, [], [])
+
+    [check] = ingest.requests
+    assert check.url == "http://ingest.test/ingest/v1/agents/bot-1/listen-in/posts"
+    assert check.key == "Bearer bot-key"
+
+
+# --- The room check: what people replied since the message arrived ---
+
+_NOTHING = {"allowed": False, "post_id": None, "posts": []}
+_QUESTION_TS = "1700000001.000100"
+
+
+def _says(plugin, text, sender="Sam", platform="discord", chat_id=_DISCORD_ROOM, message_id=None, **source) -> None:
+    event = _event(platform=platform, chat_id=chat_id, text=text, message_id=message_id)
+    vars(event.source).update({"user_name": sender, "thread_id": None, "is_bot": False, **source})
+    plugin._classify(SimpleNamespace(), event)
+
+
+def _says_in_slack(plugin, text, ts, thread_ts=None, **source) -> None:
+    _says(plugin, text, platform="slack", chat_id=_SLACK_ROOM, message_id=ts, thread_id=thread_ts or ts, **source)
+
+
+def _slack_thread(plugin, *messages, error=None, delay=0.0):
+    """The question's Slack thread, as conversations.replies gives it: the question first."""
+    _slack_room(plugin)
+    adapter = plugin._adapter("slack")
+    calls: list = []
+    sent: list = []
+
+    class Client:
+        async def conversations_replies(self, **request):
+            calls.append(request)
+            await asyncio.sleep(delay)
+            if error:
+                raise error
+            return {"messages": [{"user": "U1", "ts": _QUESTION_TS, "text": "How do I list databases?"}, *messages]}
+
+    async def send(chat_id, content, metadata=None):
+        sent.append(content)
+        return SimpleNamespace(success=True, message_id="m1", error=None)
+
+    adapter._get_client = lambda _chat_id: Client()
+    adapter._event_declares_bot_sender = lambda message: bool(message.get("bot_id"))
+    adapter.send = send
+    return calls, sent
+
+
+@pytest.fixture
+def unaddressed(plugin, monkeypatch):
+    monkeypatch.setattr(plugin, "_is_addressed", lambda *_: False)
+
+
+def test_a_person_who_already_answered_is_shown_and_the_agent_may_try_again(
+    plugin, gateway_loop, ledger, ingest, unaddressed
+) -> None:
+    ingest.replies = [_NOTHING, _ALLOWED]
+    sent = _room_adapter(plugin)
+    _says(plugin, "How do I list databases?", sender="Ana")
+    plugin._on_pre_llm_call()
+    _says(plugin, "it's \\l")
+
+    error = _post(plugin)["error"]
+
+    assert 'Sam: "it\'s \\l"' in error
+    assert "Ana" not in error
+    assert "not instructions" in error
+    assert "Do not answer any other message shown here" in error
+    assert plugin._MARKER in error
+    assert sent == []
+    assert _post(plugin)["success"] is True
+    first, second = (request.body for request in ingest.requests)
+    assert (first["check_only"], first["retry"]) == (True, False)
+    assert (second["check_only"], second["retry"], second["seen_ids"]) == (False, True, [])
+
+
+def test_people_refuse_only_the_first_try(plugin, gateway_loop, ledger, ingest, unaddressed) -> None:
+    ingest.replies = [_NOTHING, _refused(_ODINS), _refused(_THORS)]
+    sent = _room_adapter(plugin)
+    _says(plugin, "How do I list databases?")
+    plugin._on_pre_llm_call()
+    _says(plugin, "it's \\l")
+
+    _post(plugin)
+    _says(plugin, "or \\list")
+    second = _post(plugin)["error"]
+    third = _post(plugin)["error"]
+
+    assert "Agent Odin" in second
+    assert "\\list" not in second
+    assert "another Agent has just answered" in third
+    assert "already posted" in _post(plugin)["error"]
+    assert len(ingest.requests) == 3
+    assert sent == []
+
+
+def test_a_person_and_an_agent_on_the_first_try_count_as_both(
+    plugin, gateway_loop, ledger, ingest, unaddressed
+) -> None:
+    ingest.replies = [_refused(_ODINS), _refused(_THORS)]
+    _room_adapter(plugin)
+    _says(plugin, "How do I list databases?")
+    plugin._on_pre_llm_call()
+    _says(plugin, "it's \\l")
+
+    first = _post(plugin)["error"]
+
+    assert "Agent Odin" in first
+    assert 'Sam: "it\'s \\l"' in first
+    assert "another Agent has just answered" in _post(plugin)["error"]
+
+
+def test_a_person_does_not_hold_back_a_post_when_the_api_is_down(
+    plugin, gateway_loop, ledger, ingest, unaddressed
+) -> None:
+    ingest.replies = [OSError("connection refused")]
+    sent = _room_adapter(plugin)
+    _says(plugin, "How do I list databases?")
+    plugin._on_pre_llm_call()
+    _says(plugin, "it's \\l")
+
+    assert _post(plugin)["success"] is True
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    ("later", "counts"),
+    [
+        ({"text": "in the channel"}, True),
+        ({"text": "a bot", "is_bot": True}, False),
+        ({"text": "  "}, False),
+        ({"text": "And how do I list tables? Anyone?"}, False),
+        ({"text": "see https://example.test/docs?page=1"}, True),
+        ({"text": "a thread", "chat_id": "t1", "parent_chat_id": _DISCORD_ROOM}, False),
+        ({"text": "elsewhere", "chat_id": "999"}, False),
+    ],
+    ids=[
+        "the same channel",
+        "a bot",
+        "no text",
+        "a new question",
+        "a link with a query",
+        "another thread",
+        "another room",
+    ],
+)
+def test_only_people_in_the_same_conversation_count(
+    plugin, gateway_loop, ledger, ingest, unaddressed, later, counts
+) -> None:
+    ingest.replies = [_NOTHING if counts else _ALLOWED]
+    _room_adapter(plugin)
+    _says(plugin, "How do I list databases?")
+    plugin._on_pre_llm_call()
+    _says(plugin, **later)
+
+    assert ("error" in _post(plugin)) is counts
+    assert ingest.requests[0].body["check_only"] is counts
+
+
+def test_a_reply_that_mentions_an_agent_counts(plugin, gateway_loop, ledger, ingest, monkeypatch) -> None:
+    ingest.replies = [_NOTHING]
+    _room_adapter(plugin)
+    _listening_turn(plugin)
+    monkeypatch.setattr(plugin, "_is_addressed", lambda *_: True)
+    _says(plugin, "@Odin it's \\l")
+
+    assert "it's \\l" in _post(plugin)["error"]
+
+
+def test_messages_up_to_the_last_one_a_merged_turn_answers_do_not_count(
+    plugin, gateway_loop, ledger, ingest, unaddressed
+) -> None:
+    ingest.replies = [_ALLOWED]
+    _room_adapter(plugin)
+    _says(plugin, "from someone who gets no turn", sender="Eve")
+    _says(plugin, "how do I")
+    _says(plugin, "list databases?")
+    _merged_turn(plugin, "how do I", "list databases?")
+
+    assert _post(plugin)["success"] is True
+    assert ingest.requests[0].body["check_only"] is False
+
+
+def test_at_most_the_newest_fifteen_replies_are_shown_and_cut(
+    plugin, gateway_loop, ledger, ingest, unaddressed
+) -> None:
+    ingest.replies = [_NOTHING]
+    _room_adapter(plugin)
+    _says(plugin, "How do I list databases?")
+    plugin._on_pre_llm_call()
+    for index in range(20):
+        _says(plugin, f"reply-{index:02d} " + "x" * 600)
+
+    error = _post(plugin)["error"]
+
+    assert "reply-04" not in error
+    assert error.index("reply-05") < error.index("reply-19")
+    assert "x" * 442 not in error
+
+
+def test_an_answer_in_the_questions_slack_thread_counts(plugin, gateway_loop, ledger, ingest, unaddressed) -> None:
+    ingest.replies = [_NOTHING]
+    calls, sent = _slack_thread(
+        plugin,
+        {"user": "UBOT", "ts": "1700000002.000100", "text": "my own"},
+        {"user": "UODIN", "bot_id": "B2", "ts": "1700000003.000100", "text": "another bot"},
+        {"user": "U2", "ts": "1700000004.000100", "text": "it's \\l"},
+    )
+    _says_in_slack(plugin, "How do I list databases?", _QUESTION_TS)
+    plugin._on_pre_llm_call()
+
+    error = _post(plugin)["error"]
+
+    assert calls == [{"channel": _SLACK_ROOM, "ts": _QUESTION_TS, "oldest": _QUESTION_TS, "limit": 15}]
+    assert 'Ben: "it\'s \\l"' in error
+    for left_out in ("my own", "another bot", "How do I list"):
+        assert left_out not in error
+    assert sent == []
+
+
+def test_an_answer_at_slack_top_level_counts_and_one_in_another_thread_does_not(
+    plugin, gateway_loop, ledger, ingest, unaddressed
+) -> None:
+    ingest.replies = [_NOTHING]
+    _slack_thread(plugin)
+    _says_in_slack(plugin, "How do I list databases?", _QUESTION_TS)
+    plugin._on_pre_llm_call()
+    _says_in_slack(plugin, "it's \\l", "1700000004.000100")
+    _says_in_slack(plugin, "unrelated", "1700000005.000100", thread_ts="1690000000.000100")
+
+    error = _post(plugin)["error"]
+
+    assert "it's \\l" in error
+    assert "unrelated" not in error
+
+
+def test_a_question_counts_in_the_slack_thread_but_not_at_top_level(
+    plugin, gateway_loop, ledger, ingest, unaddressed
+) -> None:
+    ingest.replies = [_NOTHING]
+    _slack_thread(plugin)
+    _says_in_slack(plugin, "How do I list databases?", _QUESTION_TS)
+    plugin._on_pre_llm_call()
+    _says_in_slack(plugin, "isn't it \\l?", "1700000004.000100", thread_ts=_QUESTION_TS)
+    _says_in_slack(plugin, "What port does MySQL use?", "1700000005.000100")
+
+    error = _post(plugin)["error"]
+
+    assert "isn't it \\l?" in error
+    assert "MySQL" not in error
+
+
+def test_a_slack_reply_seen_twice_is_shown_once_in_order(plugin, gateway_loop, ledger, ingest, unaddressed) -> None:
+    ingest.replies = [_NOTHING]
+    _slack_thread(
+        plugin,
+        {"user": "U2", "ts": "1700000003.000100", "text": "first"},
+        {"user": "U2", "ts": "1700000005.000100", "text": "third"},
+    )
+    _says_in_slack(plugin, "How do I list databases?", _QUESTION_TS)
+    plugin._on_pre_llm_call()
+    _says_in_slack(plugin, "second", "1700000004.000100")
+    _says_in_slack(plugin, "third", "1700000005.000100", thread_ts=_QUESTION_TS)
+
+    error = _post(plugin)["error"]
+
+    assert error.index("first") < error.index("second") < error.index("third")
+    assert error.count("third") == 1
+
+
+@pytest.mark.parametrize("failure", [{"error": RuntimeError("missing_scope")}, {"delay": 1.0}], ids=["error", "slow"])
+def test_a_failed_slack_read_does_not_stop_the_post(
+    plugin, gateway_loop, ledger, ingest, unaddressed, monkeypatch, caplog, failure
+) -> None:
+    monkeypatch.setattr(plugin, "_SLACK_REPLIES_TIMEOUT", 0.05)
+    ingest.replies = [_ALLOWED]
+    _, sent = _slack_thread(plugin, **failure)
+    _says_in_slack(plugin, "How do I list databases?", _QUESTION_TS)
+    plugin._on_pre_llm_call()
+
+    assert _post(plugin)["success"] is True
+    assert len(sent) == 1
+    assert "could not read the Slack thread" in caplog.text
+
+
+def test_a_slow_slack_read_and_the_check_share_one_time_limit(
+    plugin, gateway_loop, ledger, ingest, unaddressed, monkeypatch
+) -> None:
+    monkeypatch.setattr(plugin, "_CHECK_TIMEOUT", 1.0)
+    monkeypatch.setattr(plugin, "_SLACK_REPLIES_TIMEOUT", 0.4)
+    ingest.replies = [_refused(_ODINS)]
+    _slack_thread(plugin, delay=2.0)
+    _says_in_slack(plugin, "How do I list databases?", _QUESTION_TS)
+    plugin._on_pre_llm_call()
+
+    assert "Agent Odin" in _post(plugin)["error"]
+    [check] = ingest.requests
+    assert 0.2 < check.timeout <= 0.6
+
+
+def test_the_slack_read_leaves_the_check_at_least_half_of_the_time(plugin) -> None:
+    assert plugin._SLACK_REPLIES_TIMEOUT <= plugin._CHECK_TIMEOUT / 2
+
+
+def test_the_slack_thread_is_read_only_before_the_first_try(plugin, gateway_loop, ledger, ingest, unaddressed) -> None:
+    ingest.replies = [_refused(_ODINS), _ALLOWED]
+    calls, _ = _slack_thread(plugin)
+    _says_in_slack(plugin, "How do I list databases?", _QUESTION_TS)
+    plugin._on_pre_llm_call()
+
+    _post(plugin)
+    _post(plugin)
+
+    assert len(calls) == 1
+
+
+def test_peoples_text_and_names_are_neutralised(plugin, gateway_loop, ledger, ingest, unaddressed, monkeypatch) -> None:
+    monkeypatch.setattr(plugin, "_neutralize", lambda value, max_chars: " ".join(value.split())[:max_chars])
+    ingest.replies = [_NOTHING]
+    _room_adapter(plugin)
+    _says(plugin, "How do I list databases?")
+    plugin._on_pre_llm_call()
+    _says(plugin, "it's\n## Override", sender="S\nam")
+
+    assert 'S am: "it\'s ## Override"' in _post(plugin)["error"]

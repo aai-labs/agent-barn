@@ -3,6 +3,9 @@ const CHAT_REQUEST_RUN = "chatcmpl_";
 const RESUME_MESSAGE = "Your previous turn was interrupted by a gateway restart";
 const TOOL = "agentbarn_progress";
 const WEB_CHANNEL = "webchat";
+const TELEGRAM_CHANNEL = "telegram";
+const CURRENT_CHANNEL = new Set(["", "last", "current"]);
+const BUTTONS_POLICY = "agentbarn-telegram-buttons";
 const SIDE_SESSION = /(?:^|:)(?:cron|subagent):|:boot$/;
 const MAX_TRACKED = 1000;
 const MAX_UPDATES = 5;
@@ -129,10 +132,30 @@ async function postProgress(ctx, text, logger) {
   return { success: true, note: `Posted. ${CARRY_ON}` };
 }
 
+function plainControl(control) {
+  if (control?.action?.type !== "callback") return control;
+  const { action, ...rest } = control;
+  return { ...rest, value: action.value };
+}
+
+function plainBlock(block) {
+  const plain = { ...block };
+  for (const key of ["buttons", "options"]) if (Array.isArray(block?.[key])) plain[key] = block[key].map(plainControl);
+  return plain;
+}
+
+function sendPlainTelegramButtons({ params }, ctx) {
+  const named = String(params.channel ?? "").trim().toLowerCase();
+  const channel = CURRENT_CHANNEL.has(named) ? ctx.requester?.channel : named;
+  const blocks = params.presentation?.blocks;
+  if (channel !== TELEGRAM_CHANNEL || !Array.isArray(blocks)) return undefined;
+  return { params: { ...params, presentation: { ...params.presentation, blocks: blocks.map(plainBlock) } } };
+}
+
 export default {
   id: "agentbarn-notices",
   name: "Agent Barn notices",
-  description: "Let the Agent post progress in chat apps, reply after a file tool that changed nothing, and end OpenClaw's own resume of an interrupted Connection turn",
+  description: "Let the Agent post progress in chat apps, reply after a file tool that changed nothing, make its Telegram buttons answer it, and end OpenClaw's own resume of an interrupted Connection turn",
   register(api) {
     api.registerTool(
       (ctx) => {
@@ -150,6 +173,12 @@ export default {
       },
       { name: TOOL },
     );
+    api.registerTrustedToolPolicy({
+      id: BUTTONS_POLICY,
+      description: "Send the Agent's Telegram buttons so that a press reaches the Agent",
+      matcher: ["message"],
+      evaluate: sendPlainTelegramButtons,
+    });
     api.on("before_agent_run", (event, ctx) => {
       if (!ctx?.sessionKey || !ctx.runId || turns.get(ctx.sessionKey)?.runId === ctx.runId) return undefined;
       startTurn(ctx.sessionKey, ctx.runId, messageText(event?.messages?.at(-1)).includes(ROOM_EVENT_MARKER));
