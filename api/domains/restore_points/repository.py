@@ -197,7 +197,8 @@ class RestorePointRepository:
         """Running Agents whose newest scheduled snapshot, in any status, is older than the cutoff.
 
         Any status, so a failed attempt waits a full interval before the next one. The
-        Agents that never had one come first, then the longest waiting.
+        Agents that never had one come first, then the longest waiting. Never a Bot: its
+        files are in its Parent Agent's volume, so its Parent Agent's snapshot has them.
         """
         newest = (
             select(
@@ -215,6 +216,7 @@ class RestorePointRepository:
                 .where(
                     col(Agent.status) == AgentStatus.RUNNING,
                     col(Agent.deleted_at).is_(None),
+                    col(Agent.parent_agent_id).is_(None),
                     or_(newest.c.taken_at.is_(None), newest.c.taken_at < last_taken_before),
                 )
                 .order_by(newest.c.taken_at.asc().nulls_first())
@@ -270,8 +272,8 @@ class RestorePointRepository:
         """Running Agents whose newest READY scheduled backup is older than the cutoff, or missing.
 
         Only READY counts, unlike `find_agent_ids_due_a_snapshot`: a failed attempt is not a
-        backup. An Agent created after the cutoff has not had its turn yet, so it is left out.
-        The longest without one first.
+        backup. An Agent created after the cutoff has not had its turn yet, so it is left out,
+        and so is a Bot, which the schedule never backs up itself. The longest without one first.
         """
         newest = (
             select(
@@ -292,6 +294,7 @@ class RestorePointRepository:
                 .where(
                     col(Agent.status) == AgentStatus.RUNNING,
                     col(Agent.deleted_at).is_(None),
+                    col(Agent.parent_agent_id).is_(None),
                     col(Agent.created_at) < last_ready_before,
                     or_(newest.c.taken_at.is_(None), newest.c.taken_at < last_ready_before),
                 )
