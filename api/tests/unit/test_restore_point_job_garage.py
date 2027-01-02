@@ -315,17 +315,19 @@ def _refused_port() -> socket.socket:
 
 def test_a_job_waits_until_garage_accepts_connections(monkeypatch):
     monkeypatch.setattr(restore_point_job, "_GARAGE_RETRY_SECONDS", 0.02)
-    refused = []
+    attempts = []
     connect = socket.create_connection
 
-    def counted(*args, **kwargs):
+    def recorded(*args, **kwargs):
         try:
-            return connect(*args, **kwargs)
+            connection = connect(*args, **kwargs)
         except ConnectionRefusedError:
-            refused.append(True)
+            attempts.append("refused")
             raise
+        attempts.append("accepted")
+        return connection
 
-    monkeypatch.setattr(socket, "create_connection", counted)
+    monkeypatch.setattr(socket, "create_connection", recorded)
     with _refused_port() as garage:
         opening = threading.Timer(0.2, garage.listen)
         opening.start()
@@ -333,7 +335,7 @@ def test_a_job_waits_until_garage_accepts_connections(monkeypatch):
         wait_for_garage(f"http://127.0.0.1:{garage.getsockname()[1]}")
 
         opening.join()
-        assert_that(bool(refused), equal_to(True))
+        assert_that((attempts[0], attempts[-1]), equal_to(("refused", "accepted")))
 
 
 def test_a_job_stops_waiting_for_a_garage_that_never_answers(monkeypatch):
