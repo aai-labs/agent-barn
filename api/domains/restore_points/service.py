@@ -259,6 +259,13 @@ def _mounted_claims(job: V1Job) -> set[str]:
     return {v.persistent_volume_claim.claim_name for v in volumes or [] if v.persistent_volume_claim is not None}
 
 
+def _failed(job: V1Job) -> bool:
+    """Whether the Job has given up, read from its Failed condition. Its count of failed pods is
+    already 1 while a capture's second try starts, so the count alone does not say so."""
+    conditions = job.status.conditions if job.status is not None else None
+    return any(c.type == "Failed" and c.status == "True" for c in conditions or [])
+
+
 def _finished(job: V1Job) -> bool:
     """Whether the Job has ended, read from its Complete or Failed condition. A Job between
     retries has neither, so it counts as running."""
@@ -566,7 +573,7 @@ class RestorePointService:
             self._revoke_job_key(row, row.job_name)
             return
 
-        if status_block.failed:
+        if _failed(job):
             self._resolve_failure(row, job, namespace)
             self._revoke_job_key(row, row.job_name)
             return

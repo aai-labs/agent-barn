@@ -13,12 +13,26 @@ Related context: [`../../adr/2026-12-02-restore-points-stored-in-garage.md`](../
   switching back to `pvc` is the rollback. `RESTORE_POINT_STORAGE` and `RESTORE_POINT_SIZE` are
   temporary. Restore points taken before the switch stay on their volumes.
 - Next: AF-521, moving existing restore points off their volumes into Garage.
-- Blockers: no capture, restore or transfer Job has yet reached Garage from a cluster.
-  Verification so far is unit tests and integration tests against the local Compose Garage. The
-  local k3d forwarder was checked from pods, but the restore point Job image has not run there.
-  Watch staging's first runs before switching anything on in prod.
+- Blockers: a storage move through Garage has not yet finished on staging; repeat it once the
+  fix below is deployed. Captures and restores have run there, up to 5.2 GB. No transfer Job has
+  run in a cluster, and nothing is switched on in prod.
 
 ## Changes
+
+### 2026-12-30 — A Job refused by Garage at its start
+
+- Fixed: a capture's first failed pod no longer ends the capture. The API failed the restore
+  point, revoked the Job's Garage key and let the Agent start again while the Job's second try
+  was starting. It now waits for the Job's `Failed` condition.
+- Fixed: a restore point Job waits up to a minute for Garage to accept a connection before it
+  does anything. Restores get one try, so a refusal at the start failed them outright.
+- Found on staging: new pods were refused by a healthy Garage within a second or two of
+  starting, in 2 of the 4 capture Jobs looked at. One capture recovered on its second try; a
+  storage move's backup did not, and the move ended with nothing changed. The likely cause is
+  the NetworkPolicy reaching Garage's node after the pod starts, which was not proven.
+- Tested on staging: a 5.2 GB Agent (21,208 files) was captured in 2 min 1 s to a 4.8 GB archive
+  and restored in 4 min 29 s including its safety copy, every file identical. The Job's own
+  memory peaked near 256 MB of its 768 MB limit. 15 GB and 40 GB Agents are untested.
 
 ### 2026-12-04 — AF-520 — Garage on environment health
 

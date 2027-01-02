@@ -3,7 +3,9 @@
 import hashlib
 import io
 import os
+import socket
 import tarfile
+import threading
 from pathlib import Path
 
 import pytest
@@ -44,6 +46,7 @@ from api.domains.agents.restore_point_job import (
     apply_object,
     capture_to_object,
     main,
+    wait_for_garage,
 )
 
 BUCKET = "agent-restore-points-test"
@@ -291,6 +294,7 @@ def test_an_archive_replaced_after_its_check_is_refused_before_the_wipe(tmp_path
 
 def _job_env(monkeypatch, s3: FakeS3, env: dict[str, str]) -> None:
     monkeypatch.setattr(restore_point_job, "garage_s3_client", lambda *args, **kwargs: s3)
+    monkeypatch.setattr(restore_point_job, "wait_for_garage", lambda endpoint: None)
     for name, value in {
         ENV_S3_ENDPOINT: "http://garage:3900",
         ENV_S3_BUCKET: BUCKET,
@@ -300,6 +304,61 @@ def _job_env(monkeypatch, s3: FakeS3, env: dict[str, str]) -> None:
         **env,
     }.items():
         monkeypatch.setenv(name, value)
+
+
+def _refused_port() -> socket.socket:
+    """A socket bound to a port that refuses connections until it listens."""
+    bound = socket.socket()
+    bound.bind(("127.0.0.1", 0))
+    return bound
+
+
+def test_a_job_waits_until_garage_accepts_connections(monkeypatch):
+    monkeypatch.setattr(restore_point_job, "_GARAGE_RETRY_SECONDS", 0.02)
+    attempts = []
+    connect = socket.create_connection
+
+    def recorded(*args, **kwargs):
+        try:
+            connection = connect(*args, **kwargs)
+        except ConnectionRefusedError:
+            attempts.append("refused")
+            raise
+        attempts.append("accepted")
+        return connection
+
+    monkeypatch.setattr(socket, "create_connection", recorded)
+    with _refused_port() as garage:
+        opening = threading.Timer(0.2, garage.listen)
+        opening.start()
+
+        wait_for_garage(f"http://127.0.0.1:{garage.getsockname()[1]}")
+
+        opening.join()
+        assert_that((attempts[0], attempts[-1]), equal_to(("refused", "accepted")))
+
+
+def test_a_job_stops_waiting_for_a_garage_that_never_answers(monkeypatch):
+    monkeypatch.setattr(restore_point_job, "GARAGE_WAIT_SECONDS", 0.1)
+    monkeypatch.setattr(restore_point_job, "_GARAGE_RETRY_SECONDS", 0.02)
+    with _refused_port() as garage:
+        wait_for_garage(f"http://127.0.0.1:{garage.getsockname()[1]}")
+
+
+@pytest.mark.parametrize("mode", [MODE_CAPTURE, MODE_RESTORE])
+def test_a_job_waits_for_garage_before_it_does_anything_else(tmp_path, monkeypatch, mode):
+    _job_env(monkeypatch, FakeS3(), {ENV_MODE: mode, ENV_SOURCE: str(tmp_path), ENV_TARGET: str(tmp_path)})
+
+    class WaitedError(Exception):
+        pass
+
+    def wait(endpoint):
+        raise WaitedError(endpoint)
+
+    monkeypatch.setattr(restore_point_job, "wait_for_garage", wait)
+
+    with pytest.raises(WaitedError, match="http://garage:3900"):
+        main()
 
 
 def test_a_restore_job_copies_the_volume_aside_into_garage_first(tmp_path, monkeypatch, capsys):
