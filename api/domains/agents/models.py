@@ -1302,7 +1302,8 @@ class AgentRestorePoint(BaseModel, table=True):
         nullable=True,
         sa_type=sa.DateTime(timezone=True),  # type: ignore
     )
-    # When the old volume of a row moved into Garage was deleted.
+    # When the old volume of a row moved into Garage was deleted. Set while the row still
+    # names that volume, its deletion has begun and the move can no longer be undone.
     pvc_released_at: datetime | None = SqlField(
         default=None,
         nullable=True,

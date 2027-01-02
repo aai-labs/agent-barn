@@ -41,6 +41,7 @@ class RestorePointReconciliationResult:
     orphans_unidentified: int = 0
     trimmed_agents: int = 0
     archives_missing: int = 0
+    archives_returned: int = 0
     orphan_objects_deleted: int = 0
     uploads_aborted: int = 0
     keys_revoked: int = 0
@@ -127,8 +128,10 @@ def _restore_point_id(item: Any) -> UUID | None:
 
 
 def _finished(job: Any) -> bool:
-    status = getattr(job, "status", None)
-    return bool(getattr(status, "succeeded", None) or getattr(status, "failed", None))
+    """Whether the Job has ended, read from its conditions: a capture between its two tries
+    already counts a failed pod, and its second one still needs the Job's Garage key."""
+    conditions = getattr(getattr(job, "status", None), "conditions", None)
+    return any(c.type in ("Complete", "Failed") and c.status == "True" for c in conditions or [])
 
 
 def _created_before(item: Any, cutoff: datetime) -> bool:
@@ -198,6 +201,7 @@ class RestorePointReconciler:
         return replace(
             result,
             archives_missing=done.archives_missing,
+            archives_returned=done.archives_returned,
             orphan_objects_deleted=done.orphan_objects_deleted,
             uploads_aborted=done.uploads_aborted,
             keys_revoked=done.keys_revoked,
@@ -358,7 +362,7 @@ class RestorePointReconciler:
         logger.info(
             "Restore point reconciliation summary: claimed=%s resolved=%s replays_attempted=%s "
             "volumes_missing=%s orphans_deleted=%s orphans_unidentified=%s trimmed_agents=%s "
-            "archives_missing=%s orphan_objects_deleted=%s uploads_aborted=%s keys_revoked=%s "
+            "archives_missing=%s archives_returned=%s orphan_objects_deleted=%s uploads_aborted=%s keys_revoked=%s "
             "bucket_operations=%s transfers_moved=%s transfers_failed=%s transfers_started=%s "
             "transfers_skipped_storage=%s transfer_volumes_released=%s transfers_given_up=%s failed=%s",
             result.claimed,
@@ -369,6 +373,7 @@ class RestorePointReconciler:
             result.orphans_unidentified,
             result.trimmed_agents,
             result.archives_missing,
+            result.archives_returned,
             result.orphan_objects_deleted,
             result.uploads_aborted,
             result.keys_revoked,

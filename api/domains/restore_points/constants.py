@@ -18,3 +18,8 @@ RESTORE_POINT_ARCHIVE_MARGIN_PERCENT = 10
 RESTORE_POINT_ARCHIVE_MARGIN_BYTES = 512 * 1024**2
 # Backup volumes are rounded up to this, so their sizes stay readable.
 RESTORE_POINT_ARCHIVE_ROUNDING_BYTES = 256 * 1024**2
+
+# Why a moved restore point went back to the old volume it still held.
+RESTORE_POINT_COPY_LOST_DETAIL = (
+    "The copy in Garage was lost or damaged, so the restore point went back to its old volume."
+)

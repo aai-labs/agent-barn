@@ -180,7 +180,9 @@ transfer-restore-points:
 	cd api && PYTHONPATH=.. uv run $(if $(wildcard .garage/application.env),--env-file ../.garage/application.env,) $(if $(wildcard .garage/provisioner-host.env),--env-file ../.garage/provisioner-host.env,) python -c "from api.domains.restore_points.transfer import main; main()"
 
 # Rollback during the grace period: points moved restore points back at the volumes they still
-# hold. Refuses while RESTORE_POINT_TRANSFER_ENABLED is on.
+# hold. Needs the environment's cluster as well as its database: it refuses while
+# RESTORE_POINT_TRANSFER_ENABLED is on here or in any Deployment there, and skips volumes that
+# are gone or being deleted.
 return-restore-points-to-volumes:
 	cd api && PYTHONPATH=.. uv run python -c "from api.domains.restore_points.transfer import return_to_volumes_main; return_to_volumes_main()"
 

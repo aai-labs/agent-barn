@@ -919,6 +919,37 @@ test.describe("Platform environment health (platform_admin)", () => {
     );
   });
 
+  for (const { storage, shown } of [
+    { storage: "garage", shown: 1 },
+    { storage: "pvc", shown: 0 },
+  ] as const) {
+    test(`with moves off and new restore points going to ${storage}, older ones on volumes are ${shown ? "counted" : "not called moves"}`, async () => {
+      await data.environmentHealth.interceptEnvironmentHealth({
+        body: mockEnvironmentHealth({
+          garage: {
+            restore_point_storage: storage,
+            restore_points: 4,
+            restore_point_bytes: 271 * GIB,
+            transfer_enabled: false,
+            restore_points_on_volumes: 12,
+            level: "ok",
+          },
+        }),
+      });
+
+      await healthPage.goto("storage");
+
+      const garage = healthPage.garageStorage();
+      await expect(garage.getByTestId("garage-restore-points")).toBeVisible();
+      await expect(garage.getByTestId("garage-transfers")).toHaveCount(shown);
+      if (shown) {
+        await expect(garage.getByTestId("garage-transfers")).toHaveText(
+          "Moving into Garage (off): 12 restore points on volumes · 0 moving · 0 old volumes kept",
+        );
+      }
+    });
+  }
+
   test("says which parts the service account may not read instead of showing them empty", async () => {
     await data.environmentHealth.interceptEnvironmentHealth();
 

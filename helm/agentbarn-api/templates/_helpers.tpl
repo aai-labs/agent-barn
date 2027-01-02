@@ -73,8 +73,10 @@ always rendered, since 0 (schedule off) is a value an `if` would drop.
   value: {{ .Values.restorePoints.transfer.maxConcurrent | default 1 | quote }}
 - name: RESTORE_POINT_TRANSFER_MAX_ATTEMPTS
   value: {{ .Values.restorePoints.transfer.maxAttempts | default 5 | quote }}
+{{- if not (has (toString .Values.restorePoints.transfer.pvcGraceDays) (list "" "<nil>")) }}
 - name: RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS
-  value: {{ .Values.restorePoints.transfer.pvcGraceDays | default 7 | quote }}
+  value: {{ .Values.restorePoints.transfer.pvcGraceDays | quote }}
+{{- end }}
 {{- end }}
 
 {{/*

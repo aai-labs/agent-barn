@@ -106,7 +106,8 @@ class Config(BaseSettings):
     # Tries per restore point before its transfer stops and waits for an operator.
     restore_point_transfer_max_attempts: int = Field(default=5, ge=1, le=20)
     # Days a moved restore point keeps its old volume, so the move can be undone.
-    restore_point_transfer_pvc_grace_days: int = Field(default=7, ge=0, le=90)
+    # Never 0: a lost copy is recovered from that volume, and nothing else holds it.
+    restore_point_transfer_pvc_grace_days: int = Field(default=7, ge=1, le=90)
     # How long a managed update waits for the new pod to report ready before it
     # rolls back, counted from when the start returns. It has to cover pulling
     # an image the node has never seen, init, the start script's installs, and

@@ -11,6 +11,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from injector import inject, singleton
 
@@ -26,8 +27,8 @@ logger = logging.getLogger(__name__)
 # A failed transfer waits this long before its second try, twice as long before its
 # third, and so on: a Garage outage is ridden out, a broken archive is not retried hourly.
 _BACKOFF_BASE = timedelta(minutes=10)
-_CANDIDATE_BATCH = 50
-_RELEASE_BATCH = 50
+_TRANSFERS_SETTING = "RESTORE_POINT_TRANSFER_ENABLED"
+VOLUME_GONE_DETAIL = "The archive volume {name} is no longer in the cluster, so there is nothing to move."
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,15 @@ def _backing_off(row: AgentRestorePoint, now: datetime) -> bool:
     if row.transfer_attempts <= 0 or row.transfer_attempted_at is None:
         return False
     return now < row.transfer_attempted_at + _BACKOFF_BASE * 2 ** (row.transfer_attempts - 1)
+
+
+def _live_volumes(k8s: KubernetesClient, namespace: str) -> set[str]:
+    """Restore point volumes in the cluster, without those it is already deleting."""
+    return {
+        claim.metadata.name
+        for claim in k8s.list_pvcs(namespace, f"{COMPONENT_LABEL_KEY}={COMPONENT_LABEL}")
+        if getattr(claim.metadata, "deletion_timestamp", None) is None
+    }
 
 
 @inject
@@ -88,7 +98,7 @@ class RestorePointTransfers:
             elif outcome == TransferOutcome.FAILED:
                 failed += 1
                 logger.warning("The transfer of restore point %s failed", row.id)
-            else:
+            elif outcome == TransferOutcome.RUNNING:
                 running += 1
         return RestorePointTransferResult(moved=moved, failed=failed, errors=errors), running
 
@@ -98,7 +108,7 @@ class RestorePointTransfers:
         """Deleted only while transfers are on: switching them off is the first step of moving back."""
         grace = timedelta(days=self.config.restore_point_transfer_pvc_grace_days)
         released = errors = 0
-        rows = self.repository.find_moved_volumes_due(moved_before=datetime.now(UTC) - grace, limit=_RELEASE_BATCH)
+        rows = self.repository.find_moved_volumes_due(moved_before=datetime.now(UTC) - grace)
         for row in rows:
             if expired():
                 break
@@ -117,10 +127,7 @@ class RestorePointTransfers:
         if room <= 0:
             return result
         try:
-            live = {
-                claim.metadata.name
-                for claim in self.k8s.list_pvcs(self.config.k8s_namespace, f"{COMPONENT_LABEL_KEY}={COMPONENT_LABEL}")
-            }
+            live = _live_volumes(self.k8s, self.config.k8s_namespace)
             in_flight = self.service.transfer_in_flight_bytes()
         except Exception:
             logger.warning("Could not prepare restore point transfers", exc_info=True)
@@ -128,14 +135,25 @@ class RestorePointTransfers:
 
         started = skipped = errors = 0
         now = datetime.now(UTC)
-        candidates = self.repository.find_transfer_candidates(
-            max_attempts=self.config.restore_point_transfer_max_attempts, limit=_CANDIDATE_BATCH
-        )
-        for row in candidates:
+        max_attempts = self.config.restore_point_transfer_max_attempts
+        # An Agent refused once is not asked about again in this pass: each answer costs calls
+        # to Garage, and a long run of them would use up the pass before other Agents' turn.
+        refused_agents: set[UUID] = set()
+        for row in self.repository.find_transfer_candidates(max_attempts=max_attempts):
             if started >= room or expired():
                 break
-            # A volume already gone is failed by reconciliation, never moved.
-            if row.pvc_name not in live or _backing_off(row, now):
+            if row.pvc_name not in live:
+                # Reconciliation fails a ready row whose volume is gone. A failed one is stopped
+                # here. Neither trusts an empty listing.
+                if live and row.pvc_name:
+                    self.repository.stop_transfer_without_volume(
+                        row.id,
+                        row.pvc_name,
+                        attempts=max_attempts,
+                        error=VOLUME_GONE_DETAIL.format(name=row.pvc_name),
+                    )
+                continue
+            if row.agent_id in refused_agents or _backing_off(row, now):
                 continue
             try:
                 if self.service.start_transfer(row, in_flight=in_flight):
@@ -143,11 +161,36 @@ class RestorePointTransfers:
                     in_flight += row.archive_bytes or 0
             except RestorePointStorageRefused as refused:
                 skipped += 1
+                refused_agents.add(row.agent_id)
+                self.repository.note_transfer_waiting(row.id, str(refused.detail))
                 logger.warning("Left restore point %s on its volume for now: %s", row.id, refused.detail)
             except Exception:
                 errors += 1
                 logger.warning("Could not start the transfer of restore point %s", row.id, exc_info=True)
         return replace(result, started=started, skipped_storage=skipped, errors=result.errors + errors)
+
+
+def transfers_deployed_on(k8s: KubernetesClient, namespace: str) -> bool:
+    """Whether any Deployment in the namespace runs with transfers switched on. An operator's
+    own settings don't say what the environment they are pointed at is doing."""
+    for deployment in k8s.list_deployments(namespace):
+        for container in deployment.spec.template.spec.containers:
+            for env in container.env or []:
+                if env.name == _TRANSFERS_SETTING and (env.value or "").strip().lower() in {"true", "1", "yes", "on"}:
+                    return True
+    return False
+
+
+def return_to_volumes(config: Config, repository: RestorePointRepository, k8s: KubernetesClient) -> tuple[int, int]:
+    """Point moved restore points back at the volumes they still hold. Refuses while transfers
+    are on here or in the cluster, and when the cluster shows no restore point volumes, which
+    more likely means it is the wrong one."""
+    if config.restore_point_transfer_enabled or transfers_deployed_on(k8s, config.k8s_namespace):
+        raise SystemExit(f"Turn {_TRANSFERS_SETTING} off and deploy first, or the restore points are moved again.")
+    live = _live_volumes(k8s, config.k8s_namespace)
+    if not live:
+        raise SystemExit(f"No restore point volumes in {config.k8s_namespace}; nothing was changed.")
+    return repository.return_moved_to_volumes(live)
 
 
 def main() -> None:
@@ -176,10 +219,15 @@ def return_to_volumes_main() -> None:
     ).parse_args()
     logging.basicConfig(level=logging.INFO)
     injector = create_injector()
-    if injector.get(Config).restore_point_transfer_enabled:
-        raise SystemExit("Turn RESTORE_POINT_TRANSFER_ENABLED off first, or the restore points are moved again.")
-    returned = injector.get(RestorePointRepository).return_moved_to_volumes()
-    logger.info("Returned %s restore points to their volumes", returned)
+    returned, left = return_to_volumes(
+        injector.get(Config), injector.get(RestorePointRepository), injector.get(KubernetesClient)
+    )
+    logger.info(
+        "Returned %s restore points to their volumes; %s stay in Garage because their old volume is gone or "
+        "going, or they are in use",
+        returned,
+        left,
+    )
 
 
 if __name__ == "__main__":

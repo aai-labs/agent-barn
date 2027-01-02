@@ -74,6 +74,7 @@ from api.domains.restore_points.constants import (
     RESTORE_POINT_ARCHIVE_MARGIN_BYTES,
     RESTORE_POINT_ARCHIVE_MARGIN_PERCENT,
     RESTORE_POINT_ARCHIVE_ROUNDING_BYTES,
+    RESTORE_POINT_COPY_LOST_DETAIL,
     RESTORE_POINT_POD_TERMINATION_POLL_SECONDS,
     RESTORE_POINT_POD_TERMINATION_TIMEOUT_SECONDS,
     RESTORE_POINT_RECONCILIATION_PENDING_GRACE_SECONDS,
@@ -179,6 +180,7 @@ ARCHIVE_NOT_STORED_DETAIL = "The capture finished, but its archive was not store
 MOVING_DETAIL = "This restore point is being moved to new storage. Try again in a minute."
 TRANSFER_JOB_GONE_DETAIL = "The transfer Job is no longer in the cluster."
 TRANSFER_NOT_CONFIRMED_DETAIL = "The transfer finished, but its copy in Garage could not be confirmed."
+TRANSFER_SIZE_DETAIL = "The archive on the volume is not the size its capture recorded, so it was not moved."
 TRANSFER_TIMEOUT_DETAIL = (
     f"The transfer did not finish within its time limit. Raise {CAPTURE_TIMEOUT_SETTING} for large archives."
 )
@@ -315,6 +317,8 @@ class TransferOutcome(str, enum.Enum):
     RUNNING = "running"
     MOVED = "moved"
     FAILED = "failed"
+    # Another pass settled it first, so there was nothing left to record or clean up.
+    SETTLED_ELSEWHERE = "settled_elsewhere"
 
 
 @inject
@@ -794,14 +798,18 @@ class RestorePointService:
             objects = self._objects_for(row)
             if objects is None:
                 return
-            for upload in objects.unfinished_uploads():
-                if upload.key == row.object_key:
-                    objects.abort(upload)
-            objects.delete(row.object_key)
+            self._delete_object(objects, row.object_key)
         except Exception:
             if strict:
                 raise
             logger.warning("Could not delete the archive of restore point %s", row.id, exc_info=True)
+
+    @staticmethod
+    def _delete_object(objects: RestorePointObjects, key: str) -> None:
+        for upload in objects.unfinished_uploads():
+            if upload.key == key:
+                objects.abort(upload)
+        objects.delete(key)
 
     def _revoke_job_key(self, row: AgentRestorePoint, job_name: str | None) -> None:
         """Revoke a finished Job's Garage key. Its expiry and reconciliation are the backstop."""
@@ -1751,8 +1759,10 @@ class RestorePointService:
         """Read a running transfer's Job and record how it ended.
 
         A copy counts only with the manifest the Job prints once Garage returned the
-        same bytes the volume holds. Otherwise the row stays on its volume, its partial
-        copy is deleted, and the attempt is counted.
+        same bytes the volume holds, at the size the capture recorded, and while Garage
+        still has it. Otherwise the row stays on its volume, its partial copy is deleted,
+        and the attempt is counted. `row` may be stale: passes can overlap, and the one
+        whose update matches the row is the only one that cleans up.
         """
         job_name = row.transfer_job_name
         if not job_name:
@@ -1771,12 +1781,18 @@ class RestorePointService:
             key = transferred_object_key(row.id)
             if manifest.get("object_key") != key or not manifest.get("sha256"):
                 return self._end_transfer(row, job_name, TRANSFER_NOT_CONFIRMED_DETAIL)
+            if manifest.get("bytes") != row.archive_bytes:
+                return self._end_transfer(row, job_name, TRANSFER_SIZE_DETAIL)
+            if not self._copy_intact(row, key):
+                return self._end_transfer(row, job_name, TRANSFER_NOT_CONFIRMED_DETAIL)
             moved = self.repository.complete_transfer(
                 row.id, job_name, object_key=key, archive_sha256=manifest["sha256"]
             )
+            if not moved:
+                return TransferOutcome.SETTLED_ELSEWHERE
             self._finish_transfer_job(row, job_name)
-            return TransferOutcome.MOVED if moved else TransferOutcome.FAILED
-        if (status_block is not None and status_block.failed) or _deadline_exceeded(job):
+            return TransferOutcome.MOVED
+        if _failed(job) or _deadline_exceeded(job):
             reason = (
                 TRANSFER_TIMEOUT_DETAIL if _deadline_exceeded(job) else self._job_failure_reason(job_name, namespace)
             )
@@ -1784,15 +1800,27 @@ class RestorePointService:
         return TransferOutcome.RUNNING
 
     def _end_transfer(self, row: AgentRestorePoint, job_name: str, reason: str) -> TransferOutcome:
-        self.repository.fail_transfer(row.id, job_name, reason[:_MAX_FAILURE_REASON])
+        """Record a failed transfer and delete its partial copy.
+
+        Only when this call is the one that failed it. An update that matched nothing means
+        another pass settled the row, and the object may by now be its only archive.
+        """
+        if not self.repository.fail_transfer(row.id, job_name, reason[:_MAX_FAILURE_REASON]):
+            return TransferOutcome.SETTLED_ELSEWHERE
         try:
             objects = self._objects_for(row)
             if objects is not None:
-                objects.delete(transferred_object_key(row.id))
+                self._delete_object(objects, transferred_object_key(row.id))
         except Exception:
             logger.warning("Could not delete the partial copy of restore point %s", row.id, exc_info=True)
         self._finish_transfer_job(row, job_name)
         return TransferOutcome.FAILED
+
+    def _copy_intact(self, row: AgentRestorePoint, key: str) -> bool:
+        """Whether Garage has the row's archive under `key`, whole. Raises when it can't say."""
+        objects = self._objects_for(row)
+        stored = objects.head(key) if objects is not None else None
+        return stored is not None and stored.size == row.archive_bytes
 
     def _finish_transfer_job(self, row: AgentRestorePoint, job_name: str) -> None:
         """Revoke the Job's key and delete it, which also frees the volume it mounted."""
@@ -1800,15 +1828,33 @@ class RestorePointService:
         self._quietly(self.k8s.delete_job, job_name, self.config.k8s_namespace)
 
     def release_moved_volume(self, row: AgentRestorePoint) -> bool:
-        """Delete the old volume of a restore point moved into Garage, once its grace period is over."""
-        if row.storage_backend != RestorePointStorage.GARAGE or not row.pvc_name:
+        """Delete the old volume of a restore point moved into Garage, once its grace period is over.
+
+        Until then the volume is the second copy, so it goes only after Garage is seen to hold
+        the archive whole. When it does not, the row goes back to its volume instead. Raises,
+        and deletes nothing, when Garage can't be reached. Left for later while the Agent is in
+        a storage move or managed update.
+        """
+        if row.storage_backend != RestorePointStorage.GARAGE or not row.pvc_name or not row.object_key:
+            return False
+        agent = self.agent_repository.get_by_id(row.agent_id)
+        if agent is None or storage_move_unfinished(agent) or managed_update_in_flight(agent):
+            return False
+        bucket = self.bucket_repository.get(agent.id, agent.organization_id)
+        if bucket is None or bucket.state != "READY":
+            return False
+        if not self._copy_intact(row, row.object_key):
+            if self.repository.return_to_volume(row.id, RESTORE_POINT_COPY_LOST_DETAIL):
+                logger.error("Garage lost the archive of restore point %s; it is back on its old volume", row.id)
+            return False
+        if not self.repository.claim_volume_release(row):
             return False
         namespace = self.config.k8s_namespace
         for job in self.k8s.list_jobs(namespace, f"{COMPONENT_LABEL_KEY}={COMPONENT_LABEL}"):
             if row.pvc_name in _mounted_claims(job):
                 self.k8s.delete_job(job.metadata.name, namespace)
         self.k8s.delete_pvc(row.pvc_name, namespace)
-        return self.repository.release_moved_volume(row.id, row.pvc_name)
+        return self.repository.finish_volume_release(row.id, row.pvc_name)
 
     def reopen_failed_restore(self, restore_point_id: UUID) -> bool:
         """Make a restore point restorable again after a restore from it failed.

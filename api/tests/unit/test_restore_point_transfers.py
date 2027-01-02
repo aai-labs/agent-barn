@@ -5,17 +5,26 @@ from types import SimpleNamespace
 from typing import Any, cast
 from uuid import uuid4
 
+import pytest
 from hamcrest import assert_that, equal_to, has_entries, has_length
+from pydantic import ValidationError
 
+from api.core.config import Config
 from api.domains.restore_points.reconciliation import RestorePointReconciler
 from api.domains.restore_points.service import RestorePointStorageRefused, TransferOutcome
-from api.domains.restore_points.transfer import RestorePointTransferResult, RestorePointTransfers, _backing_off
+from api.domains.restore_points.transfer import (
+    RestorePointTransferResult,
+    RestorePointTransfers,
+    _backing_off,
+    return_to_volumes,
+)
 
 
-def _row(*, pvc_name=None, attempts=0, attempted_at=None, archive_bytes=100, transferred_at=None):
+def _row(*, agent_id=None, pvc_name=None, attempts=0, attempted_at=None, archive_bytes=100, transferred_at=None):
     restore_point_id = uuid4()
     return SimpleNamespace(
         id=restore_point_id,
+        agent_id=agent_id or uuid4(),
         pvc_name=pvc_name or f"restore-point-{restore_point_id}",
         transfer_attempts=attempts,
         transfer_attempted_at=attempted_at,
@@ -43,16 +52,25 @@ class FakeRepository:
         self.due = list(due)
         self.given_up = given_up
         self.due_args: dict | None = None
+        self.without_volume: list[tuple[object, int]] = []
+        self.waiting: list[object] = []
 
     def find_transferring(self):
         return self.transferring
 
-    def find_transfer_candidates(self, *, max_attempts, limit):
-        return self.candidates[:limit]
+    def find_transfer_candidates(self, *, max_attempts):
+        return self.candidates
 
-    def find_moved_volumes_due(self, *, moved_before, limit):
-        self.due_args = {"moved_before": moved_before, "limit": limit}
-        return self.due[:limit]
+    def stop_transfer_without_volume(self, restore_point_id, pvc_name, *, attempts, error):
+        self.without_volume.append((restore_point_id, attempts))
+        return True
+
+    def note_transfer_waiting(self, restore_point_id, reason):
+        self.waiting.append(restore_point_id)
+
+    def find_moved_volumes_due(self, *, moved_before):
+        self.due_args = {"moved_before": moved_before}
+        return self.due
 
     def transfer_totals(self, *, max_attempts):
         return (len(self.candidates), len(self.transferring), self.given_up, len(self.due))
@@ -87,11 +105,29 @@ class FakeService:
 
 
 class FakeCluster:
-    def __init__(self, pvc_names=()):
+    def __init__(self, pvc_names=(), *, deleting=(), deployed=None):
         self.pvc_names = list(pvc_names)
+        self.deleting = set(deleting)
+        self.deployed = deployed
 
     def list_pvcs(self, namespace, label_selector=""):
-        return [SimpleNamespace(metadata=SimpleNamespace(name=name)) for name in self.pvc_names]
+        return [
+            SimpleNamespace(
+                metadata=SimpleNamespace(
+                    name=name, deletion_timestamp=datetime.now(UTC) if name in self.deleting else None
+                )
+            )
+            for name in self.pvc_names
+        ]
+
+    def list_deployments(self, namespace):
+        env = [SimpleNamespace(name="RESTORE_POINT_TRANSFER_ENABLED", value=self.deployed)] if self.deployed else None
+        container = SimpleNamespace(env=env)
+        return [
+            SimpleNamespace(
+                spec=SimpleNamespace(template=SimpleNamespace(spec=SimpleNamespace(containers=[container])))
+            )
+        ]
 
 
 def _transfers(repository, service=None, cluster=None, **config):
@@ -228,3 +264,102 @@ def test_reconciliation_reports_the_transfer_pass_in_its_summary():
             failed=1,
         ),
     )
+
+
+def test_restore_points_that_cannot_move_yet_never_hold_up_the_ones_behind_them():
+    gone = [_row() for _ in range(60)]
+    resting = [_row(attempts=1, attempted_at=datetime.now(UTC)) for _ in range(60)]
+    ready = _row()
+    service = FakeService()
+
+    _transfers(
+        FakeRepository(candidates=[*gone, *resting, ready]),
+        service,
+        FakeCluster([ready.pvc_name, *(row.pvc_name for row in resting)]),
+    ).run()
+
+    assert_that([started for started, _ in service.started], equal_to([ready.id]))
+
+
+def test_an_agent_refused_once_is_not_asked_about_again_in_the_same_pass():
+    full = uuid4()
+    first, second, other = _row(agent_id=full), _row(agent_id=full), _row()
+    repository = FakeRepository(candidates=[first, second, other])
+    service = FakeService(refuse=[first.id, second.id])
+
+    result = _transfers(repository, service).run()
+
+    assert_that((result.skipped_storage, result.started), equal_to((1, 1)))
+    # The reason is kept on the row, so an operator can see why it waits.
+    assert_that(repository.waiting, equal_to([first.id]))
+
+
+@pytest.mark.parametrize("deleting", [False, True])
+def test_a_restore_point_whose_volume_is_gone_or_going_is_stopped_and_reported(deleting):
+    gone, ready = _row(), _row()
+    repository = FakeRepository(candidates=[gone, ready])
+    names = [gone.pvc_name, ready.pvc_name] if deleting else [ready.pvc_name]
+
+    _transfers(repository, cluster=FakeCluster(names, deleting=[gone.pvc_name] if deleting else [])).run()
+
+    assert_that(repository.without_volume, equal_to([(gone.id, 5)]))
+
+
+def test_an_empty_volume_listing_stops_nothing():
+    repository = FakeRepository(candidates=[_row()])
+
+    _transfers(repository, cluster=FakeCluster()).run()
+
+    assert_that(repository.without_volume, equal_to([]))
+
+
+def test_a_transfer_another_pass_settled_counts_as_nothing_and_holds_no_slot():
+    settled, waiting = _row(), _row()
+    service = FakeService(outcomes={settled.id: TransferOutcome.SETTLED_ELSEWHERE})
+
+    result = _transfers(FakeRepository(transferring=[settled], candidates=[waiting]), service).run()
+
+    assert_that((result.moved, result.failed, result.started), equal_to((0, 0, 1)))
+
+
+def _return(cluster, **config):
+    returned: list[set[str]] = []
+
+    def return_moved(live):
+        returned.append(live)
+        return len(live), 0
+
+    repository: Any = SimpleNamespace(return_moved_to_volumes=return_moved)
+    try:
+        return_to_volumes(cast(Any, _config(**config)), repository, cast(Any, cluster))
+    except SystemExit:
+        assert_that(returned, equal_to([]))
+        return None
+    return returned[0]
+
+
+def test_the_rollback_only_offers_volumes_the_cluster_is_keeping():
+    cluster = FakeCluster(["kept", "going"], deleting=["going"], deployed="false")
+
+    assert_that(_return(cluster, restore_point_transfer_enabled=False), equal_to({"kept"}))
+
+
+@pytest.mark.parametrize(
+    ("cluster", "enabled_here"),
+    [
+        (FakeCluster(["kept"]), True),
+        # The operator's own setting is off, but the environment they point at still moves them.
+        (FakeCluster(["kept"], deployed="true"), False),
+        # No volume at all more likely means the wrong cluster.
+        (FakeCluster([]), False),
+    ],
+)
+def test_the_rollback_refuses_while_transfers_run_anywhere_or_the_cluster_shows_no_volumes(cluster, enabled_here):
+    assert_that(_return(cluster, restore_point_transfer_enabled=enabled_here), equal_to(None))
+
+
+def test_a_grace_period_of_zero_is_refused(monkeypatch):
+    monkeypatch.setenv("RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS", "0")
+
+    with pytest.raises(ValidationError, match="restore_point_transfer_pvc_grace_days"):
+        Config()

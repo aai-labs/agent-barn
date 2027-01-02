@@ -1285,14 +1285,18 @@ That editorial process does not change tag, image, or deployment rules.
   read-only, uploads the archive unchanged and checks it by reading it back. Ready restore
   points go, and so do failed restores whose snapshot is still intact; manual and pre-update
   ones first, then the oldest. Agents with a capture or restore running, or in a storage move
-  or managed update, are skipped until a later run, and each move passes the same Garage capacity checks as a capture. While a
+  or managed update, are skipped until a later run, and each move passes the same Garage
+  capacity checks as a capture; one refused for space spends no attempt and says why in
+  `transfer_error`. While a
   restore point is moving, restoring or deleting it answers `409` ("try again in a minute") and
   retention passes over it. A failed move is retried with a backoff that doubles from 10
   minutes and stops after `RESTORE_POINT_TRANSFER_MAX_ATTEMPTS` (5); those count as
   `transfers_given_up` in the reconciliation summary and as stopped moves on environment
   health, and their `transfer_error` says why. A moved restore point keeps its old volume for
-  `RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS` (7); after that a run deletes the volume and records
-  `pvc_released_at`. Volumes are released only while transfers are on, so turning them off
+  `RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS` (7, at least 1); after that a run deletes the volume and
+  records `pvc_released_at`, but only once Garage is seen to hold the whole archive. When the
+  copy is missing or damaged, the restore point goes back to its volume, which counts as a
+  failed attempt (`archives_returned` in the reconciliation summary when its regular check finds it). Volumes are released only while transfers are on, so turning them off
   holds every kept volume for the rollback below. The four settings are optional GitHub
   Variables with the same naming as above. Run one pass by hand with
   `make transfer-restore-points`, which targets the cluster `make reconcile-restore-points` does.
@@ -1378,14 +1382,21 @@ Each step is a GitHub Variable change and a deploy, with the `STAGING_`, unprefi
 4. **Clear stopped moves.** Read `transfer_error` on rows with
    `transfer_attempts >= RESTORE_POINT_TRANSFER_MAX_ATTEMPTS`, fix the cause, then set their
    `transfer_attempts` back to 0 so the next run tries again. A restore point whose volume is
-   gone cannot be moved; delete it once its owner agrees.
+   gone cannot be moved; it is listed with the stopped moves, so delete it once its owner agrees.
+   Rows with a `transfer_error` and fewer attempts are waiting: for a retry, or for space in
+   Garage or in the Agent's own limit.
 5. **Done** when environment health shows no restore points on volumes and, after the grace
-   period, no kept volumes.
+   period, no kept volumes. Then list what is left in the cluster with
+   `kubectl get pvc -l agentbarn.io/component=restore-point`. A failed safety copy
+   (`PRE_RESTORE`, `FAILED`, no `archive_bytes`) is never moved or counted, and may be the only
+   copy of files its restore wiped: ask the Agent's owner before deleting one.
 
 **Rollback while the old volumes are kept:** set `RESTORE_POINT_STORAGE=pvc` and
 `RESTORE_POINT_TRANSFER_ENABLED=false`, deploy, then run
-`make return-restore-points-to-volumes` against the environment (it refuses while transfers
-are on). Every moved restore point that still holds its volume reads from that volume again.
+`make return-restore-points-to-volumes` against the environment's database and cluster. It
+refuses while transfers are on in your own settings or in any Deployment there, and when the
+namespace shows no restore point volumes. It logs how many stay in Garage because their
+volume is gone or being deleted, or they are being restored; run it again for the last kind. Every moved restore point that still holds its volume reads from that volume again.
 Its copy stays in the Agent's bucket, uncounted against the quota, and goes when the restore
 point is deleted; moving it again overwrites it. Restore points whose volume was already
 released stay in Garage, which every version since the switch can read.

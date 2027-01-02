@@ -28,12 +28,14 @@ function plural(count: number, one: string, many: string): string {
 
 /**
  * Progress moving restore points from their volumes into Garage. Shown while moves run or
- * anything is left over from them: restore points still on a volume, old volumes kept for
- * the grace period, or moves that stopped after their last allowed attempt.
+ * anything is left over from them: old volumes kept for the grace period, moves that stopped
+ * after their last allowed attempt, or, once new restore points go to Garage, older ones still
+ * on a volume. An environment that keeps restore points on volumes has nothing to move.
  */
 function TransferLine({ garage }: { garage: GarageStorage }) {
-  const pending = garage.restorePointsOnVolumes + garage.restorePointsMoving + garage.oldVolumesKept;
-  if (!garage.transferEnabled && pending === 0 && garage.transfersStopped === 0) return null;
+  const toMove = garage.restorePointStorage === "garage" ? garage.restorePointsOnVolumes : 0;
+  const pending = toMove + garage.restorePointsMoving + garage.oldVolumesKept + garage.transfersStopped;
+  if (!garage.transferEnabled && pending === 0) return null;
   const parts = [
     `${plural(garage.restorePointsOnVolumes, "restore point", "restore points")} on volumes`,
     `${garage.restorePointsMoving} moving`,
@@ -42,7 +44,7 @@ function TransferLine({ garage }: { garage: GarageStorage }) {
   return (
     <>
       <p className="m-0 mt-1" style={{ color: "var(--ink-3)" }} data-testid="garage-transfers">
-        Moving into Garage{garage.transferEnabled ? "" : " (paused)"}: {parts.join(" · ")}
+        Moving into Garage{garage.transferEnabled ? "" : " (off)"}: {parts.join(" · ")}
       </p>
       {garage.transfersStopped > 0 && (
         <p className="m-0 mt-1" style={{ color: "var(--warn)" }} data-testid="garage-transfers-stopped">

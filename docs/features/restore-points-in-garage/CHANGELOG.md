@@ -34,6 +34,24 @@ Related context: [`../../adr/2026-12-02-restore-points-stored-in-garage.md`](../
 
 ## Changes
 
+### 2027-01-02 — AF-521 — A move can no longer lose an archive
+
+- Fixed: when two passes overlapped (the job and a run by hand), the slower one could take a
+  finished move for a failed one and delete its copy from Garage. Only the pass that settles a
+  transfer now cleans up after it.
+- Fixed: the old volume was deleted after the grace period without checking Garage. It now goes
+  only once Garage holds the whole archive. A copy found missing or damaged sends the restore
+  point back to its volume, in the release and in the regular archive check.
+- Fixed: the rollback could point a restore point at a volume being deleted, and read only the
+  operator's own setting. A release is now recorded before the volume goes, and the rollback
+  checks the cluster for the setting and the volumes.
+- Fixed: 50 restore points that could not move held up every other one. All are now considered
+  on each run, and one whose volume is gone is reported as stopped.
+- Fixed: a capture between its two tries could lose its Garage key to reconciliation.
+- Changed: a grace period of 0 is refused, failed captures no longer count as still on volumes,
+  and a move also needs the archive at the size its capture recorded.
+- Verified with tests against the local Compose Garage. No transfer Job has run in a cluster.
+
 ### 2026-12-30 — A Job refused by Garage at its start
 
 - Fixed: a capture's first failed pod no longer ends the capture. The API failed the restore
